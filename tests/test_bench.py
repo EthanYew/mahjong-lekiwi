@@ -539,7 +539,7 @@ def test_a_paired_round_of_the_standard_layout_reaches_the_gates(tmp_path, monke
     b = bench.Bench(bench.parse_args(["--sim", "--policy", "a,b", "--trials", "1", "--layout", standard["layout"],
                                       "--hover-gripper", "21"]))
     spots = layout.load(standard["layout"])["spots"]
-    b.realsense.tiles = [{"tile_name": s["label"], "xy": list(s["xy"])} for s in spots]    # the sim's own tiles aren't there
+    b.realsense.tiles = [{"tile_name": "8D", "xy": list(s["xy"])} for s in spots]    # the sim's own tiles aren't there; spots carry no names
     try:
         b.arm.rest()
         b.trials(1)
