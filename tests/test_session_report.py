@@ -55,7 +55,7 @@ def test_no_slope_without_offsets_both_ways():
     assert session_report.perturbation_slopes(plain) == {}
 
 
-def test_close_height_is_given_per_policy_and_spot_and_says_which_closed_lower(capsys):
+def test_close_height_is_given_per_policy_and_spot(capsys):
     def attempt(policy, spot, mm, success=True):
         return {"policy": policy, "spot": spot, "tile": "4D", "success": success, "grasp_clearance_m": mm / 1000}
     session_report.close_height_report([attempt("a", "S1", 22, False), attempt("a", "S2", 12), attempt("b", "S1", 8),
@@ -66,7 +66,28 @@ def test_close_height_is_given_per_policy_and_spot_and_says_which_closed_lower(c
     row = next(line for line in lines if line.strip().startswith("b ")).split()
     assert row == ["b", "2/3", "8.5", "8.5", "-", "2", "0", "0"]         # one attempt never closed
     assert next(line for line in lines if line.strip().startswith("S1 ")).split() == ["S1", "22.0x", "8.0"]
-    assert any("b closed lower than a at 2 of 2 spots" in line for line in lines)
+    assert not any("closed lower than" in line for line in lines)      # it read as a cause and ranked policies
+
+
+def test_misses_that_closed_low_on_nothing_say_close_height_does_not_explain_them(capsys):
+    def attempt(success, mm, measured):
+        return {"policy": "a", "spot": "S1", "tile": "4D", "success": success, "grasp_clearance_m": mm / 1000,
+                "gripper_measured": measured, "gripper_says_held": success, "stop_reason": "done" if success else "cap"}
+    session_report.miss_mode_report([attempt(True, 6, 9.5)] * 3 + [attempt(False, 3, 0.4)] * 3)
+    lines = capsys.readouterr().out.splitlines()
+    assert next(line for line in lines if line.strip().startswith("a ")).split() == ["a", "3", "3", "3", "3", "0", "0"]
+    assert any("does NOT explain" in line and "3 of 3 misses" in line for line in lines)
+
+
+def test_a_session_with_no_misses_prints_no_miss_section(capsys):
+    session_report.miss_mode_report([{"policy": "a", "success": True}])
+    assert capsys.readouterr().out == ""
+
+
+def test_misses_that_closed_high_get_no_denial(capsys):
+    miss = {"policy": "a", "spot": "S1", "tile": "4D", "success": False, "grasp_clearance_m": 0.022, "gripper_measured": 3.0}
+    session_report.miss_mode_report([miss] * 3)
+    assert "does NOT" not in capsys.readouterr().out
 
 
 def test_no_close_height_section_for_sessions_from_before_it_was_logged(capsys):

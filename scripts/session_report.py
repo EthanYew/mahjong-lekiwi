@@ -26,6 +26,7 @@ from mahjong.session import conditions_text, read_events, void_reason
 
 THUMB = (240, 180)
 CLOSE_LOW_MM, CLOSE_HIGH_MM = 10.0, 20.0     # close_height_report's bands
+EMPTY_CLOSE_MM = 1.0     # jaws shut below this with no hold: they closed on nothing
 CLOSE_RISK_MM = 13.0     # where picks fall off since 2026-11-04: 92-96% under it, 66% at 13-16mm (scorecard refresh, 2026-11-17)
 
 
@@ -143,11 +144,34 @@ def close_height_report(attempts):
                 by_spot[(w, p)] = float(np.median(heights(group)))
             cells.append(f"{by_spot[(w, p)]:.1f}" + ("x" if not all(a["success"] for a in group) else "") if group else "-")
         print(f"  {w:<8} " + " ".join(f"{c:>20}" for c in cells))
-    if len(policies) == 2:
-        shared = [w for w in spots if (w, policies[0]) in by_spot and (w, policies[1]) in by_spot]
-        lower = sum(by_spot[(w, policies[1])] < by_spot[(w, policies[0])] for w in shared)
-        if shared:
-            print(f"  {policies[1]} closed lower than {policies[0]} at {lower} of {len(shared)} spots")
+
+
+def miss_mode_report(attempts):
+    """How the misses ended, beside the close height. Close height explains a miss only when it closed high
+    (policy_data.md); in 20261123_085733_bench all 10 misses closed at 1-5mm with the jaws shut on nothing
+    (gripper_measured under 1mm, no hold), and a 'closed lower than' line read as a cause when it wasn't one.
+    So this says which kind of miss it was, and says outright when close height doesn't separate misses from picks."""
+    misses = [a for a in attempts if not a.get("success")]
+    if not misses:
+        return
+    shut = lambda a: a.get("gripper_measured") is not None and a["gripper_measured"] < EMPTY_CLOSE_MM and not a.get("gripper_says_held")
+    height = lambda a: a["grasp_clearance_m"] * 1000 if a.get("grasp_clearance_m") is not None else None
+    print("\nmisses: how they ended (empty = jaws shut to under 1mm with nothing held; capped = ran to the 16s cap)")
+    print(f"  {'policy':<20} {'missed':>7} {'empty':>6} {'capped':>7} {f'<{CLOSE_LOW_MM:.0f}mm':>6} {f'{CLOSE_RISK_MM:.0f}mm+':>6} {'no close':>9}")
+    for p in sorted({a["policy"] for a in attempts}):
+        mine = [a for a in misses if a["policy"] == p]
+        if not mine:
+            continue
+        hs = [height(a) for a in mine]
+        print(f"  {p:<20} {len(mine):>7} {sum(map(shut, mine)):>6} {sum(a.get('stop_reason') == 'cap' for a in mine):>7} "
+              f"{sum(h is not None and h < CLOSE_LOW_MM for h in hs):>6} "
+              f"{sum(h is not None and h >= CLOSE_RISK_MM for h in hs):>6} {sum(h is None for h in hs):>9}")
+    low_misses = [a for a in misses if height(a) is not None and height(a) < CLOSE_LOW_MM]
+    picks = [a for a in attempts if a.get("success") and height(a) is not None]
+    if len(misses) >= 3 and len(low_misses) >= 0.7 * len(misses):
+        low_picks = sum(height(a) < CLOSE_LOW_MM for a in picks)
+        print(f"  close height does NOT explain these: {len(low_misses)} of {len(misses)} misses closed under {CLOSE_LOW_MM:.0f}mm, "
+              f"as did {low_picks} of {len(picks)} picks. Look at where the jaws were sideways (wrist video), not at height.")
 
 
 def perturbation_report(attempts):
@@ -403,6 +427,7 @@ def main():
                   "the camera's; watch their wrist.mp4")
         success_map(attempts)
         close_height_report(attempts)
+        miss_mode_report(attempts)
         perturbation_report(attempts)
     episodes = [e for e in events if e["type"] == "episode_saved"]
     dagger = [e for e in episodes if e.get("policy")]

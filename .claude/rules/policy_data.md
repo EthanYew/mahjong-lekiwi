@@ -56,7 +56,10 @@ Recording, datasets, training and scoring a policy. Evidence in `docs/invariant_
 - **Closing high is what a miss looks like, and only the arm shows it.** Tip under 10mm above the grasp point as the
   jaws close: 127/130 picked; 20mm or more: 3/25 (295 real attempts, `grasp_clearance_m`; `session_report.py` prints it).
   It held on the 473 attempts after it was chosen (2026-11-04 to 11-17): under 13mm 92-96% picked, 13-16mm 66%, mostly
-  face down. It explains an attempt; it doesn't rank policies (v13 closed 13mm+ 5 times to v11's 1 and picked more).
+  face down. **It is one miss type, not the only one:** in `20261123_085733_bench` (v13 vs v14, face up) all 10 misses, at S11, S13 and S14,
+  closed at 1-5mm with the jaws shut on nothing, as 40 of 46 picks closed under 10mm; the same v13 had picked 28/28 face up on 2026-11-18. Closing
+  low is normal (S12 and S14 closed at or below 0mm and picked 4/4 on 11-12 and 11-18). `session_report.py`'s misses section says
+  when height doesn't explain a miss; then look at the wrist video, not the height. It explains an attempt; it doesn't rank policies (v13 closed 13mm+ 5 times to v11's 1 and picked more).
   Teacher-forced scores don't see it: v6 and v7 tied on arm, grasp and timing error over 53 demos they never trained on,
   while the bench had them at 6/14 vs 11/14, and v10/v11/v13 tied again while the bench had them 23/25/27 of 28 clean. The
   offline gates are freezes and, against a reference, arm error and grasp point; descent lag and close timing failed
