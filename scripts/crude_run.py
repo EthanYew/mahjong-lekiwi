@@ -6,10 +6,10 @@ the read, then the arm plays the discard. Crude on purpose: the point is a list 
     python scripts/crude_run.py --hand ... --sim                                            # simulated arm and cameras, no hardware
 
 --hand is the 13 names you lay GREEN side up on the layout's slots, in the layout's order: the robot goes by memory after that. The wall's tiles can be anything
-you can check, but the reader only knows the tiles it was trained on. A turn: pick from the station, hold the tile up at every saved base_view pose, set it on the drop zone
-(so the arm doesn't stand holding it while you read), then a window shows the photos and the reader's guess. Enter accepts it, or type the name; X says the face wasn't visible
-(then type the name, from the tile). game.py chooses the discard. Then it picks that tile from its slot into the container and the drawn tile from the zone into the slot,
-or the drawn tile straight into the container. Nothing can see a green back, so every pick goes by saved position, and a landing is only as good as the aim.
+you can check, but the reader only knows the tiles it was trained on. A turn: pick from the station, hold the tile up at every saved base_view pose, then, with the tile
+still in the jaws and the arm at rest, a window shows the photos and the reader's guess. Enter accepts it, or type the name; X says the face wasn't visible
+(the arm sets it on the drop zone; type the name from the tile). game.py chooses the discard. A drawn tile that's thrown goes from the jaws into the container. One that's
+kept is set on the drop zone while its slot's tile goes to the container, then picked up into the slot. Nothing can see a green back, so every pick goes by saved position, and a landing is only as good as the aim.
 
 Without assets/holdup_reader.pt it asks you for every name: train one with `base_cam_train.py --save-reader`. Results are in `sessions/<time>_crude/`: `crude_break` and `crude_read`
 events, per attempt `wrist.mp4` and `base_*.jpg`, and `crude_summary.json`. Run `setup_check.py` first, and from the main checkout.

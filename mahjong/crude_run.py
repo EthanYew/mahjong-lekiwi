@@ -250,7 +250,7 @@ class Run:
         return frames, from_pose
 
     def more_looks(self, frames, from_pose):
-        """A second hold at the poses, before the tile is set down: none here (a person reads every tile); play_face_down's
+        """A second hold at the poses, while the tile is still held: none here (a person reads every tile); play_face_down's
         unattended mode takes one when the reader isn't sure."""
         return frames, from_pose
 
@@ -285,6 +285,12 @@ class Run:
             return self.by_hand("set_on_zone", "not set down", spot=self.zone_spot, where="the drop zone")
         return True
 
+    def onto_zone_to_look(self):
+        """onto_zone for a person who has to look at the tile, said first: they're about to reach for it. False if they quit."""
+        if self.in_jaws is not None:
+            print("The arm is setting the drawn tile on the drop zone for you to look at: wait until it stops.")
+        return self.onto_zone()
+
     def read(self, frames, from_pose):
         """The robot's guess, logged first, then a person's word. Returns the name, or None if they quit."""
         return self.confirm(frames, self.guess(frames, from_pose))
@@ -297,8 +303,9 @@ class Run:
 
     def confirm(self, frames, guess):
         """A person's word on the reader's guess: Enter accepts, a name replaces it, X says the face was hidden. The name, or None if they quit.
-        Where the photos can't name it (none, or X) the person has to look at the tile, so it's set on the drop zone first."""
-        if not frames and not self.onto_zone():
+        Where the photos can't name it for them (none, --no-view, or X) the person has to look at the tile, so it's set on the drop
+        zone first."""
+        if (not frames or self.args.no_view) and not self.onto_zone_to_look():
             return None
         hidden = False
         while True:
@@ -322,7 +329,7 @@ class Run:
                 hidden = True
                 self.broke("read", "the tile's face wasn't visible to the base camera")
                 guess = None        # a guess at a hidden face says nothing about the reader
-                if not self.onto_zone():
+                if not self.onto_zone_to_look():
                     return None
                 continue
             name = typed or (guess["name"] if guess else "")
@@ -343,6 +350,7 @@ class Run:
             print(f"Drew {name}: the hand is complete. Win!")
             self.winning = name
             play_log.won(self.rig.session, self.turn_no, name, read)
+            self.record_win()       # before the arm moves again: a stop in the set-down mustn't lose the win
             self.onto_zone()        # the end check looks at it there; the hand is won whatever happens to the set-down
             return "win"
         _, candidates = game.choose_discard(hand13, name, self.discards)
@@ -388,6 +396,9 @@ class Run:
         self.discards.append(best["tile_name"])
         play_log.turn_done(self.rig.session, self.turn_no, best["tile_name"], slot, self.slots, self.hand, self.discards)
         return "ok"
+
+    def record_win(self):
+        """What a script keeps the moment a hand is won (play_face_down: its checkpoint)."""
 
     def read_of(self, name):
         """The drawn tile's read as play_log logs it: {name, confidence (the reader's, when it said this name), by}."""

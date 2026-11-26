@@ -266,6 +266,20 @@ def test_a_tile_with_no_photos_is_set_down_before_its_name_is_asked(monkeypatch,
     assert [down for question, down in asked if "never saw this tile" in question] == [True], asked
 
 
+def test_without_the_photo_window_the_tile_is_set_down_to_be_looked_at(monkeypatch, tmp_path, capsys):
+    """--no-view on the arm: no photos on screen, so a name can only be checked against the tile itself."""
+    asked = zone_before_the_question(monkeypatch)
+    real_init = crude_run.Run.__init__
+
+    def no_view(self, rig, args, *a, **kw):
+        args.no_view = True
+        real_init(self, rig, args, *a, **kw)
+    monkeypatch.setattr(crude_run.Run, "__init__", no_view)
+    run(script_in(monkeypatch, tmp_path), ["--turns", "1"], [*LIGHT, "", "", "5C", ""])
+    assert [down for question, down in asked if "type the" in question] == [True], asked
+    assert "wait until it stops" in capsys.readouterr().out
+
+
 def test_a_drawn_tile_lost_before_the_container_is_put_there_by_hand(monkeypatch, tmp_path):
     from mahjong.arm import Arm
     real, drop = Arm.holding, [False]

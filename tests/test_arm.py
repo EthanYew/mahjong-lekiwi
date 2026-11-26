@@ -367,13 +367,16 @@ def test_a_straight_swing_between_the_mat_and_the_base_cameras_poses_stays_clear
     spots = [*layout.load("even-hand13")["spots"], *layout.load(wall_test.LAYOUT)["spots"], markers.zone_spot()]
     poses = [camera_poses.get(name)["pose"] for name in base_cam_collect.pose_names()]
     assert poses and spots
+    swings = []
     for spot in spots:
         over, _ = kinematics.hover_command(*spot["xy"], arm_module.LIFT_CLEARANCE_M, 0.0)
         assert over is not None, spot
-        for pose in poses:
-            tips = np.array([kinematics.pincer_tip({**{j: over[j] + a * (pose[j] - over[j]) for j in config.ARM_JOINTS},
-                                                    "gripper": 0.0}) for a in np.linspace(0, 1, 60)])
-            height = tips[:, 2] - np.array([config.table_z(x, y) for x, y in tips[:, :2]])
-            assert tips[:, 0].min() >= min(tips[0, 0], tips[-1, 0]) - 0.003, spot
-            assert height.min() >= min(height[0], height[-1]) - 0.003, spot
+        swings += [(spot["id"], over, pose) for pose in poses]
+    swings += [("the container", pose, config.discard_pose()) for pose in poses]      # a thrown tile goes from the camera
+    for what, start, end in swings:
+        tips = np.array([kinematics.pincer_tip({**{j: start[j] + a * (end[j] - start[j]) for j in config.ARM_JOINTS},
+                                                "gripper": 0.0}) for a in np.linspace(0, 1, 60)])
+        height = tips[:, 2] - np.array([config.table_z(x, y) for x, y in tips[:, :2]])
+        assert tips[:, 0].min() >= min(tips[0, 0], tips[-1, 0]) - 0.003, what
+        assert height.min() >= min(height[0], height[-1]) - 0.003, what
 

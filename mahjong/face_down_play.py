@@ -35,7 +35,7 @@ def turn_plan(start=1):
 def unfinished_turn(events, done):
     """The turn after `done` (the checkpoint's) if it began moving tiles and stopped before its checkpoint: a quit at its
     read, at a step done by hand, or Ctrl-C. {turn, layer, choice (its play_log.choice, or None before one), drawn (the tile
-    left the wall: a draw that held it, or a read, which only follows a tile on the zone)}, or None if it never started or
+    left the wall: a draw that held it, or a read, which only follows a tile drawn)}, or None if it never started or
     only reached the feed. A resume can't redo it as it stands once the tile has left the wall, and from the choice on the
     discard may be half done. A draw that only missed left the tile where it was: the turn is redone, the feed not asked again."""
     turn = done + 1

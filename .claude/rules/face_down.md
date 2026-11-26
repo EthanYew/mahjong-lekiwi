@@ -35,7 +35,7 @@ Face-down tiles: drawing from the wall station, the base camera's reader, the cr
 - **A face-down turn doesn't go to rest between moves**, only before a question, the RealSense window, after a miss and at the end
   (`Rig.direct`, `--via-rest` for the old way). motion.md has the detail.
 - **The drawn tile stays in the jaws through its read** (`Run.in_jaws`, 2026-11-26), so a thrown one never touches the drop zone. Its
-  face is underneath there, so anything that has a person look at the tile (X, no frames, no read) sets it down first
+  face is underneath there, so anything that has a person look at the tile (X, no frames, `--no-view`, no read) sets it down first
   (`Run.onto_zone`), and so does a win, for the end check. Unconfirmed on the arm.
 - **The end check comes after the arm is closed, so it asks with the bare `input`, not `Player.ask`** (which rests the arm first). Every
   finished hand crashed there until 2026-11-25 (`20261125_214715_play_fd`), unseen in the sim because a disconnected `SimRobot` still
