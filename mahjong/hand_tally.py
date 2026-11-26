@@ -33,6 +33,17 @@ def wrong_reads(reads):
     return [r for r in reads if r["reviewed"] and r["truth"] is not None and r["filed"] != r["truth"]]
 
 
+def unnamed_text(unnamed, verb=""):
+    """What holds marked wrong with no name hold a hand up on. One whose photos show no tile can't be named from them: it
+    still holds the hand (whether its name was right isn't known), and says so rather than asking for a rename."""
+    blind = sum(bool(r.get("no_tile")) for r in unnamed)
+    rest = len(unnamed) - blind
+    verb = f" {verb}" if verb else ""
+    parts = [f"{rest} hold(s){verb} marked wrong with no name (rename it in base_cam_review.py --play --wrong)"] if rest or not blind else []
+    parts += [f"{blind} hold(s){verb} marked as showing no tile, so their names can't be checked from the photos"] if blind else []
+    return ", ".join(parts)
+
+
 def judge(hand_log, reads, events):
     """{"status", "why"} for one hand (play_log.hand's dict, face_down_play.scored_reads' rows, the session's events), or None
     for a session that never started a turn and ended nothing (a quit at the laying window: not a hand)."""
@@ -54,8 +65,7 @@ def judge(hand_log, reads, events):
     unnamed = [r for r in reads if r["reviewed"] and r["truth"] is None]
     waiting = [r for r in reads if not r["reviewed"]]
     if waiting or unnamed:
-        return {"status": WAITING, "why": f"{len(waiting)} of {len(reads)} hold(s) have no verdict, {len(unnamed)} marked wrong "
-                                          "with no name (rename it in base_cam_review.py --play --all)"}
+        return {"status": WAITING, "why": f"{len(waiting)} of {len(reads)} hold(s) have no verdict, " + unnamed_text(unnamed)}
     check = play_log.verdict(hand_log, reads)
     if end.get("result") == "win" and (check or {}).get("status") != "verified":
         return {"status": NOT_VERIFIED, "why": "; ".join((check or {}).get("lines", [])) or "no person vouched for the win"}
@@ -124,7 +134,7 @@ def tally(sessions_dir=None, review=None):
         if (why := void_reason(folder)) and verdict["status"] != SILENT:
             unnamed = sum(r["reviewed"] and r["truth"] is None for r in reads)
             carried = sum(not r["reviewed"] for r in reads) if folder.name in resumed else 0
-            held = ([f"{unnamed} hold(s) are marked wrong with no name"] if unnamed else []) \
+            held = ([unnamed_text([r for r in reads if r["reviewed"] and r["truth"] is None], "are")] if unnamed else []) \
                 + ([f"a later session carried its hand on and {carried} hold(s) have no verdict"] if carried else [])
             verdict = {"status": WAITING, "why": "voided, but " + "; ".join(held)} if held else {"status": VOIDED, "why": why}
         elif lower := lowered(folder, verdict["status"]):

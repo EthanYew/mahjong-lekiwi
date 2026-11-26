@@ -188,3 +188,11 @@ def test_carried_help_keeps_the_owners_word_in_the_tally(monkeypatch, tmp_path):
     why = hand_tally.tally(tmp_path, review={})[1]["why"]
     assert "owner's word: crashed" in why and hand_tally.CARRIED in why
 
+
+
+def test_a_hold_whose_photos_show_no_tile_says_so_instead_of_asking_for_a_rename():
+    unnamed = [{"no_tile": True}, {"no_tile": False}]
+    said = hand_tally.unnamed_text(unnamed)
+    assert "1 hold(s) marked wrong with no name" in said and "1 hold(s) marked as showing no tile" in said
+    assert hand_tally.unnamed_text([{"no_tile": True}]) == "1 hold(s) marked as showing no tile, so their names can't be checked from the photos"
+    assert hand_tally.unnamed_text([]).startswith("0 hold(s) marked wrong with no name")
