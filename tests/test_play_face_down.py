@@ -493,3 +493,18 @@ def test_a_wall_out_hand_s_line_gives_way_to_the_photo_review():
     assert "contradicts" not in play_log.word_line(hand_log, [{**read, "reviewed": False, "truth": None}])
     assert play_log.word_line({"audit": None}, [read]) is None
 
+
+
+def test_x_at_a_draw_has_the_arm_pick_it_off_the_zone_again_and_files_the_second_look(monkeypatch, tmp_path):
+    """A tile held badly shows no face: its hold teaches the reader nothing, so the hold saved is the second look's."""
+    script = script_in(monkeypatch, tmp_path, HAND + ["4D", "8B"])        # the first look reads 4D, the second 8B
+    answers = [*LIGHT, "", "",              # lighting, laying, the hand check
+               "x", "",                     # turn 1: face not visible; then Enter on the second look's 8B
+               "end", ""]                   # the wall's empty; the end check
+    folder, _ = run(script, [], answers)
+    assert len(events_of(folder, "crude_regrip")) == 1
+    (read,) = events_of(folder, "crude_read")
+    assert read["name"] == "8B" and read["guess"] == "8B" and read["face_hidden"] is False
+    draw = [s for s in events_of(folder, "holdup_shot") if s["spot"] == "draw t1"]
+    assert len(draw) == 1 and draw[0]["tile"] == "8B" and draw[0]["guess"] == "8B"
+    assert [c["drawn"] for c in events_of(folder, "discard_chosen")] == ["8B"]

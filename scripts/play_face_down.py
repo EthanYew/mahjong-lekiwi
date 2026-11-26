@@ -207,7 +207,10 @@ class Player(crude_run.Run):
                 self.reads.append({"turn": self.turn_no, "guess": None, "name": name, "face_hidden": False, "guess_confidence": None, "by": "person"})
                 self.rig.session.event("crude_read", **self.reads[-1])
         else:
-            name = self.confirm(frames, guess)
+            got = self.confirm(frames, guess, from_pose, self.zone_spot)     # X: picked up again from the zone, new photos
+            if got is None:
+                return None
+            name, frames, from_pose, guess = got
         if name is None:
             return None
         if self.reads[-1]["guess"] != name:

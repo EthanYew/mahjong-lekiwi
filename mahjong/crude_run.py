@@ -100,6 +100,7 @@ def summary_lines(result, breaks):
 # --- the run itself (scripts/crude_run.py; scripts/play_face_down.py builds on it) ---
 
 WINDOW = "what the base camera saw"
+REGRIPS = 2     # X (face not visible): the arm picks the tile up again and shows it again, this many times before a person names it
 
 
 def photos_with_guess(frames, guess, typed):
@@ -271,7 +272,28 @@ class Run:
 
     def read(self, frames, from_pose):
         """The robot's guess, logged first, then a person's word. Returns the name, or None if they quit."""
-        return self.confirm(frames, self.guess(frames, from_pose))
+        got = self.confirm(frames, self.guess(frames, from_pose), from_pose, self.zone_spot)
+        return got and got[0]
+
+    def regrip(self, spot, tries):
+        """X said the face wasn't visible (a tile held badly, out of view): pick the tile up again from `spot`, where it lies
+        face down, show it again and set it back. Returns (frames, poses): none if it couldn't be picked (a person then names it
+        by looking). None if a person quit."""
+        print(f"  Picking it up again from {spot['id']} for another look ({tries} of {REGRIPS}).")
+        self.rig.session.event("crude_regrip", turn=self.turn_no, spot=spot["id"], tries=tries)
+        pick = self.pick("regrip", spot, f"t{self.turn_no}_regrip{tries}")
+        if pick is None:
+            return [], []
+        frames, from_pose = self.show_held(pick, "regrip_show")
+        if not self.rig.direct:
+            self.rig.arm.rest()
+        if not self.jaws_have_tile():
+            done = self.by_hand("regrip_show", "the tile came out of the jaws", spot=spot, where=spot["id"])
+        elif not self.set_down("regrip_return", pick, spot, spot):
+            done = self.by_hand("regrip_return", "not set back", spot=spot, where=spot["id"])
+        else:
+            done = True
+        return (frames, from_pose) if done else None
 
     def guess(self, frames, from_pose, **fields):
         """The reader's name for the held tile's photos (base_cam.read_held), logged as `crude_guess`; None without a reader."""
@@ -279,9 +301,12 @@ class Run:
         self.rig.session.event("crude_guess", turn=self.turn_no, guess=guess, **fields)
         return guess
 
-    def confirm(self, frames, guess):
-        """A person's word on the reader's guess: Enter accepts, a name replaces it, X says the face was hidden. The name, or None if they quit."""
-        hidden = False
+    def confirm(self, frames, guess, from_pose=None, spot=None):
+        """A person's word on the reader's guess: Enter accepts, a name replaces it, X says the face was hidden. With `spot` (where
+        the tile lies now), X has the arm pick it up again and show it again (`regrip`, up to REGRIPS times), and the new photos are
+        read and asked about; after that, or without `spot`, a person types the name.
+        Returns (name, frames, poses, guess) of the hold the name went with, or None if they quit."""
+        hidden, regrips = False, 0
         while True:
             if frames and self.rig.realsense is not None:      # a real run: the photos, in a window. The tile itself is lying face down by now
                 self.rig.arm.rest()             # a question, as self.ask's are
@@ -303,6 +328,14 @@ class Run:
                 hidden = True
                 self.broke("read", "the tile's face wasn't visible to the base camera")
                 guess = None        # a guess at a hidden face says nothing about the reader
+                if spot is not None and regrips < REGRIPS:
+                    regrips += 1
+                    got = self.regrip(spot, regrips)
+                    if got is None:
+                        return None
+                    frames, from_pose = got
+                    guess = self.guess(frames, from_pose, regrip=regrips) if frames else None
+                    hidden = not frames      # a fresh look: the read is of these photos, if there are any
                 continue
             name = typed or (guess["name"] if guess else "")
             if game.is_playable(name):
@@ -311,7 +344,7 @@ class Run:
         row = {"turn": self.turn_no, "guess": guess["name"] if guess else None, "name": name, "face_hidden": hidden, "guess_confidence": guess["confidence"] if guess else None}
         self.reads.append(row)
         self.rig.session.event("crude_read", **row)
-        return name
+        return name, frames, from_pose, guess
 
     def play_it(self, name):
         """game.py's choice, then the arm's moves. Returns "win", "ok" or "quit"."""

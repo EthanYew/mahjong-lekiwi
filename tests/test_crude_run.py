@@ -354,14 +354,30 @@ def test_a_slot_left_empty_is_said_when_laying_the_hand_and_never_discarded(monk
     assert choice["slot"] == "S3"
 
 
-def test_x_says_the_face_wasnt_visible_and_a_guess_at_it_isnt_scored(monkeypatch, tmp_path):
+def test_x_says_the_face_wasnt_visible_and_the_arm_picks_it_up_again_for_a_fresh_read(monkeypatch, tmp_path):
+    """A tile held badly shows no face (a 2B hold on 20261120_071428_play_fd): the arm picks it off the drop zone again,
+    shows it again and sets it back, and the new photos' guess is the one asked about and scored."""
+    script = script_in(monkeypatch, tmp_path)
+    monkeypatch.setattr(base_cam, "load_reader", lambda: FakeReader())
+    guesses = iter([{"name": "5C", "confidence": 0.3, "votes": {"5C": 0.3}}, {"name": "2C", "confidence": 0.9, "votes": {"2C": 0.9}}])
+    monkeypatch.setattr(base_cam, "read_held", lambda *a: next(guesses))
+    folder, _ = run(script, ["--turns", "1"], [*LIGHT, "", "", "x", "", ""])       # x, then Enter on the second look's 2C
+    (read,) = events_of(folder, "crude_read")
+    assert read["name"] == "2C" and read["guess"] == "2C" and read["face_hidden"] is False
+    assert len(events_of(folder, "crude_regrip")) == 1
+    assert [p["step"] for p in events_of(folder, "crude_pick")].count("regrip") == 1
+    assert [s["step"] for s in events_of(folder, "crude_set_down")][:2] == ["set_on_zone", "regrip_return"]
+    assert [b["step"] for b in events_of(folder, "crude_break")] == ["read"]
+
+
+def test_after_two_more_looks_a_hidden_face_is_named_by_a_person_and_its_guess_isnt_scored(monkeypatch, tmp_path):
     script = script_in(monkeypatch, tmp_path)
     monkeypatch.setattr(base_cam, "load_reader", lambda: FakeReader())
     monkeypatch.setattr(base_cam, "read_held", lambda *a: {"name": "5C", "confidence": 0.9, "votes": {"5C": 0.9}})
-    folder, _ = run(script, ["--turns", "1"], [*LIGHT, "", "", "x", "2C", ""])
+    folder, _ = run(script, ["--turns", "1"], [*LIGHT, "", "", "x", "x", "x", "2C", ""])
     (read,) = events_of(folder, "crude_read")
     assert read["name"] == "2C" and read["face_hidden"] is True and read["guess"] is None
-    assert [b["step"] for b in events_of(folder, "crude_break")] == ["read"]
+    assert len(events_of(folder, "crude_regrip")) == crude_run.REGRIPS
 
 
 def test_enter_accepts_the_readers_guess_and_it_is_scored(monkeypatch, tmp_path):
