@@ -9,7 +9,8 @@ from . import base_cam, base_cam_collect, camera, config, face_down_rig, game, l
 from .perception import drain_stdin
 
 SHALLOW_MIN_READING = 2.0   # jaws shut on nothing read 0.6-0.9. A held tile's reading fell from 9.5 to 3.0 over 2026-11-09, under holds_tile's margin (not a shallow grip, as first thought)
-FLOW = ("Each turn: you feed the wall, the arm draws a tile, shows it to the base camera and sets it on the drop zone, you confirm its name, then the arm plays the discard.\n"
+FLOW = ("Each turn: you feed the wall, the arm draws a tile and shows it to the base camera, you confirm its name with the tile still in the jaws,\n"
+        "then the arm throws it straight into the container, or sets it on the drop zone to take a hand tile's place.\n"
         "A line starting 'Noted' goes on the end-of-run list. It doesn't stop anything: the next prompt says what to do.")
 VIA_REST_HELP = ("go to rest between every move, as before. Default: straight from one move to the next (pick, the base camera's "
                  "poses, set down, container), resting only before a question, the RealSense window, after a miss, and at the end")
@@ -144,6 +145,7 @@ class Run:
         self.spot_of = {s["id"]: s for s in layout.load(args.layout)["spots"]}
         self.turn_no, self.breaks, self.reads, self.discards, self.done = 0, [], [], [], 0
         self.winning = None         # the drawn tile that completed the hand
+        self.in_jaws = None         # (the draw's pick, its layer) while the drawn tile is still held: until play_it sets it down or throws it
 
     def resting(self, ask):
         """`ask`, with the arm at rest first. With the rig's `direct` the arm goes from move to move without resting, so a
@@ -253,10 +255,13 @@ class Run:
         return frames, from_pose
 
     def draw(self, plan):
-        """Draw, show and set on the zone. Returns the photos and which pose each is from. None if a person quit."""
+        """Draw and show. The tile stays in the jaws (`in_jaws`) while it's read and its discard chosen, so a drawn tile that's
+        thrown goes from the base camera to the container without being set down and picked up again (play_it). A step a
+        person did leaves it on the drop zone instead. Returns the photos and which pose each is from. None if a person quit."""
         layer = plan["layer"]
         raise_m = wall_test.HOVER_RAISE_M[layer]
         back_m = self.args.top_back_mm / 1000 if layer == "top" else 0.0
+        self.in_jaws = None
         pick = self.pick("draw", self.station, f"t{self.turn_no}_draw_{layer}", raise_m, back_m)
         if pick is None:
             return ([], []) if self.by_hand("draw", "the wall's tile wasn't drawn", spot=self.zone_spot, where="the drop zone") else None
@@ -265,9 +270,20 @@ class Run:
             self.rig.arm.rest()
         if not self.jaws_have_tile():
             return (frames, from_pose) if self.by_hand("show", "the tile came out of the jaws", spot=self.zone_spot, where="the drop zone") else None
-        if not self.set_down("set_on_zone", pick, self.station, self.zone_spot, layer):
-            return (frames, from_pose) if self.by_hand("set_on_zone", "not set down", spot=self.zone_spot, where="the drop zone") else None
+        self.in_jaws = (pick, layer)
         return frames, from_pose
+
+    def onto_zone(self):
+        """The drawn tile, still in the jaws from its draw, set on the drop zone (a tile kept, or the one a win is on). Nothing
+        to do if it's there already. False if a person quit."""
+        if self.in_jaws is None:
+            return True
+        (pick, layer), self.in_jaws = self.in_jaws, None
+        if not self.jaws_have_tile():
+            return self.by_hand("set_on_zone", "the drawn tile came out of the jaws", spot=self.zone_spot, where="the drop zone")
+        if not self.set_down("set_on_zone", pick, self.station, self.zone_spot, layer):
+            return self.by_hand("set_on_zone", "not set down", spot=self.zone_spot, where="the drop zone")
+        return True
 
     def read(self, frames, from_pose):
         """The robot's guess, logged first, then a person's word. Returns the name, or None if they quit."""
@@ -280,10 +296,13 @@ class Run:
         return guess
 
     def confirm(self, frames, guess):
-        """A person's word on the reader's guess: Enter accepts, a name replaces it, X says the face was hidden. The name, or None if they quit."""
+        """A person's word on the reader's guess: Enter accepts, a name replaces it, X says the face was hidden. The name, or None if they quit.
+        Where the photos can't name it (none, or X) the person has to look at the tile, so it's set on the drop zone first."""
+        if not frames and not self.onto_zone():
+            return None
         hidden = False
         while True:
-            if frames and self.rig.realsense is not None:      # a real run: the photos, in a window. The tile itself is lying face down by now
+            if frames and self.rig.realsense is not None:      # a real run: the photos, in a window. The tile is still in the jaws, unless a person has to look at it
                 self.rig.arm.rest()             # a question, as self.ask's are
                 typed = type_in_window(frames, guess)
                 face_down_rig.close_windows()
@@ -303,6 +322,8 @@ class Run:
                 hidden = True
                 self.broke("read", "the tile's face wasn't visible to the base camera")
                 guess = None        # a guess at a hidden face says nothing about the reader
+                if not self.onto_zone():
+                    return None
                 continue
             name = typed or (guess["name"] if guess else "")
             if game.is_playable(name):
@@ -314,13 +335,15 @@ class Run:
         return name
 
     def play_it(self, name):
-        """game.py's choice, then the arm's moves. Returns "win", "ok" or "quit"."""
+        """game.py's choice, then the arm's moves. A drawn tile still in the jaws (draw) and thrown goes straight to the
+        container; one kept, or won on, is set on the drop zone first. Returns "win", "ok" or "quit"."""
         hand13 = [self.hand[s] for s in self.slots]
         read = self.read_of(name)
         if game.is_win(hand13 + [name]):
             print(f"Drew {name}: the hand is complete. Win!")
             self.winning = name
             play_log.won(self.rig.session, self.turn_no, name, read)
+            self.onto_zone()        # the end check looks at it there; the hand is won whatever happens to the set-down
             return "win"
         _, candidates = game.choose_discard(hand13, name, self.discards)
         best = choose_allowed(candidates, self.slots, self.empty)
@@ -328,6 +351,17 @@ class Run:
         slot = self.slots[best["index"]] if from_hand else None
         print(f"Drew {name}; discard {best['tile_name']}" + (f" from {slot}" if from_hand else " (the drawn tile)") + f". {best.get('shanten_after', '?')} away after it.")
         play_log.discard_chosen(self.rig.session, self.turn_no, name, best, slot, read)
+        if not from_hand and self.in_jaws is not None:     # from the base camera to the container: never set on the zone
+            self.in_jaws = None
+            if self.jaws_have_tile():
+                self.to_container("discard", name)
+            elif not self.by_hand("discard", f"the drawn {name} came out of the jaws", "Find it and put it in the discard container yourself"):
+                return "quit"
+            self.discards.append(best["tile_name"])
+            play_log.turn_done(self.rig.session, self.turn_no, best["tile_name"], slot, self.slots, self.hand, self.discards)
+            return "ok"
+        if not self.onto_zone():        # kept: it waits on the zone while its slot is emptied
+            return "quit"
         if from_hand:
             spot = self.spot_of[slot]
             pick = self.pick("pick_from_hand", spot, f"t{self.turn_no}_{slot}", tile=best["tile_name"])

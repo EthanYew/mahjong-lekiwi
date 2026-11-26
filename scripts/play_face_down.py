@@ -13,9 +13,10 @@ runs out. Built on the crude run's turn (mahjong/crude_run.py), with every tile 
 2. The arm picks up each slot's tile, holds it up to the base camera at the saved base_view poses, and puts it back on its slot.
 3. You check the 13 names in one window (Enter, or the wrong ones as S3=5C S9=EW). A hand with five of a tile isn't taken.
 4. Each turn: you push the wall's next stack onto the station when asked (every other turn; e there = the wall's empty, end
-   the hand). The arm draws the top tile, then the bottom one, shows it, sets it on the drop zone, and you confirm its name.
-   game.py chooses the discard: the drawn tile goes straight to the container, or a hand tile goes and the drawn tile takes
-   its slot. After the turn: Enter, a correction (S3=5C), `end`, or a note of what went wrong.
+   the hand). The arm draws the top tile, then the bottom one, shows it, and you confirm its name with the tile still in the
+   jaws. game.py chooses the discard: the drawn tile goes from the base camera straight to the container, or it's set on the
+   drop zone, a hand tile goes and the drawn tile takes its slot. Where the photos can't name it (X, or no read), it's set
+   on the drop zone for you to look at. After the turn: Enter, a correction (S3=5C), `end`, or a note of what went wrong.
 5. At the end, turn the 13 over and check them against the robot's hand: a tile it had wrong is a silent error.
 
 --unattended: no name is asked. A read under --reshow-below gets a second hold at the poses, both holds' votes added, and
@@ -202,6 +203,8 @@ class Player(crude_run.Run):
             self.save_hold(frames, from_pose, name, guess, where, "reader")
             return name
         if self.unattended:     # no read to take: the camera never saw it, or the photos had no tile box
+            if not self.onto_zone():        # a person has to look at it: not in the jaws, its face underneath
+                return None
             name = self.ask_name("The reader has no name for the drawn tile on the drop zone: lift it, look, put it back face down")
             if name is not None:
                 self.reads.append({"turn": self.turn_no, "guess": None, "name": name, "face_hidden": False, "guess_confidence": None, "by": "person"})
