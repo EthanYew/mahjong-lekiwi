@@ -417,8 +417,7 @@ class Player(crude_run.Run):
         if outcome == "quit":
             return "quit"
         self.done += 1
-        if outcome == "win":
-            self.checkpoint("won")
+        if outcome == "win":        # record_win has checkpointed it
             return "win"
         self.checkpoint()
         return None if self.unattended else self.after_turn()
