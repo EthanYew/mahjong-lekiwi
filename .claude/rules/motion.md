@@ -40,10 +40,12 @@ What must stay true of anything that moves the arm. Each cost a debugging round 
   a sim turn, now 2. It rests before every question (`crude_run.Run.resting`: a person may reach in, and an arm held out while they type
   only heats the servos), before the RealSense guide window (`face_down_rig.prompt`), after a miss, an abort or a takeover, and at the
   end. `hover(direct)`, `place(direct, rest_after=False)`, `discard(direct, rest_after=False)` and `go_to_pose(direct)` (which lifts
-  first) are the pieces. The swings to and from the base camera's poses (by the LeKiwi base, which the watchdog doesn't model) still
-  pass `RAISED_REST`, without folding down (`Arm.to_raised_rest`, in `Rig.show` on every way out; `tests/test_crude_run.py` checks no
-  move goes straight between the mat and a pose). The container's direct moves are the path face-up play has run since 2026-11-05,
-  coming back the same way. ~16s less moving a sim turn. Unconfirmed on the arm (2026-11-20).
+  first) are the pieces. The swings to and from the base camera's poses go straight too (the owner's call, 2026-11-26): the poses
+  are in front of the LeKiwi base (jaws ~200mm out, 85mm+ over the table, pan ~-6°), like the hand, the wall and the zone. The
+  old way past `RAISED_REST` turned the pan to -91° and back, taking the jaws to x=69mm beside the base, where the straight swing
+  is never nearer the base or lower than its own ends (FK of the commands, `tests/test_arm.py`; nothing models the base, so the
+  watchdog can't check it). The container's direct moves are the path face-up play has run since 2026-11-05, coming back the same
+  way. Unconfirmed on the arm.
 - **Every move off the table rises straight up first** (`Arm.lift`, called by `rest`, `hover` and `place`, so
   bench, record and every other script share it): 5mm steps keeping the jaws' tilt and roll
   (`kinematics.straight_up`), up to 80mm. The old lift was one joint-space move to the IK's pose, which curved

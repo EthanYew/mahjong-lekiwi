@@ -193,27 +193,13 @@ def track_places(monkeypatch):
     return where
 
 
-def test_the_swings_to_and_from_the_base_camera_pass_the_raised_rest(monkeypatch, tmp_path):
-    """The base camera's poses are by the LeKiwi base, which nothing models: with no trip to rest, a straight swing between the
-    mat and a pose could cut across it, so both ways pass RAISED_REST (2026-11-20)."""
+def test_the_swing_from_the_wall_to_the_base_camera_goes_straight(monkeypatch, tmp_path):
+    """The poses are in front of the LeKiwi base, as the wall is: the swing in no longer turns back past RAISED_REST
+    (until 2026-11-26 it did, both ways: the pan to -91 degrees and back, half the way to rest)."""
     where = track_places(monkeypatch)
     run(script_in(monkeypatch, tmp_path), ["--turns", "1"], [*LIGHT, "", "", "5C", ""])
     steps = list(zip(where, where[1:]))
-    assert ("mat", "camera") not in steps and ("camera", "mat") not in steps, where
-    assert ("mat", "raised") in steps and ("raised", "camera") in steps and ("camera", "raised") in steps
-    assert ("raised", "rest") not in steps[:where.index("camera") + 2]     # past the base, not folded down to rest
-
-
-def test_a_hold_that_ends_early_still_leaves_by_the_raised_rest(monkeypatch, tmp_path):
-    """The base camera gives no frames at the first pose: the hold ends there, and the arm still goes out past the base
-    before it sets the tile down, not straight from the pose to the mat."""
-    from mahjong import face_down_rig
-    monkeypatch.setattr(face_down_rig, "grab_frames", lambda camera, n: [])
-    where = track_places(monkeypatch)
-    folder, _ = run(script_in(monkeypatch, tmp_path), ["--turns", "1"], [*LIGHT, "", "", "", "5C", ""])      # ... the name, typed from the tile
-    assert any("base camera gave no frames" in e["what"] for e in events_of(folder, "crude_break"))
-    steps = list(zip(where, where[1:]))
-    assert ("camera", "raised") in steps and ("camera", "mat") not in steps, where
+    assert ("mat", "camera") in steps and ("raised", "camera") not in steps, where
 
 
 # The face-down sim (face_down_rig.Rig) applies the real hover correction, fitted on the RealSense-to-arm gap, to tiles laid where
