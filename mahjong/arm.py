@@ -183,16 +183,9 @@ class Arm:
                 pass
             raise
         arm = cls(robot)
-        try:
-            arm.hold_measured()
-            # where it was found: not where it settled at the last disconnect means it was moved while off
-            arm.at_connect = connect_state(arm.commanded(), load_parked())
-        except Exception:
-            try:
-                robot.bus.port_handler.closePort()
-            except Exception:
-                pass
-            raise
+        arm.hold_measured()
+        # where it was found: not where it settled at the last disconnect means it was moved while off
+        arm.at_connect = connect_state(arm.commanded(), load_parked())
         return arm
 
     def leave_powered(self):
@@ -206,15 +199,16 @@ class Arm:
             except Exception:
                 port.is_open = False
 
-    def disconnect(self):
-        """Torque off, then note where the unpowered arm settles, for the next connect's check (not after a loss: it
-        didn't settle from rest). Never asks and never raises for a silent arm. False if it couldn't."""
+    def disconnect(self, settled=True):
+        """Torque off, then note where the unpowered arm settles, for the next connect's check. Not after a loss, nor with
+        `settled` False (it never got to rest): where it ends up then is not where it parks. Never asks and never raises
+        for a silent arm. False if it couldn't."""
         self.on_lost = None
         bus = getattr(self.robot, "bus", None)
         if hasattr(bus, "disable_torque"):          # the real bus (the sim has none)
             try:
                 bus.disable_torque()
-                if not self.lost:
+                if settled and not self.lost:
                     self.sleep(PARK_SETTLE_S)
                     save_parked(self.measured())
             except Exception as error:             # e.g. an overloaded servo: still disconnect
@@ -224,6 +218,7 @@ class Arm:
         except Exception as error:
             print(f"  Couldn't switch the motors off and close the port ({error}): they may still be powered. "
                   "Switch the LeKiwi off before moving the arm by hand.")
+            self.leave_powered()       # or lerobot's destructor tries again at exit, maybe with no one holding it
             return False
         return True
 

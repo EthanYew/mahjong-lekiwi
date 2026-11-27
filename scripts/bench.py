@@ -1124,6 +1124,8 @@ class Bench:
     def trials(self, n=None, tile_name=None):
         """n rounds on one tile, or at every spot of the layout. A round is one attempt per policy, from
         the same hover offset, in alternating order (a b, b a, ...)."""
+        if self.held:
+            return print(f"Holding {self.held['tile_name']} — return or discard it first.")
         if n is None:
             drain_stdin()
             n = int(input(f"How many rounds{' per spot' if self.spots else ''}? ").strip() or 0)
@@ -1402,9 +1404,11 @@ def main(argv=None):
     except KeyboardInterrupt:
         pass            # Ctrl-C at the menu: quit
     finally:
-        bench.close()
-        if args.unattended:
-            print_bump_report(bench.session.dir)
+        try:
+            bench.close()
+        finally:
+            if args.unattended:
+                print_bump_report(bench.session.dir)
 
 
 def print_bump_report(session_dir):

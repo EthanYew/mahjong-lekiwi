@@ -47,6 +47,7 @@ What it happened in:
 | `wall_test.py` | the whole try, held or not: voided, a held tile goes in the container, you lay the station again |
 | `crude_run.py`, `play_face_down.py`, `base_cam_collect.py` | a pickup that ended empty-handed runs again; one holding the tile carries on (the log marks it `arm_lost`) |
 
+Each time you're asked is logged as a rescue (`arm_silent`), so a played hand with one grades "rescued", not clean.
 An unattended run waits at the prompt. If the arm can't be taken to rest as a script closes, you're asked to **hold it,
 then Enter**: that switches the motors off. Without an answer they're left powered, so switch the LeKiwi off before
 moving the arm. `setup_check.py` grades and saves nothing if the arm didn't close down cleanly.

@@ -65,6 +65,7 @@ def recover_arm(arm, error, ask=None):
         if Session.current is not None:
             Session.current.event("arm_recovery", outcome=outcome, error=str(error),
                                   seconds=round(time.monotonic() - start, 2))
+            Session.current.intervention("arm_silent", outcome=outcome)       # a hand with one isn't clean
 
     print(f"\nThe arm stopped answering: {error}")
     with line_input():
@@ -94,35 +95,34 @@ def recover_arm(arm, error, ask=None):
 
 
 def shut_down(*steps):
-    """Run each step of a script's cleanup in turn, whatever happens to the others: a failure is printed and the next
-    step runs. The first error (not a stop or Ctrl-C) is raised once all have run, so the script doesn't report success;
-    not when the cleanup is already running because of an error, which stays the one that's raised."""
+    """Run each step of a script's cleanup in turn, whatever happens to the others. A failure is printed; the steps after
+    it run while it's being handled, so a session closing among them records it, and then it's raised: the script doesn't
+    report success. Not when the cleanup already runs because of an error: that one stays the one raised."""
     leaving = sys.exc_info()[1] is not None
-    first = None
-    for step in steps:
+    for number, step in enumerate(steps, 1):
         try:
             step()
-        except (SystemExit, KeyboardInterrupt) as stop:
-            print(f"  (closing down: {str(stop) or type(stop).__name__}; going on)")
-        except Exception as error:
-            print("  (closing down: this step failed; going on)")
-            traceback.print_exc()
-            first = first or error
-    if first is not None and not leaving:
-        raise first
+        except BaseException as error:
+            if isinstance(error, Exception):
+                print("  (closing down: this step failed; going on)")
+                traceback.print_exc()
+            else:                           # a stop or Ctrl-C
+                print(f"  (closing down: {str(error) or type(error).__name__}; going on)")
+            if not leaving:
+                shut_down(*steps[number:])  # in here, so they see this error
+                raise
 
 
 def put_arm_away(arm, rest=None, ask=None):
     """The arm's part of a cleanup: rest it (`rest`, for a script with more to do there), then disconnect, which switches
     its motors off. If it didn't get to rest that would drop it, so a person is asked to hold it first; without an answer
-    the motors are left as they are. True if it rested and disconnected."""
+    the motors are left as they are. A rest that failed is raised once that's done, so the run doesn't end as if nothing
+    happened. Otherwise whether it disconnected."""
     from .perception import drain_stdin
     from .terminal_keys import line_input
-    rested = True
     try:
         (rest or arm.rest)()
     except BaseException as error:          # a second Ctrl-C and ArmLost too
-        rested = False
         print(f"\nThe arm didn't finish going to rest ({str(error) or type(error).__name__}). Switching its motors off lets "
               "it fall from where it is.")
         try:
@@ -132,8 +132,10 @@ def put_arm_away(arm, rest=None, ask=None):
         except BaseException:
             print("Leaving the motors as they are: switch the LeKiwi off before moving the arm by hand.")
             arm.leave_powered()
-            return False
-    return arm.disconnect() and rested
+        else:
+            arm.disconnect(settled=False)
+        raise
+    return arm.disconnect()
 
 
 def check_resolution(camera, frame, path, sys_bus="/sys/bus/usb/devices"):

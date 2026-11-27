@@ -55,6 +55,7 @@ KINDS = {
     "aborted": ("stopped the policy (Esc)", RESCUE),
     "interrupted": ("Ctrl-C during a command", RESCUE),
     "crashed": ("the session ended on an error", RESCUE),
+    "arm_silent": ("saw to an arm that stopped answering", RESCUE),      # hardware.recover_arm
     "killed": ("no session_end: killed, or still running", RESCUE),
     "rescan": ("tile not found or unreachable", RESCUE),
     "cancelled": ("tile choice cancelled", OBSERVATION),

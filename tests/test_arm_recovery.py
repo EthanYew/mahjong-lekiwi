@@ -2,11 +2,13 @@
 (2026-11-27: two record runs died on a servo read, then again in their own cleanup.)"""
 import functools
 import os
+import sys
 import types
 
 import pytest
 
-from mahjong import config, hardware, kinematics
+import mahjong.arm
+from mahjong import config, hardware, interventions, kinematics
 from mahjong.arm import IO_RETRIES, Arm, ArmLost
 from mahjong.policy import run
 from mahjong.session import read_events
@@ -165,12 +167,20 @@ def test_put_arm_away_rests_then_disconnects_without_asking():
     assert not robot.connected and robot.command["shoulder_pan"] == pytest.approx(config.REST_POSE["shoulder_pan"])
 
 
-def test_an_arm_that_cant_rest_is_held_before_its_motors_go_off():
+def test_an_arm_that_cant_rest_is_held_before_its_motors_go_off(monkeypatch):
     arm, robot = hovering()
     robot.silent = FOREVER
-    asked = []
-    assert hardware.put_arm_away(arm, ask=asked.append) is False
+    asked, parked = [], []
+    robot.bus.disable_torque = lambda: None
+    monkeypatch.setattr(mahjong.arm, "save_parked", parked.append)
+
+    def reseat_and_hold(prompt):
+        asked.append(prompt)
+        robot.silent = 0                    # it answers again, held in mid-air
+    with pytest.raises(ConnectionError):    # raised once it's dealt with: the run didn't end well
+        hardware.put_arm_away(arm, ask=reseat_and_hold)
     assert "Hold the arm" in asked[0] and not robot.connected
+    assert parked == []                     # where a hand held it isn't where it parks
 
 
 def test_with_no_one_to_hold_it_the_motors_are_left_as_they_are(capsys):
@@ -179,7 +189,8 @@ def test_with_no_one_to_hold_it_the_motors_are_left_as_they_are(capsys):
 
     def nobody(prompt):
         raise EOFError
-    assert hardware.put_arm_away(arm, ask=nobody) is False
+    with pytest.raises(ConnectionError):
+        hardware.put_arm_away(arm, ask=nobody)
     assert "switch the LeKiwi off" in capsys.readouterr().out
     # the torque was never switched off, and the port is closed, so lerobot's destructor has nothing to disconnect
     assert robot.connected and not robot.port.is_open
@@ -191,8 +202,8 @@ def test_disconnecting_a_dead_arm_says_so_and_doesnt_raise(capsys):
     def dead():
         raise ConnectionError("gone")
     robot.disconnect = dead
-    arm.disconnect()
-    assert "may still be powered" in capsys.readouterr().out
+    assert arm.disconnect() is False
+    assert "may still be powered" in capsys.readouterr().out and not robot.port.is_open
 
 
 def test_shut_down_runs_every_step_whatever_fails(capsys):
@@ -203,10 +214,22 @@ def test_shut_down_runs_every_step_whatever_fails(capsys):
 
     def stopped():
         raise ArmLost("Stopped: no arm")
+    seen = []
     with pytest.raises(OSError, match="unplugged"):          # raised once every step has run
-        hardware.shut_down(broken, lambda: done.append(1), stopped, lambda: done.append(2))
+        hardware.shut_down(broken, lambda: done.append(1), stopped, lambda: seen.append(sys.exc_info()[1]))
     printed = capsys.readouterr()
-    assert done == [1, 2] and "unplugged" in printed.err and "Stopped: no arm" in printed.out
+    assert done == [1] and "unplugged" in printed.err and "Stopped: no arm" in printed.out
+    assert isinstance(seen[0], OSError)          # a session closing as a later step records the first failure
+
+
+def test_a_stop_during_cleanup_still_ends_the_run_as_stopped():
+    done = []
+
+    def stopped():
+        raise ArmLost("Stopped: no arm")
+    with pytest.raises(ArmLost):
+        hardware.shut_down(stopped, lambda: done.append(1))
+    assert done == [1]
 
 
 def test_a_cleanup_failure_doesnt_replace_the_error_that_ended_the_run():
@@ -273,6 +296,9 @@ def test_record_carries_on_after_the_arm_drops_before_the_first_hover(tmp_path, 
     events = read_events(session)
     assert len(recover.asked) == 1 and len(dataset.saved) == 2
     assert [e["outcome"] for e in events if e["type"] == "arm_recovery"] == ["ok"]
+    found = interventions.derive(events)
+    assert [i["class"] for i in found if i["kind"] == "arm_silent"] == [interventions.RESCUE]
+    assert interventions.hand_grade(found) == "rescued"
     assert not [e for e in events if e["type"] == "episode_discarded"]
 
 
