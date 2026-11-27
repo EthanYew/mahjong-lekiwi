@@ -26,7 +26,7 @@ class FlakyRobot(SimRobot):
     def __init__(self, *args, silent=0, **kwargs):
         super().__init__(*args, **kwargs)
         self.silent, self.reseated, self.powered, self.reopened = silent, True, True, 0
-        self.port = types.SimpleNamespace(is_open=True, is_using=True, closePort=lambda: None)
+        self.port = types.SimpleNamespace(is_open=True, is_using=True, closePort=lambda: setattr(self.port, "is_open", False))
         self.bus = types.SimpleNamespace(sync_read=self.sync_read, port_handler=self.port, connect=self.open_port)
 
     def open_port(self, handshake=True):
@@ -161,7 +161,7 @@ def test_a_policy_pickup_stops_when_the_arm_was_lost_during_it(tmp_path):
 
 def test_put_arm_away_rests_then_disconnects_without_asking():
     arm, robot = hovering()
-    hardware.put_arm_away(arm, ask=lambda prompt: pytest.fail(prompt))
+    assert hardware.put_arm_away(arm, ask=lambda prompt: pytest.fail(prompt)) is True
     assert not robot.connected and robot.command["shoulder_pan"] == pytest.approx(config.REST_POSE["shoulder_pan"])
 
 
@@ -169,7 +169,7 @@ def test_an_arm_that_cant_rest_is_held_before_its_motors_go_off():
     arm, robot = hovering()
     robot.silent = FOREVER
     asked = []
-    hardware.put_arm_away(arm, ask=asked.append)
+    assert hardware.put_arm_away(arm, ask=asked.append) is False
     assert "Hold the arm" in asked[0] and not robot.connected
 
 
@@ -179,8 +179,10 @@ def test_with_no_one_to_hold_it_the_motors_are_left_as_they_are(capsys):
 
     def nobody(prompt):
         raise EOFError
-    hardware.put_arm_away(arm, ask=nobody)
-    assert robot.connected and "switch the LeKiwi off" in capsys.readouterr().out
+    assert hardware.put_arm_away(arm, ask=nobody) is False
+    assert "switch the LeKiwi off" in capsys.readouterr().out
+    # the torque was never switched off, and the port is closed, so lerobot's destructor has nothing to disconnect
+    assert robot.connected and not robot.port.is_open
 
 
 def test_disconnecting_a_dead_arm_says_so_and_doesnt_raise(capsys):
@@ -201,9 +203,33 @@ def test_shut_down_runs_every_step_whatever_fails(capsys):
 
     def stopped():
         raise ArmLost("Stopped: no arm")
-    hardware.shut_down(broken, lambda: done.append(1), stopped, lambda: done.append(2))
+    with pytest.raises(OSError, match="unplugged"):          # raised once every step has run
+        hardware.shut_down(broken, lambda: done.append(1), stopped, lambda: done.append(2))
     printed = capsys.readouterr()
     assert done == [1, 2] and "unplugged" in printed.err and "Stopped: no arm" in printed.out
+
+
+def test_a_cleanup_failure_doesnt_replace_the_error_that_ended_the_run():
+    def broken():
+        raise OSError("unplugged")
+    with pytest.raises(ValueError, match="the first"):
+        try:
+            raise ValueError("the first")
+        finally:
+            hardware.shut_down(broken)
+
+
+def test_a_read_cut_off_by_ctrl_c_doesnt_read_as_a_lost_arm():
+    arm, robot = hovering(asking())
+    read = robot.sync_read
+
+    def busy_if_in_use(register):             # as the servo library answers while its port is marked in use
+        if robot.port.is_using:
+            raise ConnectionError("Port is in use!")
+        return read(register)
+    robot.sync_read = robot.bus.sync_read = busy_if_in_use
+    robot.port.is_using = True
+    assert arm.commanded() == robot.command
 
 
 def test_a_prompt_during_a_pickup_gets_the_terminal_back_and_then_the_keys_again():

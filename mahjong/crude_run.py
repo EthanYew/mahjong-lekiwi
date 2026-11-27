@@ -197,9 +197,12 @@ class Run:
                     self.rig.wrist = hardware.reopen_wrist_camera(self.rig.wrist)
                 # says nothing about the pick. A tile in the jaws stays: another hover would open them. Rerun once, as the bench does:
                 # a camera that keeps tearing reopens without a prompt, so after that it's a miss and a person is asked
-                if not pick["holding"] and not shallow and camera_reruns:
-                    camera_reruns -= 1
-                    continue
+                if not pick["holding"] and not shallow:
+                    if pick["run"]["stop_reason"] == "arm":      # a person was at the prompt: as often as it happens
+                        continue
+                    if camera_reruns:
+                        camera_reruns -= 1
+                        continue
             self.rig.session.event("crude_pick", turn=self.turn_no, step=step, spot=spot["id"], held=bool(pick["holding"] or shallow), shallow=shallow, jaw_reading=pick["gripper_measured"],
                                    stop_reason=pick["run"]["stop_reason"], grasp_clearance_m=takeover.policy_view(pick["run"]).get("grasp_clearance_m"),
                                    takeover_s=pick["run"].get("takeover_s"), hover_raise_m=raise_m, hover_back_m=back_m, attempt_dir=pick["attempt"].name)

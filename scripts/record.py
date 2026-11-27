@@ -395,6 +395,8 @@ def main(argv=None):
                 torn_frames += not ever_held and torn(previous, frame)
                 previous = frame
                 state = np.array([arm.measured()[j] for j in config.JOINTS], dtype=np.float32)
+                if arm.recoveries != recoveries:      # nothing more is driven from the frame read before the pause
+                    break
                 if policy is not None and takeover is None:
                     command, _ = next_command(policy, frame, state, anchor, limits, last_safe)
                     arm.send(command)

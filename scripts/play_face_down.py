@@ -40,7 +40,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import cv2
 
-from mahjong import (base_cam, base_cam_collect, config, crude_run, desk_video, face_down_play, face_down_rig, game, hand_view,
+from mahjong import (base_cam, base_cam_collect, config, crude_run, desk_video, hardware, face_down_play, face_down_rig, game, hand_view,
                      interventions, layout, markers, play_log, privacy, takeover, wall_test)
 from mahjong.identity import parse_fixes
 from mahjong.perception import drain_stdin
@@ -607,12 +607,11 @@ def main(argv=None, ask=input):
         if rig.session:
             rig.session.intervention("interrupted", command="play_face_down")
     finally:
-        if window is not None:
-            window.close()
         folder = rig.session.dir if rig.session else None
-        if desk is not None:
-            desk_video.stop(rig.session, rig.desk_camera, desk)     # before the camera closes
-        rig.close()
+        hardware.shut_down(
+            *([window.close] if window is not None else []),
+            *([lambda: desk_video.stop(rig.session, rig.desk_camera, desk)] if desk is not None else []),   # before the camera closes
+            rig.close)
         if rig.session and player:
             finish_hand(rig.session, ask, result, args.unattended, player.played())
         if rig.session:

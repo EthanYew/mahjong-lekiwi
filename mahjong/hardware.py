@@ -10,6 +10,7 @@ through shut_down and put_arm_away, so one device failing doesn't keep the other
 record runs died on a servo read, then again in their own cleanup, and neither closed its session.)
 """
 import os
+import sys
 import time
 import traceback
 from pathlib import Path
@@ -93,27 +94,35 @@ def recover_arm(arm, error, ask=None):
 
 
 def shut_down(*steps):
-    """Run each step of a script's cleanup in turn, whatever happens to the others: a failure is printed (with its
-    traceback unless it's a stop or Ctrl-C) and the next step runs."""
+    """Run each step of a script's cleanup in turn, whatever happens to the others: a failure is printed and the next
+    step runs. The first error (not a stop or Ctrl-C) is raised once all have run, so the script doesn't report success;
+    not when the cleanup is already running because of an error, which stays the one that's raised."""
+    leaving = sys.exc_info()[1] is not None
+    first = None
     for step in steps:
         try:
             step()
         except (SystemExit, KeyboardInterrupt) as stop:
             print(f"  (closing down: {str(stop) or type(stop).__name__}; going on)")
-        except Exception:
+        except Exception as error:
             print("  (closing down: this step failed; going on)")
             traceback.print_exc()
+            first = first or error
+    if first is not None and not leaving:
+        raise first
 
 
 def put_arm_away(arm, rest=None, ask=None):
     """The arm's part of a cleanup: rest it (`rest`, for a script with more to do there), then disconnect, which switches
     its motors off. If it didn't get to rest that would drop it, so a person is asked to hold it first; without an answer
-    the motors are left as they are."""
+    the motors are left as they are. True if it rested and disconnected."""
     from .perception import drain_stdin
     from .terminal_keys import line_input
+    rested = True
     try:
         (rest or arm.rest)()
     except BaseException as error:          # a second Ctrl-C and ArmLost too
+        rested = False
         print(f"\nThe arm didn't finish going to rest ({str(error) or type(error).__name__}). Switching its motors off lets "
               "it fall from where it is.")
         try:
@@ -122,8 +131,9 @@ def put_arm_away(arm, rest=None, ask=None):
                 (ask or input)("Hold the arm, then Enter to switch the motors off: ")
         except BaseException:
             print("Leaving the motors as they are: switch the LeKiwi off before moving the arm by hand.")
-            return
-    arm.disconnect()
+            arm.leave_powered()
+            return False
+    return arm.disconnect() and rested
 
 
 def check_resolution(camera, frame, path, sys_bus="/sys/bus/usb/devices"):

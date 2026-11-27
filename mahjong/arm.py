@@ -195,9 +195,20 @@ class Arm:
             raise
         return arm
 
+    def leave_powered(self):
+        """Close the serial port and leave the motors as they are. The port has to be closed: lerobot's robot disconnects
+        itself when it's collected at exit, if it still reads connected, and that switches the torque off."""
+        self.on_lost = None
+        port = getattr(getattr(self.robot, "bus", None), "port_handler", None)
+        if port is not None:
+            try:
+                port.closePort()
+            except Exception:
+                port.is_open = False
+
     def disconnect(self):
         """Torque off, then note where the unpowered arm settles, for the next connect's check (not after a loss: it
-        didn't settle from rest). Never asks and never raises for a silent arm."""
+        didn't settle from rest). Never asks and never raises for a silent arm. False if it couldn't."""
         self.on_lost = None
         bus = getattr(self.robot, "bus", None)
         if hasattr(bus, "disable_torque"):          # the real bus (the sim has none)
@@ -213,6 +224,8 @@ class Arm:
         except Exception as error:
             print(f"  Couldn't switch the motors off and close the port ({error}): they may still be powered. "
                   "Switch the LeKiwi off before moving the arm by hand.")
+            return False
+        return True
 
     # --- the servo bus ---
 
@@ -222,6 +235,9 @@ class Arm:
         while True:
             if self.lost:
                 raise ArmLost("Stopped: the arm was given up on, so nothing more is sent to it.")
+            port = getattr(getattr(self.robot, "bus", None), "port_handler", None)
+            if port is not None:          # one thread uses the bus, so "in use" here is a read Ctrl-C cut off
+                port.is_using = False
             for attempt in range(1 + IO_RETRIES):
                 try:
                     result = call()

@@ -160,17 +160,17 @@ def do_placement(rig, rng, placement, spot, ask, counters):
                       success=pick["holding"], stop_reason=run["stop_reason"], grasp_clearance_m=run.get("grasp_clearance_m"),
                       gripper_command=pick["gripper_command"], gripper_measured=pick["gripper_measured"],
                       policy=rig.policy.id, hover_clearance_m=pick["hover"]["clearance_m"])
-        if run["stop_reason"] in ("camera", "arm") and not pick["holding"]:
-            what = "The arm stopped answering"
-            if run["stop_reason"] == "camera":
-                from mahjong import hardware
-                rig.wrist = hardware.reopen_wrist_camera(rig.wrist)
-                what = "The wrist camera dropped out or tore and was reopened"
+        if run["stop_reason"] == "arm" and not pick["holding"]:      # a person was at the prompt: as often as it happens
+            print("The arm stopped answering: trying this pickup again.")
+            continue
+        if run["stop_reason"] == "camera" and not pick["holding"]:
+            from mahjong import hardware
+            rig.wrist = hardware.reopen_wrist_camera(rig.wrist)
             if camera_reruns:       # once per try, as the bench does; a camera that keeps tearing reopens with no prompt
                 camera_reruns -= 1
-                print(f"{what}: trying this pickup again.")
+                print("The wrist camera dropped out or tore and was reopened: trying this pickup again.")
                 continue
-            print(f"{what}, again: counted as a miss.")
+            print("The wrist camera failed again: counted as a miss.")
         camera_reruns = camera.RERUNS
         if not pick["holding"]:
             misses += 1

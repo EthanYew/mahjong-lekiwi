@@ -652,6 +652,30 @@ def test_an_attempt_the_arm_stopped_answering_in_is_void_and_run_again(tmp_path,
     assert [a["success"] for a in events if a["type"] == "attempt"] == [True]
 
 
+def test_an_attempt_the_arm_was_lost_in_is_void_even_holding_the_tile_and_however_often(tmp_path, monkeypatch):
+    """Lost anywhere from the hover on (here after the policy finished holding it), twice: set back and run again."""
+    import bench
+    b = sim_bench(tmp_path, monkeypatch, trials=1)
+    run = b.policy.run
+    calls = []
+
+    def lost_twice(*args, **kwargs):
+        calls.append(1)
+        summary = run(*args, **kwargs)
+        if len(calls) <= 2:
+            b.arm.recoveries += 1       # as Arm._io counts one, e.g. in the squeeze after the policy
+        return summary
+    b.policy.run = lost_twice
+    try:
+        b.trials(1, "8D")
+    finally:
+        b.close()
+    events = read_events(next(tmp_path.iterdir()))
+    assert [e["reason"] for e in events if e["type"] == "attempt_void"] == [bench.VOID_ARM] * 2
+    assert [a["success"] for a in events if a["type"] == "attempt"] == [True]
+    assert len([e for e in events if e["type"] == "return"]) == 3       # both voided holds set back, and the counted one
+
+
 def test_an_attempt_on_torn_wrist_frames_is_void_and_run_again_with_its_reason(tmp_path, monkeypatch):
     import bench
     b = sim_bench(tmp_path, monkeypatch, trials=1)

@@ -95,6 +95,7 @@ class Rig:
         h["offset_m"] -= lower
         h["clearance_m"] -= lower
         attempt = self.session.attempt_dir(name)
+        recoveries = self.arm.recoveries
         self.terminal.start()
         try:
             hover = self.arm.hover(hx, hy, h["offset_m"], h["clearance_m"], h["gripper"], direct=self.direct)
@@ -117,6 +118,8 @@ class Rig:
                                attempt_dir=attempt.name, layout=self.args.layout, spot=spot["id"], spot_xy=spot["xy"],
                                face_down=True)
         holding, command, measured = self.arm.holding()
+        if self.arm.recoveries != recoveries:      # lost anywhere from the hover on, not only while the policy drove
+            run = {**run, "stop_reason": "arm"}
         return {"hover": hover, "run": run, "attempt": attempt, "holding": holding, "squeezed_from": squeezed,
                 "gripper_command": command, "gripper_measured": measured, "offset_m": h["offset_m"]}
 

@@ -431,10 +431,14 @@ def main(argv=None, ask=None, devices=None):
             print("Interrupted.")
             session.intervention("interrupted", command="setup_check")
         finally:
+            away = []
             hardware.shut_down(
                 # disconnecting switches the torque off and notes where the arm settles (the parked check)
-                arm.rest if args.sim else lambda: hardware.put_arm_away(arm),
+                arm.rest if args.sim else lambda: away.append(hardware.put_arm_away(arm)),
                 *([] if args.sim else [cv2.destroyAllWindows, lambda: camera.release(), realsense.close]))
+            if not args.sim and away != [True]:      # no parked pose to check, and a reference mustn't be saved without one
+                print("The arm didn't close down cleanly, so nothing is graded or saved: run the check again.")
+                completed = False
         if not completed:
             return overall
         measured["parked"] = parked_pose_since(start) if not args.sim else None

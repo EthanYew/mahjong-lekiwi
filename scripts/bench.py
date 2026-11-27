@@ -97,6 +97,7 @@ import json
 import math
 import sys
 import time
+import traceback
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -796,8 +797,9 @@ class Bench:
     def pickup(self, tile_name=None, ask=True, perturb=(0.0, 0.0), spot=None, camera_retries=CAMERA_RERUNS):
         """One attempt with self.policy, from its hover moved by `perturb` (m), at the named tile or the
         one at layout `spot`. Returns True if the gripper ended up holding the tile. An attempt the wrist
-        camera dropped out of, or the arm stopped answering in, is void (not an attempt event): it runs again, the camera
-        reopened first."""
+        camera dropped out of empty-handed is void (not an attempt event): the camera is reopened and it runs again. So is
+        one the arm stopped answering in, anywhere from the hover on, held or not (a held tile is set back first); those
+        run again however often it happens, since a person is at the prompt each time."""
         if self.held:
             print(f"Holding {self.held['tile_name']} — return or discard it first.")
             return None
@@ -813,6 +815,7 @@ class Bench:
         attempt = self.session.attempt_dir(tile["tile_name"])
         self.snapshot(attempt / "overview_before.jpg")
         self.keys.start("pickup")
+        recoveries = self.arm.recoveries
         hover = self.hover_over(tile, perturb)
         if hover is None:
             self.keys.stop()
@@ -838,19 +841,26 @@ class Bench:
                                hover_correction=self.correction.name, attempt_dir=attempt.name,
                                **({"layout": self.args.layout, "spot": spot["id"], "spot_xy": spot["xy"]} if spot else {}),
                                **({"face_down": True} if self.args.face_down else {}))
-        if run["stop_reason"] in ("camera", "arm") and not holding:
-            arm_lost = run["stop_reason"] == "arm"
+        arm_lost = run["stop_reason"] == "arm" or self.arm.recoveries != recoveries
+        if arm_lost or (run["stop_reason"] == "camera" and not holding):
             torn = run.get("camera_problem") == "torn"
             self.session.event("attempt_void", reason=VOID_ARM if arm_lost else VOID_TORN if torn else VOID_LOST,
                                tile=tile["tile_name"], policy=self.policy.id, attempt_dir=attempt.name,
                                hover_perturb_xy=list(perturb), **({"spot": spot["id"]} if spot else {}))
-            if not arm_lost:
+            if run["stop_reason"] == "camera":
                 self.reopen_camera()
+            if holding:             # only an arm's void: the tile goes back before the attempt runs again
+                self.held = self.held_tile(tile, run, hover, attempt.name, spot)
+                self.return_tile()
+                if self.held:
+                    return None
+            if arm_lost:
+                print("The arm answers again — running the attempt again.")
+                return self.pickup(tile_name, ask, perturb, spot, camera_retries)
             if camera_retries:
-                print(("The arm answers again" if arm_lost else "Wrist camera reopened") + " — running the attempt again.")
+                print("Wrist camera reopened — running the attempt again.")
                 return self.pickup(tile_name, ask, perturb, spot, camera_retries - 1)
-            print(("The arm stopped answering" if arm_lost else
-                   "The wrist camera " + ("gave torn frames" if torn else "dropped out")) + " again: skipping this attempt.")
+            print("The wrist camera " + ("gave torn frames" if torn else "dropped out") + " again: skipping this attempt.")
             return None
         if self.arm.is_at_rest():   # else the scan after it's set down: a frame with the arm out shows it across the tiles
             self.snapshot(attempt / "overview_after.jpg")
@@ -890,15 +900,19 @@ class Bench:
                                   attempt_dir=attempt.name, **back_excluded(tile, self.backs_checked))
             append_record(sample, self.samples_path)
         if holding:
-            self.held = {"tile_name": tile["tile_name"], "detection_xy": list(tile["xy"]),
-                         "home_xy": self.homes(tile, spot), "grasp_xy": run["grasp_xy"] or hover["hover_xy"],
-                         "approach_offset_m": hover["offset_m"], "attempt_dir": attempt.name,
-                         "grasp_clearance_m": run.get("grasp_clearance_m"),
-                         "spot": spot["id"] if spot else None, "saved_position": bool(tile.get("saved_position"))}
+            self.held = self.held_tile(tile, run, hover, attempt.name, spot)
         print(f"{tile['tile_name']}: {'picked up' if success else 'missed'}")
         if not self.defer:
             self.check_scans()
         return success
+
+    def held_tile(self, tile, run, hover, attempt_dir, spot):
+        """What a return needs to know of the tile a pickup ended holding."""
+        return {"tile_name": tile["tile_name"], "detection_xy": list(tile["xy"]),
+                "home_xy": self.homes(tile, spot), "grasp_xy": run["grasp_xy"] or hover["hover_xy"],
+                "approach_offset_m": hover["offset_m"], "attempt_dir": attempt_dir,
+                "grasp_clearance_m": run.get("grasp_clearance_m"),
+                "spot": spot["id"] if spot else None, "saved_position": bool(tile.get("saved_position"))}
 
     def log_keys(self, attempt_dir, during, presses):
         """The keys pressed during a pickup or a return (KeyMarks), as a `keys` event; what that phase's scan is
@@ -1256,7 +1270,10 @@ class Bench:
         def rest():
             self.arm.rest()
             if self.args.unattended and self.scan_n:    # one more look: a bump in the last return still gets a later scan
-                hardware.shut_down(lambda: self.scan("final", look=False))
+                try:
+                    self.scan("final", look=False)
+                except Exception:       # the arm is at rest: not a rest that failed
+                    traceback.print_exc()
 
         hardware.shut_down(
             lambda: hardware.put_arm_away(self.arm, rest=rest),

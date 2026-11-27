@@ -37,10 +37,18 @@ closes down instead, if:
 | The motors lost power | nothing more is sent: check the battery, put the arm at rest, start the script again |
 | The arm missed the last commands | the script stops, and the arm goes to rest |
 
-A pickup it happened in doesn't count: the bench voids it ("arm stopped answering") and runs it again, `record.py`
-discards the episode (saved ones are kept), and the face-down scripts treat it as a camera dropout. An unattended run
-waits at the prompt. If the arm can't be taken to rest as a script closes, you're asked to **hold it, then Enter**:
-that switches the motors off. Without an answer they're left powered, so switch the LeKiwi off before moving the arm.
+What it happened in:
+
+| Script | What doesn't count |
+|---|---|
+| `bench.py`, `play.py` | the whole pickup, from the hover on: voided ("arm stopped answering"), a held tile set back, run again |
+| `record.py` | the episode being recorded is discarded; saved ones are kept |
+| `collect_corrections.py` | that tile's line-up isn't recorded |
+| the face-down scripts, `wall_test.py` | a pickup that ended empty-handed runs again; one holding the tile carries on |
+
+An unattended run waits at the prompt. If the arm can't be taken to rest as a script closes, you're asked to **hold it,
+then Enter**: that switches the motors off. Without an answer they're left powered, so switch the LeKiwi off before
+moving the arm. `setup_check.py` grades and saves nothing if the arm didn't close down cleanly.
 
 ## Quick reference
 
