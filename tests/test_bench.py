@@ -676,6 +676,27 @@ def test_an_attempt_the_arm_was_lost_in_is_void_even_holding_the_tile_and_howeve
     assert len([e for e in events if e["type"] == "return"]) == 3       # both voided holds set back, and the counted one
 
 
+def test_a_voided_hold_that_cant_be_set_back_stops_the_trials(tmp_path, monkeypatch):
+    b = sim_bench(tmp_path, monkeypatch, trials=1)
+    run = b.policy.run
+
+    def lost_holding(*args, **kwargs):
+        summary = run(*args, **kwargs)
+        b.arm.recoveries += 1
+        return summary
+    b.policy.run = lost_holding
+    returns = []
+    monkeypatch.setattr(b, "return_tile", lambda: returns.append(1))     # out of reach: the tile stays held
+    try:
+        b.trials(3, "8D")
+    finally:
+        b.held = None
+        b.close()
+    events = read_events(next(tmp_path.iterdir()))
+    assert returns == [1] and len([e for e in events if e["type"] == "attempt_void"]) == 1
+    assert next(e for e in events if e["type"] == "trials_done")["skipped_tiles"] == []
+
+
 def test_an_attempt_on_torn_wrist_frames_is_void_and_run_again_with_its_reason(tmp_path, monkeypatch):
     import bench
     b = sim_bench(tmp_path, monkeypatch, trials=1)

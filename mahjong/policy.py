@@ -290,7 +290,7 @@ def run(policy, arm, camera, trace_dir, abort=None, mark=None, duration_s=config
         if video is not None:
             video.release()
     policy.reset()
-    if arm.recoveries != recoveries:
+    if arm.recoveries != recoveries and stop_reason != "camera":     # a camera stop stays one: it has to be reopened
         stop_reason, taken_end = "arm", "arm" if taken is not None else None
         log("  the arm stopped answering during it — attempt stopped")
     if taken is not None and taken_end is None:

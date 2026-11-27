@@ -1149,6 +1149,9 @@ class Bench:
                 print(f"\n=== {f'spot {where}, ' if spot else f'{where}, ' if where else ''}round {i + 1}/{n}"
                       f"{f', {policy.id}' if len(self.policies) > 1 else ''} ===")
                 success = self.pickup(aim, ask=False, perturb=offsets[i % len(offsets)], spot=spot)
+                if success is None and self.held:       # a voided pickup's tile that couldn't be set back
+                    print("Couldn't return it — stopping the trials.")
+                    break
                 if success is None and where is not None:
                     print(f"Couldn't attempt {f'at spot {where}' if spot else where} — on to the next {'spot' if spot else 'tile'}.")
                     skipped.add(where)
@@ -1198,6 +1201,8 @@ class Bench:
                     success = self.pickup(ask=False, spot=frm)
                     if success is not None:
                         done.append((frm["id"], self.policy.id, success))
+                    elif self.held:
+                        return print("Couldn't set it down — stopping the carries.")
                     if not success or not self.held:
                         return print(f"Nothing picked up at {frm['id']} — stopping the carries.")
                     self.held.update(home_xy=self.homes.get(to["id"]), spot=to["id"])

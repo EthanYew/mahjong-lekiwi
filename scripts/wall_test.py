@@ -376,15 +376,17 @@ def main(argv=None, ask=input):
         print("Interrupted.")
     finally:
         folder = rig.session.dir if rig.session else None
-        rig.close()
-        if rig.session:
-            rows = wall_test.attempts(folder) if ctx["n"] else []
-            groups = wall_test.summarize(rows)
-            if groups:
-                print("\n".join(wall_test.table(groups)))
-                (folder / "wall_summary.json").write_text(json.dumps(groups, indent=2) + "\n")
-            rig.session.event("wall_done", attempts=len(rows))
-            rig.session.close()
+        try:
+            rig.close()
+        finally:                # a device that failed to close still leaves the summary and an ended session
+            if rig.session:
+                rows = wall_test.attempts(folder) if ctx["n"] else []
+                groups = wall_test.summarize(rows)
+                if groups:
+                    print("\n".join(wall_test.table(groups)))
+                    (folder / "wall_summary.json").write_text(json.dumps(groups, indent=2) + "\n")
+                rig.session.event("wall_done", attempts=len(rows))
+                rig.session.close()
     return folder
 
 

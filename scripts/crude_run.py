@@ -87,14 +87,16 @@ def main(argv=None, ask=input):
         print("Interrupted.")
     finally:
         folder = rig.session.dir if rig.session else None
-        rig.close()
-        if rig.session and run:
-            result = crude_run.summary(run.done, run.breaks, run.reads, run.shallow)
-            print("\n" + "\n".join(crude_run.summary_lines(result, run.breaks)))
-            (folder / "crude_summary.json").write_text(json.dumps({**result, "breaks_list": run.breaks}, indent=2) + "\n")
-            rig.session.event("crude_done", **result)
-        if rig.session:
-            rig.session.close()
+        try:
+            rig.close()
+        finally:                # a device that failed to close still leaves the summary and an ended session
+            if rig.session and run:
+                result = crude_run.summary(run.done, run.breaks, run.reads, run.shallow)
+                print("\n" + "\n".join(crude_run.summary_lines(result, run.breaks)))
+                (folder / "crude_summary.json").write_text(json.dumps({**result, "breaks_list": run.breaks}, indent=2) + "\n")
+                rig.session.event("crude_done", **result)
+            if rig.session:
+                rig.session.close()
     return folder
 
 

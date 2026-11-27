@@ -71,14 +71,16 @@ class Rig:
     def close(self):
         holding = []
         desk = not self.args.sim and self.desk_camera is not None     # the same RealSense as self.realsense when both
-        hardware.shut_down(
-            lambda: holding.append(self.arm.holding()[0]),
-            lambda: hardware.put_arm_away(self.arm),
-            lambda: self.wrist.release(), self.base.release,
-            *([self.desk_camera.close] if desk else []),
-            *([self.takeover.close] if self.takeover else []))
-        if any(holding):
-            print("WARNING: the jaws still read as holding a tile. Take it from the arm before the next run.")
+        try:
+            hardware.shut_down(
+                lambda: holding.append(self.arm.holding()[0]),
+                lambda: hardware.put_arm_away(self.arm),
+                lambda: self.wrist.release(), self.base.release,
+                *([self.desk_camera.close] if desk else []),
+                *([self.takeover.close] if self.takeover else []))
+        finally:
+            if any(holding):
+                print("WARNING: the jaws still read as holding a tile. Take it from the arm before the next run.")
 
     # --- one hold ---
 
@@ -118,7 +120,8 @@ class Rig:
                                attempt_dir=attempt.name, layout=self.args.layout, spot=spot["id"], spot_xy=spot["xy"],
                                face_down=True)
         holding, command, measured = self.arm.holding()
-        if self.arm.recoveries != recoveries:      # lost anywhere from the hover on, not only while the policy drove
+        # lost anywhere from the hover on, not only while the policy drove (a camera stop stays one: it has to be reopened)
+        if self.arm.recoveries != recoveries and run["stop_reason"] != "camera":
             run = {**run, "stop_reason": "arm"}
         return {"hover": hover, "run": run, "attempt": attempt, "holding": holding, "squeezed_from": squeezed,
                 "gripper_command": command, "gripper_measured": measured, "offset_m": h["offset_m"]}

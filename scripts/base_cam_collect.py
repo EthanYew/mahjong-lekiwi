@@ -361,12 +361,14 @@ def main(argv=None, ask=input):
         print("Interrupted.")
     finally:
         folder = rig.session.dir if rig.session else None
-        rig.close()
-        if rig.session:
-            rig.session.event("holdup_done", shots_taken=counters["shots"])
-            print(f"{counters['shots']} hold(s) saved in {folder}" + ("" if args.empty else
-                  "\nScore a reader trained on them: python scripts/base_cam_train.py (--history lists every result)"))
-            rig.session.close()
+        try:
+            rig.close()
+        finally:                # a device that failed to close still leaves the count and an ended session
+            if rig.session:
+                rig.session.event("holdup_done", shots_taken=counters["shots"])
+                print(f"{counters['shots']} hold(s) saved in {folder}" + ("" if args.empty else
+                      "\nScore a reader trained on them: python scripts/base_cam_train.py (--history lists every result)"))
+                rig.session.close()
     return folder
 
 

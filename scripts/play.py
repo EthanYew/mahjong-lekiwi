@@ -684,6 +684,9 @@ class Player:
                 return False
             if success:
                 return True
+            if self.bench.held:         # a voided pickup's tile (the arm stopped answering) that couldn't be set back
+                raise SystemExit(f"Couldn't set {name} back at {slot} and it's still held: take it from the jaws, put it on "
+                                 f"{slot}, and --resume.")
             print(f"  {name} at {slot} not picked up" + (", retrying" if attempt < RETRIES else ""))
         self.question(f"The robot couldn't pick up {name} at {slot} after {1 + RETRIES} tries. "
                       + ("Put it in the discard container yourself, then Enter: " if self.state["phase"] == "discard"
