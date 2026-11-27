@@ -120,11 +120,13 @@ class Rig:
                                attempt_dir=attempt.name, layout=self.args.layout, spot=spot["id"], spot_xy=spot["xy"],
                                face_down=True)
         holding, command, measured = self.arm.holding()
-        # lost anywhere from the hover on, not only while the policy drove (a camera stop stays one: it has to be reopened)
-        if self.arm.recoveries != recoveries and run["stop_reason"] != "camera":
+        # lost anywhere from the hover on, not only while the policy drove. Kept apart from the stop reason, since a camera
+        # stop stays one (it has to be reopened) even when the arm was lost too
+        arm_lost = self.arm.recoveries != recoveries or run["stop_reason"] == "arm"
+        if arm_lost and run["stop_reason"] != "camera":
             run = {**run, "stop_reason": "arm"}
         return {"hover": hover, "run": run, "attempt": attempt, "holding": holding, "squeezed_from": squeezed,
-                "gripper_command": command, "gripper_measured": measured, "offset_m": h["offset_m"]}
+                "gripper_command": command, "gripper_measured": measured, "offset_m": h["offset_m"], "arm_lost": arm_lost}
 
     def show(self, rng, still_held=None):
         """Visit every pose with the tile in the jaws; returns (frames, which pose each is from, "" or why it stopped).

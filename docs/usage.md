@@ -44,7 +44,8 @@ What it happened in:
 | `bench.py`, `play.py` | the whole pickup, from the hover on: voided ("arm stopped answering"), a held tile set back, run again |
 | `record.py` | the episode being recorded is discarded; saved ones are kept |
 | `collect_corrections.py` | that tile's line-up isn't recorded |
-| the face-down scripts, `wall_test.py` | a pickup that ended empty-handed runs again; one holding the tile carries on |
+| `wall_test.py` | the whole try, held or not: voided, a held tile goes in the container, you lay the station again |
+| `crude_run.py`, `play_face_down.py`, `base_cam_collect.py` | a pickup that ended empty-handed runs again; one holding the tile carries on (the log marks it `arm_lost`) |
 
 An unattended run waits at the prompt. If the arm can't be taken to rest as a script closes, you're asked to **hold it,
 then Enter**: that switches the motors off. Without an answer they're left powered, so switch the LeKiwi off before

@@ -22,11 +22,14 @@ What must stay true of anything that moves the arm. Each cost a debugging round 
   (`Arm.move_to`), seed teleop from `Arm.commanded()`. `tests/test_arm.py` catches a regression.
 - **A mid-run reconnect reopens the serial port and nothing else** (`Arm.reopen`): `robot.connect()` switches the motors'
   torque off and on and `Arm.connect` commands the measured pose. A silent arm is retried, then a person is asked
-  (`hardware.recover_arm`); it carries on only with every motor powered and holding the last command. What counted
-  results come from checks `Arm.recoveries` around the whole pickup, episode or line-up, held tile or not. Motors left
-  powered need the port closed (`Arm.leave_powered`): lerobot's destructor otherwise switches them off at exit. A script closes down through `hardware.shut_down` and
-  `put_arm_away`, never bare cleanup calls: on 2026-11-27 a cleanup died on the same read and left the session open.
-  Unconfirmed on the arm. Evidence: `docs/invariant_notes.md`.
+  (`hardware.recover_arm`); it carries on only with every motor powered and holding the last command. Motors left
+  powered need the port closed (`Arm.leave_powered`): lerobot's destructor otherwise switches them off at exit. A script
+  closes down through `hardware.shut_down` and `put_arm_away`, never bare cleanup calls: on 2026-11-27 a cleanup died on
+  the same read and left the session open. Unconfirmed on the arm. Evidence: `docs/invariant_notes.md`.
+- **Nothing measured counts across a lost arm**: the bench and `wall_test.py` void the whole pickup, held tile or not,
+  `record.py` the episode, `collect_corrections.py` the line-up, each by `Arm.recoveries` around the whole of it
+  (`Rig.pick`: `arm_lost`, kept apart from the stop reason, which a camera stop owns). A face-down hand and photo
+  collection carry on with a tile they hold.
 - **Arrive at hover heights from above** — a P-only servo holding against gravity stops further short
   arriving from below. `Arm._settle` handles it.
 - **Hold the gripper's commanded value** until a release. Policies grip by commanding 0 (jaws stall at

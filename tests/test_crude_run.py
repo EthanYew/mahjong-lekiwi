@@ -325,6 +325,25 @@ def test_a_tile_in_the_jaws_when_the_camera_drops_isnt_retried(monkeypatch, tmp_
     assert reopened == [1] and sum("draw_flat" in c for c in calls) == 1
 
 
+def test_a_pick_the_arm_and_camera_were_both_lost_in_doesnt_use_up_the_rerun_or_a_try(monkeypatch, tmp_path):
+    from mahjong import face_down_rig, hardware
+    script = script_in(monkeypatch, tmp_path)
+    monkeypatch.setattr(hardware, "reopen_wrist_camera", lambda cam: cam)
+    real, calls = face_down_rig.Rig.pick, []
+
+    def lost_three_times(self, name, spot, raise_m=0.0, back_m=0.0):
+        pick = real(self, name, spot, raise_m=raise_m, back_m=back_m)
+        calls.append(name)
+        if len(calls) <= 3:
+            self.arm.set_gripper(90.0)
+            pick.update(holding=False, arm_lost=True)
+            pick["run"].update(stop_reason="camera", camera_problem="torn")
+        return pick
+    monkeypatch.setattr(face_down_rig.Rig, "pick", lost_three_times)
+    folder, _ = run(script, ["--turns", "1"], [*LIGHT, "", "", "5C", ""])
+    assert sum("draw" in c for c in calls) == 4 and not events_of(folder, "crude_break")
+
+
 def test_a_missed_draw_says_the_camera_never_saw_it_and_outlines_the_zone(monkeypatch, tmp_path, capsys):
     from mahjong import face_down_rig
     script = script_in(monkeypatch, tmp_path)

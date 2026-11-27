@@ -102,25 +102,31 @@ def attempt(rig, rng, station, case, ask, ctx, layer=None, **extra):
     settings = wall_test.case_of(case, layer)
     layer, raise_m = settings["layer"], wall_test.HOVER_RAISE_M[settings["layer"]]
     back_m = ctx["back_m"] + (ctx["top_back_m"] if layer == "top" else 0.0)
-    before = table.snapshot()
     while True:
+        before = table.snapshot()       # taken again after a void: the station was laid again
         pick = rig.pick(f"{station['id']}_{case}_{layer}", station, raise_m=raise_m, back_m=back_m)
         if pick.get("unreachable"):
             session.event("wall_unreachable", station=station["id"], case=case, layer=layer)
             print(f"{station['id']} is out of the hover's reach at this height: stopping this station.")
             return "stop"
-        stopped = pick["run"]["stop_reason"]
-        if stopped not in ("camera", "arm") or pick["holding"]:
+        camera_stop = pick["run"]["stop_reason"] == "camera"
+        # a try the arm was lost in is void held or not; one only the camera stopped counts if it still got the tile
+        if not pick.get("arm_lost") and (not camera_stop or pick["holding"]):
             break
         torn = pick["run"].get("camera_problem") == "torn"      # policy.run: frames corrupted, not missing
         session.event("wall_void", station=station["id"], case=case, layer=layer, attempt_dir=pick["attempt"].name,
-                      why="arm stopped answering" if stopped == "arm" else "wrist camera frames torn" if torn else "wrist camera lost")
-        if stopped == "camera":
+                      why="arm stopped answering" if pick.get("arm_lost") else
+                      "wrist camera frames torn" if torn else "wrist camera lost")
+        if camera_stop:
             from mahjong import hardware
             rig.wrist = hardware.reopen_wrist_camera(rig.wrist)
-        what = "arm stopped answering" if stopped == "arm" else \
+        what = "arm stopped answering" if pick.get("arm_lost") else \
             f"wrist camera {'sent torn frames' if torn else 'dropped out'} and was reopened"
-        if ask(f"The {what}: this try doesn't count. Check nothing moved. Enter = run it again, q = quit: ").strip().lower() == "q":
+        check = "Check nothing moved."
+        if pick["holding"]:
+            rig.arm.discard(ctx["discard_pose"])
+            check = "Its tile went in the container: lay the station again."
+        if ask(f"The {what}: this try doesn't count. {check} Enter = run it again, q = quit: ").strip().lower() == "q":
             return "quit"
     run, hover = pick["run"], pick["hover"]
     held = bool(pick["holding"])

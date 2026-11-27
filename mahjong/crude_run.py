@@ -191,21 +191,24 @@ class Run:
                 self.broke(step, f"{spot['id']} is out of the hover's reach")
                 return None
             shallow = bool(not pick["holding"] and maybe_shallow(pick["gripper_command"], pick["gripper_measured"]) and self.tile_in_jaws(pick))
-            if pick["run"]["stop_reason"] in ("camera", "arm"):
-                if pick["run"]["stop_reason"] == "camera":
+            camera_stop, arm_lost = pick["run"]["stop_reason"] == "camera", bool(pick.get("arm_lost"))
+            if camera_stop or arm_lost:
+                if camera_stop:
                     from mahjong import hardware
                     self.rig.wrist = hardware.reopen_wrist_camera(self.rig.wrist)
-                # says nothing about the pick. A tile in the jaws stays: another hover would open them. Rerun once, as the bench does:
-                # a camera that keeps tearing reopens without a prompt, so after that it's a miss and a person is asked
+                # says nothing about the pick. A tile in the jaws stays: another hover would open them. An arm that was lost reruns
+                # as often as it happens (a person was at the prompt); a camera once, as the bench does: one that keeps tearing
+                # reopens without a prompt, so after that it's a miss and a person is asked
                 if not pick["holding"] and not shallow:
-                    if pick["run"]["stop_reason"] == "arm":      # a person was at the prompt: as often as it happens
+                    if arm_lost:
                         continue
                     if camera_reruns:
                         camera_reruns -= 1
                         continue
             self.rig.session.event("crude_pick", turn=self.turn_no, step=step, spot=spot["id"], held=bool(pick["holding"] or shallow), shallow=shallow, jaw_reading=pick["gripper_measured"],
                                    stop_reason=pick["run"]["stop_reason"], grasp_clearance_m=takeover.policy_view(pick["run"]).get("grasp_clearance_m"),
-                                   takeover_s=pick["run"].get("takeover_s"), hover_raise_m=raise_m, hover_back_m=back_m, attempt_dir=pick["attempt"].name)
+                                   takeover_s=pick["run"].get("takeover_s"), hover_raise_m=raise_m, hover_back_m=back_m, attempt_dir=pick["attempt"].name,
+                                   **({"arm_lost": True} if arm_lost else {}))
             self.rig.session.event("attempt", **play_log.pickup_fields(
                 policy=self.rig.policy.id, attempt_dir=pick["attempt"].name, tile=tile, hover=pick["hover"], offset_m=pick["offset_m"],
                 holding=pick["holding"], command=pick["gripper_command"], measured=pick["gripper_measured"], success=bool(pick["holding"] or shallow),
