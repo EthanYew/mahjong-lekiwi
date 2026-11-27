@@ -25,6 +25,23 @@ setup questions (daylight, lamp, ceiling lights...), then write a session folder
 `sessions/` belongs to the checkout you run from and isn't in git: run hardware from the main checkout,
 not a worktree, or the sessions go when the worktree does.
 
+## When the arm stops answering
+
+A bad reply from the arm is tried again by itself (logged `arm_retried`). If it stays silent, every script that moves it
+stops and asks you to check the servo cable, the LeKiwi board's USB cable and its battery, then **Enter to try again**
+(`q` stops). Keep clear: when it answers, the arm carries on from where it stopped. It doesn't carry on, and the script
+closes down instead, if:
+
+| What it finds | What happens |
+|---|---|
+| The motors lost power | nothing more is sent: check the battery, put the arm at rest, start the script again |
+| The arm missed the last commands | the script stops, and the arm goes to rest |
+
+A pickup it happened in doesn't count: the bench voids it ("arm stopped answering") and runs it again, `record.py`
+discards the episode (saved ones are kept), and the face-down scripts treat it as a camera dropout. An unattended run
+waits at the prompt. If the arm can't be taken to rest as a script closes, you're asked to **hold it, then Enter**:
+that switches the motors off. Without an answer they're left powered, so switch the LeKiwi off before moving the arm.
+
 ## Quick reference
 
 | I want to... | Command |
@@ -331,6 +348,7 @@ it. Where a run with you there would ask, it does this instead, and `bump_report
 | A return landing over 25mm off its home, or out of reach: asked to put it back | left there (`reset_skipped` event). The next pickup starts from there if the hover finds it, else the spot is skipped |
 | A pale surface the wrist look can't judge: asked if a tile's there | left unknown, and the scans settle it |
 | Wrist camera won't reopen: retry prompt | the run ends |
+| Arm stops answering: retry prompt | the same prompt: it waits for you ([When the arm stops answering](#when-the-arm-stops-answering)) |
 | A marked or stopped attempt: asked why | not asked; listed as unexplained |
 
 It doesn't stop by itself after repeated misses or knocks: it runs its whole plan, so the mat can drift out of shape.

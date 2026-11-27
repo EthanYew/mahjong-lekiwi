@@ -158,7 +158,8 @@ def run(policy, arm, camera, trace_dir, abort=None, mark=None, duration_s=config
     is the image behind act_trace row k, plus one more when it stops on the done check) and a wrist jpg
     every 100 steps. Returns a summary: stop_reason (done / cap / aborted / camera: no wrist frames for
     CAMERA_LOST_S, or TORN_STOP_FRAMES torn frames before the tile was first held: camera_problem "lost" / "torn"; either
-    way the attempt says nothing about the policy), torn_frames (torn frames before the first hold), duration_s, held_at_s, slipped
+    way the attempt says nothing about the policy / arm: the arm stopped answering and was got back (Arm.recoveries), which
+    says nothing about it either), torn_frames (torn frames before the first hold), duration_s, held_at_s, slipped
     (held, then lost during the hold check), stall_warning, descended, floored_steps, grasp_step,
     grasp_xy (the tool point where the gripper was first commanded shut — where a return should put
     the tile), marks_s (when it was marked, s).
@@ -177,6 +178,7 @@ def run(policy, arm, camera, trace_dir, abort=None, mark=None, duration_s=config
     anchor_vec = np.array([anchor[j] for j in config.JOINTS], dtype=np.float32)
     limits = arm.joint_limits()
     last_safe = arm.commanded()
+    recoveries = arm.recoveries
     states, actions, floored_steps, warned, marks = [], [], 0, False, []
     stop_reason, done_since, held_at, slipped = "cap", None, None, False
     failed_reads = 0
@@ -227,6 +229,8 @@ def run(policy, arm, camera, trace_dir, abort=None, mark=None, duration_s=config
                 continue
             failed_reads = 0
             measured = arm.measured()
+            if arm.recoveries != recoveries:      # a person was at the cable: don't drive on from before the pause
+                break
             state = np.array([measured[j] for j in config.JOINTS], dtype=np.float32)
             if video is None:
                 video = cv2.VideoWriter(str(trace_dir / "wrist.mp4"), cv2.VideoWriter_fourcc(*"mp4v"), config.FPS,
@@ -286,6 +290,9 @@ def run(policy, arm, camera, trace_dir, abort=None, mark=None, duration_s=config
         if video is not None:
             video.release()
     policy.reset()
+    if arm.recoveries != recoveries:
+        stop_reason, taken_end = "arm", "arm" if taken is not None else None
+        log("  the arm stopped answering during it — attempt stopped")
     if taken is not None and taken_end is None:
         taken_end = "camera" if stop_reason == "camera" else "cap"
     actions, states = np.array(actions), np.array(states)

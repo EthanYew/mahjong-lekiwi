@@ -95,6 +95,19 @@ each needed 2. What that leaves uncounted, from reading the code and not seen in
 while missed, and one knocked onto a waiting place whose departure no scan showed (it had been seen only faintly). Still
 counted as before: a set-down tile first seen between attempts is a `tile_reset`. Not yet run on the arm.
 
+## An arm that stops answering is asked about, and the port reopened alone (2026-11-27)
+
+`20261126_224156_record`, `20261127_133828_record` and `20261127_133858_record` each connected, then failed on the first
+servo reads of the run (`Failed to sync read 'Goal_Position' ... after 1 tries`, "There is no status packet" or
+"Incorrect status packet"). lerobot reads once, nothing in this repo caught it, and `record.py`'s cleanup read the arm
+again, raised, and skipped the disconnect, the camera releases and the session's end. The retry prompt existed only at
+connect. The cause is unknown: the kernel log around the 11-27 runs shows no drop of the arm's serial port, and the next
+run each time connected and worked. Whether retries alone would have saved them is unknown (two reads failed in each).
+
+Reconnecting through `robot.connect()` is wrong mid-run: lerobot's `configure()` switches torque off and on, and
+`Arm.connect` then commands the measured pose. So `Arm.reopen` closes and opens the serial port only, and carries on only
+if every motor reads torque on and holding the last command sent (within 2 deg). None of it has met a real dropout yet.
+
 ## The wrist camera can drop out mid-session
 
 2026-10-28: from the 3rd of 10 v3c trials every read failed, and the policy ran blind to the 16s cap, so 8

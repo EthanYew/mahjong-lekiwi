@@ -365,7 +365,8 @@ def main(argv=None):
             started = time.time()
             failed_reads, camera_lost = 0, False
             previous, torn_frames, ever_held = None, 0, False     # camera.torn: frames the USB link corrupted, all trained on
-            while True:
+            recoveries = arm.recoveries
+            while arm.recoveries == recoveries:      # an episode with a person at the cable in it can't be trained on
                 if events["exit_early"]:
                     if time.time() - started >= KEY_REPEAT_S or events["rerecord_episode"] or events["stop_recording"]:
                         break
@@ -412,6 +413,10 @@ def main(argv=None):
                 show(camera, args.no_view, f"REC {frames / config.FPS:4.1f}s{driver}", frame,
                      getattr(gamepad, "last", None) if yours else None)
                 time.sleep(max(0.0, dt - (time.time() - t0)))
+            arm_lost = arm.recoveries != recoveries
+            if arm_lost:
+                print("  the arm stopped answering during it — the episode is discarded")
+                events["rerecord_episode"] = True
             roll.report()
             fps = round(frames / max(time.time() - started, 1e-6), 1)
             if frames and fps < 0.9 * config.FPS:     # the policy and the gamepad both assume 30 steps a second
@@ -427,8 +432,8 @@ def main(argv=None):
             dagger = {"policy": policy.id, "takeover_frame": takeover, "fps": fps} if policy else {}
             if events["stop_recording"] or events["rerecord_episode"]:
                 dataset.clear_episode_buffer()
-                reason = "wrist camera lost" if camera_lost else None
-                if not events["stop_recording"] and not camera_lost:
+                reason = "wrist camera lost" if camera_lost else "arm stopped answering" if arm_lost else None
+                if not events["stop_recording"] and not reason:
                     drain_stdin()
                     reason = ask_one({"ask": "Why discard it", "choices": DISCARD_REASONS}, None, input)
                 session.event("episode_discarded", tile=tile["tile_name"], frames=frames, reason=reason, **dagger,
@@ -467,18 +472,13 @@ def main(argv=None):
         print("Interrupted.")
         session.intervention("interrupted", command="record")
     finally:
-        if dataset.has_pending_frames():
-            dataset.clear_episode_buffer()
-        dataset.finalize()
-        rest_and_release(arm, hover)
-        arm.disconnect()
-        camera.release()
-        realsense.close()
-        gamepad.close()
-        listener.stop()
-        cv2.destroyAllWindows()
-        print(f"{saved} episode(s) saved this session; {args.dataset} has {dataset.meta.total_episodes}.")
-        session.close()
+        hardware.shut_down(
+            lambda: dataset.has_pending_frames() and dataset.clear_episode_buffer(),
+            dataset.finalize,
+            lambda: hardware.put_arm_away(arm, rest=lambda: rest_and_release(arm, hover)),
+            lambda: camera.release(), realsense.close, gamepad.close, lambda: listener.stop(), cv2.destroyAllWindows,
+            lambda: print(f"{saved} episode(s) saved this session; {args.dataset} has {dataset.meta.total_episodes}."),
+            session.close)
 
 
 ROLL = config.JOINTS.index("wrist_roll")

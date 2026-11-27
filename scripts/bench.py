@@ -103,8 +103,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import cv2
 
-from mahjong import (back_check, bump_report, config, detector, interventions, layout, perception, placements, play_log,
-                     takeover, wrist_check)
+from mahjong import (back_check, bump_report, config, detector, hardware, interventions, layout, perception, placements,
+                     play_log, takeover, wrist_check)
 from mahjong.camera import RERUNS as CAMERA_RERUNS, grab_frames
 from mahjong.gamepad import warn_off_centre
 from mahjong.hover_correction import HoverCorrection, append_record, grasp_record, parse_offsets
@@ -164,6 +164,7 @@ class KeyMarks:
 # why an attempt was voided and rerun (policy.run's camera_problem)
 VOID_LOST = "wrist camera stopped giving frames"
 VOID_TORN = "wrist camera frames torn (USB data lost)"
+VOID_ARM = "arm stopped answering"      # policy.run's stop_reason "arm"
 
 
 BACK_UNCHECKED = ("face down: a back box's centre hasn't been checked against a face box's at the same spots, and the hover "
@@ -204,7 +205,6 @@ class Bench:
             self.session = Session(self.SESSION_KIND, ask_setup=False, policy=args.policy or "sim", sim=True,
                                    detector=self.weights_name)
         else:
-            from mahjong import hardware
             from mahjong.policy import Policy
             self.policies = [Policy(i) for i in ids]       # before connecting, so a mistyped id fails fast
             # hardware first: nothing (not even the session folder) is created until it's all there
@@ -796,7 +796,8 @@ class Bench:
     def pickup(self, tile_name=None, ask=True, perturb=(0.0, 0.0), spot=None, camera_retries=CAMERA_RERUNS):
         """One attempt with self.policy, from its hover moved by `perturb` (m), at the named tile or the
         one at layout `spot`. Returns True if the gripper ended up holding the tile. An attempt the wrist
-        camera dropped out of is void (not an attempt event): the camera is reopened and it runs again."""
+        camera dropped out of, or the arm stopped answering in, is void (not an attempt event): it runs again, the camera
+        reopened first."""
         if self.held:
             print(f"Holding {self.held['tile_name']} — return or discard it first.")
             return None
@@ -837,16 +838,19 @@ class Bench:
                                hover_correction=self.correction.name, attempt_dir=attempt.name,
                                **({"layout": self.args.layout, "spot": spot["id"], "spot_xy": spot["xy"]} if spot else {}),
                                **({"face_down": True} if self.args.face_down else {}))
-        if run["stop_reason"] == "camera" and not holding:
+        if run["stop_reason"] in ("camera", "arm") and not holding:
+            arm_lost = run["stop_reason"] == "arm"
             torn = run.get("camera_problem") == "torn"
-            self.session.event("attempt_void", reason=VOID_TORN if torn else VOID_LOST, tile=tile["tile_name"],
-                               policy=self.policy.id, attempt_dir=attempt.name, hover_perturb_xy=list(perturb),
-                               **({"spot": spot["id"]} if spot else {}))
-            self.reopen_camera()
+            self.session.event("attempt_void", reason=VOID_ARM if arm_lost else VOID_TORN if torn else VOID_LOST,
+                               tile=tile["tile_name"], policy=self.policy.id, attempt_dir=attempt.name,
+                               hover_perturb_xy=list(perturb), **({"spot": spot["id"]} if spot else {}))
+            if not arm_lost:
+                self.reopen_camera()
             if camera_retries:
-                print("Wrist camera reopened — running the attempt again.")
+                print(("The arm answers again" if arm_lost else "Wrist camera reopened") + " — running the attempt again.")
                 return self.pickup(tile_name, ask, perturb, spot, camera_retries - 1)
-            print("The wrist camera " + ("gave torn frames" if torn else "dropped out") + " again: skipping this attempt.")
+            print(("The arm stopped answering" if arm_lost else
+                   "The wrist camera " + ("gave torn frames" if torn else "dropped out")) + " again: skipping this attempt.")
             return None
         if self.arm.is_at_rest():   # else the scan after it's set down: a frame with the arm out shows it across the tiles
             self.snapshot(attempt / "overview_after.jpg")
@@ -906,7 +910,6 @@ class Bench:
     def reopen_camera(self):
         """Release and reopen the wrist camera (hardware.reopen_wrist_camera: retry / quit if it won't open; an
         unattended run stops instead of waiting on the retry prompt)."""
-        from mahjong import hardware
         if not self.args.unattended:
             self.camera = hardware.reopen_wrist_camera(self.camera)
             return
@@ -1004,7 +1007,6 @@ class Bench:
         self.scan("after_discard", attempt_dir=held.get("attempt_dir"))
 
     def teach_discard(self):
-        from mahjong import hardware
         try:
             gamepad = self.takeover.gamepad if self.takeover else \
                 hardware.connect(["gamepad"], gamepad_kwargs={"device": self.args.device, "commit_s": 0.0})["gamepad"]
@@ -1251,19 +1253,17 @@ class Bench:
         self.check_scans()
 
     def close(self):
-        try:
+        def rest():
             self.arm.rest()
             if self.args.unattended and self.scan_n:    # one more look: a bump in the last return still gets a later scan
-                self.scan("final", look=False)
-        finally:
-            self.log_settled(self.changes.flush())
-            self.arm.disconnect()
-            self.camera.release()
-            self.realsense.close()
-            self.keys.close()
-            if self.takeover:
-                self.takeover.close()
-            self.session.close()
+                hardware.shut_down(lambda: self.scan("final", look=False))
+
+        hardware.shut_down(
+            lambda: hardware.put_arm_away(self.arm, rest=rest),
+            lambda: self.log_settled(self.changes.flush()),
+            lambda: self.camera.release(), lambda: self.realsense.close(), self.keys.close,
+            *([self.takeover.close] if self.takeover else []),
+            self.session.close)
 
 
 def parse_policies(text):

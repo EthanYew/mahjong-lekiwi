@@ -191,9 +191,10 @@ class Run:
                 self.broke(step, f"{spot['id']} is out of the hover's reach")
                 return None
             shallow = bool(not pick["holding"] and maybe_shallow(pick["gripper_command"], pick["gripper_measured"]) and self.tile_in_jaws(pick))
-            if pick["run"]["stop_reason"] == "camera":
-                from mahjong import hardware
-                self.rig.wrist = hardware.reopen_wrist_camera(self.rig.wrist)
+            if pick["run"]["stop_reason"] in ("camera", "arm"):
+                if pick["run"]["stop_reason"] == "camera":
+                    from mahjong import hardware
+                    self.rig.wrist = hardware.reopen_wrist_camera(self.rig.wrist)
                 # says nothing about the pick. A tile in the jaws stays: another hover would open them. Rerun once, as the bench does:
                 # a camera that keeps tearing reopens without a prompt, so after that it's a miss and a person is asked
                 if not pick["holding"] and not shallow and camera_reruns:

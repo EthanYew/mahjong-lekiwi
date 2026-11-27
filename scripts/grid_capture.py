@@ -152,15 +152,11 @@ def main(argv=None):
     except KeyboardInterrupt:
         print("Interrupted.")
     finally:
-        try:
-            arm.rest()
-        finally:                # a rest that fails (the servo bus dropped) still frees the cameras and closes the session
-            session.event("grid_capture_done", found=found_count, skipped=skipped)
-            session.close()
-            if not args.sim:
-                camera.release()
-                realsense.close()
-                arm.disconnect()
+        hardware.shut_down(
+            arm.rest if args.sim else lambda: hardware.put_arm_away(arm),
+            lambda: session.event("grid_capture_done", found=found_count, skipped=skipped),
+            session.close,
+            *([] if args.sim else [lambda: camera.release(), realsense.close]))
     enough = found_count >= args.min_found
     print(f"{found_count} of {args.poses} poses saw the whole board" + (f" ({skipped} out of reach)" if skipped else "") +
           ("." if enough else f", fewer than {args.min_found}: lay the board nearer the arm's reach, add --clearances-mm 80,100,120,140, "

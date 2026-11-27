@@ -9,8 +9,13 @@ against gravity stops further short arriving from below).
 
 Heights are pincer-tip heights above the grasp point (config.grasp_z, table + 5mm); a tile's top face
 is ~15mm above that.
+
+Every word to and from the servos goes through Arm._io: a bad reply is tried again, and an arm that stays
+silent goes to `on_lost` (hardware.recover_arm: a person checks the cable, and the run carries on only if
+the motors are still powered and holding the last command).
 """
 import json
+import termios
 import time
 
 import numpy as np
@@ -83,6 +88,18 @@ TRAVEL_PAN_BACK_DEG = 2.0
 
 JOINT_LIMIT_MARGIN_DEG = 3.0
 
+# One bad reply from the servo bus ended a run until 2026-11-27 (lerobot reads once): try again before calling the arm lost
+IO_RETRIES = 5
+IO_RETRY_S = 0.05
+LOST_ERRORS = (OSError, termios.error)    # ConnectionError and pyserial's SerialException are OSErrors
+# Back after a loss, a goal this far from the last command sent means commands never arrived (a step of a move is ~1 deg)
+RESUME_TOLERANCE_DEG = 2.0
+
+
+class ArmLost(SystemExit):
+    """The run can't go on with the arm (hardware.recover_arm). A SystemExit, so the script's cleanup runs and it stops
+    with the message rather than a traceback, and no `except Exception` on the way carries on without an arm."""
+
 
 def holds_tile(command_gripper, measured_gripper):
     """Something between the jaws: the gripper commanded shut but measured config.HOLDING_MARGIN wider."""
@@ -143,6 +160,10 @@ def connect_state(pose, parked=None):
 
 class Arm:
     at_connect = None       # set by connect(): connect_state()
+    on_lost = None          # (arm, error): returns once it answers again, or raises ArmLost. None: the error goes up
+    lost = False            # given up on (unpowered, or a person stopped): nothing more is sent
+    recoveries = 0          # times on_lost got it back: a pickup or an episode running across one doesn't count
+    last_sent = None        # every joint's last command, to tell on reopening whether the servos got it
 
     def __init__(self, robot, sleep=time.sleep):
         self.robot = robot
@@ -162,31 +183,94 @@ class Arm:
                 pass
             raise
         arm = cls(robot)
-        arm.hold_measured()
-        # where it was found: not where it settled at the last disconnect means it was moved while off
-        arm.at_connect = connect_state(arm.commanded(), load_parked())
+        try:
+            arm.hold_measured()
+            # where it was found: not where it settled at the last disconnect means it was moved while off
+            arm.at_connect = connect_state(arm.commanded(), load_parked())
+        except Exception:
+            try:
+                robot.bus.port_handler.closePort()
+            except Exception:
+                pass
+            raise
         return arm
 
     def disconnect(self):
-        """Torque off, then note where the unpowered arm settles, for the next connect's check."""
+        """Torque off, then note where the unpowered arm settles, for the next connect's check (not after a loss: it
+        didn't settle from rest). Never asks and never raises for a silent arm."""
+        self.on_lost = None
         bus = getattr(self.robot, "bus", None)
         if hasattr(bus, "disable_torque"):          # the real bus (the sim has none)
             try:
                 bus.disable_torque()
-                self.sleep(PARK_SETTLE_S)
-                save_parked(self.measured())
+                if not self.lost:
+                    self.sleep(PARK_SETTLE_S)
+                    save_parked(self.measured())
             except Exception as error:             # e.g. an overloaded servo: still disconnect
                 print(f"  (couldn't record where the arm settled: {error})")
-        self.robot.disconnect()
+        try:
+            self.robot.disconnect()
+        except Exception as error:
+            print(f"  Couldn't switch the motors off and close the port ({error}): they may still be powered. "
+                  "Switch the LeKiwi off before moving the arm by hand.")
+
+    # --- the servo bus ---
+
+    def _io(self, what, call):
+        """call(), a read or a write on the servo bus: tried IO_RETRIES times more, then handed to on_lost and, once
+        that has the arm back, tried again."""
+        while True:
+            if self.lost:
+                raise ArmLost("Stopped: the arm was given up on, so nothing more is sent to it.")
+            for attempt in range(1 + IO_RETRIES):
+                try:
+                    result = call()
+                except LOST_ERRORS as error:
+                    failure = error
+                    if attempt < IO_RETRIES:
+                        self.sleep(IO_RETRY_S)
+                    continue
+                if attempt:
+                    from .session import Session
+                    if Session.current is not None:
+                        Session.current.event("arm_retried", what=what, retries=attempt, error=str(failure))
+                return result
+            if self.on_lost is None:
+                raise failure
+            self.on_lost(self, failure)
+            self.recoveries += 1
+
+    def reopen(self):
+        """Close the serial port and open it again, and nothing else: robot.connect() configures the motors, which
+        switches their torque off and on (the arm drops), and Arm.connect then commands wherever it ended up."""
+        bus = self.robot.bus
+        port = bus.port_handler
+        try:
+            port.closePort()
+        except Exception:
+            pass
+        port.is_open = port.is_using = False        # a read cut off mid-packet leaves the port marked in use
+        bus.connect(handshake=False)
+
+    def since_lost(self):
+        """After reopen(): "ok" (powered and holding the last command), "unpowered" (a motor has its torque off: its power
+        was cut) or "missed" (holding another command: later ones never arrived). Raises if it still doesn't answer."""
+        torque = self.robot.bus.sync_read("Torque_Enable")
+        goal = self.robot.bus.sync_read("Goal_Position")
+        if any(int(value) != 1 for value in torque.values()):
+            return "unpowered"
+        if any(abs(float(goal[j]) - v) > RESUME_TOLERANCE_DEG for j, v in (self.last_sent or {}).items()):
+            return "missed"
+        return "ok"
 
     # --- state ---
 
     def commanded(self):
-        goal = self.robot.bus.sync_read("Goal_Position")
+        goal = self._io("Goal_Position", lambda: self.robot.bus.sync_read("Goal_Position"))
         return {j: float(goal[j]) for j in config.JOINTS}
 
     def measured(self):
-        present = self.robot.bus.sync_read("Present_Position")
+        present = self._io("Present_Position", lambda: self.robot.bus.sync_read("Present_Position"))
         return {j: float(present[j]) for j in config.JOINTS}
 
     def hold_measured(self):
@@ -194,7 +278,9 @@ class Arm:
         self.send(self.measured())
 
     def send(self, pose):
-        self.robot.send_action({f"{j}.pos": float(v) for j, v in pose.items()})
+        action = {f"{j}.pos": float(v) for j, v in pose.items()}
+        self._io("command", lambda: self.robot.send_action(action))
+        self.last_sent = {**(self.last_sent or {}), **{j: float(v) for j, v in pose.items()}}
 
     def tip_clearance(self):
         """(pincer tip above the grasp point, above the tile's top face) under the measured tip, m."""

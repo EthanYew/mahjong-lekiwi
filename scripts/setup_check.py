@@ -431,13 +431,10 @@ def main(argv=None, ask=None, devices=None):
             print("Interrupted.")
             session.intervention("interrupted", command="setup_check")
         finally:
-            arm.rest()
-            if not args.sim:
-                cv2.destroyAllWindows()
-            if not args.sim:
-                camera.release()
-                realsense.close()
-                arm.disconnect()             # torque off: notes where the arm settles (the parked check)
+            hardware.shut_down(
+                # disconnecting switches the torque off and notes where the arm settles (the parked check)
+                arm.rest if args.sim else lambda: hardware.put_arm_away(arm),
+                *([] if args.sim else [cv2.destroyAllWindows, lambda: camera.release(), realsense.close]))
         if not completed:
             return overall
         measured["parked"] = parked_pose_since(start) if not args.sim else None

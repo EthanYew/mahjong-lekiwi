@@ -109,15 +109,18 @@ def attempt(rig, rng, station, case, ask, ctx, layer=None, **extra):
             session.event("wall_unreachable", station=station["id"], case=case, layer=layer)
             print(f"{station['id']} is out of the hover's reach at this height: stopping this station.")
             return "stop"
-        if pick["run"]["stop_reason"] != "camera" or pick["holding"]:
+        stopped = pick["run"]["stop_reason"]
+        if stopped not in ("camera", "arm") or pick["holding"]:
             break
         torn = pick["run"].get("camera_problem") == "torn"      # policy.run: frames corrupted, not missing
         session.event("wall_void", station=station["id"], case=case, layer=layer, attempt_dir=pick["attempt"].name,
-                      why="wrist camera frames torn" if torn else "wrist camera lost")
-        from mahjong import hardware
-        rig.wrist = hardware.reopen_wrist_camera(rig.wrist)
-        if ask(f"The wrist camera {'sent torn frames' if torn else 'dropped out'} and was reopened: this try doesn't count. "
-               "Check nothing moved. Enter = run it again, q = quit: ").strip().lower() == "q":
+                      why="arm stopped answering" if stopped == "arm" else "wrist camera frames torn" if torn else "wrist camera lost")
+        if stopped == "camera":
+            from mahjong import hardware
+            rig.wrist = hardware.reopen_wrist_camera(rig.wrist)
+        what = "arm stopped answering" if stopped == "arm" else \
+            f"wrist camera {'sent torn frames' if torn else 'dropped out'} and was reopened"
+        if ask(f"The {what}: this try doesn't count. Check nothing moved. Enter = run it again, q = quit: ").strip().lower() == "q":
             return "quit"
     run, hover = pick["run"], pick["hover"]
     held = bool(pick["holding"])

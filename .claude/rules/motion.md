@@ -20,6 +20,12 @@ What must stay true of anything that moves the arm. Each cost a debugging round 
 - **Never start motion from the measured pose.** The servos (lerobot's I=0) sit 5-13mm below their
   command; re-commanding the measured pose makes the arm drop again. Interpolate from `Goal_Position`
   (`Arm.move_to`), seed teleop from `Arm.commanded()`. `tests/test_arm.py` catches a regression.
+- **A mid-run reconnect reopens the serial port and nothing else** (`Arm.reopen`): `robot.connect()` switches the motors'
+  torque off and on and `Arm.connect` commands the measured pose. A silent arm is retried, then a person is asked
+  (`hardware.recover_arm`); it carries on only with every motor powered and holding the last command, and a pickup or
+  episode across it doesn't count (`Arm.recoveries`). A script closes down through `hardware.shut_down` and
+  `put_arm_away`, never bare cleanup calls: on 2026-11-27 a cleanup died on the same read and left the session open.
+  Unconfirmed on the arm. Evidence: `docs/invariant_notes.md`.
 - **Arrive at hover heights from above** — a P-only servo holding against gravity stops further short
   arriving from below. `Arm._settle` handles it.
 - **Hold the gripper's commanded value** until a release. Policies grip by commanding 0 (jaws stall at

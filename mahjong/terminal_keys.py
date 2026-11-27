@@ -13,12 +13,28 @@ exit_early), anything else goes to `on_char`. Stopped, the terminal is back to n
 Without a terminal (tests, piped input) it does nothing: tests call the handlers directly.
 """
 import atexit
+import contextlib
 import os
 import select
 import sys
 import threading
 
 ESC_WAIT_S = 0.03       # an arrow key arrives as ESC [ C in one go; a lone ESC with nothing after it is Esc
+_STARTED = set()        # the TerminalKeys reading now
+
+
+@contextlib.contextmanager
+def line_input():
+    """For a prompt that can come while the arm works (hardware.recover_arm): every started TerminalKeys is stopped, so
+    the terminal reads a line and the answer isn't eaten as keys, then started again."""
+    paused = list(_STARTED)
+    for keys in paused:
+        keys.stop()
+    try:
+        yield
+    finally:
+        for keys in paused:
+            keys.start()
 
 
 def new_events():
@@ -102,6 +118,7 @@ class TerminalKeys:
         self.running.set()
         self.thread = threading.Thread(target=self._read, daemon=True)
         self.thread.start()
+        _STARTED.add(self)
 
     def _read(self):
         def more():
@@ -117,6 +134,7 @@ class TerminalKeys:
         if not self.running.is_set():
             return
         self.running.clear()
+        _STARTED.discard(self)
         if self.thread:
             self.thread.join(timeout=1.0)
         import termios
