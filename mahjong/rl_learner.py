@@ -53,10 +53,17 @@ RECOMMENDED = {("algorithm", "temperature_init"): 0.01,
 
 
 def say(text):
-    """To the learner's terminal. A closed terminal, or a Ctrl-C landing inside a print, mustn't stop a save."""
+    """To the learner's terminal. A closed terminal, or a Ctrl-C landing inside a print, mustn't stop a save. A signal
+    landing inside a print can't print (Python refuses the reentrant call), so that line goes straight to the file."""
+    line = f"[rl_learner] {text}\n"
     try:
-        print(f"[rl_learner] {text}", flush=True)
-    except (OSError, RuntimeError, ValueError):
+        print(line, end="", flush=True)
+    except RuntimeError:
+        try:
+            os.write(sys.stdout.fileno(), line.encode())
+        except (OSError, ValueError):
+            pass
+    except (OSError, ValueError):
         pass
 
 
@@ -525,10 +532,10 @@ def main(config_path, fresh=False, save_minutes=SAVE_MINUTES, warmup=rl_warmup.W
         before = None if fresh else read_saved(run)
     except SystemExit:
         before = None
+    run.parent.mkdir(parents=True, exist_ok=True)     # the lock file goes beside the run folder
     if not os.environ.get(rl_memory.SCOPE_ENV):       # a learner already running says so, not that memory is short
         only_one(config_path, settings).close()
     rl_memory.run_capped(rl_memory.steps_at_start(settings, before), memory_gb, say)      # returns once under a limit
-    run.parent.mkdir(parents=True, exist_ok=True)
     lock = only_one(config_path, settings)
     saved = prepare(run, fresh)
     if saved and (changed := differences(saved.get("config") or settings, settings)):

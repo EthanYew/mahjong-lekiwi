@@ -511,3 +511,20 @@ def test_a_warm_up_stopped_partway_is_finished_on_the_next_start(monkeypatch):
     assert state._warm_up() == 4700 and asked == [4700]
     assert state.warmed["updates"] == 5000 and state.warmed["error_before"] == 0.2
     assert state._warm_up() == 0                      # finished: a later resume does none
+
+
+def test_a_first_run_into_a_folder_that_does_not_exist_yet_gets_past_the_lock(tmp_path, monkeypatch):
+    monkeypatch.delenv(rl_memory.SCOPE_ENV, raising=False)
+
+    class Limited(Exception):
+        pass
+
+    def stop_there(*args, **kwargs):
+        raise Limited
+
+    monkeypatch.setattr(rl_memory, "run_capped", stop_there)
+    config = tmp_path / "learner.json"
+    config.write_text(json.dumps({"output_dir": str(tmp_path / "new" / "deeper" / "run"), "policy": {},
+                                  "dataset": {"root": str(tmp_path / "none")}}))
+    with pytest.raises(Limited):                     # reached the memory limit's step, the lock taken and let go
+        rl_learner.main(config)
