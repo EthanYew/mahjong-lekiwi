@@ -97,8 +97,8 @@ def descend(actor, preprocessor, dataset, device, time_allowed=1.5, near_m=0.005
     """Each held-out demo replayed with the policy driving its own position: from the demo's first step, the policy's most
     likely action moves the aim; it sees the demo frame at the depth it has reached (the nearest in aim z) and a state with
     its own aim in it. Whether it comes down to within near_m of the depth the demo closed at, in time_allowed times the
-    demo's own steps. Returns {"reached": share of demos, "demos", "median_depth_mm": how far down it got, as a share of the
-    demo's}. The images don't follow its x / y, so this says whether it descends, not where to."""
+    demo's own steps. Returns {"reached": share of demos, "demos", "median_depth": how far down it got, as a share of the
+    demo's descent (1: all the way; below 0: it rose)}. The images don't follow its x / y, so this says whether it descends, not where to."""
     import numpy as np
     import torch
     from . import rl_actions, rl_obs

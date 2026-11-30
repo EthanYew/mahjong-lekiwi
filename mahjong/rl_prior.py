@@ -61,6 +61,17 @@ def vision_encoder():
     return str(folder)
 
 
+def resolve_vision(name):
+    """A config's vision_encoder_name as the policy is built from it: the pinned image model's folder on this machine,
+    hash-checked (vision_encoder()), for its repo id or for the folder a config built on any machine names. None stays None
+    (an encoder trained from scratch). Anything else is refused: LeRobot would run its code unread."""
+    if not name:
+        return name
+    if name == VISION_REPO or "models--lerobot--resnet10" in str(name):
+        return vision_encoder()
+    raise SystemExit(f"image model {name!r} isn't the pinned one (mahjong/rl_prior.py): not running its code")
+
+
 def held_out(repo, episode):
     """Whether a demo is kept out of training for the check: the same answer every time it's built."""
     return zlib.crc32(f"{repo}:{episode}".encode()) % HELDOUT_EVERY == 0
@@ -122,16 +133,15 @@ def demo_steps(states, commands, takeover=None):
         action, _ = rl_actions.action_to(aim, goal)
         after = rl_actions.apply(aim, action, bounds)
         executed, _ = rl_actions.action_to(aim, after)       # what the bounds let through
+        step = {"frame": frame, "state": rl_obs.state(aim, start, joints(states[frame]), start_measured),
+                "action": executed, "done": False}
         if not idle[frame]:
-            steps.append({"frame": frame, "state": rl_obs.state(aim, start, joints(states[frame]), start_measured),
-                          "action": executed, "done": False})
+            steps.append(step)
         aim, frame = after, frame + rl_actions.STRIDE
         shut = shut + 1 if aim.jaws < config.GRIP_CLOSED_BELOW else 0
         if shut >= rl_env.CLOSED_STEPS:
-            if not steps or steps[-1]["frame"] != frame - rl_actions.STRIDE:      # the closing step was idle: it ends it
-                steps.append({"frame": frame - rl_actions.STRIDE, "state": rl_obs.state(
-                    aim, start, joints(states[frame - rl_actions.STRIDE]), start_measured),
-                              "action": np.zeros(len(rl_actions.ACTION), np.float32), "done": False})
+            if not steps or steps[-1] is not step:               # the closing step was idle: it still ends the episode
+                steps.append(step)
             steps[-1]["done"] = True
             return steps
     return None

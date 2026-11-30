@@ -97,7 +97,7 @@ def main(argv=None, segment=None):
     parser.add_argument("--dry-run", action="store_true", help="count what would be kept; write nothing")
     parser.add_argument("--device", default="cuda", help="the learner's device, in its config")
     parser.add_argument("--no-pretrained", action="store_true",
-                        help="an image encoder trained from scratch, not the pinned pretrained ResNet-10 (as before 2026-12)")
+                        help="an image encoder trained from scratch, not the pinned pretrained ResNet-10 (as v3 had)")
     args = parser.parse_args(argv)
     if args.dataset:
         repos = [args.dataset]
@@ -113,12 +113,14 @@ def main(argv=None, segment=None):
     root = HF_LEROBOT_HOME / args.name
     apart = rl_prior.heldout_root(root)
     segment = segment or held_tile.band_segmenter()           # before anything is written: other weights filter differently
-    vision = None if args.no_pretrained else rl_prior.vision_encoder()
+    vision = None if args.no_pretrained else rl_prior.VISION_REPO        # resolved where the config is loaded
     dataset = heldout = None
     if not args.dry_run:
         for folder in (root, apart):
             if folder.exists():
                 raise SystemExit(f"{folder} exists: choose a new name (starting data isn't appended to)")
+        if vision:
+            rl_prior.vision_encoder()           # downloaded and checked now, not first on the arm
         dataset, heldout = (LeRobotDataset.create(repo_id=f"{args.name}{suffix}", root=folder, fps=rl_actions.RL_FPS,
                                                   features=rl_prior.FEATURES, robot_type="so101_follower", use_videos=False)
                             for suffix, folder in (("", root), ("_heldout", apart)))
@@ -128,6 +130,8 @@ def main(argv=None, segment=None):
             dataset.finalize()
         if heldout is not None and summary["heldout"]:
             heldout.finalize()
+        elif heldout is not None:               # none fell to the held-out split: no folder, so the learner says so
+            shutil.rmtree(apart, ignore_errors=True)
     except BaseException:
         for folder in (root, apart):
             if dataset is not None:

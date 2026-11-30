@@ -323,6 +323,8 @@ class Run:
             cfg = originals["handle_resume_logic"](cfg)
             cfg.save_freq, cfg.save_checkpoint = SAVE_CHECK_STEPS, True
             cfg.policy.online_buffer_capacity = min(cfg.policy.online_buffer_capacity, ONLINE_CAPACITY)
+            # pinned and hash-checked, on this machine, before LeRobot runs its code
+            cfg.policy.vision_encoder_name = rl_prior.resolve_vision(cfg.policy.vision_encoder_name)
             if cfg.resume:          # without this the policy is built from random and the saved one never read
                 cfg.policy.pretrained_path = Path(cfg.output_dir) / "checkpoints" / "last" / "pretrained_model"
             else:
@@ -425,15 +427,22 @@ class Run:
         return done
 
     def _checked(self):
-        """The held-out check after a warm-up (rl_warmup.check), once per run: whether the arm may have the policy."""
-        if "check" not in self.warmed and self.warmed.get("updates"):
+        """The held-out check after a warm-up (rl_warmup.check), once per run: whether the arm may have the policy. Not when
+        a person has stopped it (it only delays the save) or the warm-up isn't finished (it's judged when it is)."""
+        stop = self.made.get("stop")
+        if stop is not None and stop.shutdown_event.is_set():
+            return True
+        finished = self.warmed.get("updates", 0) >= self.warmed.get("target", 0)
+        if "check" not in self.warmed and self.warmed.get("updates") and finished:
             heldout = rl_prior.heldout_root(self.cfg.dataset.root)
-            if not (heldout / "meta" / "info.json").exists():
+            from lerobot.datasets.lerobot_dataset import LeRobotDataset
+            demos = None
+            if (heldout / "meta" / "info.json").exists():
+                demos = LeRobotDataset(f"{self.cfg.dataset.repo_id}_heldout", root=heldout)
+            if demos is None or demos.num_episodes == 0:
                 say(f"no held-out demos ({heldout}): the policy goes to the arm unchecked. rl_prior.py builds them")
                 return True
-            from lerobot.datasets.lerobot_dataset import LeRobotDataset
-            figures = rl_warmup.check(self.made["policy"].actor, self.made["processors"][0],
-                                      LeRobotDataset(f"{self.cfg.dataset.repo_id}_heldout", root=heldout),
+            figures = rl_warmup.check(self.made["policy"].actor, self.made["processors"][0], demos,
                                       self.cfg.policy.device)
             self.warmed = {**self.warmed, "check": figures}
             say(f"check on {figures['demos']} held-out demos: replayed, it comes down to the demo's closing depth on "

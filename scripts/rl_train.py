@@ -160,6 +160,13 @@ class WristWindow:
         cv2.imshow(self.NAME, frame)
         return key_name(cv2.waitKey(1))
 
+    def flush(self):
+        """Keys pressed in the window between attempts (nothing reads them then): dropped, not counted in the next."""
+        import cv2
+        for _ in range(50):
+            if cv2.waitKey(1) < 0:
+                break
+
     def close(self):
         import cv2
         cv2.destroyWindow(self.NAME)

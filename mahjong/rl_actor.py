@@ -16,7 +16,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from . import config, kinematics, rl_actions, rl_env, rl_reward
+from . import config, kinematics, rl_actions, rl_env, rl_prior, rl_reward
 
 CONNECT_TRIES = 30            # 2s apart, as LeRobot's actor waits for its learner
 FIRST_WEIGHTS_S = 60.0
@@ -33,6 +33,7 @@ def load_settings(path, device=None):
     if cfg.algorithm is None:
         from lerobot.rl.algorithms.factory import make_algorithm_config
         cfg.algorithm = make_algorithm_config("sac")
+    cfg.policy.vision_encoder_name = rl_prior.resolve_vision(cfg.policy.vision_encoder_name)
     cfg.algorithm.policy_config = cfg.policy
     return cfg
 
@@ -210,6 +211,8 @@ class Pickup:
                 if key:
                     self.on_key(key)
 
+        if hasattr(self.view, "flush"):
+            self.view.flush()                 # keys pressed in the window since the last attempt aren't this one's
         try:
             try:
                 observation, _ = env.reset()

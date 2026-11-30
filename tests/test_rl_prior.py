@@ -189,3 +189,23 @@ def test_the_check_scores_coming_down_and_heading_the_demos_way():
     assert rl_warmup.passed({"reached": 0.9, "direction": 0.8})
     assert not rl_warmup.passed({"reached": 0.28, "direction": 0.91})               # hovered on the arm
     assert not rl_warmup.passed({"reached": 0.88, "direction": 0.49})               # untrained
+
+
+def test_only_the_pinned_image_model_is_built_and_it_is_checked_each_time(monkeypatch):
+    checked = []
+    monkeypatch.setattr(rl_prior, "vision_encoder", lambda: checked.append(1) or "/here/snapshot")
+    assert rl_prior.resolve_vision(None) is None
+    assert rl_prior.resolve_vision(rl_prior.VISION_REPO) == "/here/snapshot"
+    assert rl_prior.resolve_vision("/elsewhere/hub/models--lerobot--resnet10/snapshots/abc") == "/here/snapshot"
+    assert len(checked) == 2
+    with pytest.raises(SystemExit, match="pinned"):
+        rl_prior.resolve_vision("someone/resnet10")
+
+
+def test_a_changed_image_model_file_is_refused(monkeypatch, tmp_path):
+    import huggingface_hub
+    for name in rl_prior.VISION_CODE_SHA256:
+        (tmp_path / name).write_text("changed")
+    monkeypatch.setattr(huggingface_hub, "snapshot_download", lambda repo, revision: str(tmp_path))
+    with pytest.raises(SystemExit, match="isn't the code that was read"):
+        rl_prior.vision_encoder()
