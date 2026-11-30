@@ -69,6 +69,7 @@ not a worktree, or the sessions go when the worktree does.
 | Record demonstrations | `python scripts/record.py --dataset Yewy/<new_name>` |
 | Find the hesitant / jerky demos and leave them out of training | `python scripts/quality_report.py --dataset Yewy/<name>` (then `--drop 8,39 --reason "..."`) |
 | See every episode left out of training after review, and why | `python scripts/quality_report.py` |
+| Check how demos convert into the reinforcement-learning actions | `python scripts/rl_data_report.py --recipe pickup_mat_cl_v13` |
 | Find the demos that gripped short of the tile's middle ("gripped low") | `python scripts/quality_report.py --grip-reach --recipe pickup_mat_cl_v13` |
 | Find the demos of tiles turned on purpose (sideways), and where to watch each one | `python scripts/quality_report.py --turned --recipe pickup_mat_cl_v16` |
 | Add hover-correction samples from demos or older bench sessions | `python scripts/hover_samples.py --dataset Yewy/<name>` / `--sessions` |
@@ -810,6 +811,19 @@ ones and flagged 16% of the unmarked. It reads the bench sessions, so run it fro
 Options: `--worst N` (rows shown, default 15), `--flag SCORE` (threshold, default 4), `--csv PATH` (save the table),
 `--phases`, `--against REPO`, `--drop EPS --reason TEXT`, `--fix-gripper EPS --reason TEXT`, `--clean REPO`,
 `--grip-reach`, `--recipe POLICY`, `--calibration`, `--sessions DIR`.
+
+## Demos as reinforcement-learning actions: `scripts/rl_data_report.py`
+
+```
+python scripts/rl_data_report.py --recipe pickup_mat_cl_v13              # every dataset that policy trained on
+python scripts/rl_data_report.py --dataset Yewy/mahjong_facedown_dagger_v11
+```
+
+The HIL-SERL policy being built (`docs/code_map.md`, `mahjong/rl_actions.py`) acts in steps of the jaw tip (x, y, z) and the
+jaw opening at 10 Hz, holding the wrist's pitch and roll. This says how well recorded demos convert: how many steps are cut
+to the step limit, how far a replay ends from the demo, and how far the replayed jaws are from the demo's as they close, with
+the wrist held or freed. It reads the local datasets only: no arm, nothing written. On v13's data (2026-11-30, 350 episodes):
+0.5% of steps cut, and as the jaws close, x/y/z alone is within 3mm and 5° on 56% of episodes, with roll added on 96%.
 
 ## Training a policy: `scripts/make_policy.py`
 
