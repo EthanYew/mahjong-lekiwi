@@ -20,7 +20,8 @@ REGISTRY = json.loads(config.POLICIES.read_text())
 DEFAULT = REGISTRY["default"]
 # argparse's own, and options of other programs the docs mention (git, gh, piq-check)
 OTHER_TOOLS = {"--help", "--no-verify", "--draft", "--ff-only", "--no-ff", "--force", "--delete", "--fill", "--hard", "--rebase", "--autostash", "--base", "--body-file", "--title", "--match-head-commit", "--short", "--merges", "--query-gpu", "--format", "--ask", "--quick",
-               "--repo-id", "--episode-index"}     # lerobot-dataset-viz, for watching one recorded episode
+               "--repo-id", "--episode-index",     # lerobot-dataset-viz, for watching one recorded episode
+               "--config_path"}                    # lerobot's learner (python -m lerobot.rl.learner)
 
 
 def options_in_code():

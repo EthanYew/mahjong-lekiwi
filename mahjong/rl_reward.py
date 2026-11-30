@@ -70,9 +70,24 @@ def logged_attempts(events):
             for e in events if e.get("type") == "attempt" and e.get("attempt_dir")]
 
 
-def logged_reward(attempt, before, after, keys, grip):
-    """The reward a logged bench pickup would have had, with `grip` measured from its wrist video."""
+def reviewed(events, scan_n):
+    """What a person said the changes in scan `scan_n` were (the bench's question about a neighbour that moved with no key
+    pressed, interventions.SCAN_ANSWERS): the kinds they gave, empty if nobody was asked about it."""
+    answers = [e for e in events if e.get("type") == "scan_review" and e.get("scan") == scan_n and e.get("by") == "person"]
+    return set().union(*(set(e.get("kinds") or ()) for e in answers))
+
+
+def logged_reward(attempt, before, after, keys, grip, events=()):
+    """The reward a logged bench pickup would have had, with `grip` measured from its wrist video. events: the session's, so
+    that a person's answer about what the scan saw move counts over the scan: "a detection glitch" clears the neighbours, and
+    "moved by hand" (logged as straightened or tile_reset) leaves the attempt unjudged."""
     neighbours = None
     if before is not None and after is not None and after.get("target_xy"):
         neighbours = disturbed(before, after["tiles"], after["target_xy"])
+        said = reviewed(events, after.get("scan"))
+        if neighbours and "knocked" not in said:
+            if said & {"straightened", "tile_reset", interventions.BY_HAND}:
+                keys = set(keys) | {interventions.BY_HAND}
+            elif "scan_glitch" in said:
+                neighbours = []
     return score(bool(attempt.get("success")), grip, neighbours, keys)

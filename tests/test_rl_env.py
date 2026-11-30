@@ -114,6 +114,44 @@ def test_shutting_on_nothing_scores_zero():
     assert terminated and reward == 0.0 and not info["held"] and info["discard"] is None
 
 
+def test_once_shut_the_policy_can_only_go_straight_up_so_a_held_tile_is_not_dragged():
+    env, arm, task = make("S1")                          # S2 is next to it toward the robot
+    env.reset()
+    run(env, [act(z=-1)] * 6)
+    while env.aim.jaws >= config.GRIP_CLOSED_BELOW:
+        env.step(act(jaws=-1))
+    mat = arm.robot.mat
+    mat.grasp(mat.nearest(*kinematics.tool_point(arm.commanded())[:2]))
+    arm.robot.holding = True
+    held_at = env.aim
+    info = env.step(act(x=-1, y=1, z=-1, roll=1))[4]
+    assert env.aim.target == pytest.approx(held_at.target, abs=1e-4) and env.aim.roll == pytest.approx(held_at.roll)
+    assert info["executed_action"][:4] == pytest.approx([0, 0, 0, 0], abs=0.02)
+    info = env.step(act(x=-1, z=1))[4]
+    assert info["executed_action"][:3] == pytest.approx([0, 0, 1], abs=0.05)
+    run(env, [act(x=-1, y=1)] * 10)                      # to the end: the motion watchdog sees every command
+
+
+def test_narrow_jaws_count_as_maybe_holding_until_clearly_open():
+    env, arm, task = make("S6")
+    env.reset()
+    run(env, [act(z=-1)] * 6)
+    while env.aim.jaws - rl_actions.GRIP_STEP >= rl_env.MAY_HOLD_BELOW:
+        env.step(act(jaws=-1))
+    before = env.aim.target.copy()
+    env.step(act(x=0.5))                                    # still wide: it moves
+    assert env.aim.target[0] > before[0] + 0.001
+    before = env.aim.target.copy()
+    env.step(act(x=0.5, jaws=-1))                           # the step that narrows them past it already holds still
+    assert env.aim.jaws < rl_env.MAY_HOLD_BELOW and env.aim.target == pytest.approx(before, abs=1e-4)
+    env.step(act(x=1, jaws=1))                              # opening, still near a tile's width
+    assert env.aim.target == pytest.approx(before, abs=1e-4)
+    while env.aim.jaws < config.GRIP_SQUEEZE_BELOW:
+        env.step(act(jaws=1))
+    env.step(act(x=0.5))
+    assert env.aim.target[0] > before[0] + 0.001
+
+
 def test_what_cannot_be_judged_is_marked_not_to_be_learned_from():
     env, arm, task = make(judge_with=lambda held: rl_reward.score(held, None, []))
     env.reset()
@@ -155,11 +193,23 @@ def test_the_executed_action_is_what_the_arm_was_told():
     env, arm, task = make()
     env.reset()
     start = kinematics.tool_point(arm.commanded())
-    info = env.step(act(x=0.5, z=-1, roll=1))[4]
+    info = env.step(act(x=0.25, z=-0.5, roll=0.5))[4]
     moved = kinematics.tool_point(arm.commanded()) - start
-    assert info["executed_action"] == pytest.approx([0.5, 0, -1, 1, 0], abs=0.05)
-    assert moved == pytest.approx([0.5 * rl_actions.STEP_M, 0, -rl_actions.STEP_M], abs=3e-4)
+    assert info["executed_action"] == pytest.approx([0.25, 0, -0.5, 0.5, 0], abs=0.05)
+    assert moved == pytest.approx([0.25 * rl_actions.STEP_M, 0, -0.5 * rl_actions.STEP_M], abs=3e-4)
     assert not info["is_intervention"]
+
+
+def test_a_step_that_would_swing_a_joint_fast_is_shortened_and_says_so():
+    env, arm, task = make("S13")                             # near full reach: the elbow swings far for a small step
+    env.reset()
+    slowed = 0
+    for action in [act(x=1, z=-1)] * 8:
+        before = arm.commanded()
+        executed = env.step(action)[4]["executed_action"]
+        assert max(abs(arm.commanded()[j] - before[j]) for j in config.ARM_JOINTS) <= rl_env.MAX_JOINT_STEP_DEG + 1e-6
+        slowed += executed[ACTION["x"]] < 0.9
+    assert slowed
 
 
 def test_pushing_down_for_long_stops_at_the_box_and_never_presses_the_table():
@@ -199,18 +249,24 @@ def test_no_actions_take_the_jaws_onto_a_neighbour(spot):
             assert neighbour_contacts(env, arm, task, actions) == []
 
 
+@pytest.mark.parametrize("seed", [0, 1, 2])
 @pytest.mark.parametrize("spot", sorted(SPOTS))
-def test_random_actions_keep_the_arms_own_rules_and_stay_in_the_box(spot):
-    """Joint limits, no jumps, nothing under the table (the watchdog, with no tiles to touch)."""
+def test_random_actions_keep_the_arms_own_rules_and_stay_in_the_box(spot, seed):
+    """Joint limits, no jumps, nothing under the table (the watchdog, with no tiles to touch), every step at its pace.
+    Full-size actions, which reach the corners of the box."""
     env, arm, task = make(spot)
     arm.robot.mat.tiles.clear()
     env.reset()
-    rng = np.random.default_rng(int(spot[1:]))
-    for _ in range(rl_env.MAX_STEPS):
-        action = rng.uniform(-1, 1, len(rl_actions.ACTION))
+    rng = np.random.default_rng(100 * seed + int(spot[1:]))
+    for step in range(rl_env.MAX_STEPS):
+        if step % 15 == 0:                                      # held for a while, so it travels
+            push = rng.choice([-1.0, 1.0], len(rl_actions.ACTION))
+        action = np.array(push)
         action[ACTION["jaws"]] = max(action[ACTION["jaws"]], 0.0)
+        before = arm.commanded()
         if env.step(action)[2]:
             break
+        assert max(abs(arm.commanded()[j] - before[j]) for j in config.ARM_JOINTS) <= rl_env.MAX_JOINT_STEP_DEG + 1e-6
         assert np.all(env.aim.target >= env.bounds.low - 1e-3) and np.all(env.aim.target <= env.bounds.high + 1e-3)
         assert env.bounds.roll[0] - 1e-3 <= env.aim.roll <= env.bounds.roll[1] + 1e-3
 
@@ -219,14 +275,18 @@ class Pad:
     """A gamepad that presses A at the given steps and, while it has the arm, walks the aim along +y with jaws held."""
 
     def __init__(self, env_of, presses=(), step_m=0.0015):
-        self.env_of, self.presses, self.step_m, self.asked, self.starts = env_of, set(presses), step_m, 0, []
+        self.env_of, self.presses, self.step_m, self.starts, self.done = env_of, set(presses), step_m, [], set()
 
     def arm_takeover(self):
-        self.asked = 0
+        self.done.clear()
 
     def takeover_pressed(self):
-        self.asked += 1
-        return self.asked - 1 in self.presses
+        """A fresh press during each of the steps in `presses`, once."""
+        step = self.env_of().steps
+        if step in self.presses and step not in self.done:
+            self.done.add(step)
+            return True
+        return False
 
     def start(self, arm):
         self.command = arm.commanded()
@@ -264,6 +324,22 @@ def test_a_takeover_reports_what_the_person_did_and_hands_back_without_a_jump():
     assert not after["is_intervention"] and env.aim.target == pytest.approx(held, abs=3e-4)
     env.step(act(y=-1))
     assert env.aim.target[1] == pytest.approx(held[1] - rl_actions.STEP_M, abs=3e-4)
+
+
+def test_a_tap_between_two_steps_is_not_missed():
+    class Tap(Pad):
+        asked = 0
+
+        def takeover_pressed(self):
+            self.asked += 1
+            return self.asked == 2                          # during the first step's frames, not at its start
+
+    holder = {}
+    env, arm, task = make(teleop=Tap(lambda: holder["env"], step_m=0.0))
+    holder["env"] = env
+    env.reset()
+    assert not env.step(act())[4]["is_intervention"]
+    assert env.step(act())[4]["is_intervention"]
 
 
 def test_a_takeover_gets_the_longer_cap():

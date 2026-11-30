@@ -1,0 +1,182 @@
+#!/usr/bin/env python
+"""Train the HIL-SERL pickup policy on the arm: the bench's face-down rounds with the RL policy driving. MOVES THE ARM.
+
+    # 1. the learner, in a terminal of its own (no arm), with the config scripts/rl_prior.py wrote:
+    python -m lerobot.rl.learner --config_path=outputs/rl/mahjong_rl_prior_v2.json
+    # 2. this, from the main checkout:
+    python scripts/rl_train.py --config outputs/rl/mahjong_rl_prior_v2.json --rounds 3
+    python scripts/rl_train.py --config outputs/rl/mahjong_rl_prior_v2.json --rounds 2 --check     # a check-in
+    python scripts/rl_train.py --config outputs/rl/mahjong_rl_prior_v2.json --sim                  # no hardware
+
+Lay a tile green side up on every spot of the layout. Each round visits the spots in turn (default S1, S6, S2, S8, S3, S10, so
+the low and the high spots alternate): the bench scans, hovers as v13's demos began, and the policy picks. A on the gamepad
+takes the arm, A again hands it back; shut the jaws fully to end the attempt. Press b (bumped another tile) and p (pushed or
+turned its own) as they happen: the scans miss light touches, and the reward is only as good as the keys. Esc stops an attempt,
+and it isn't learned from. After each attempt the arm lifts, the mat is scanned, the reward is worked out (mahjong/
+rl_reward.py) and sent to the learner, and the tile is put back; a tile it can't find is yours to re-lay, as on the bench.
+
+--check: nothing is sent to the learner and there's no takeover: how the policy does on its own.
+
+The session folder (sessions/<time>_rl) is a bench session's, with an rl_episode event per attempt.
+"""
+import argparse
+import math
+import sys
+from pathlib import Path
+
+import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import bench                                                                        # noqa: E402
+from mahjong import config, held_tile, rl_actor, rl_env, rl_reward                    # noqa: E402
+from mahjong.session import read_events                                             # noqa: E402
+
+ORDER = ("S1", "S6", "S2", "S8", "S3", "S10")
+HOVER_OF = "pickup_mat_cl_v13"          # the starting demos begin at its hover (data/policies.json)
+
+
+class TrainingBench(bench.Bench):
+    SESSION_KIND = "rl"                 # counted by nothing that reads *_bench sessions
+
+    def __init__(self, args, pickup, segment):
+        self.pickup_policy, self.segment, self.episodes = pickup, segment, []
+        self.target_spot = self.target = None
+        pickup.neighbours = self.neighbour_points
+        super().__init__(args)
+        if args.sim:                    # a policy that moves the sim arm itself needs the jaws to take hold of a tile
+            self.arm.robot.grasps = True
+
+    def load_policies(self, ids):
+        return [self.pickup_policy]
+
+    def sim_policies(self, ids):
+        return [self.pickup_policy]
+
+    def hover_over(self, tile, perturb=(0.0, 0.0)):
+        self.target = tile
+        return super().hover_over(tile, perturb)
+
+    def at_hover(self, spot, attempt):
+        self.target_spot = spot
+        return True
+
+    def neighbour_points(self):
+        """Where every tile but the one being picked is, as the arm reaches it: each other spot of the layout (all are
+        laid) and whatever else the last scan saw, hover-corrected."""
+        points = [s["xy"] for s in self.spots if not self.target_spot or s["id"] != self.target_spot["id"]]
+        points += [t["xy"] for t in (self.mat.previous or {}).get("tiles", [])
+                   if self.target is None or math.dist(t["xy"], self.target["xy"]) > config.TILE_MERGE_RADIUS_M]
+        return [self.correction.apply(x, y, log=lambda *a: None) for x, y in points]
+
+    def pickup(self, *args, **kwargs):
+        success = super().pickup(*args, **kwargs)           # scans after the lift, and asks what it must
+        episode, self.pickup_policy.pending = self.pickup_policy.pending, None
+        if episode is not None:
+            self.learn(episode)
+        return success
+
+    def learn(self, episode):
+        """The attempt's reward from the lifted frame, the scans and the keys; send it; log it."""
+        logged = [row for row in rl_reward.logged_attempts(read_events(self.session.dir))
+                  if row[0]["attempt_dir"] == episode.attempt_dir]
+        if not logged:                  # voided by the bench (the wrist camera): nothing to learn from
+            return
+        attempt, before, after, keys = logged[-1]
+        held = episode.held and bool(attempt.get("success"))
+        edge = grip = None
+        if held and episode.discard is None:
+            edge = held_tile.far_edge(episode.lifted_frame, self.segment)
+            grip = held_tile.judge(edge)
+        if episode.discard:
+            reward = rl_reward.Reward(None, (episode.discard,))
+        else:
+            reward = rl_reward.logged_reward({**attempt, "success": held}, before, after, keys, grip,
+                                             read_events(self.session.dir))
+        sent = self.pickup_policy.finish(episode, reward)
+        row = {"attempt_dir": episode.attempt_dir, "spot": attempt.get("spot"), "reward": reward.value,
+               "reasons": list(reward.reasons), "grip": grip, "far_edge": edge, "steps": len(episode.steps),
+               "takeover_steps": episode.takeover_steps, "sent": sent, "check": self.pickup_policy.check}
+        self.session.event("rl_episode", **row)
+        if episode.takeover_steps:
+            self.session.intervention("takeover", attempt_dir=episode.attempt_dir, steps=episode.takeover_steps)
+        self.episodes.append(row)
+        said = "not judged" if reward.value is None else f"reward {reward.value:.0f}"
+        print(f"  {said}" + (f": {'; '.join(reward.reasons)}" if reward.reasons else "")
+              + ("" if sent or self.pickup_policy.check else " — not sent to the learner"))
+
+
+def parse_args(argv=None):
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("--config", required=True, help="the learner's config (scripts/rl_prior.py writes it), the same file the learner runs")
+    p.add_argument("--rounds", type=int, default=1, help="times round the spots")
+    p.add_argument("--spots", type=bench.parse_names, default=list(ORDER), metavar="S1,S6,...",
+                   help="the spots to train on, in this order (default: the priority spots, low and high alternating)")
+    p.add_argument("--layout", default="even-hand14", help="every spot of it holds a tile")
+    p.add_argument("--check", action="store_true", help="a check-in: the policy alone, nothing sent to the learner")
+    p.add_argument("--sim", action="store_true", help="simulated arm, cameras and perception; the learner is still real")
+    p.add_argument("--device", default=None, help="the actor's device (default: the config's), e.g. cuda or cpu")
+    p.add_argument("--gamepad", default=None, help="gamepad evdev path (default: the first found)")
+    args = p.parse_args(argv)
+    if args.rounds < 1:
+        p.error("--rounds is at least 1")
+    if not Path(args.config).exists():
+        p.error(f"no config at {args.config}: scripts/rl_prior.py writes one")
+    return args
+
+
+def open_teleop(args):
+    """The gamepad for takeovers, its tilt buttons locked (the actions hold the wrist's pitch). None in the sim or a check."""
+    if args.sim or args.check:
+        return None
+    from mahjong import hardware, takeover
+    return hardware.connect(["gamepad"], gamepad_kwargs={**takeover.gamepad_kwargs(args.gamepad),
+                                                         "locked_buttons": set(rl_env.TAKEOVER_LOCKED_BUTTONS)})["gamepad"]
+
+
+def main(argv=None, segment=None, teleop=None):
+    args = parse_args(argv)
+    from mahjong import policy as policies
+    hover = policies.spec(HOVER_OF)[1]["hover"]
+    bench_args = bench.parse_args(["--policy", HOVER_OF, "--layout", args.layout, "--face-down",
+                                   "--spots", ",".join(args.spots), *(["--sim"] if args.sim else [])])
+    # everything that can fail without the arm, first: the measure's weights, the learner and its first weights
+    if segment is None:
+        segment = held_tile.Segmenter()
+        segment(np.zeros((*held_tile.FRAME, 3), np.uint8))        # loads (and the first time downloads) the weights
+        if held_tile.weights_sha(segment.weights) != held_tile.settings()["segmenter_sha256"]:
+            raise SystemExit("assets/mobile_sam.pt isn't the segmenter the grip band was set with (data/grip_reward.json)")
+    cfg = rl_actor.load_settings(args.config, args.device)
+    agent = rl_actor.Agent(cfg)
+    link = rl_actor.Link(cfg)
+    pad = training = None
+    try:
+        link.wait_for_weights()
+        pad = teleop if teleop is not None else open_teleop(args)
+        pickup = rl_actor.Pickup(agent, link, hover, policy_id=f"rl:{cfg.job_name}", teleop=pad, check=args.check)
+        training = TrainingBench(bench_args, pickup, segment)
+        training.arm.rest()
+        print("Press b the moment it bumps another tile, p the moment it pushes or turns its own: that is how the learner "
+              "hears of it.")
+
+        def rounds():
+            training.lay_face_down(training.spots)               # every spot, so the neighbours are there
+            for n in range(args.rounds):
+                print(f"\n##### round {n + 1}/{args.rounds}")
+                training.trials(1)
+
+        training.run_command("trials", rounds)                  # Ctrl-C stops the rounds and is logged
+    finally:
+        try:
+            if training is not None:
+                print(f"\n{rl_actor.summary_line(training.episodes)}")
+                training.close()
+        finally:
+            if pad is not None and teleop is None:
+                pad.close()
+            link.close()
+    return training
+
+
+if __name__ == "__main__":
+    main()

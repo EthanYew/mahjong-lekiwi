@@ -40,6 +40,19 @@ def test_a_neighbour_that_moved_or_turned_is_seen_and_the_target_and_a_missed_ti
     assert rl_reward.disturbed(before, [tile(NEXT)], TARGET) == []                                  # the detector lost one
 
 
+def test_a_persons_answer_about_a_moved_neighbour_counts_over_the_scan():
+    attempt = {"attempt_dir": "001", "success": True}
+    before = [tile(TARGET), tile(NEXT)]
+    after = {"scan": 3, "target_xy": TARGET, "tiles": [tile([NEXT[0] + 0.01, NEXT[1]])]}
+    judged = lambda kinds: rl_reward.logged_reward(
+        attempt, before, after, set(), "fine",
+        [] if kinds is None else [{"type": "scan_review", "scan": 3, "by": "person", "kinds": kinds}]).value
+    assert judged(None) == 0.0                      # nobody was asked: the scan stands
+    assert judged(["knocked"]) == 0.0
+    assert judged(["scan_glitch"]) == 1.0
+    assert judged(["tile_reset"]) is None           # "I did, by hand"
+
+
 def test_a_logged_pickup_takes_the_scan_before_it_and_only_the_pickups_keys():
     events = [
         {"type": "detections", "label": "choose", "tiles": [tile(TARGET), tile(NEXT)]},

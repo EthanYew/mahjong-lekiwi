@@ -70,6 +70,7 @@ not a worktree, or the sessions go when the worktree does.
 | Find the hesitant / jerky demos and leave them out of training | `python scripts/quality_report.py --dataset Yewy/<name>` (then `--drop 8,39 --reason "..."`) |
 | See every episode left out of training after review, and why | `python scripts/quality_report.py` |
 | Check how demos convert into the reinforcement-learning actions | `python scripts/rl_data_report.py --recipe pickup_mat_cl_v13` |
+| Train the reinforcement-learning pickup on the arm (learner running; moves the arm) | `python scripts/rl_train.py --config outputs/rl/mahjong_rl_prior_v2.json --rounds 3` |
 | Build the reinforcement learner's starting data and config (no arm, nothing uploaded) | `python scripts/rl_prior.py --name Yewy/mahjong_rl_prior_v2` |
 | Find the demos that gripped short of the tile's middle ("gripped low") | `python scripts/quality_report.py --grip-reach --recipe pickup_mat_cl_v13` |
 | Find the demos of tiles turned on purpose (sideways), and where to watch each one | `python scripts/quality_report.py --turned --recipe pickup_mat_cl_v16` |
@@ -842,8 +843,55 @@ reward of 1 at its end. Writes a local dataset under `--name` (never appended to
 `outputs/rl/<name>.json`, the config for LeRobot's learner (`--device` for its device). On 2026-11-30: 268 demos, 16682 steps, 84 of them at
 spots S1, S2, S3, S6, S8 and S10 (S1 14, S2 19, S3 12, S6 9, S8 19, S10 11).
 
-**The learner can't run yet:** the script that drives the arm for it isn't written. It needs the `grpcio` package
-(`pip install 'lerobot[grpcio-dep]'` in the lerobot environment; installed on this machine 2026-11-30).
+## Training on the arm: `scripts/rl_train.py`
+
+Two processes, both from the main checkout: LeRobot's learner (holds the replay buffers and trains; no arm), and
+`rl_train.py` (drives the arm and sends it every attempt). Both need `grpcio` (`pip install 'lerobot[grpcio-dep]'` in the
+lerobot environment; installed on this machine 2026-11-30). Build the starting data first (above): its config names the
+dataset and where the learner writes.
+
+```
+# terminal 1: the learner
+python -m lerobot.rl.learner --config_path=outputs/rl/mahjong_rl_prior_v2.json
+# terminal 2: the arm
+python scripts/rl_train.py --config outputs/rl/mahjong_rl_prior_v2.json --rounds 3
+python scripts/rl_train.py --config outputs/rl/mahjong_rl_prior_v2.json --rounds 2 --check    # a check-in
+python scripts/rl_train.py --config outputs/rl/mahjong_rl_prior_v2.json --sim                 # no hardware; the learner is real
+```
+
+**Never run on the arm yet** (2026-11-30). Lay a tile green side up on every spot of the layout (`even-hand14`). It starts
+like a bench (setup questions, then the session folder, `sessions/<time>_rl`), and each round picks at S1, S6, S2, S8, S3
+and S10 in turn.
+
+| You do | When |
+|---|---|
+| `b` | the arm bumped another tile. **The scans miss light touches, so the learner only hears of a bump through this key** |
+| `p` | it pushed or turned the tile it was picking up |
+| A on the gamepad | take the arm; A again hands it back. Shut the jaws fully (trigger to 0) to end the attempt. L / R (tilt) are off |
+| Esc | stop the attempt: it isn't learned from |
+| Ctrl-C | stop the session; the learner keeps what it was sent |
+
+An attempt ends once the jaws have been shut for half a second, or after 16s (30s if you took over). The arm lifts
+straight up, goes to rest, scans, scores the attempt (1 only for a held tile gripped inside `data/grip_reward.json`'s
+range with nothing else disturbed), sends it, and puts the tile back. **An untrained policy moves badly:** keep a hand on
+Esc and expect to take over often at first. What the script holds it to: no joint further than 4.5° a step, the jaws
+3mm above the table, not low over a neighbouring tile, and straight up only once the jaws are narrower than 12. It can
+still push the tile it is picking up, and the guard doesn't see the moving jaw.
+
+| Option | |
+|---|---|
+| `--config PATH` | the learner's config, the same file the learner runs (required) |
+| `--rounds N` | times round the spots (default 1) |
+| `--spots S1,S6,...` | the spots, in order (default S1,S6,S2,S8,S3,S10) |
+| `--layout NAME` | the layout the tiles lie on (default even-hand14) |
+| `--check` | a check-in: the policy alone, no takeover, nothing sent to the learner |
+| `--sim` | simulated arm, cameras and perception |
+| `--device cpu` | where the arm side runs the policy (default: the config's, cuda) |
+| `--gamepad PATH` | the gamepad's evdev path |
+
+The learner refuses an output folder that already exists: to carry on a run, start it with `--resume=true` and the same
+config; to start over, remove `outputs/rl/<name>/` or build starting data under a new name. `outputs/` and the dataset are
+local to this machine.
 
 ## Training a policy: `scripts/make_policy.py`
 

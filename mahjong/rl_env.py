@@ -2,10 +2,13 @@
 been shut for half a second or time runs out, then a scripted straight-up lift and one reward.
 
 - reset(): the task puts the arm at the hover over the next tile (and puts the last one back first).
-- step(action): the aim moves by one action inside the box around the hover, sent as three commands a frame apart. A
+- step(action): the aim moves by one action inside the box around the hover, sent as three commands a frame apart, no
+  joint further than MAX_JOINT_STEP_DEG. A
   step is shortened where it would take the commanded tip under TIP_FLOOR_M, or the jaws low over a neighbouring tile: the
   box alone lets them (on the sim, random actions reached a neighbour in 39 of 280 episodes). The tile being picked up is
-  not guarded: pushing it is the policy's to learn from (`p`, reward 0). A press of A on the gamepad hands a person the arm (seeded from the
+  not guarded: pushing it is the policy's to learn from (`p`, reward 0). Once the jaws are narrower than MAY_HOLD_BELOW
+  the policy may only go straight up until they're clearly open again: a held tile is wider than the jaws, and the guard
+  watches the jaws, so a step sideways could drag it into the next tile (the sim's untrained policy did). A press of A on the gamepad hands a person the arm (seeded from the
   commanded pose, jaws held; tilt buttons locked so the pitch stays) and another press hands it back; while they drive, the
   action reported back (info["executed_action"]) is what they did.
 - The end: jaws shut for CLOSED_STEPS, or the time cap. The arm lifts straight up, jaws as they are (Arm.lift, near the
@@ -37,6 +40,12 @@ TIP_FLOOR_M = 0.003
 # How far outside a neighbour's top face the jaws' centre and fixed tip are kept while low: scans and the hover correction
 # place a tile to a few mm
 NEIGHBOUR_MARGIN_M = 0.004
+# No joint moves further than this in one step: the demos' fastest (350 episodes). A step of the tool point near full reach
+# is a large swing of the elbow, 31 degrees at S13 on the sim: a step needing more is shortened
+MAX_JOINT_STEP_DEG = 4.5
+# Jaws commanded narrower than this may be holding a tile (they stall on one at ~11). Of 511 demos, 1% still moved
+# sideways or down past it before shutting
+MAY_HOLD_BELOW = 12.0
 TAKEOVER_LOCKED_BUTTONS = ("l", "r")                             # the gamepad's tilt buttons: the actions hold the pitch
 
 
@@ -57,6 +66,23 @@ def low_over(command, neighbours):
     half = np.array(config.TILE_FACE_M) / 2 + NEIGHBOUR_MARGIN_M            # tiles lie with their long side along x
     return any(tip[2] < config.table_z(*xy) + config.TILE_THICKNESS_M and
                any(np.all(np.abs(point[:2] - xy) < half) for point in (tool, tip)) for xy in neighbours)
+
+
+def paced(aim, action, bounds, pitch, last):
+    """(aim, command) one step on from `aim`, the step shortened until no arm joint moves further than MAX_JOINT_STEP_DEG
+    from the command `last`; (aim, None) if it can't be reached. Shortening the step (not the joints) keeps the aim in its
+    box."""
+    factor = 1.0
+    for _ in range(8):
+        after = rl_actions.apply(aim, np.asarray(action, float) * factor, bounds)
+        command = rl_actions.command_for(after, pitch, last)
+        if command is None:
+            return aim, None
+        furthest = max(abs(command[j] - last[j]) for j in config.ARM_JOINTS)
+        if furthest <= MAX_JOINT_STEP_DEG:
+            return after, command
+        factor *= 0.95 * MAX_JOINT_STEP_DEG / furthest
+    return aim, None
 
 
 def guarded(command, last, neighbours=()):
@@ -103,7 +129,9 @@ class PickupEnv(gym.Env):
         self.bounds = rl_actions.Bounds.around(self.start)
         self.start_measured = self.arm.measured()
         self.steps, self.shut, self.driving, self.intervened, self.torn_frames = 0, 0, False, False, 0
+        self.gripping = False
         self.previous_frame = None
+        self.pressed = False
         if self.teleop is not None:
             self.teleop.arm_takeover()                       # an A already held isn't a press
         self.camera.flush()
@@ -115,7 +143,9 @@ class PickupEnv(gym.Env):
         if self.done:
             raise RuntimeError("the episode is over: reset() first")
         before = self.aim
-        if self.teleop is not None and self.teleop.takeover_pressed():
+        self._poll()
+        if self.pressed:
+            self.pressed = False
             self._toggle_takeover()
         if self.driving:
             self._person_moves()
@@ -169,7 +199,14 @@ class PickupEnv(gym.Env):
         else:
             self.log("  the policy has it again")
 
+    def _poll(self):
+        """A press of A, kept until the next step. Asked every frame, as policy.run does: a step is three frames long, and
+        a tap between two steps would otherwise be missed."""
+        if self.teleop is not None and self.teleop.takeover_pressed():
+            self.pressed = True
+
     def _pace(self, since):
+        self._poll()
         self.arm.sleep(max(0.0, 1.0 / config.FPS - (time.time() - since)))
 
     def _person_moves(self):
@@ -182,8 +219,15 @@ class PickupEnv(gym.Env):
 
     def _policy_moves(self, action):
         last = self.arm.commanded()
-        aim = rl_actions.apply(self.aim, action, self.bounds)
-        command = rl_actions.command_for(aim, self.pitch, last)
+        jaws = rl_actions.apply(self.aim, action).jaws      # where this step takes them
+        if min(jaws, self.aim.jaws) < MAY_HOLD_BELOW:
+            self.gripping = True
+        elif jaws >= config.GRIP_SQUEEZE_BELOW:              # clearly open: wider than any tile reads
+            self.gripping = False
+        if self.gripping:                                    # a tile may be in the jaws: straight up or stay
+            x, y, z, roll, jaws = np.asarray(action, float)
+            action = (0.0, 0.0, max(z, 0.0), 0.0, jaws)
+        aim, command = paced(self.aim, action, self.bounds, self.pitch, last)
         if command is None:                                  # out of reach: this step moves nothing
             return
         limits = self.arm.joint_limits()

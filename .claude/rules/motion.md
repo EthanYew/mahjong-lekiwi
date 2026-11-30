@@ -57,8 +57,11 @@ What must stay true of anything that moves the arm. Each cost a debugging round 
   the RL action box put the jaws on a neighbouring tile in 39 of 280 episodes, and driving to a corner of the box and down did
   at every spot, so a step is cut short where it would take the jaws low over a neighbour, and the commanded tip stays 3mm
   above the table (the demos' lowest was 6.6mm; ACT's floor is 5mm under it). The guard sees the jaws' centre and fixed tip
-  only, not the moving jaw, and the tile being picked is not guarded (93 of 280 random episodes pressed on it). Unconfirmed
-  on the arm.
+  only, not the moving jaw, and the tile being picked is not guarded (93 of 280 random episodes pressed on it). Two more
+  came from running the untrained policy against LeRobot's learner on the sim: near full reach a 6mm step swung the elbow
+  6.2 degrees in one command (up to 31 per step at S13), so a step is shortened until no joint moves over 4.5 degrees, the
+  demos' fastest; and with the jaws narrowed on a tile it dragged it into the next one, so below an opening of 12 it may
+  only go straight up until clearly open (1% of demos moved otherwise). Unconfirmed on the arm.
 - **Wrist roll runs out at the left edge.** The hover turns the roll to keep the jaws square to the mat:
   ~−147° at (13, +19) cm, 23° from the −170° command limit. A tile turned clockwise more than ~20° there
   is only reachable by rolling ~+150° the other way, jaws flipped and the wrist image upside down from
