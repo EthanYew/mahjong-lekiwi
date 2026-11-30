@@ -270,6 +270,20 @@ def test_a_scripted_squeeze_is_logged_apart_from_the_policys_close(fake_learner,
     assert attempt["grasp_step"] is None and attempt["grasp_clearance_m"] is None
 
 
+def test_a_camera_lost_on_the_closing_step_still_logs_the_close(fake_learner, tmp_path, monkeypatch):
+    """The jaws are sent shut, then the frame doesn't come: the held tile's attempt must say where they closed."""
+    read = sim.SimWristCamera.read
+
+    def lost_once_shut(self):
+        return (False, None) if self.arm.commanded()["gripper"] < config.GRIP_CLOSED_BELOW else read(self)
+
+    monkeypatch.setattr(sim.SimWristCamera, "read", lost_once_shut)
+    bench, folder, events = run(fake_learner + ["--spots", "S6"], tmp_path)
+    attempt = next(e for e in events if e["type"] == "attempt")
+    assert attempt["stop_reason"] == "camera" and attempt["success"] and attempt["grasp_step"] is not None
+    assert Link.made[0].sent == []
+
+
 def test_a_missing_config_is_refused():
     with pytest.raises(SystemExit):
         rl_train.parse_args(["--config", "no/such.json"])

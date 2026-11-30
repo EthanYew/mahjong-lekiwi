@@ -220,9 +220,11 @@ class Pickup:
                 after, _, done, _, info = env.step(action)
                 episode.steps.append((observation, info["executed_action"], after, info["is_intervention"]))
                 episode.takeover_steps += bool(info["is_intervention"])
-                # after the final step the arm has squeezed and lifted straight up: the row keeps the jaws as they were left, so
-                # that only a close that was commanded counts as one, as in policy.run
-                command = {**arm.commanded(), **({"gripper": env.aim.jaws} if done else {})}
+                # after the final step the arm has lifted straight up, so its command still says where the jaws closed. Where
+                # a scripted squeeze shut them, the row keeps them as they were left: only a commanded close counts as one
+                command = arm.commanded()
+                if info.get("squeezed_from") is not None:
+                    command = {**command, "gripper": info["squeezed_from"]}
                 states.append([measured[j] for j in config.JOINTS])
                 commands.append([command[j] for j in config.JOINTS])
                 observation = after

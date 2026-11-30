@@ -135,6 +135,7 @@ class PickupEnv(gym.Env):
         self.start_measured = self.arm.measured()
         self.steps, self.shut, self.driving, self.intervened, self.torn_frames = 0, 0, False, False, 0
         self.gripping = False
+        self.squeezed_from = None                            # the command a scripted squeeze closed the jaws from
         self.previous_frame = None
         self.pressed = False
         if self.teleop is not None:
@@ -179,11 +180,11 @@ class PickupEnv(gym.Env):
             return observation, 0.0, False, False, info
         self.done = True
         try:
-            frame, held, squeezed_from = self._lift()
+            frame, held = self._lift()
         except CameraLost as lost:
             return self._discard(observation, info, "camera", str(lost))
         reward = self.task.judge(frame, held)
-        info.update(held=held, reward=reward, squeezed_from=squeezed_from)
+        info.update(held=held, reward=reward, squeezed_from=self.squeezed_from)
         if reward.value is None:
             info["discard"] = "; ".join(reward.reasons)
         return observation, float(reward.value or 0.0), True, False, info
@@ -193,7 +194,7 @@ class PickupEnv(gym.Env):
         lift near the shoulder (S4, S6, S8), and would swing from down among the tiles."""
         self.arm.lift(near_shoulder=True)
         self.done = True
-        info.update(stop_reason=stop_reason, discard=why)
+        info.update(stop_reason=stop_reason, discard=why, squeezed_from=self.squeezed_from)    # lost after the squeeze
         self.log(f"  attempt not learned from: {why}")
         return observation, 0.0, True, False, info
 
@@ -294,13 +295,12 @@ class PickupEnv(gym.Env):
         return self.last_observation
 
     def _lift(self):
-        """Straight up with whatever is in the jaws, then (the lifted frame, held and lifted?, the command the jaws were
-        squeezed shut from or None)."""
+        """Straight up with whatever is in the jaws, then (the lifted frame, held and lifted?)."""
         closed_at = self.arm.tip_clearance()[0]
-        squeezed_from = self.arm.squeeze()      # jaws stopped short of shut on a tile: a hold can't be told until they're closed
+        self.squeezed_from = self.arm.squeeze()     # jaws stopped short of shut on a tile: a hold can't be told until they're closed
         self.arm.lift(near_shoulder=True)
         self.arm.sleep(LIFT_SETTLE_S)
         self.camera.flush()
         self.frame = self._frame()
         held = self.arm.holding()[0] and self.arm.tip_clearance()[0] - closed_at >= HELD_RISE_M
-        return self.frame, bool(held), squeezed_from
+        return self.frame, bool(held)

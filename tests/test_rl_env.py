@@ -381,6 +381,25 @@ def test_jaws_stopped_short_of_shut_on_a_tile_are_closed_before_the_hold_is_aske
     assert info["squeezed_from"] == pytest.approx(env.aim.jaws) and env.aim.jaws >= config.GRIP_CLOSED_BELOW
 
 
+def test_a_camera_lost_after_the_squeeze_still_says_the_jaws_were_squeezed():
+    class Dying(sim.SimCamera):
+        arm = None
+
+        def read(self):
+            shut = self.arm is not None and self.arm.commanded()["gripper"] < config.GRIP_CLOSED_BELOW
+            return (False, None) if shut else super().read()
+
+    camera = Dying()
+    env, arm, task = make(camera=camera)
+    env.reset()
+    camera.arm = arm
+    run(env, [act(z=-1)] * 6)
+    while env.aim.jaws > 8.0:
+        env.step(act(jaws=-0.5))
+    *_, (_, _, terminated, _, info) = run(env, [act()] * rl_env.MAX_STEPS)
+    assert terminated and info["stop_reason"] == "camera" and info["squeezed_from"] == pytest.approx(env.aim.jaws)
+
+
 def test_a_step_out_of_reach_still_moves_the_jaws_and_takes_its_time(monkeypatch):
     env, arm, task = make()
     env.reset()
