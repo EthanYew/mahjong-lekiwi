@@ -187,7 +187,7 @@ def test_a_log_whose_reviews_are_all_off_main_says_so(repo):
     log_review(root, "f9c352a")                      # a hash from before the rewrite
     assert checkout.last_reviewed(root) is None
     assert checkout.review_log_lost(root)
-    assert any("post-merge review" in w and "--range" in w for w in checkout.warnings(root))
+    assert any("/post-merge-review FROM..origin/main" in w for w in checkout.warnings(root))
 
 
 def test_no_log_is_not_a_lost_log(repo):
@@ -195,3 +195,19 @@ def test_no_log_is_not_a_lost_log(repo):
     assert not checkout.review_log_lost(root)
     log_review(root, first)
     assert not checkout.review_log_lost(root)
+
+
+def test_no_base_to_look_on_is_not_a_lost_log(repo):
+    """A clone with no origin/main fetched (or git failing) can't say where a review is: no warning to run one."""
+    root, first = repo
+    log_review(root, first)
+    sh(root, "update-ref", "-d", "refs/remotes/origin/main")
+    assert not checkout.review_log_lost(root)
+
+
+def test_the_queue_says_how_to_mend_a_lost_log(repo, monkeypatch, capsys):
+    root, _ = repo
+    monkeypatch.setattr(merge_pr.checkout, "unreviewed_merges", lambda: [])
+    monkeypatch.setattr(merge_pr.checkout, "review_log_lost", lambda: True)
+    merge_pr.offer_review(ask=lambda q: pytest.fail("asked with no range to review"))
+    assert "/post-merge-review FROM..origin/main" in capsys.readouterr().out

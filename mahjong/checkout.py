@@ -99,13 +99,20 @@ def review_log_lost(repo=None, base=BASE):
     path = Path(repo or config.REPO) / REVIEW_LOG
     if not path.exists():
         return False
+    if not git("rev-parse", "--verify", "--quiet", base, repo=repo):      # no base to look on: nothing can be said
+        return False
     from .session import read_jsonl
     return bool(read_jsonl(path)) and last_reviewed(repo, base) is None
 
 
+LOST_LOG_HINT = (f"no post-merge review in {REVIEW_LOG} is on {BASE}, so nothing since is counted as unreviewed: run "
+                 f"/post-merge-review FROM..{BASE}, FROM the last commit a review covered")
+
+
 def unreviewed_merges(repo=None, base=BASE):
     """Merged PRs on base since the last post-merge review, "<hash> <subject>" each. A review's own PR doesn't count, or
-    each review would ask for another. [] if no review has been logged yet."""
+    each review would ask for another. [] if no review has been logged yet, and also when the reviews logged name no commit
+    on base (review_log_lost: ask it before taking [] for "all reviewed")."""
     start = last_reviewed(repo, base)
     if not start:
         return []
@@ -135,8 +142,7 @@ def warnings(repo=None):
     if (merges := unreviewed_merges(repo)):
         out.append(f"{len(merges)} merged PR(s) with no post-merge review yet: python scripts/merge_pr.py --review")
     elif review_log_lost(repo):
-        out.append(f"no post-merge review in {REVIEW_LOG} is on {BASE}, so nothing since is counted as unreviewed: run "
-                   "/post-merge-review with --range FROM..origin/main, FROM the last reviewed commit")
+        out.append(LOST_LOG_HINT)
     if (n := behind(repo)):
         out.append(f"this checkout is {n} commit(s) behind {BASE} (as last fetched): git pull first, or the "
                    f"session runs older code")
