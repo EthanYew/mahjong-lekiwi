@@ -128,7 +128,8 @@ def main(argv=None):
     else:
         start, end = checkout.last_reviewed(args.repo), checkout.BASE
         if not start:
-            raise SystemExit(f"no earlier review in {checkout.REVIEW_LOG}: give --range A..B")
+            raise SystemExit(f"no review in {checkout.REVIEW_LOG} names a commit on {checkout.BASE}"
+                             + (" (a rewritten history?)" if checkout.review_log_lost(args.repo) else "") + ": give --range A..B")
     bodies = json.loads(Path(args.pr_bodies).read_text()) if args.pr_bodies else None
     print(brief(start, end, args.repo, bodies, run=not args.no_run))
 
