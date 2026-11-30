@@ -57,6 +57,7 @@ not a worktree, or the sessions go when the worktree does.
 | See how the arm sagged / drifted while lining up corrections | `python scripts/handoff_report.py` |
 | See how well returns land tiles back where they were | `python -m mahjong.return_correction` |
 | Compare all bench sessions | `python scripts/session_report.py --all` |
+| See where each held tile sat between the jaws (low / fine / high, face down) | `python scripts/grip_report.py sessions/<folder>` (no folder: the band against your blind marks) |
 | Check the hand's slots and the drop zone on the bench before playing | `python scripts/bench.py --layout even-hand14 --trials 2` (a tile on every spot), then `--carry S7,S1` added (a tile on S7, S1 empty) |
 | Check a new policy iteration against the default (`docs/scorecard.md`) | `python scripts/bench.py --policy BASELINE,CANDIDATE --layout even-hand14 --trials 1`, then `session_report.py` |
 | Check a policy is ready for scored hands | `python scripts/bench.py --policy ID --layout even-hand14 --trials 2`, then `session_report.py` (add `--face-down` for the face-down setup: counted on its own, `docs/scorecard.md`) |
@@ -460,6 +461,22 @@ counts how often). The first lines also show what play's extra checks would have
 the votes alone. Older sessions have only reviewed photos, and their votes are replayed over the whole placement, so they
 say less than a played hand will. `status.py` prints the worst tiles and `session_report.py` the session's. Run it from
 the main checkout. What's collected and why: `docs/name_data.md`.
+
+## Grip position: `scripts/grip_report.py`
+
+```
+python scripts/grip_report.py                                   # the band against your blind marks
+python scripts/grip_report.py sessions/20261129_100338_bench    # every pickup of a bench session
+```
+
+Measures, from the last wrist frame of each pickup, where the held tile sat between the jaws (`mahjong/held_tile.py`):
+**low** (toward the robot), **fine** or **high**, by spot and policy. No arm and no cameras; the first run downloads a 39MB
+segmentation model to `assets/mobile_sam.pt` and a GPU makes it quick. Run it from the main checkout, where the sessions are.
+
+The rows called fine are in `data/grip_reward.json`, set on three blind marking sheets (`data/grip_labels.jsonl`). On those
+marks, 5 of 75 low or high grips fall inside the band and 24 of 72 other grips fall outside it, mostly borderline ones.
+**Face down only** (face up has no band yet), and it says nothing about shallow grips. A camera or jaw that moves shifts the
+numbers: if a whole session reads low or high, check that before believing it.
 
 ## Reading results: `scripts/session_report.py`
 

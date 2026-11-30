@@ -1,0 +1,9 @@
+{
+  "face_down": {"low_px": 242, "high_px": 264},
+  "frame": [640, 480],
+  "segmenter_sha256": "6dbb90523a35330fedd7f1d3dfc66f995213d81b29a5ca8108dbcdd4e37d6c2f",
+  "shallow": "not scored (owner, 2026-11-30): marked only when obvious, 2 of 9 earlier shallow cards stayed shallow. Log the close height and check it blind during training.",
+  "decided": "2026-11-30, the owner",
+  "evidence": "data/grip_labels.jsonl, three blind sheets, face down, first mark per attempt: 5 of 75 low or high grips fall inside the band; 24 of 72 other grips fall outside it, mostly between 265 and 285 where the owner's marks split. On the third sheet, which wasn't used to set the band: 0 of 20 and 8 of 12 (sampled near the cut).",
+  "not_covered": "face-up tiles (they sit lower in the picture), a camera or jaw that has moved since 2026-11-30, a different segmenter"
+}
