@@ -1,6 +1,7 @@
 ---
 paths:
   - "scripts/bench.py"
+  - "scripts/rl_train.py"
   - "scripts/session_report.py"
   - "scripts/bump_report.py"
   - "scripts/status.py"
@@ -39,6 +40,9 @@ Running and counting the bench, what a person did, what a session records.
   counts in over 20, answers people had given among them. A new script that logs `detections` logs it too. Don't put
   remembered tiles into the scans to compare with: their old boxes read as turns. Correct an old session with
   `bump_report.py` verdicts. Unconfirmed on the arm.
+- **A script that runs the bench with something else driving** (`scripts/rl_train.py`, sessions `*_rl`, never counted as a
+  bench) overrides `Bench.load_policies` / `sim_policies`; whatever it drives returns `policy.run`'s summary and saves
+  `wrist.mp4` with the lifted frame last. Its reward reads the same events the reports do (`mahjong/rl_reward.py`).
 - Unattended: `bench.py --unattended --layout NAME --trials N` asks nothing once the trials start. A neighbour the scans
   see move is a self-reported bump (settled by later scans; counts as a knock); a person checks them afterwards with
   `python scripts/bump_report.py`, whose verdicts (`scan_verdict` events) `interventions.derive` applies. `docs/usage.md` has what

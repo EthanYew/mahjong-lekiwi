@@ -57,6 +57,7 @@ not a worktree, or the sessions go when the worktree does.
 | See how the arm sagged / drifted while lining up corrections | `python scripts/handoff_report.py` |
 | See how well returns land tiles back where they were | `python -m mahjong.return_correction` |
 | Compare all bench sessions | `python scripts/session_report.py --all` |
+| See where each held tile sat between the jaws (low / fine / high, face down) | `python scripts/grip_report.py sessions/<folder>` (no folder: the band against your blind marks) |
 | Check the hand's slots and the drop zone on the bench before playing | `python scripts/bench.py --layout even-hand14 --trials 2` (a tile on every spot), then `--carry S7,S1` added (a tile on S7, S1 empty) |
 | Check a new policy iteration against the default (`docs/scorecard.md`) | `python scripts/bench.py --policy BASELINE,CANDIDATE --layout even-hand14 --trials 1`, then `session_report.py` |
 | Check a policy is ready for scored hands | `python scripts/bench.py --policy ID --layout even-hand14 --trials 2`, then `session_report.py` (add `--face-down` for the face-down setup: counted on its own, `docs/scorecard.md`) |
@@ -68,6 +69,9 @@ not a worktree, or the sessions go when the worktree does.
 | Record demonstrations | `python scripts/record.py --dataset Yewy/<new_name>` |
 | Find the hesitant / jerky demos and leave them out of training | `python scripts/quality_report.py --dataset Yewy/<name>` (then `--drop 8,39 --reason "..."`) |
 | See every episode left out of training after review, and why | `python scripts/quality_report.py` |
+| Check how demos convert into the reinforcement-learning actions | `python scripts/rl_data_report.py --recipe pickup_mat_cl_v13` |
+| Train the reinforcement-learning pickup on the arm (learner running; moves the arm) | `python scripts/rl_train.py --config outputs/rl/mahjong_rl_prior_v2.json --rounds 3` |
+| Build the reinforcement learner's starting data and config (no arm, nothing uploaded) | `python scripts/rl_prior.py --name Yewy/mahjong_rl_prior_v2` |
 | Find the demos that gripped short of the tile's middle ("gripped low") | `python scripts/quality_report.py --grip-reach --recipe pickup_mat_cl_v13` |
 | Find the demos of tiles turned on purpose (sideways), and where to watch each one | `python scripts/quality_report.py --turned --recipe pickup_mat_cl_v16` |
 | Add hover-correction samples from demos or older bench sessions | `python scripts/hover_samples.py --dataset Yewy/<name>` / `--sessions` |
@@ -461,6 +465,27 @@ the votes alone. Older sessions have only reviewed photos, and their votes are r
 say less than a played hand will. `status.py` prints the worst tiles and `session_report.py` the session's. Run it from
 the main checkout. What's collected and why: `docs/name_data.md`.
 
+## Grip position: `scripts/grip_report.py`
+
+```
+python scripts/grip_report.py                                   # the band against your blind marks
+python scripts/grip_report.py sessions/20261129_100338_bench    # every pickup of a bench session
+```
+
+Measures, from the last wrist frame of each pickup, where the held tile sat between the jaws (`mahjong/held_tile.py`):
+**low** (toward the robot), **fine** or **high**, by spot and policy. No arm and no cameras; the first run downloads a 39MB
+segmentation model to `assets/mobile_sam.pt` and a GPU makes it quick. Run it from the main checkout, where the sessions are.
+
+The rows called fine are in `data/grip_reward.json`, set on three blind marking sheets (`data/grip_labels.jsonl`) with one
+rule: where a blind low or high on a bench pickup isn't what you keyed at the bench, the bench wins. On those marks, 10 of 30
+low or high grips fall inside the band (242-285; 9 of them demo frames, which have no bench keys) and 15 of 117 other grips
+fall outside it. Against the blind marks alone it would let 48 of 75 through.
+Below the table it prints the reward reinforcement learning would have given those pickups (`mahjong/rl_reward.py`): 1 only
+for a held, fine grip with nothing disturbed. Bumps come mostly from your `b` and `p` keys: the scans miss light touches.
+
+**Face down only** (face up has no band yet), and it says nothing about shallow grips. A camera or jaw that moves shifts the
+numbers: if a whole session reads low or high, check that before believing it.
+
 ## Reading results: `scripts/session_report.py`
 
 ```
@@ -790,6 +815,87 @@ ones and flagged 16% of the unmarked. It reads the bench sessions, so run it fro
 Options: `--worst N` (rows shown, default 15), `--flag SCORE` (threshold, default 4), `--csv PATH` (save the table),
 `--phases`, `--against REPO`, `--drop EPS --reason TEXT`, `--fix-gripper EPS --reason TEXT`, `--clean REPO`,
 `--grip-reach`, `--recipe POLICY`, `--calibration`, `--sessions DIR`.
+
+## Demos as reinforcement-learning actions: `scripts/rl_data_report.py`
+
+```
+python scripts/rl_data_report.py --recipe pickup_mat_cl_v13              # every dataset that policy trained on
+python scripts/rl_data_report.py --dataset Yewy/mahjong_facedown_dagger_v11
+```
+
+The HIL-SERL policy being built (`docs/code_map.md`, `mahjong/rl_actions.py`) acts in steps of the jaw tip (x, y, z), the
+wrist's roll and the jaw opening at 10 Hz, holding the wrist's pitch. This says how well recorded demos convert: how many steps
+are cut to the step limit, how far a replay ends from the demo, and how far the replayed jaws are from the demo's as they
+close, with the wrist held or freed. It reads the local datasets only: no arm, nothing written. On v13's data (2026-11-30, 350
+episodes): 0.5% of steps cut, and as the jaws close, x/y/z alone is within 3mm and 5° on 56% of episodes, with roll added
+(what the policy uses) on 96%.
+
+## The reinforcement learner's starting data: `scripts/rl_prior.py`
+
+```
+python scripts/rl_prior.py --name Yewy/mahjong_rl_prior_v2 --dry-run     # what would be kept
+python scripts/rl_prior.py --name Yewy/mahjong_rl_prior_v2               # write it, and the learner's config
+```
+
+Keeps the face-down demos (of `--recipe`, v17's by default, which holds every face-down recording, or one `--dataset`) whose grip the held-tile measure calls fine
+and whose close the new actions can reproduce (a tile lying sideways can't be), converts them into what the RL environment sees and does, and gives each a
+reward of 1 at its end. Writes a local dataset under `--name` (never appended to, never uploaded) and
+`outputs/rl/<name>.json`, the config for LeRobot's learner (`--device` for its device). On 2026-11-30: 268 demos, 16682 steps, 84 of them at
+spots S1, S2, S3, S6, S8 and S10 (S1 14, S2 19, S3 12, S6 9, S8 19, S10 11).
+
+## Training on the arm: `scripts/rl_train.py`
+
+Two processes, both from the main checkout: LeRobot's learner (holds the replay buffers and trains; no arm), and
+`rl_train.py` (drives the arm and sends it every attempt). Both need `grpcio` (`pip install 'lerobot[grpcio-dep]'` in the
+lerobot environment; installed on this machine 2026-11-30). Build the starting data first (above): its config names the
+dataset and where the learner writes.
+
+```
+# terminal 1: the learner
+python -m lerobot.rl.learner --config_path=outputs/rl/mahjong_rl_prior_v2.json
+# terminal 2: the arm
+python scripts/rl_train.py --config outputs/rl/mahjong_rl_prior_v2.json --rounds 3
+python scripts/rl_train.py --config outputs/rl/mahjong_rl_prior_v2.json --rounds 2 --check    # a check-in
+python scripts/rl_train.py --config outputs/rl/mahjong_rl_prior_v2.json --sim                 # no hardware; the learner is real
+```
+
+**Never run on the arm yet** (2026-11-30). Lay a tile green side up on every spot of the layout (`even-hand14`). It starts
+like a bench (setup questions, then the session folder, `sessions/<time>_rl`), and each round picks at S1, S6, S2, S8, S3
+and S10 in turn.
+
+| You do | When |
+|---|---|
+| `b` | the arm bumped another tile. **The scans miss light touches, so the learner only hears of a bump through this key** |
+| `p` | it pushed or turned the tile it was picking up |
+| A on the gamepad | take the arm; A again hands it back. Shut the jaws fully (trigger to 0) to end the attempt. L / R (tilt) are off |
+| Esc | stop the attempt: the arm lifts straight up, and it isn't learned from |
+| Ctrl-C | stop the session: the arm lifts straight up and goes to rest; the learner keeps what it was sent |
+
+An attempt ends once the jaws have been shut for half a second, or after 16s (30s if you took over). Jaws that stopped
+nearly shut on a tile are closed the rest of the way, the arm lifts straight up, goes to rest, scans, scores the attempt
+(1 only for a held tile gripped inside `data/grip_reward.json`'s range, with no neighbour within 85mm moved or turned and
+no `b` or `p` pressed), sends it, and puts the tile back. **An untrained policy moves badly:** keep a hand on
+Esc and expect to take over often at first. What the script holds it to: no joint further than 4.5° a step, the jaws
+3mm above the table, not low over a neighbouring tile, and straight up only once the jaws are narrower than 12. It can
+still push the tile it is picking up, and the guard doesn't see the moving jaw.
+
+| Option | |
+|---|---|
+| `--config PATH` | the learner's config, the same file the learner runs (required) |
+| `--rounds N` | times round the spots (default 1) |
+| `--spots S1,S6,...` | the spots, in order (default S1,S6,S2,S8,S3,S10) |
+| `--layout NAME` | the layout the tiles lie on (default even-hand14) |
+| `--check` | a check-in: the policy alone, no takeover, nothing sent to the learner |
+| `--sim` | simulated arm, cameras and perception |
+| `--device cpu` | where the arm side runs the policy (default: the config's, cuda) |
+| `--gamepad PATH` | the gamepad's evdev path |
+
+It needs detector weights with the `back` class, and stops before the next pickup if the learner has gone. The hover and
+return samples of these pickups stay in the session folder: they don't feed the correction models.
+
+The learner refuses an output folder that already exists: to carry on a run, start it with `--resume=true` and the same
+config; to start over, remove `outputs/rl/<name>/` or build starting data under a new name. `outputs/` and the dataset are
+local to this machine.
 
 ## Training a policy: `scripts/make_policy.py`
 

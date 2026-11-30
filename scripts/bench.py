@@ -197,7 +197,7 @@ class Bench:
             tiles = [(config.BACK, *s["xy"]) for s in self.spots] if args.face_down else sim.SIM_TILES
             devices = sim.connect(tiles=tiles, wrist_view=True)
             self.arm, self.camera, self.realsense = devices["arm"], devices["wrist_camera"], devices["realsense"]
-            self.policies = [sim.SimPolicy(mat=self.realsense, policy_id=i or "sim") for i in ids]
+            self.policies = self.sim_policies(ids)
             self.takeover = takeover.make(args.dagger_dataset, None)     # nothing to hand over in the sim
             self.sees_backs = self.face_down_detector()       # before the session folder: it may refuse to start
             self.weights_name = detector.weights_id()          # once: it hashes the weights file
@@ -206,8 +206,7 @@ class Bench:
                                    detector=self.weights_name)
         else:
             from mahjong import hardware
-            from mahjong.policy import Policy
-            self.policies = [Policy(i) for i in ids]       # before connecting, so a mistyped id fails fast
+            self.policies = self.load_policies(ids)       # before connecting, so a mistyped id fails fast
             # hardware first: nothing (not even the session folder) is created until it's all there
             if args.dagger_dataset:         # one dataset, one hover: before connecting, so it fails fast
                 takeover.same_hover([self.hover_of(p) for p in self.policies])
@@ -287,6 +286,16 @@ class Bench:
                                           "position, and nothing can see where a return lands")
 
     # --- pieces ---
+
+    def load_policies(self, ids):
+        """What drives the attempts, by id. A script that runs something else under the bench overrides this and
+        sim_policies (scripts/rl_train.py)."""
+        from mahjong.policy import Policy
+        return [Policy(i) for i in ids]
+
+    def sim_policies(self, ids):
+        from mahjong import sim
+        return [sim.SimPolicy(mat=self.realsense, policy_id=i or "sim") for i in ids]
 
     def face_down_detector(self):
         """--face-down: whether the detector sees backs. Weights with the back class find each tile and its landing as any
