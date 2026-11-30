@@ -819,11 +819,12 @@ python scripts/rl_data_report.py --recipe pickup_mat_cl_v13              # every
 python scripts/rl_data_report.py --dataset Yewy/mahjong_facedown_dagger_v11
 ```
 
-The HIL-SERL policy being built (`docs/code_map.md`, `mahjong/rl_actions.py`) acts in steps of the jaw tip (x, y, z) and the
-jaw opening at 10 Hz, holding the wrist's pitch and roll. This says how well recorded demos convert: how many steps are cut
-to the step limit, how far a replay ends from the demo, and how far the replayed jaws are from the demo's as they close, with
-the wrist held or freed. It reads the local datasets only: no arm, nothing written. On v13's data (2026-11-30, 350 episodes):
-0.5% of steps cut, and as the jaws close, x/y/z alone is within 3mm and 5° on 56% of episodes, with roll added on 96%.
+The HIL-SERL policy being built (`docs/code_map.md`, `mahjong/rl_actions.py`) acts in steps of the jaw tip (x, y, z), the
+wrist's roll and the jaw opening at 10 Hz, holding the wrist's pitch. This says how well recorded demos convert: how many steps
+are cut to the step limit, how far a replay ends from the demo, and how far the replayed jaws are from the demo's as they
+close, with the wrist held or freed. It reads the local datasets only: no arm, nothing written. On v13's data (2026-11-30, 350
+episodes): 0.5% of steps cut, and as the jaws close, x/y/z alone is within 3mm and 5° on 56% of episodes, with roll added
+(what the policy uses) on 96%.
 
 ## Training a policy: `scripts/make_policy.py`
 

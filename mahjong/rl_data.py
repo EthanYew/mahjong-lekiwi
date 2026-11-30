@@ -35,22 +35,18 @@ def training_commands(repo):
 
 
 def convert(commands):
-    """(actions, replayed tool-point targets, replayed jaw openings, steps cut to one unit) for a demo's commands. targets
-    and openings have one more row than actions: the start, then after each action."""
+    """(actions, aims, steps cut to one unit) for a demo's commands. aims has one more row than actions: the start, then
+    after each action, as rl_actions.Aim."""
     samples = commands[::rl_actions.STRIDE]
-    target, gripper = kinematics.tool_point(joints(samples[0])), float(samples[0][config.GRIPPER])
-    actions, targets, grippers, clipped = [], [target], [gripper], 0
+    aim = rl_actions.aim_of(joints(samples[0]))
+    actions, aims, clipped = [], [aim], 0
     for row in samples[1:]:
-        q = joints(row)
-        raw = np.array([*(kinematics.tool_point(q) - target) / rl_actions.STEP_M,
-                        (q["gripper"] - gripper) / rl_actions.GRIP_STEP])
-        action = np.clip(raw, -1.0, 1.0).astype(np.float32)
-        clipped += bool((np.abs(raw) > 1.0 + 1e-6).any())
-        target, gripper = rl_actions.apply(target, gripper, action)
+        action, cut = rl_actions.action_to(aim, rl_actions.aim_of(joints(row)))
+        clipped += cut
+        aim = rl_actions.apply(aim, action)
         actions.append(action)
-        targets.append(target)
-        grippers.append(gripper)
-    return np.array(actions).reshape(-1, 4), np.array(targets), np.array(grippers), clipped
+        aims.append(aim)
+    return np.array(actions, np.float32).reshape(-1, len(rl_actions.ACTION)), aims, clipped
 
 
 def close_loss(commands, free_pitch=False, free_roll=False):
@@ -71,14 +67,14 @@ def episode_stats(commands):
     """What one demo asks of the action space, up to a second past its close."""
     close = kinematics.grasp_frame(commands)
     commands = commands[:close + config.FPS + 1]
-    actions, targets, _, clipped = convert(commands)
+    actions, aims, clipped = convert(commands)
     to_close = commands[:close + 1]
     pitch = np.array([rl_actions.pitch_of(joints(r)) for r in to_close])
     roll = to_close[:, config.JOINTS.index("wrist_roll")]
     jaws = to_close[:, config.GRIPPER]
     narrowed = (jaws < jaws[0] - NARROWED_BY) & (jaws >= config.GRIP_CLOSED_BELOW)
     end = len(actions) * rl_actions.STRIDE
-    drift = float(np.linalg.norm(targets[-1] - kinematics.tool_point(joints(commands[end])))) * 1000
+    drift = float(np.linalg.norm(aims[-1].target - kinematics.tool_point(joints(commands[end])))) * 1000
     return {"steps": len(actions), "clipped": clipped, "end_drift_mm": drift,
             "pitch_change_deg": float(np.abs(pitch - pitch[0]).max()), "roll_change_deg": float(np.abs(roll - roll[0]).max()),
             "narrowing_s": float(narrowed.sum()) / config.FPS}

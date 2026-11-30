@@ -1,28 +1,68 @@
-"""The RL policy's actions: small steps of the tool point from the hover, and the jaws.
+"""The RL policy's actions: small steps of the tool point from the hover, the wrist's roll and the jaws.
 
 ACT commands joint deltas from the hover. HIL-SERL learns from a person's corrections and from past demos, which are far
-easier to learn from as "move the tip this way", so an action here is a step of the commanded tool point in the base frame
-(x, y, z) every 1 / RL_FPS s, plus a change of the jaw opening. Each part is in [-1, 1], times STEP_M / GRIP_STEP.
+easier to learn from as "move the tip this way", so an action here is, every 1 / RL_FPS s, a step of the commanded tool
+point in the base frame (x, y, z), a turn of the wrist's roll and a change of the jaw opening: ACTION, five numbers in
+[-1, 1], times STEP_M / ROLL_STEP_DEG / GRIP_STEP.
 
-The wrist's pitch (shoulder_lift + elbow_flex + wrist_flex: the jaws' tilt in the arm's vertical plane) and its roll stay
-what they were at the start unless the caller gives others. With both held, pan, lift and elbow place the tool point, so a
-target has one answer (`solve`) and the same target always gives the same joints. LeRobot's HIL-SERL has no rotation
-action and solves from a URDF; this is the project's own FK (mahjong/kinematics.py).
+The wrist's pitch (shoulder_lift + elbow_flex + wrist_flex: the jaws' tilt in the arm's vertical plane) stays what it was at
+the hover. With pitch and roll given, pan, lift and elbow place the tool point, so a target has one answer (`solve`) and the
+same target always gives the same joints. LeRobot's HIL-SERL has no rotation action and solves from a URDF; this is the
+project's own FK (mahjong/kinematics.py).
 
-Step sizes and what is lost by holding the wrist were measured on the 379 episodes v13 trained on that close the jaws
-(scripts/rl_data_report.py). No arm motion here: these are joint targets, and all motion goes through mahjong/arm.py.
+Step sizes and limits come from the 350 episodes v13 trains on that close the jaws (scripts/rl_data_report.py): with the roll
+free and the pitch held, the replayed jaws are within 3mm and 5 degrees of the demo's at the close on 96% of them; with the
+roll held too, 56% (the owner added roll on 2026-11-30). No arm motion here: these are joint targets, and all motion goes
+through mahjong/arm.py.
 """
+from dataclasses import dataclass
+
 import numpy as np
 
 from . import config, kinematics
 
 RL_FPS = 10
 STRIDE = config.FPS // RL_FPS          # recorded frames per RL step
+ACTION = ("x", "y", "z", "roll", "jaws")
 STEP_M = 0.006                         # one action unit along x, y or z: 0.4% of the demos' steps are larger
-GRIP_STEP = 5.0                        # one action unit of jaw opening: the demos' fastest (record.py caps the trigger there)
+ROLL_STEP_DEG = 3.0                    # one unit of wrist roll: the demos' fastest (record.py's gamepad turns no faster)
+GRIP_STEP = 5.0                        # one unit of jaw opening: the demos' fastest (record.py caps the trigger there)
+STEPS = np.array([STEP_M, STEP_M, STEP_M, ROLL_STEP_DEG, GRIP_STEP])
+# How far from the hover the target may go: 343 of the 350 demos stay inside this box all the way to their close, and the
+# replay kept inside it ends within 3mm and 5 degrees on 95%. Under the 50mm between spots, so a neighbour's far side is out
+REACH_LOW_M = np.array([-0.032, -0.032, -0.055])
+REACH_HIGH_M = np.array([0.032, 0.032, 0.030])
+ROLL_REACH_DEG = 35.0
+ROLL_LIMIT_DEG = 170.0                 # the command limit (motion rules)
 SOLVE_TOLERANCE_M = 0.0002
 _PITCH = ("shoulder_lift", "elbow_flex", "wrist_flex")
 _FREE = ("shoulder_pan", "shoulder_lift", "elbow_flex")
+
+
+@dataclass(frozen=True)
+class Aim:
+    """What an action changes: the commanded tool point, wrist roll and jaw opening."""
+    target: np.ndarray
+    roll: float
+    jaws: float
+
+
+@dataclass(frozen=True)
+class Bounds:
+    """The box an episode's aim stays in, around the hover it started from."""
+    low: np.ndarray
+    high: np.ndarray
+    roll: tuple
+
+    @classmethod
+    def around(cls, start):
+        return cls(start.target + REACH_LOW_M, start.target + REACH_HIGH_M,
+                   (max(start.roll - ROLL_REACH_DEG, -ROLL_LIMIT_DEG), min(start.roll + ROLL_REACH_DEG, ROLL_LIMIT_DEG)))
+
+
+def aim_of(q):
+    """The aim a joint command stands for."""
+    return Aim(np.asarray(kinematics.tool_point(q), float), float(q["wrist_roll"]), float(q["gripper"]))
 
 
 def pitch_of(q):
@@ -58,18 +98,24 @@ def solve(target, pitch, roll, seed, iterations=30):
     return q
 
 
-def action_between(before, after):
-    """(action [dx, dy, dz, dgrip], clipped?) that takes joint command `before` to `after`: the tool point's move and the
-    jaw change, in action units. `clipped` says a part was beyond one step and was cut to it."""
-    move = (kinematics.tool_point(after) - kinematics.tool_point(before)) / STEP_M
-    raw = np.array([*move, (after["gripper"] - before["gripper"]) / GRIP_STEP], float)
-    return np.clip(raw, -1.0, 1.0).astype(np.float32), bool((np.abs(raw) > 1.0 + 1e-6).any())
+def command_for(aim, pitch, seed):
+    """The joint command for an aim, or None if it can't be reached."""
+    q = solve(aim.target, pitch, aim.roll, seed)
+    return None if q is None else {**q, "gripper": aim.jaws}
 
 
-def apply(target, gripper, action, bounds=None):
-    """The next (tool-point target, jaw opening) after one action. bounds: (low xyz, high xyz) the target stays inside."""
-    action = np.clip(np.asarray(action, float), -1.0, 1.0)
-    target = np.asarray(target, float) + action[:3] * STEP_M
+def apply(aim, action, bounds=None):
+    """The aim after one action, kept inside `bounds`."""
+    step = np.clip(np.asarray(action, float), -1.0, 1.0) * STEPS
+    target, roll = aim.target + step[:3], aim.roll + step[3]
     if bounds is not None:
-        target = np.clip(target, bounds[0], bounds[1])
-    return target, float(np.clip(gripper + action[3] * GRIP_STEP, 0.0, 100.0))
+        target = np.clip(target, bounds.low, bounds.high)
+        roll = np.clip(roll, *bounds.roll)
+    return Aim(target, float(roll), float(np.clip(aim.jaws + step[4], 0.0, 100.0)))
+
+
+def action_to(aim, goal):
+    """(action, clipped?) that takes `aim` toward `goal` (another Aim) in one step. `clipped` says a part was further than
+    one step and was cut to it."""
+    raw = np.array([*(goal.target - aim.target), goal.roll - aim.roll, goal.jaws - aim.jaws]) / STEPS
+    return np.clip(raw, -1.0, 1.0).astype(np.float32), bool((np.abs(raw) > 1.0 + 1e-6).any())

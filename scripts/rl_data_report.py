@@ -1,6 +1,6 @@
 #!/usr/bin/env python
 """How well recorded demos convert into the RL policy's actions (mahjong/rl_actions.py), and what holding the wrist's pitch
-and roll costs as the jaws close. Reads the local datasets; no arm, no cameras, nothing written.
+(and, for comparison, its roll) costs as the jaws close. Reads the local datasets; no arm, no cameras, nothing written.
 
     python scripts/rl_data_report.py --recipe pickup_mat_cl_v13
     python scripts/rl_data_report.py --dataset Yewy/mahjong_facedown_dagger_v11
@@ -14,7 +14,8 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from mahjong import recipe, rl_actions, rl_data          # noqa: E402
 
-OPTIONS = (("x, y, z", False, False), ("+ pitch", True, False), ("+ roll", False, True), ("+ pitch and roll", True, True))
+# (name, pitch free, roll free). The policy's actions (rl_actions.ACTION) are "+ roll": the others show what each part buys
+OPTIONS = (("x, y, z", False, False), ("+ pitch", True, False), ("+ roll (used)", False, True), ("+ pitch and roll", True, True))
 
 
 def repos_of(args):
@@ -37,7 +38,8 @@ def report(episodes, log=print):
     column = lambda key: np.array([s[key] for s in stats])
     steps, clipped = int(column("steps").sum()), int(column("clipped").sum())
     log(f"{len(episodes)} episodes, {steps} steps at {rl_actions.RL_FPS} Hz; one step is up to "
-        f"{rl_actions.STEP_M * 1000:.0f}mm along each axis and {rl_actions.GRIP_STEP:.0f} of jaw opening")
+        f"{rl_actions.STEP_M * 1000:.0f}mm along each axis, {rl_actions.ROLL_STEP_DEG:.0f} deg of wrist roll and "
+        f"{rl_actions.GRIP_STEP:.0f} of jaw opening")
     log(f"steps cut to the limit: {clipped} ({100 * clipped / max(steps, 1):.1f}%); where a replay ends, off the demo: "
         f"median {np.median(column('end_drift_mm')):.1f}mm, 95th percentile {np.percentile(column('end_drift_mm'), 95):.1f}mm")
     log(f"jaws narrowed for over 0.5s before closing: {100 * np.mean(column('narrowing_s') > 0.5):.0f}% of episodes "
