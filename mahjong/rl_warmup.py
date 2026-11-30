@@ -20,13 +20,14 @@ step, and 69% of them barely moved: it read 0.05 for a policy that hovered on th
 `check` is the gate before the arm, on demos the policy never trained on (rl_prior's held-out split), and it has to fail
 the policy that hovered on the arm (20261130_205331_rl), or it says nothing. Scores of single steps on the demo's own frames
 didn't: that policy came down where the demo did on 99% of steps and headed its way at 0.91, and even an untrained one came
-down on 100% (the project's offline-eval lesson: teacher-forced scores miss what only the arm shows). So the gate is two
-scores, each failing one of the two policies whose arm behaviour is known:
+down on 89-100% (the project's offline-eval lesson: teacher-forced scores miss what only the arm shows). So the gate is two
+scores, each failing one of the two policies whose arm behaviour is known. An untrained policy's scores are a draw of its
+random weights, so two draws are given:
 - reached (`descend`): each demo replayed with the policy driving its own position from the demo's first step, seeing the
   demo's frame at the depth it has reached. The share of demos where it gets down to the demo's closing depth in time. The
-  hovering policy: 28%, its median ending above where it started. An untrained one: 88%, by the drift of its random weights.
+  hovering policy: 28%, its median ending above where it started. Untrained: 88% and 12%, by where its random weights drift.
 - direction: on the steps where the demo moves, the mean cosine between the policy's direction and the demo's. Untrained:
-  0.49; the hovering policy, 0.91.
+  0.49 and 0.32, failing both draws; the hovering policy, 0.91.
 It says whether it heads down the demo's way, not whether it picks up a tile: the check-in on the arm says that.
 """
 import math

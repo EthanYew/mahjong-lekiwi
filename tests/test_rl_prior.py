@@ -188,7 +188,8 @@ def test_the_check_scores_coming_down_and_heading_the_demos_way():
     # the gate: both the replayed descent and the direction (each fails one of the policies whose arm behaviour is known)
     assert rl_warmup.passed({"reached": 0.9, "direction": 0.8})
     assert not rl_warmup.passed({"reached": 0.28, "direction": 0.91})               # hovered on the arm
-    assert not rl_warmup.passed({"reached": 0.88, "direction": 0.49})               # untrained
+    assert not rl_warmup.passed({"reached": 0.88, "direction": 0.49})               # untrained, one draw
+    assert not rl_warmup.passed({"reached": 0.12, "direction": 0.32})               # and another
 
 
 def test_only_the_pinned_image_model_is_built_and_it_is_checked_each_time(monkeypatch):
