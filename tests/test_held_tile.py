@@ -25,6 +25,21 @@ def outline(top, protrusion_top=None):
     return mask
 
 
+def test_a_segmenter_the_band_was_not_set_with_is_refused(tmp_path, monkeypatch):
+    class Stub:
+        weights = tmp_path / "other.pt"
+
+        def __call__(self, frame):
+            return None
+
+    Stub.weights.write_bytes(b"other weights")
+    with pytest.raises(SystemExit, match="grip band"):
+        held_tile.band_segmenter(Stub())
+    monkeypatch.setattr(held_tile, "settings", lambda: {"segmenter_sha256": held_tile.weights_sha(Stub.weights)})
+    stub = Stub()
+    assert held_tile.band_segmenter(stub) is stub
+
+
 def test_the_far_edge_is_where_the_outline_gets_tile_wide():
     assert held_tile.far_edge_of_mask(outline(250)) == pytest.approx(250, abs=2)
     # the camera board behind the tile, which the segmenter sometimes takes in: narrower than a tile

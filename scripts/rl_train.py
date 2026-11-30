@@ -24,7 +24,6 @@ import math
 import sys
 from pathlib import Path
 
-import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -44,6 +43,10 @@ class TrainingBench(bench.Bench):
         self.target_spot = self.target = None
         pickup.neighbours = self.neighbour_points
         super().__init__(args)
+        # an untrained policy's grasps, and a person's after a takeover, are no samples for the hover or return models:
+        # they're kept with the session (the models still aim from data/)
+        self.samples_path = self.session.dir / "hover_corrections.jsonl"
+        self.returns_path = self.session.dir / "return_corrections.jsonl"
         if args.sim:                    # a policy that moves the sim arm itself needs the jaws to take hold of a tile
             self.arm.robot.grasps = True
 
@@ -70,11 +73,20 @@ class TrainingBench(bench.Bench):
         return [self.correction.apply(x, y, log=lambda *a: None) for x, y in points]
 
     def pickup(self, *args, **kwargs):
+        if not self.pickup_policy.check and not self.pickup_policy.link.alive():
+            raise SystemExit("the learner has gone (look at its terminal): stopping. Start it again with --resume=true")
         success = super().pickup(*args, **kwargs)           # scans after the lift, and asks what it must
         episode, self.pickup_policy.pending = self.pickup_policy.pending, None
         if episode is not None:
             self.learn(episode)
         return success
+
+    def close(self):
+        try:
+            if self.pickup_policy.low:      # stopped mid-episode: straight up first, near the shoulder too (S4, S6, S8)
+                self.arm.lift(near_shoulder=True)
+        finally:
+            super().close()
 
     def learn(self, episode):
         """The attempt's reward from the lifted frame, the scans and the keys; send it; log it."""
@@ -141,11 +153,7 @@ def main(argv=None, segment=None, teleop=None):
     bench_args = bench.parse_args(["--policy", HOVER_OF, "--layout", args.layout, "--face-down",
                                    "--spots", ",".join(args.spots), *(["--sim"] if args.sim else [])])
     # everything that can fail without the arm, first: the measure's weights, the learner and its first weights
-    if segment is None:
-        segment = held_tile.Segmenter()
-        segment(np.zeros((*held_tile.FRAME, 3), np.uint8))        # loads (and the first time downloads) the weights
-        if held_tile.weights_sha(segment.weights) != held_tile.settings()["segmenter_sha256"]:
-            raise SystemExit("assets/mobile_sam.pt isn't the segmenter the grip band was set with (data/grip_reward.json)")
+    segment = segment or held_tile.band_segmenter()
     cfg = rl_actor.load_settings(args.config, args.device)
     agent = rl_actor.Agent(cfg)
     link = rl_actor.Link(cfg)
@@ -155,6 +163,8 @@ def main(argv=None, segment=None, teleop=None):
         pad = teleop if teleop is not None else open_teleop(args)
         pickup = rl_actor.Pickup(agent, link, hover, policy_id=f"rl:{cfg.job_name}", teleop=pad, check=args.check)
         training = TrainingBench(bench_args, pickup, segment)
+        if not training.sees_backs:     # no scan could see a neighbour move, and every pickup would pass for a clean one
+            raise SystemExit(f"training needs detector weights with the {config.BACK!r} class: the reward goes by the scans")
         training.arm.rest()
         print("Press b the moment it bumps another tile, p the moment it pushes or turns its own: that is how the learner "
               "hears of it.")
@@ -170,6 +180,8 @@ def main(argv=None, segment=None, teleop=None):
         try:
             if training is not None:
                 print(f"\n{rl_actor.summary_line(training.episodes)}")
+                if not (args.check or link.alive()):
+                    print("The learner has gone: the last episodes may not have reached it.")
                 training.close()
         finally:
             if pad is not None and teleop is None:

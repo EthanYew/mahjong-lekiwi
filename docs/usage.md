@@ -868,12 +868,13 @@ and S10 in turn.
 | `b` | the arm bumped another tile. **The scans miss light touches, so the learner only hears of a bump through this key** |
 | `p` | it pushed or turned the tile it was picking up |
 | A on the gamepad | take the arm; A again hands it back. Shut the jaws fully (trigger to 0) to end the attempt. L / R (tilt) are off |
-| Esc | stop the attempt: it isn't learned from |
-| Ctrl-C | stop the session; the learner keeps what it was sent |
+| Esc | stop the attempt: the arm lifts straight up, and it isn't learned from |
+| Ctrl-C | stop the session: the arm lifts straight up and goes to rest; the learner keeps what it was sent |
 
-An attempt ends once the jaws have been shut for half a second, or after 16s (30s if you took over). The arm lifts
-straight up, goes to rest, scans, scores the attempt (1 only for a held tile gripped inside `data/grip_reward.json`'s
-range with nothing else disturbed), sends it, and puts the tile back. **An untrained policy moves badly:** keep a hand on
+An attempt ends once the jaws have been shut for half a second, or after 16s (30s if you took over). Jaws that stopped
+nearly shut on a tile are closed the rest of the way, the arm lifts straight up, goes to rest, scans, scores the attempt
+(1 only for a held tile gripped inside `data/grip_reward.json`'s range, with no neighbour within 85mm moved or turned and
+no `b` or `p` pressed), sends it, and puts the tile back. **An untrained policy moves badly:** keep a hand on
 Esc and expect to take over often at first. What the script holds it to: no joint further than 4.5° a step, the jaws
 3mm above the table, not low over a neighbouring tile, and straight up only once the jaws are narrower than 12. It can
 still push the tile it is picking up, and the guard doesn't see the moving jaw.
@@ -888,6 +889,9 @@ still push the tile it is picking up, and the guard doesn't see the moving jaw.
 | `--sim` | simulated arm, cameras and perception |
 | `--device cpu` | where the arm side runs the policy (default: the config's, cuda) |
 | `--gamepad PATH` | the gamepad's evdev path |
+
+It needs detector weights with the `back` class, and stops before the next pickup if the learner has gone. The hover and
+return samples of these pickups stay in the session folder: they don't feed the correction models.
 
 The learner refuses an output folder that already exists: to carry on a run, start it with `--resume=true` and the same
 config; to start over, remove `outputs/rl/<name>/` or build starting data under a new name. `outputs/` and the dataset are

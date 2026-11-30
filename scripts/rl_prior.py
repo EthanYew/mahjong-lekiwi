@@ -102,6 +102,7 @@ def main(argv=None, segment=None):
     from lerobot.datasets.lerobot_dataset import LeRobotDataset
     from lerobot.utils.constants import HF_LEROBOT_HOME
     root = HF_LEROBOT_HOME / args.name
+    segment = segment or held_tile.band_segmenter()           # before anything is written: other weights filter differently
     dataset = None
     if not args.dry_run:
         if root.exists():
@@ -109,7 +110,7 @@ def main(argv=None, segment=None):
         dataset = LeRobotDataset.create(repo_id=args.name, root=root, fps=rl_actions.RL_FPS, features=rl_prior.FEATURES,
                                         robot_type="so101_follower", use_videos=False)
     try:
-        summary = build({repo: sources(repo) for repo in repos}, dataset, segment or held_tile.Segmenter())
+        summary = build({repo: sources(repo) for repo in repos}, dataset, segment)
         if dataset is not None and summary["episodes"]:
             dataset.finalize()
     except BaseException:

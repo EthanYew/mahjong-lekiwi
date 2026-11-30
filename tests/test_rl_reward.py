@@ -38,6 +38,8 @@ def test_a_neighbour_that_moved_or_turned_is_seen_and_the_target_and_a_missed_ti
     turned = rl_reward.disturbed(before, [tile(NEXT, (31.0, 33.0)), tile(FAR)], TARGET)
     assert len(turned) == 1 and "turned" in turned[0]
     assert rl_reward.disturbed(before, [tile(NEXT)], TARGET) == []                                  # the detector lost one
+    far = tile(FAR, (31.0, 33.0))                                                       # 10cm off: a flickering box
+    assert rl_reward.disturbed(before, [tile(NEXT), far], TARGET) == []
 
 
 def test_a_persons_answer_about_a_moved_neighbour_counts_over_the_scan():

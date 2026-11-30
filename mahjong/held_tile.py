@@ -72,6 +72,16 @@ class Segmenter:
         return None if out.masks is None else out.masks.data[0].cpu().numpy().astype(np.uint8)
 
 
+def band_segmenter(segment=None):
+    """The segmenter, loaded (and the first time downloaded), refused if its weights aren't the ones the grip band was set
+    with: the far edge's row is only comparable on those."""
+    segment = segment or Segmenter()
+    segment(np.zeros((*FRAME, 3), np.uint8))
+    if weights_sha(segment.weights) != settings()["segmenter_sha256"]:
+        raise SystemExit(f"{segment.weights} isn't the segmenter the grip band was set with (data/grip_reward.json)")
+    return segment
+
+
 def far_edge(frame_bgr, segment):
     """The far edge's row of the tile held in a wrist frame, or None. `segment`: a Segmenter (or any frame -> mask)."""
     if frame_bgr.shape[:2] != FRAME:

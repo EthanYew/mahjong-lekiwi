@@ -55,7 +55,7 @@ class Agent:
 
 
 class Link:
-    made = []
+    made, dies_after = [], None
 
     def __init__(self, cfg=None):
         self.sent, self.figures, self.closed = [], [], False
@@ -63,6 +63,9 @@ class Link:
 
     def wait_for_weights(self):
         pass
+
+    def alive(self):
+        return self.dies_after is None or len(self.sent) < self.dies_after
 
     def send(self, transitions, figures):
         self.sent.append(transitions)
@@ -182,6 +185,65 @@ def test_a_takeover_is_logged_as_a_rescue_and_marked_in_what_is_sent(fake_learne
     assert any(e["type"] == "intervention" and e["kind"] == "takeover" for e in events)
     flags = [t["complementary_info"]["is_intervention"] for t in Link.made[0].sent[0]]
     assert sum(flags) == 2
+    attempt = next(e for e in events if e["type"] == "attempt")
+    assert attempt["takeover_step"] == flags.index(True) and "person_grasp_xy" in attempt     # not the policy's grasp
+    assert not (folder / "hover_corrections.jsonl").exists()
+
+
+def test_the_correction_models_get_no_samples_from_training_on_the_arm(fake_learner, tmp_path, monkeypatch):
+    real = tmp_path / "hover_real.jsonl", tmp_path / "returns_real.jsonl"
+    original = rl_train.bench.Bench.__init__
+
+    def as_on_the_arm(self, args):
+        original(self, args)
+        self.samples_path, self.returns_path = real
+
+    monkeypatch.setattr(rl_train.bench.Bench, "__init__", as_on_the_arm)
+    bench, folder, events = run(fake_learner + ["--spots", "S6"], tmp_path)
+    assert [e["type"] for e in events].count("return") == 1
+    assert (folder / "hover_corrections.jsonl").exists() and not any(path.exists() for path in real)
+
+
+def test_a_learner_that_goes_stops_the_run_before_the_next_pickup(fake_learner, tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(Link, "dies_after", 1)
+    with pytest.raises(SystemExit, match="learner has gone"):
+        run(fake_learner + ["--spots", "S1,S6", "--rounds", "2"], tmp_path)
+    folder = next(p for p in (tmp_path / "sessions").iterdir() if p.name.endswith("_rl"))
+    events = read_events(folder)
+    assert [e["type"] for e in events].count("attempt") == 1 and events[-1]["type"] == "session_end"
+    assert Link.made[0].closed and "may not have reached it" in capsys.readouterr().out
+
+
+def test_ctrl_c_low_over_a_near_spot_lifts_straight_up_before_the_way_to_rest(fake_learner, tmp_path, monkeypatch):
+    original, lifted = Agent.act, []
+
+    def act_then_interrupt(self, observation):
+        if observation[rl_obs.STATE_KEY][STATE["aim_z"]] < -0.02:
+            from mahjong import arm as arms
+            lift = arms.Arm.lift
+
+            def seen(arm, near_shoulder=False):
+                before = arm.tip_clearance()[0]
+                lift(arm, near_shoulder=near_shoulder)
+                lifted.append((near_shoulder, before, arm.tip_clearance()[0]))
+
+            monkeypatch.setattr(arms.Arm, "lift", seen)
+            raise KeyboardInterrupt
+        return original(self, observation)
+
+    monkeypatch.setattr(Agent, "act", act_then_interrupt)
+    bench, folder, events = run(fake_learner + ["--spots", "S6"], tmp_path)
+    assert any(e["type"] == "intervention" and e["kind"] == "interrupted" for e in events)
+    near_shoulder, before, after = lifted[0]
+    assert near_shoulder and before < 0.03 and after > 0.04
+    assert Link.made[0].sent == []
+
+
+def test_weights_that_cannot_see_backs_are_refused(fake_learner, tmp_path, monkeypatch):
+    monkeypatch.setattr(sim, "SEES_BACKS", False)
+    with pytest.raises(SystemExit, match="class"):
+        run(fake_learner + ["--spots", "S6"], tmp_path)
+    assert Link.made[0].closed
 
 
 def test_a_policy_that_never_closes_misses_and_the_next_spot_still_runs(fake_learner, tmp_path, monkeypatch):

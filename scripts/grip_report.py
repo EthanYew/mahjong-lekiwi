@@ -92,10 +92,11 @@ def reward_report(folder, rows, log=print):
     """What the RL reward would have given the session's face-down pickups, and why not 1."""
     grips = {r["attempt_dir"]: r["grip"] for r in rows if r["side"] == held_tile.FACE_DOWN}
     values, why = defaultdict(Counter), Counter()
-    for attempt, before, after, keys in rl_reward.logged_attempts(read_jsonl(Path(folder) / "events.jsonl")):
+    events = read_jsonl(Path(folder) / "events.jsonl")
+    for attempt, before, after, keys in rl_reward.logged_attempts(events):
         if attempt["attempt_dir"] not in grips:
             continue
-        reward = rl_reward.logged_reward(attempt, before, after, keys, grips[attempt["attempt_dir"]])
+        reward = rl_reward.logged_reward(attempt, before, after, keys, grips[attempt["attempt_dir"]], events)
         values[str(attempt.get("policy"))][reward.value] += 1
         # once per attempt, however many neighbours it disturbed
         why.update({"a neighbour moved or turned" if " at " in reason else reason for reason in reward.reasons})

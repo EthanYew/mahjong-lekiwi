@@ -4,7 +4,7 @@ disturbed; 0 if it didn't; None when the attempt can't be judged, so that it isn
 Given once, at the end of the attempt (HIL-SERL's sparse reward), from:
 - the gripper and the lift: the tile held (arm.holds_tile) and lifted when the attempt stopped;
 - the held-tile measure (mahjong/held_tile.py): low or high is 0. Shallow isn't scored (owner, 2026-11-30);
-- the scans before and after: a neighbour that moved or turned (interventions.scene_diff, KNOCK_M) is 0. A tile only gone
+- the scans before and after: a neighbour that moved or turned (interventions.scene_diff, KNOCK_M; within NEIGHBOUR_M) is 0. A tile only gone
   from or new to a scan is not counted: the detector misses tiles for a scan or two;
 - a person's keys during the attempt (interventions.KEYS), which count even where the scans saw nothing: `b` bumped
   another tile, `p` pushed or turned the tile it was picking up, `e` closed too early are 0; `r` (moved a tile by hand)
@@ -29,8 +29,11 @@ class Reward:
 
 
 def disturbed(before, after, target_xy):
-    """Neighbours of the tile at target_xy that moved or turned between two scans' tile lists, as text."""
+    """Neighbours of the tile at target_xy that moved or turned between two scans' tile lists, as text. A neighbour is
+    within interventions.NEIGHBOUR_M, as the bench asks about: further off, a change is mostly the detector's (a box that
+    flickers by a few px), and nobody is asked."""
     diff = interventions.scene_diff(before, after, ignore=[target_xy])
+    diff, _ = interventions.split(diff, lambda k, c: interventions.near_any(c, [target_xy], interventions.NEIGHBOUR_M))
     return ([f"{m['tile_name']} at {m['from'][0]:.3f}, {m['from'][1]:+.3f} moved {m['moved_m'] * 1000:.0f}mm" for m in diff["moved"]]
             + [f"{t['tile_name']} at {t['xy'][0]:.3f}, {t['xy'][1]:+.3f} turned" for t in diff["turned"]])
 

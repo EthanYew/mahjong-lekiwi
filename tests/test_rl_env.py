@@ -1,6 +1,7 @@
 """The RL pickup episode (mahjong/rl_env.py) on the simulated arm, every command checked by the motion watchdog
 (tests/conftest.py)."""
 import threading
+import time
 
 import numpy as np
 import pytest
@@ -351,14 +352,93 @@ def test_a_takeover_gets_the_longer_cap():
     assert len(steps) == rl_env.TAKEOVER_MAX_STEPS
 
 
-def test_esc_ends_it_unjudged_and_without_lifting():
+@pytest.mark.parametrize("spot", ["S1", "S6", "S8"])
+def test_esc_ends_it_unjudged_with_the_arm_lifted_straight_up(spot):
     abort = threading.Event()
-    env, arm, task = make(abort=abort)
+    env, arm, task = make(spot, abort=abort)
     env.reset()
-    env.step(act(z=-1))
+    run(env, [act(z=-1)] * 6)
+    low = kinematics.tool_point(arm.commanded())
     abort.set()
     _, reward, terminated, _, info = env.step(act())
     assert terminated and reward == 0.0 and info["stop_reason"] == "aborted" and info["discard"] and not task.judged
+    assert arm.tip_clearance()[0] > 0.04
+    assert kinematics.tool_point(arm.commanded())[:2] == pytest.approx(low[:2], abs=0.004)
+
+
+def test_jaws_stopped_short_of_shut_on_a_tile_are_closed_before_the_hold_is_asked():
+    env, arm, task = make()
+    env.reset()
+    run(env, [act(z=-1)] * 6)
+    while env.aim.jaws > 8.0:
+        env.step(act(jaws=-0.5))
+    mat = arm.robot.mat
+    mat.grasp(mat.nearest(*kinematics.tool_point(arm.commanded())[:2]))
+    arm.robot.holding = True
+    assert not arm.holding()[0]
+    *_, (_, reward, terminated, _, info) = run(env, [act()] * rl_env.MAX_STEPS)
+    assert terminated and info["stop_reason"] == "cap" and info["held"] and reward == 1.0
+
+
+def test_a_step_out_of_reach_still_moves_the_jaws_and_takes_its_time(monkeypatch):
+    env, arm, task = make()
+    env.reset()
+    sent = []
+    monkeypatch.setattr(rl_env.rl_actions, "command_for", lambda *a: None)
+    send = arm.send
+    monkeypatch.setattr(arm, "send", lambda q: (sent.append(dict(q)), send(q)))
+    before = arm.commanded()
+    info = env.step(act(x=1, jaws=-1))[4]
+    assert len(sent) == rl_actions.STRIDE
+    assert all(arm.commanded()[j] == pytest.approx(before[j]) for j in config.ARM_JOINTS)
+    assert env.aim.jaws == pytest.approx(HOVER_GRIPPER - rl_actions.GRIP_STEP)
+    assert info["executed_action"] == pytest.approx([0, 0, 0, 0, -1], abs=0.02)
+
+
+def test_the_policy_can_move_after_a_person_hands_back_with_the_jaws_tilted():
+    class Tilt(Pad):
+        def step(self, arm, dt):
+            self.command = {**self.command, "wrist_flex": self.command["wrist_flex"] - 0.9}
+            arm.send(self.command)
+            return self.command
+
+    holder = {}
+    env, arm, task = make(teleop=Tilt(lambda: holder["env"], presses={0, 4}))
+    holder["env"] = env
+    env.reset()
+    pitch = env.pitch
+    run(env, [act()] * 4)
+    assert rl_actions.pitch_of(arm.commanded()) < pitch - 8
+    before = kinematics.tool_point(arm.commanded())
+    assert not env.step(act(z=1))[4]["is_intervention"]
+    assert kinematics.tool_point(arm.commanded())[2] > before[2] + 0.002
+
+
+def test_frames_that_queued_up_are_read_past_and_the_newest_is_seen():
+    class Buffered:
+        """Frames wait in a buffer, as a camera's do: a waiting one comes at once, the next new one after a while."""
+
+        def __init__(self):
+            self.queued, self.n = 0, 0
+
+        def flush(self, frames=10):
+            self.queued = 0
+
+        def read(self):
+            if self.queued:
+                self.queued -= 1
+            else:
+                time.sleep(2 * rl_env.QUEUED_S)
+            self.n += 1
+            return True, np.full((480, 640, 3), self.n % 30, np.uint8)
+
+    camera = Buffered()
+    env, arm, task = make(camera=camera)
+    env.reset()
+    camera.queued = 3
+    env.step(act())
+    assert camera.queued == 0 and env.frame[0, 0, 0] == camera.n % 30
+    assert camera.n >= 1 + 3 + rl_actions.STRIDE
 
 
 def test_a_lost_wrist_camera_ends_it_unjudged():

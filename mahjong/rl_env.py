@@ -3,17 +3,18 @@ been shut for half a second or time runs out, then a scripted straight-up lift a
 
 - reset(): the task puts the arm at the hover over the next tile (and puts the last one back first).
 - step(action): the aim moves by one action inside the box around the hover, sent as three commands a frame apart, no
-  joint further than MAX_JOINT_STEP_DEG. A
-  step is shortened where it would take the commanded tip under TIP_FLOOR_M, or the jaws low over a neighbouring tile: the
+  joint further than MAX_JOINT_STEP_DEG. A wrist frame is read after each command, as the demos were recorded, and the
+  observation has the newest. A step is shortened where it would take the commanded tip under TIP_FLOOR_M, or the jaws low over a neighbouring tile: the
   box alone lets them (on the sim, random actions reached a neighbour in 39 of 280 episodes). The tile being picked up is
   not guarded: pushing it is the policy's to learn from (`p`, reward 0). Once the jaws are narrower than MAY_HOLD_BELOW
   the policy may only go straight up until they're clearly open again: a held tile is wider than the jaws, and the guard
   watches the jaws, so a step sideways could drag it into the next tile (the sim's untrained policy did). A press of A on the gamepad hands a person the arm (seeded from the
   commanded pose, jaws held; tilt buttons locked so the pitch stays) and another press hands it back; while they drive, the
   action reported back (info["executed_action"]) is what they did.
-- The end: jaws shut for CLOSED_STEPS, or the time cap. The arm lifts straight up, jaws as they are (Arm.lift, near the
-  shoulder too), and the task judges the result (rl_reward.Reward). An attempt that can't be judged, was aborted, or lost the wrist camera says so in
-  info["discard"] and must not be learned from.
+- The end: jaws shut for CLOSED_STEPS, or the time cap. Jaws that stopped nearly shut on a tile are closed the rest of the
+  way (Arm.squeeze), the arm lifts straight up (Arm.lift, near the shoulder too), and the task judges the result
+  (rl_reward.Reward). An attempt that can't be judged, was aborted, or lost the wrist camera says so in info["discard"]
+  and must not be learned from; an aborted or blind one is lifted straight up too.
 
 The lift is scripted, so the policy never learns it: the held-tile measure reads the same lifted frame either way.
 
@@ -47,6 +48,9 @@ MAX_JOINT_STEP_DEG = 4.5
 # sideways or down past it before shutting
 MAY_HOLD_BELOW = 12.0
 TAKEOVER_LOCKED_BUTTONS = ("l", "r")                             # the gamepad's tilt buttons: the actions hold the pitch
+# A wrist read that returns sooner than this was already waiting in the camera's buffer, so a newer frame is behind it
+QUEUED_S = 0.008
+MAX_QUEUED = 5                     # more than the buffer holds
 
 
 class CameraLost(Exception):
@@ -69,15 +73,16 @@ def low_over(command, neighbours):
 
 
 def paced(aim, action, bounds, pitch, last):
-    """(aim, command) one step on from `aim`, the step shortened until no arm joint moves further than MAX_JOINT_STEP_DEG
-    from the command `last`; (aim, None) if it can't be reached. Shortening the step (not the joints) keeps the aim in its
-    box."""
+    """(aim, command) one step on from `aim`, the step shortened until it can be reached and no arm joint moves further
+    than MAX_JOINT_STEP_DEG from the command `last`; (aim, None) if no length of it will do. Shortening the step (not the
+    joints) keeps the aim in its box."""
     factor = 1.0
     for _ in range(8):
         after = rl_actions.apply(aim, np.asarray(action, float) * factor, bounds)
         command = rl_actions.command_for(after, pitch, last)
         if command is None:
-            return aim, None
+            factor *= 0.5
+            continue
         furthest = max(abs(command[j] - last[j]) for j in config.ARM_JOINTS)
         if furthest <= MAX_JOINT_STEP_DEG:
             return after, command
@@ -135,6 +140,7 @@ class PickupEnv(gym.Env):
         if self.teleop is not None:
             self.teleop.arm_takeover()                       # an A already held isn't a press
         self.camera.flush()
+        self._read()
         observation = self._observe()
         self.done = False
         return observation, {}
@@ -147,18 +153,21 @@ class PickupEnv(gym.Env):
         if self.pressed:
             self.pressed = False
             self._toggle_takeover()
-        if self.driving:
-            self._person_moves()
-        else:
-            self._policy_moves(action)
+        lost = None
+        try:
+            if self.driving:
+                self._person_moves()
+            else:
+                self._policy_moves(action)
+        except CameraLost as error:
+            lost = error
         executed, cut = rl_actions.action_to(before, self.aim)
         self.steps += 1
         self.shut = self.shut + 1 if self.aim.jaws < config.GRIP_CLOSED_BELOW else 0
         info = {"executed_action": executed, "is_intervention": self.driving, "cut": cut, "stop_reason": None, "discard": None}
-        try:
-            observation = self._observe()
-        except CameraLost as lost:
+        if lost is not None:
             return self._discard(self.last_observation, info, "camera", str(lost))
+        observation = self._observe()
         if self.abort is not None and self.abort.is_set():
             return self._discard(observation, info, "aborted", "stopped with Esc")
         cap = TAKEOVER_MAX_STEPS if self.intervened else MAX_STEPS
@@ -180,6 +189,9 @@ class PickupEnv(gym.Env):
         return observation, float(reward.value or 0.0), True, False, info
 
     def _discard(self, observation, info, stop_reason, why):
+        """End an episode that mustn't be learned from, the arm lifted straight up: the bench's way back to rest doesn't
+        lift near the shoulder (S4, S6, S8), and would swing from down among the tiles."""
+        self.arm.lift(near_shoulder=True)
         self.done = True
         info.update(stop_reason=stop_reason, discard=why)
         self.log(f"  attempt not learned from: {why}")
@@ -197,6 +209,10 @@ class PickupEnv(gym.Env):
                 self.log(f"  {side} stick reads ({x:+.2f}, {y:+.2f}) untouched? — let go of it")
             self.log("  YOU have it: A again hands it back. Shut the jaws fully to end the attempt")
         else:
+            # a person can leave the jaws tilted otherwise (a joint at its limit): hold the tilt they left, or no action
+            # of the policy's could be reached
+            command = self.arm.commanded()
+            self.pitch, self.aim = rl_actions.pitch_of(command), rl_actions.aim_of(command)
             self.log("  the policy has it again")
 
     def _poll(self):
@@ -206,7 +222,10 @@ class PickupEnv(gym.Env):
             self.pressed = True
 
     def _pace(self, since):
+        """The rest of one frame's time after a command: the takeover button, and the wrist frame that came in it. The
+        frames are read as they come, so none wait in the camera's buffer and the policy isn't shown an old one."""
         self._poll()
+        self._read()
         self.arm.sleep(max(0.0, 1.0 / config.FPS - (time.time() - since)))
 
     def _person_moves(self):
@@ -228,8 +247,9 @@ class PickupEnv(gym.Env):
             x, y, z, roll, jaws = np.asarray(action, float)
             action = (0.0, 0.0, max(z, 0.0), 0.0, jaws)
         aim, command = paced(self.aim, action, self.bounds, self.pitch, last)
-        if command is None:                                  # out of reach: this step moves nothing
-            return
+        if command is None:                      # no step that way can be reached: the arm stays, the jaws still move
+            aim = rl_actions.apply(self.aim, (0.0, 0.0, 0.0, 0.0, action[4]), self.bounds)
+            command = {**last, "gripper": aim.jaws}
         limits = self.arm.joint_limits()
         command = {j: float(np.clip(v, *limits[j])) for j, v in command.items()}
         command, shortened = guarded(command, last, self.neighbours)
@@ -252,13 +272,22 @@ class PickupEnv(gym.Env):
             self.arm.sleep(1.0 / config.FPS)
         raise CameraLost(f"no wrist camera frames for {LOST_S:.0f}s")
 
+    def _read(self):
+        """The newest wrist frame, into self.frame: any that had queued up are read past. Each is checked for a tear
+        against the one before it, until the jaws hold (a fast lift blurs like one)."""
+        for _ in range(MAX_QUEUED + 1):
+            started = time.monotonic()
+            frame = self._frame()
+            if not holds_tile(self.arm.commanded()["gripper"], self.arm.measured()["gripper"]):
+                self.torn_frames += torn(self.previous_frame, frame)
+                if self.torn_frames >= TORN_STOP_FRAMES:
+                    raise CameraLost(f"{self.torn_frames} torn wrist camera frames")
+            self.previous_frame = self.frame = frame
+            if getattr(self.camera, "simulated", False) or time.monotonic() - started >= QUEUED_S:
+                return
+
     def _observe(self):
-        frame = self._frame()
-        if not holds_tile(self.arm.commanded()["gripper"], self.arm.measured()["gripper"]):
-            self.torn_frames += torn(self.previous_frame, frame)
-            if self.torn_frames >= TORN_STOP_FRAMES:
-                raise CameraLost(f"{self.torn_frames} torn wrist camera frames")
-        self.previous_frame = self.frame = frame
+        frame = self.frame
         measured = self.arm.measured()
         self.last_observation = {rl_obs.IMAGE_KEY: rl_obs.image(frame),
                                  rl_obs.STATE_KEY: rl_obs.state(self.aim, self.start, measured, self.start_measured)}
@@ -267,6 +296,7 @@ class PickupEnv(gym.Env):
     def _lift(self):
         """Straight up with whatever is in the jaws, then (the lifted frame, held and lifted?)."""
         closed_at = self.arm.tip_clearance()[0]
+        self.arm.squeeze()              # jaws stopped short of shut on a tile: a hold can't be told until they're closed
         self.arm.lift(near_shoulder=True)
         self.arm.sleep(LIFT_SETTLE_S)
         self.camera.flush()

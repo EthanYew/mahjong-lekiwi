@@ -91,6 +91,10 @@ class Link:
         for thread in self.threads:
             thread.start()
 
+    def alive(self):
+        """Whether the learner is still there: each of LeRobot's three threads ends for good when its stream fails."""
+        return all(thread.is_alive() for thread in self.threads)
+
     def wait_for_weights(self, timeout=FIRST_WEIGHTS_S):
         end = time.time() + timeout
         while self.parameters.empty():
@@ -107,7 +111,7 @@ class Link:
 
     def close(self):
         end = time.time() + FLUSH_S
-        while not (self.transitions.empty() and self.interactions.empty()) and time.time() < end:
+        while self.alive() and not (self.transitions.empty() and self.interactions.empty()) and time.time() < end:
             time.sleep(0.2)
         time.sleep(1.0)                 # what's off the queue may still be on its way
         self.stop.set()
@@ -154,6 +158,11 @@ class Episode:
         self.takeover_steps = 0
 
 
+def _taken(episode):
+    """The first step a person drove, or None."""
+    return next((i for i, step in enumerate(episode.steps) if step[3]), None)
+
+
 class Pickup:
     """The RL policy where the bench runs a policy. hover: the ACT hover the demos started from (data/policies.json).
     check: a check-in, not training: no takeover, nothing sent. neighbours(): the other tiles, as arm (x, y), asked as each
@@ -165,6 +174,7 @@ class Pickup:
         self.check, self.neighbours = check, neighbours
         self.pending = None
         self.interaction_step = 0
+        self.low = False              # an episode may have left the jaws down among the tiles (Ctrl-C ends it where it is)
 
     def run(self, arm, camera, trace_dir, abort=None, mark=None, log=print, takeover=None):
         """One episode from the hover the arm is at. Saves act_trace.npz and wrist.mp4 (at RL_FPS; the last frame is the
@@ -174,6 +184,7 @@ class Pickup:
         if self.agent.load(self.link):
             log("  new weights from the learner")
         env = rl_env.PickupEnv(arm, camera, _Hovered(self.neighbours()), teleop=self.teleop, abort=abort, log=log)
+        self.low = True
         episode = self.pending = Episode(trace_dir.name)
         states, commands, marks, video = [], [], [], None
         camera_problem, stop_reason, info = None, "cap", {}
@@ -194,7 +205,8 @@ class Pickup:
                 observation, _ = env.reset()
             except rl_env.CameraLost as lost:
                 episode.discard, camera_problem = str(lost), "torn" if "torn" in str(lost) else "lost"
-                return self._summary(states, commands, marks, "camera", camera_problem, time.time() - start, 0)
+                self.low = False              # nothing moved: still at the hover
+                return self._summary(states, commands, marks, "camera", camera_problem, time.time() - start, episode)
             keep(env.frame)
             done = False
             while not done:
@@ -207,41 +219,57 @@ class Pickup:
                 after, _, done, _, info = env.step(action)
                 episode.steps.append((observation, info["executed_action"], after, info["is_intervention"]))
                 episode.takeover_steps += bool(info["is_intervention"])
+                # after the final step the arm has lifted, straight up, so its command still says where the jaws closed
                 command = arm.commanded()
                 states.append([measured[j] for j in config.JOINTS])
-                # after the final step the arm has lifted: the step's own command had the jaws as the aim has them
-                commands.append([{**command, "gripper": env.aim.jaws}[j] for j in config.JOINTS] if done else
-                                [command[j] for j in config.JOINTS])
+                commands.append([command[j] for j in config.JOINTS])
                 observation = after
                 keep(env.frame)
         finally:
             if video is not None:
                 video.release()
+        self.low = False                      # every way an episode ends lifts the arm
         stop = info.get("stop_reason")
         episode.held, episode.discard = bool(info.get("held")), info.get("discard")
         episode.lifted_frame = env.frame
         if stop == "camera":
             camera_problem = "torn" if "torn" in str(episode.discard) else "lost"
         stop_reason = {"closed": "done", "cap": "cap", "aborted": "aborted", "camera": "camera"}.get(stop, "cap")
+        taken = _taken(episode)
         np.savez(trace_dir / "act_trace.npz", state=np.array(states), action=np.array(commands),
                  anchor=np.array(commands[0] if commands else []),
-                 joints=np.array(config.JOINTS), takeover_step=np.array(-1))
-        return self._summary(states, commands, marks, stop_reason, camera_problem, time.time() - start, episode.takeover_steps)
+                 joints=np.array(config.JOINTS), takeover_step=np.array(-1 if taken is None else taken))
+        return self._summary(states, commands, marks, stop_reason, camera_problem, time.time() - start, episode)
 
-    def _summary(self, states, commands, marks, stop_reason, camera_problem, seconds, takeover_steps):
+    def _summary(self, states, commands, marks, stop_reason, camera_problem, seconds, episode):
+        """policy.run's summary, steps counted at RL_FPS. After a takeover the bench must not take the grasp for the
+        policy's: takeover_step is the first step a person drove, policy_grasp_* the policy's own close before it."""
         commands, states = np.array(commands), np.array(states)
-        grasp, grasp_xy = kinematics.grasp_point(commands) if len(commands) else (None, None)
-        return {"steps": len(commands), "duration_s": round(seconds, 2), "stop_reason": stop_reason,
+
+        def close(rows):
+            grasp, xy = kinematics.grasp_point(commands[rows]) if len(commands[rows]) else (None, None)
+            return grasp, xy, None if grasp is None else kinematics.grasp_clearance(states[rows], commands[rows])
+
+        grasp, grasp_xy, clearance = close(slice(None))
+        taken, person = _taken(episode), {}
+        if taken is not None:
+            _, own_xy, own_clearance = close(slice(None, taken))
+            theirs = close(slice(taken, None))
+            if theirs[0] is not None:
+                grasp, grasp_xy, clearance = taken + theirs[0], theirs[1], theirs[2]
+            person = {"takeover_step": taken, "takeover_s": round(taken / rl_actions.RL_FPS, 2),
+                      "policy_grasp_xy": own_xy, "policy_grasp_clearance_m": own_clearance}
+        return {**person, "steps": len(commands), "duration_s": round(seconds, 2), "stop_reason": stop_reason,
                 "aborted": stop_reason == "aborted", "held_at_s": None, "slipped": False, "stall_warning": False,
                 "descended": bool(len(commands)), "floored_steps": 0, "grasp_step": grasp, "grasp_xy": grasp_xy,
-                "grasp_clearance_m": None if grasp is None else kinematics.grasp_clearance(states, commands),
-                "marks_s": marks, "torn_frames": int(camera_problem == "torn"), "rl_takeover_steps": takeover_steps,
+                "grasp_clearance_m": clearance, "marks_s": marks, "torn_frames": int(camera_problem == "torn"),
+                "rl_takeover_steps": episode.takeover_steps,
                 **({"camera_problem": camera_problem} if camera_problem else {})}
 
     def finish(self, episode, reward):
         """Give the episode its one reward and send it to the learner. Returns whether it was sent: not when it's a
-        check-in, mustn't be learned from, or can't be judged."""
-        if self.check or episode.discard or reward.value is None or not episode.steps:
+        check-in, mustn't be learned from, can't be judged, or the learner has gone."""
+        if self.check or episode.discard or reward.value is None or not episode.steps or not self.link.alive():
             return False
         import torch
         from lerobot.teleoperators.utils import TeleopEvents
