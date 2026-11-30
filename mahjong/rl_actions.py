@@ -105,12 +105,13 @@ def command_for(aim, pitch, seed):
 
 
 def apply(aim, action, bounds=None):
-    """The aim after one action, kept inside `bounds`."""
+    """The aim after one action, kept inside `bounds`. An aim already outside them (a person's takeover can go further) is
+    never pulled back in one jump: it can only stay or come back a step at a time."""
     step = np.clip(np.asarray(action, float), -1.0, 1.0) * STEPS
     target, roll = aim.target + step[:3], aim.roll + step[3]
     if bounds is not None:
-        target = np.clip(target, bounds.low, bounds.high)
-        roll = np.clip(roll, *bounds.roll)
+        target = np.clip(target, np.minimum(bounds.low, aim.target), np.maximum(bounds.high, aim.target))
+        roll = np.clip(roll, min(bounds.roll[0], aim.roll), max(bounds.roll[1], aim.roll))
     return Aim(target, float(roll), float(np.clip(aim.jaws + step[4], 0.0, 100.0)))
 
 
