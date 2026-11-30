@@ -15,21 +15,26 @@ from mahjong import held_tile, rl_reward          # noqa: E402
 from mahjong.session import read_jsonl            # noqa: E402
 
 
+# far-edge rows the marks are tabled by; fixed, so the table reads the same whatever the band is set to
+RANGES = (("<242", 0, 241), ("242-264", 242, 264), ("265-276", 265, 276), ("277-285", 277, 285), (">285", 286, 479))
+
+
 def marks_report(log=print):
     reward = held_tile.settings()
     band = reward["face_down"]
     rows = held_tile.marked_attempts(read_jsonl(held_tile.LABELS))
     rows = [r for r in rows if r["side"] == held_tile.FACE_DOWN and r["edge"] is not None]
+    overridden = sum(held_tile.grip_marks(r) != {m for m in r["marks"] if m in (held_tile.LOW, held_tile.HIGH)} for r in rows)
     log(f"Fine: far edge {band['low_px']}-{band['high_px']} (data/grip_reward.json, {reward['decided']}). "
-        f"Marks: {len(rows)} face-down attempts, first mark each (data/grip_labels.jsonl).")
-    top = band["high_px"]
-    ranges = ((0, band["low_px"] - 1), (band["low_px"], top), (top + 1, top + 12), (top + 13, top + 21), (top + 22, 479))
-    log(f"\n{'far edge':>10}{'cards':>7}{'low':>5}{'high':>6}{'neither':>9}")
-    for lo, hi in ranges:
+        f"Marks: {len(rows)} face-down attempts, first mark each (data/grip_labels.jsonl); the bench's keys overrode "
+        f"{overridden} blind marks.")
+    log(f"\n{'':>10}{'':>7}{'as marked blind':>17}{'bench overriding':>19}")
+    log(f"{'far edge':>10}{'cards':>7}{'low':>8}{'high':>9}{'low':>9}{'high':>10}")
+    for name, lo, hi in RANGES:
         group = [r for r in rows if lo <= r["edge"] <= hi]
-        name = f"<{hi + 1}" if lo == 0 else f">{lo - 1}" if hi == 479 else f"{lo}-{hi}"
-        log(f"{name:>10}{len(group):>7}{sum(held_tile.LOW in r['marks'] for r in group):>5}"
-            f"{sum(held_tile.HIGH in r['marks'] for r in group):>6}{sum(not held_tile.faulty(r['marks']) for r in group):>9}")
+        blind = [sum(g in r["marks"] for r in group) for g in (held_tile.LOW, held_tile.HIGH)]
+        bench = [sum(g in held_tile.grip_marks(r) for r in group) for g in (held_tile.LOW, held_tile.HIGH)]
+        log(f"{name:>10}{len(group):>7}{blind[0]:>8}{blind[1]:>9}{bench[0]:>9}{bench[1]:>10}")
     a = held_tile.agreement(read_jsonl(held_tile.LABELS), band)
     log(f"\nlow or high grips inside the band (would score as success): {a['bad_passed']} of {a['bad']}")
     log(f"other grips outside the band (rejected): {a['good_rejected']} of {a['good']}")

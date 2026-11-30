@@ -2,7 +2,8 @@
 the dataset format LeRobot's learner loads as its offline buffer, and the learner's config beside it.
 
 A demo qualifies when the held-tile measure calls the grip in its last frame fine (face down only: face up has no band) and
-the actions can reproduce its close: holding the hover's wrist pitch, within CLOSE_TIP_MM and CLOSE_ANGLE_DEG. It
+the actions can reproduce its close: inside the actions' box around its hover and holding the hover's wrist pitch, within
+CLOSE_TIP_MM and CLOSE_ANGLE_DEG (the box leaves out tiles lying sideways, a quarter turn of the wrist). It
 carries reward 1 at its end; no scans say whether it bumped a neighbour, so it is taken that the person driving didn't. Each
 episode runs as one in rl_env would: from the hover (the first frame; a DAgger episode from the takeover, still measured from
 the hover) until the jaws have been shut for rl_env.CLOSED_STEPS, with the same bounds, observations and actions.
@@ -45,12 +46,17 @@ def spot_of(record, spots=None):
 
 
 def reproducible(commands, takeover=None):
-    """Whether the actions can bring the jaws to where the demo shut them, with the wrist pitched as at its hover."""
+    """Whether the actions can bring the jaws to where the demo shut them: inside the box around its hover, with the wrist
+    pitched as it was there."""
     start = takeover or 0
     shut = kinematics.grasp_frame(commands[start:])
     if shut is None:
         return False
     hover, closed = joints(commands[0]), joints(commands[start + shut])
+    bounds, aim = rl_actions.Bounds.around(rl_actions.aim_of(hover)), rl_actions.aim_of(closed)
+    if np.max(np.maximum(bounds.low - aim.target, aim.target - bounds.high)) * 1000 > CLOSE_TIP_MM \
+            or max(bounds.roll[0] - aim.roll, aim.roll - bounds.roll[1]) > CLOSE_ANGLE_DEG:
+        return False
     q = rl_actions.solve(kinematics.tool_point(closed), rl_actions.pitch_of(hover), closed["wrist_roll"], closed)
     if q is None:
         return False

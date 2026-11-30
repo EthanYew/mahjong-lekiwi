@@ -53,7 +53,7 @@ def test_a_demo_whose_jaws_never_stay_shut_gives_nothing():
 def test_only_a_face_down_demo_with_a_fine_grip_qualifies():
     fine = {"tile_name": "face_down"}
     assert rl_prior.qualifies(fine, FRAME, tile_at(252)) == (True, None)
-    assert rl_prior.qualifies(fine, FRAME, tile_at(285))[1] == "gripped high"
+    assert rl_prior.qualifies(fine, FRAME, tile_at(300))[1] == "gripped high"
     assert rl_prior.qualifies(fine, FRAME, tile_at(220))[1] == "gripped low"
     assert rl_prior.qualifies(fine, FRAME, lambda f: None)[1] == "grip not measured"
     assert "face up" in rl_prior.qualifies({"tile_name": "7B"}, FRAME, tile_at(252))[1]
@@ -68,6 +68,8 @@ def test_a_close_the_held_pitch_cannot_reach_is_left_out():
     tilted[10:, flex] -= 12.0                      # the person tipped the wrist forward on the way down
     assert not rl_prior.reproducible(tilted)
     assert not rl_prior.reproducible(commands[:30])                          # never shuts
+    assert rl_prior.reproducible(demo(roll_turn=30.0))
+    assert not rl_prior.reproducible(demo(roll_turn=60.0))                   # a tile lying sideways: past the box
 
 
 def test_a_demo_without_a_spot_takes_the_one_its_tile_was_seen_at():

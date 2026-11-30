@@ -61,6 +61,18 @@ def test_an_attempt_counts_its_first_mark_and_shallow_is_not_a_fault():
     assert held_tile.agreement(rows, BAND) == {"bad": 0, "bad_passed": 0, "good": 1, "good_rejected": 0}
 
 
+@pytest.mark.parametrize("marks,bench,counts", [
+    (["high"], [], set()),                      # the bench saw nothing wrong: the bench wins
+    (["low"], ["high"], {"high"}),              # ...or saw the other fault
+    (["high", "shallow"], ["high"], {"high"}),
+    (["fine"], ["low"], set()),                 # a blind mark that said neither stands
+    (["shallow"], ["high"], set()),
+    (["high"], None, {"high"}),                 # a demo: no bench keys to override with
+])
+def test_the_bench_overrides_a_blind_low_or_high(marks, bench, counts):
+    assert held_tile.grip_marks({"marks": marks, "bench": bench}) == counts
+
+
 def test_the_marks_still_say_what_the_band_was_decided_on():
     """data/grip_reward.json quotes these numbers: new marks or a new band change them, and the evidence with them."""
     rows = read_jsonl(held_tile.LABELS)

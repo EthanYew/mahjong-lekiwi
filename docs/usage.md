@@ -70,7 +70,7 @@ not a worktree, or the sessions go when the worktree does.
 | Find the hesitant / jerky demos and leave them out of training | `python scripts/quality_report.py --dataset Yewy/<name>` (then `--drop 8,39 --reason "..."`) |
 | See every episode left out of training after review, and why | `python scripts/quality_report.py` |
 | Check how demos convert into the reinforcement-learning actions | `python scripts/rl_data_report.py --recipe pickup_mat_cl_v13` |
-| Build the reinforcement learner's starting data and config (no arm, nothing uploaded) | `python scripts/rl_prior.py --name Yewy/mahjong_rl_prior_v1` |
+| Build the reinforcement learner's starting data and config (no arm, nothing uploaded) | `python scripts/rl_prior.py --name Yewy/mahjong_rl_prior_v2` |
 | Find the demos that gripped short of the tile's middle ("gripped low") | `python scripts/quality_report.py --grip-reach --recipe pickup_mat_cl_v13` |
 | Find the demos of tiles turned on purpose (sideways), and where to watch each one | `python scripts/quality_report.py --turned --recipe pickup_mat_cl_v16` |
 | Add hover-correction samples from demos or older bench sessions | `python scripts/hover_samples.py --dataset Yewy/<name>` / `--sessions` |
@@ -475,8 +475,10 @@ Measures, from the last wrist frame of each pickup, where the held tile sat betw
 **low** (toward the robot), **fine** or **high**, by spot and policy. No arm and no cameras; the first run downloads a 39MB
 segmentation model to `assets/mobile_sam.pt` and a GPU makes it quick. Run it from the main checkout, where the sessions are.
 
-The rows called fine are in `data/grip_reward.json`, set on three blind marking sheets (`data/grip_labels.jsonl`). On those
-marks, 5 of 75 low or high grips fall inside the band and 24 of 72 other grips fall outside it, mostly borderline ones.
+The rows called fine are in `data/grip_reward.json`, set on three blind marking sheets (`data/grip_labels.jsonl`) with one
+rule: where a blind low or high on a bench pickup isn't what you keyed at the bench, the bench wins. On those marks, 10 of 30
+low or high grips fall inside the band (242-285; 9 of them demo frames, which have no bench keys) and 15 of 117 other grips
+fall outside it. Against the blind marks alone it would let 48 of 75 through.
 Below the table it prints the reward reinforcement learning would have given those pickups (`mahjong/rl_reward.py`): 1 only
 for a held, fine grip with nothing disturbed. Bumps come mostly from your `b` and `p` keys: the scans miss light touches.
 
@@ -830,18 +832,18 @@ episodes): 0.5% of steps cut, and as the jaws close, x/y/z alone is within 3mm a
 ## The reinforcement learner's starting data: `scripts/rl_prior.py`
 
 ```
-python scripts/rl_prior.py --name Yewy/mahjong_rl_prior_v1 --dry-run     # what would be kept
-python scripts/rl_prior.py --name Yewy/mahjong_rl_prior_v1               # write it, and the learner's config
+python scripts/rl_prior.py --name Yewy/mahjong_rl_prior_v2 --dry-run     # what would be kept
+python scripts/rl_prior.py --name Yewy/mahjong_rl_prior_v2               # write it, and the learner's config
 ```
 
-Keeps the face-down demos (of `--recipe`, v13's by default, or one `--dataset`) whose grip the held-tile measure calls fine
-and whose close the new actions can reproduce, converts them into what the RL environment sees and does, and gives each a
+Keeps the face-down demos (of `--recipe`, v17's by default, which holds every face-down recording, or one `--dataset`) whose grip the held-tile measure calls fine
+and whose close the new actions can reproduce (a tile lying sideways can't be), converts them into what the RL environment sees and does, and gives each a
 reward of 1 at its end. Writes a local dataset under `--name` (never appended to, never uploaded) and
-`outputs/rl/<name>.json`, the config for LeRobot's learner (`--device` for its device). On 2026-11-30: 49 demos, 3116 steps,
-7 of them at spots S1, S2, S3, S6, S8 and S10 (none at S3 or S10).
+`outputs/rl/<name>.json`, the config for LeRobot's learner (`--device` for its device). On 2026-11-30: 268 demos, 16682 steps, 84 of them at
+spots S1, S2, S3, S6, S8 and S10 (S1 14, S2 19, S3 12, S6 9, S8 19, S10 11).
 
-**The learner can't run yet:** it needs the `grpcio` package (`pip install 'lerobot[grpcio-dep]'` in the lerobot
-environment), and the script that drives the arm for it isn't written.
+**The learner can't run yet:** the script that drives the arm for it isn't written. It needs the `grpcio` package
+(`pip install 'lerobot[grpcio-dep]'` in the lerobot environment; installed on this machine 2026-11-30).
 
 ## Training a policy: `scripts/make_policy.py`
 

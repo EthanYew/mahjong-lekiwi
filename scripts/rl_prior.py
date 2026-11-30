@@ -1,8 +1,8 @@
 #!/usr/bin/env python
 """Build the RL learner's starting data from recorded demos, and the learner's config. No arm, no cameras, nothing uploaded.
 
-    python scripts/rl_prior.py --name Yewy/mahjong_rl_prior_v1                      # every dataset v13 trained on
-    python scripts/rl_prior.py --name Yewy/mahjong_rl_prior_v1 --recipe pickup_mat_cl_v13 --dry-run
+    python scripts/rl_prior.py --name Yewy/mahjong_rl_prior_v2                      # every dataset v17 trained on
+    python scripts/rl_prior.py --name Yewy/mahjong_rl_prior_v2 --recipe pickup_mat_cl_v13 --dry-run
 
 Keeps the face-down demos whose grip the held-tile measure calls fine (mahjong/rl_prior.py), converted into the actions and
 observations of mahjong/rl_env.py, with reward 1 at each one's end. Writes a local LeRobot dataset and outputs/rl/<name>.json,
@@ -23,6 +23,9 @@ from mahjong.offline_eval import excluded_episodes                          # no
 from mahjong.quality import dropped_episodes                                # noqa: E402
 
 PRIORITY_SPOTS = ("S1", "S2", "S3", "S6", "S8", "S10")
+# v17's datasets hold v13's and every later face-down recording (corrections of v13, v14 and v16, and the daytime demos):
+# the starting data takes demos by their grip, not by which policy was trained on them
+RECIPE = "pickup_mat_cl_v17"
 
 
 def bgr(item):
@@ -64,7 +67,7 @@ def build(episodes_by_repo, dataset, segment, log=print):
             if ok and steps is None:
                 ok, why = False, "the jaws never stay shut at its end"
             if ok and not rl_prior.reproducible(commands, takeover):
-                ok, why = False, "the actions can't reproduce its close (wrist pitch)"
+                ok, why = False, "the actions can't reproduce its close (sideways, or wrist pitch)"
             if not ok:
                 left_out[why] += 1
                 continue
@@ -80,9 +83,9 @@ def build(episodes_by_repo, dataset, segment, log=print):
 
 def main(argv=None, segment=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--name", required=True, help="the local dataset to write, e.g. Yewy/mahjong_rl_prior_v1")
+    parser.add_argument("--name", required=True, help="the local dataset to write, e.g. Yewy/mahjong_rl_prior_v2")
     source = parser.add_mutually_exclusive_group()
-    source.add_argument("--recipe", default="pickup_mat_cl_v13", help="the demos this registered policy trained on")
+    source.add_argument("--recipe", default=RECIPE, help="the demos this registered policy trained on")
     source.add_argument("--dataset", help="one recorded dataset instead")
     parser.add_argument("--dry-run", action="store_true", help="count what would be kept; write nothing")
     parser.add_argument("--device", default="cuda", help="the learner's device, in its config")

@@ -6,8 +6,10 @@ edge says how far along the tile the jaws closed: a smaller row (higher in the p
 segmentation model (MobileSAM, through ultralytics) prompted with the box a held tile always shows in, and the far edge
 is the first row where that outline is tile-wide, which leaves out narrower things behind it.
 
-The rows called fine are data/grip_reward.json (the owner's decision, with its evidence), set on the owner's blind marks in
-data/grip_labels.jsonl and re-scored by scripts/grip_report.py. Face down only: face-up tiles sit lower in the picture
+The rows called fine are data/grip_reward.json (the owner's decision, with its evidence), set on the owner's marks in
+data/grip_labels.jsonl and re-scored by scripts/grip_report.py. Those are blind marks of wrist frames; where one calls a
+bench pickup low or high and the keys pressed at the bench don't say the same, the bench wins (the owner, 2026-11-30: in the
+wrist frames grips look worse than they are). Face down only: face-up tiles sit lower in the picture
 and have no checked band. A shallow grip (only the top of the tile in the jaws) doesn't show in this measure, and the
 owner left it out of the reward.
 
@@ -117,16 +119,25 @@ def marked_attempts(rows):
     return [r for r in first.values() if r["marks"] != ["unsure"]]
 
 
+def grip_marks(row):
+    """The grips ({"low", "high"} or empty) a labelled card counts as. A blind low or high on a bench pickup that the bench's
+    own keys (row["bench"]; None for a demo, which has none) don't match gives way to the bench's. A blind mark that said
+    neither stands, whatever the bench said."""
+    blind = {m for m in row["marks"] if m in (LOW, HIGH)}
+    bench = row.get("bench")
+    return blind if not blind or bench is None else set(bench)
+
+
 def faulty(marks):
     """A mark the reward counts against: low or high. Shallow isn't scored."""
     return LOW in marks or HIGH in marks
 
 
 def agreement(rows, band):
-    """The band against face-down marks: {"bad": attempts marked low or high, "bad_passed": of those, inside the band,
-    "good": the others, "good_rejected": of those, outside it}."""
+    """The band against face-down marks, the bench overriding (grip_marks): {"bad": attempts marked low or high,
+    "bad_passed": of those, inside the band, "good": the others, "good_rejected": of those, outside it}."""
     rows = [r for r in marked_attempts(rows) if r["side"] == FACE_DOWN and r["edge"] is not None]
-    bad = [r for r in rows if faulty(r["marks"])]
-    good = [r for r in rows if not faulty(r["marks"])]
+    bad = [r for r in rows if grip_marks(r)]
+    good = [r for r in rows if not grip_marks(r)]
     return {"bad": len(bad), "bad_passed": sum(judge(r["edge"], band=band) == FINE for r in bad),
             "good": len(good), "good_rejected": sum(judge(r["edge"], band=band) != FINE for r in good)}
