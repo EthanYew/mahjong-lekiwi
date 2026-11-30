@@ -42,7 +42,8 @@ EDGE = 0.995                           # demo actions at +-1 (a step cut to the 
 MOVING = 0.2                           # a demo step this much of a full step along x, y or z is a move
 DESCENT = 0.2                          # ... and this much down along z is the demo coming down
 # Set on the two known policies above, before the new one was scored. reached is noisy: an untrained policy scored 88% and
-# 12% in two draws of its random weights, so a trained one near 80% passes or fails partly by chance. 25 held-out demos
+# 12% in two draws of its random weights, so a trained one near 80% passes or fails partly by chance (25 held-out demos,
+# each 4 points).
 PASS = {"reached": 0.8, "direction": 0.7}
 
 
