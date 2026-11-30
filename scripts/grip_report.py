@@ -92,7 +92,8 @@ def reward_report(folder, rows, log=print):
             continue
         reward = rl_reward.logged_reward(attempt, before, after, keys, grips[attempt["attempt_dir"]])
         values[str(attempt.get("policy"))][reward.value] += 1
-        why.update("a neighbour moved or turned" if " at " in reason else reason for reason in set(reward.reasons))
+        # once per attempt, however many neighbours it disturbed
+        why.update({"a neighbour moved or turned" if " at " in reason else reason for reason in reward.reasons})
     if not values:
         return
     log("\n  reward (face down; grip from the measure, bumps from the scans and your keys)")
@@ -108,14 +109,16 @@ def main(argv=None, segment=None):
     if not args.sessions:
         marks_report()
         return
-    segment = segment or held_tile.Segmenter()
-    if isinstance(segment, held_tile.Segmenter) and segment.weights.exists() \
-            and held_tile.weights_sha(segment.weights) != held_tile.settings()["segmenter_sha256"]:
-        print("WARNING: assets/mobile_sam.pt isn't the segmenter the band was set with: the numbers may not compare")
     for folder in args.sessions:
         if not (Path(folder) / "events.jsonl").exists():
             raise SystemExit(f"no events.jsonl under {folder}")
+    segment = segment or held_tile.Segmenter()
+    for folder in args.sessions:
         session_report(folder, segment)
+    # after measuring: a first run downloads the weights on its first frame
+    if isinstance(segment, held_tile.Segmenter) and segment.weights.exists() \
+            and held_tile.weights_sha(segment.weights) != held_tile.settings()["segmenter_sha256"]:
+        print("\nWARNING: assets/mobile_sam.pt isn't the segmenter the band was set with: these numbers may not compare")
 
 
 if __name__ == "__main__":
