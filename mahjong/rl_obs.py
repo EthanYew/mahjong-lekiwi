@@ -17,6 +17,16 @@ STATE_HIGH = np.array([*rl_actions.REACH_HIGH_M, rl_actions.ROLL_REACH_DEG, 40.0
                       np.float32)
 
 
+# The residual policy (rl_residual.py) also sees what ACT is about to do and the correction it is adding: ACT's next command
+# as a step from the current aim (x, y, z, roll) and its jaw opening, then the correction (x, y, z, roll)
+CORRECTION = ("x", "y", "z", "roll")
+RESIDUAL_STATE = STATE + ("act_dx", "act_dy", "act_dz", "act_droll", "act_jaws") + tuple(f"corr_{c}" for c in CORRECTION)
+_ACT_STEP_M, _ACT_STEP_DEG = 0.01, 10.0     # ACT moves the tip ~1mm a frame; a command 3 frames on stays well inside
+CORRECTION_LIMIT = np.array([0.008, 0.008, 0.005, 10.0], np.float32)   # m, m, m, deg: the most a correction may be
+RESIDUAL_LOW = np.concatenate([STATE_LOW, [-_ACT_STEP_M] * 3 + [-_ACT_STEP_DEG, 0.0], -CORRECTION_LIMIT]).astype(np.float32)
+RESIDUAL_HIGH = np.concatenate([STATE_HIGH, [_ACT_STEP_M] * 3 + [_ACT_STEP_DEG, 40.0], CORRECTION_LIMIT]).astype(np.float32)
+
+
 def image(frame_bgr):
     """A wrist frame as the policy takes it: 3 x IMAGE_SIZE x IMAGE_SIZE, RGB, 0 to 1."""
     small = cv2.resize(frame_bgr, (IMAGE_SIZE, IMAGE_SIZE), interpolation=cv2.INTER_AREA)
@@ -27,3 +37,9 @@ def state(aim, start, measured, start_measured):
     """aim, start: rl_actions.Aim now and at the hover. measured, start_measured: joints as the servos read them."""
     tip = kinematics.tool_point(measured) - kinematics.tool_point(start_measured)
     return np.array([*(aim.target - start.target), aim.roll - start.roll, aim.jaws, measured["gripper"], *tip], np.float32)
+
+
+def residual_state(aim, start, measured, start_measured, proposal, correction):
+    """state(), then ACT's proposed aim (an rl_actions.Aim) as a step from `aim`, and the correction (m, m, m, deg)."""
+    act = [*(proposal.target - aim.target), proposal.roll - aim.roll, proposal.jaws]
+    return np.concatenate([state(aim, start, measured, start_measured), act, correction]).astype(np.float32)

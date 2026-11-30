@@ -56,10 +56,17 @@ class Agent:
         import torch
         return {k: torch.from_numpy(np.asarray(v)).unsqueeze(0).to(self.device) for k, v in observation.items()}
 
-    def act(self, observation):
+    def act(self, observation, deterministic=False):
+        """A sample from the policy (LeRobot's select_action), or with `deterministic` its most likely action: the
+        check-ins and a paired eval, so an attempt shows what was learned and not the exploring noise."""
         import torch
         with torch.no_grad():
-            action = self.policy.select_action(batch=self.preprocess.process_observation(self.batch(observation)))
+            batch = self.preprocess.process_observation(self.batch(observation))
+            if deterministic:
+                from .rl_warmup import _distribution
+                action = torch.tanh(_distribution(self.policy.actor, {"state": batch})[0])
+            else:
+                action = self.policy.select_action(batch=batch)
             action = self.postprocess.process_action(action)
         return np.clip(action.reshape(-1).cpu().numpy().astype(np.float32), -1.0, 1.0)
 
