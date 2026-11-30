@@ -10,12 +10,17 @@ As it stands (LeRobot 0.5.2, tried 2026-11-30):
   enough to train on, gets none;
 - a run stopped before it saved leaves a folder it refuses to start in, and one that can't be resumed;
 - left to itself, torch reads the buffers on all 24 threads of this machine, fighting itself: 58 steps a second against
-  2,400 on 4, which is ten minutes or 19 seconds to load the starting data's 16,682 steps.
+  2,400 on 4, which is ten minutes or 19 seconds to load the starting data's 16,682 steps;
+- it trains only once steps come from the arm, so an untrained policy drives first (mahjong/rl_warmup.py: it now learns
+  the demos before it's ready), and it loads a dataset holding it twice over (mahjong/rl_memory.py);
+- settings LeRobot's own guide recommends aren't its defaults: a starting temperature of 0.01 (1.0 "can make human
+  interventions ineffective") and weights pushed every 1-2 seconds (4). A config that doesn't set them gets RECOMMENDED.
 
 So a run folder (the config's output_dir) is always usable: `prepare` resumes what was saved, and moves anything else aside.
 Nothing here deletes a run. saved.json in the folder names the last save that finished; while the next one is written the old
 buffers are kept beside it, and `repair` puts them back if it never finished.
 """
+import copy
 import fcntl
 import json
 import os
@@ -27,6 +32,8 @@ import threading
 import time
 from datetime import datetime
 from pathlib import Path
+
+from . import rl_memory, rl_warmup
 
 SAVED = "saved.json"
 BUFFERS = ("dataset", "dataset_offline")        # the folders LeRobot writes the replay buffers to, in the run folder
@@ -40,6 +47,9 @@ DRAIN_SETTLE_S = 1.0                            # for what the server took just 
 # Arm steps kept in the learner's memory (10 a second): about 400 attempts. The buffer holds images as floats, 200KB a step,
 # and a resume needs about three times that for a moment: LeRobot's 100000 would not fit this machine's memory
 ONLINE_CAPACITY = 30000
+MEMORY_CHECK_S = 2.0                            # between looks at the memory limit
+RECOMMENDED = {("algorithm", "temperature_init"): 0.01,
+               ("policy", "actor_learner_config", "policy_parameters_push_frequency"): 2}
 
 
 def say(text):
@@ -201,13 +211,36 @@ class Stop:
             os.dup2(target, stream)
 
 
-def newest_only(push, drain):
+def newest_only(push, drain, ready=lambda: True):
     """LeRobot's push of the weights, first dropping any still waiting: with no arm script connected nothing takes them,
-    and the learner pushes 1.3MB every 4 seconds."""
+    and the learner pushes 1.3MB every 4 seconds. None before ready(): the first push is of the untrained policy, before
+    the warm-up."""
     def call(parameters_queue, algorithm):
+        if not ready():
+            return
         drain(parameters_queue, block=False)
         push(parameters_queue=parameters_queue, algorithm=algorithm)
     return call
+
+
+def unset(settings, path):
+    """Whether a config (the JSON) leaves the setting at `path` to LeRobot's default."""
+    for key in path:
+        if not isinstance(settings, dict) or key not in settings:
+            return True
+        settings = settings[key]
+    return False
+
+
+def recommended(cfg, settings, log=print):
+    """Put RECOMMENDED into a parsed config where its JSON doesn't set them."""
+    for path, value in RECOMMENDED.items():
+        if unset(settings, path):
+            target = cfg
+            for key in path[:-1]:
+                target = getattr(target, key)
+            setattr(target, path[-1], value)
+            log(f"{'.'.join(path)} = {value} (LeRobot's guide; the config doesn't set it)")
 
 
 def reconnecting_service(learner):
@@ -251,9 +284,12 @@ def restored(module, folder):
 class Run:
     """One run of the learner: what LeRobot made, kept so that it can be saved when it stops."""
 
-    def __init__(self, saved, save_minutes=SAVE_MINUTES, config=None):
+    def __init__(self, saved, save_minutes=SAVE_MINUTES, config=None, warmup=0):
         self.saved, self.save_minutes, self.last_save = saved, save_minutes, 0.0
         self.config = config            # the settings the run is started with, saved with it
+        self.warmup = warmup            # updates on the demos before it's ready, in a new run
+        self.warmed = (saved or {}).get("warmup", {})
+        self.guard, self.memory_stop, self.checked_memory = rl_memory.Guard(), False, 0.0
         self.made, self.ready, self.last_message, self.shift = {}, False, None, 0
         self.on_disk = None             # _where() as the run folder holds it
 
@@ -263,7 +299,8 @@ class Run:
             "handle_resume_logic", "make_policy", "make_algorithm", "make_pre_post_processors", "initialize_replay_buffer",
             "initialize_offline_replay_buffer", "load_training_state", "process_interaction_messages",
             "save_training_checkpoint", "LearnerService", "ProcessSignalHandler", "add_actor_information_and_train",
-            "process_transitions", "push_actor_policy_to_queue")}
+            "process_transitions", "push_actor_policy_to_queue", "ReplayBuffer")}
+        self.push = originals["push_actor_policy_to_queue"]
         self.original_save = originals["save_training_checkpoint"]
 
         def keeping(name, original):
@@ -278,6 +315,8 @@ class Run:
             cfg.policy.online_buffer_capacity = min(cfg.policy.online_buffer_capacity, ONLINE_CAPACITY)
             if cfg.resume:          # without this the policy is built from random and the saved one never read
                 cfg.policy.pretrained_path = Path(cfg.output_dir) / "checkpoints" / "last" / "pretrained_model"
+            else:
+                recommended(cfg, self.config or {}, say)
             self.cfg = cfg
             return cfg
 
@@ -296,10 +335,16 @@ class Run:
                 self._check_back("critics", self.made["algorithm"],       # a missing file is only a warning to LeRobot
                                  Path(self.cfg.output_dir) / "checkpoints" / "last" / learner.ALGORITHM_DIR)
                 self.on_disk = (step, *self._where()[1:])
+            else:
+                self.on_disk = self._where()            # a new run with nothing in it yet: nothing to save
+                step = self._warm_up()
             self.ready, self.last_save = True, time.time()
+            self.push(parameters_queue=self.parameters_queue, algorithm=self.made["algorithm"])
             if self.saved:
                 say(f"carrying on from {self.saved['step']} training updates and {self.saved['arm_steps']} arm steps")
-            say("ready: start scripts/rl_train.py. Stop that first, then this one with Ctrl-C")
+            stop = self.made.get("stop")
+            if stop is None or not stop.shutdown_event.is_set():
+                say("ready: start scripts/rl_train.py. Stop that first, then this one with Ctrl-C")
             return step, interaction
 
         def messages(*args, **kwargs):
@@ -308,26 +353,60 @@ class Run:
             return message
 
         def train(**kwargs):
+            self.parameters_queue = kwargs["parameters_queue"]
             try:
                 originals["add_actor_information_and_train"](**kwargs)
             finally:                                    # before LeRobot closes the queues
                 self.take_the_rest(originals["process_transitions"], originals["process_interaction_messages"],
                                    kwargs["transition_queue"], kwargs["interaction_message_queue"])
 
+        def transitions(**kwargs):
+            originals["process_transitions"](**kwargs)
+            self.check_memory()
+
+        def online_buffer(cfg, *args, **kwargs):
+            if cfg.resume and not (Path(cfg.output_dir) / "dataset").exists():    # saved before the arm sent anything
+                cfg = copy.copy(cfg)
+                cfg.resume = False
+            return keeping("replay_buffer", originals["initialize_replay_buffer"])(cfg, *args, **kwargs)
+
         from lerobot.rl import queue as learner_queue
         wrapped = {
-            "add_actor_information_and_train": train,
+            "add_actor_information_and_train": train, "process_transitions": transitions,
+            "ReplayBuffer": rl_memory._replay_buffer(),
             "push_actor_policy_to_queue": newest_only(originals["push_actor_policy_to_queue"],
-                                                      learner_queue.get_last_item_from_queue),
+                                                      learner_queue.get_last_item_from_queue, lambda: self.ready),
             "handle_resume_logic": resume, "make_policy": policy, "load_training_state": training_state,
             "process_interaction_messages": messages, "save_training_checkpoint": self.save_if_due,
             "make_algorithm": keeping("algorithm", originals["make_algorithm"]),
             "make_pre_post_processors": keeping("processors", originals["make_pre_post_processors"]),
-            "initialize_replay_buffer": keeping("replay_buffer", originals["initialize_replay_buffer"]),
+            "initialize_replay_buffer": online_buffer,
             "initialize_offline_replay_buffer": keeping("offline", originals["initialize_offline_replay_buffer"]),
             "LearnerService": reconnecting_service(learner), "ProcessSignalHandler": keeping("stop", Stop)}
         for name, function in wrapped.items():
             setattr(learner, name, function)
+
+    def _warm_up(self):
+        """The warm-up of a new run: returns the training updates it made (the training loop's step to start from)."""
+        if not self.warmup:
+            say("no warm-up (--warmup 0): the policy starts untrained")
+            return 0
+        stop = self.made.get("stop")
+        done, self.warmed = rl_warmup.warm_up(self.made["algorithm"], self.made.get("offline"), self.cfg.batch_size,
+                                              self.made["processors"][0], self.warmup,
+                                              stop=lambda: stop is not None and stop.shutdown_event.is_set(), log=say)
+        return done
+
+    def check_memory(self):
+        """Save and stop before the memory limit: past it the kernel stops the learner with nothing saved."""
+        if self.memory_stop or time.time() - self.checked_memory < MEMORY_CHECK_S:
+            return
+        self.checked_memory = time.time()
+        if self.guard.full():
+            self.memory_stop = True
+            say(f"MEMORY NEARLY FULL ({self.guard.used() / 1e9:.1f} of {self.guard.limit / 1e9:.1f}GB): saving and stopping. "
+                "Stop rl_train.py; started again with more --memory-gb it carries on")
+            self.made["stop"].shutdown_event.set()
 
     def take_the_rest(self, process_transitions, process_messages, transitions, messages):
         """Put what the arm sent that the training loop hasn't taken into the buffers. LeRobot stops reading the moment it's
@@ -373,8 +452,20 @@ class Run:
         checkpoint = get_step_checkpoint_dir(run, kwargs["online_steps"], step).name
         say(f"saving: {step} training updates, {arm_steps} arm steps")
         started = time.time()
-        protected_save(run, checkpoint, lambda: self.original_save(**kwargs),
-                       {"step": step, "arm_steps": arm_steps, "demo_steps": demo_steps, "config": self.config})
+        replay = kwargs["replay_buffer"]
+
+        def write():
+            if len(replay):
+                return self.original_save(**kwargs)
+            # nothing from the arm yet (a warm-up): LeRobot refuses to write an empty buffer, and a resume starts it empty
+            replay.to_lerobot_dataset = lambda *args, **kw: None
+            try:
+                return self.original_save(**kwargs)
+            finally:
+                del replay.to_lerobot_dataset
+
+        protected_save(run, checkpoint, write, {"step": step, "arm_steps": arm_steps, "demo_steps": demo_steps,
+                                                "warmup": self.warmed, "config": self.config})
         self.on_disk = (step, arm_steps, kwargs["replay_buffer"].position)
         self.last_save = time.time()
         say(f"saved in {self.last_save - started:.0f}s")
@@ -386,9 +477,6 @@ class Run:
             say("it stopped before it was ready: nothing new to save")
             return True
         replay = self.made["replay_buffer"]
-        if len(replay) == 0:
-            say("nothing came from the arm: nothing to save")
-            return True
         if self._where() == self.on_disk:
             say("nothing new since the last save")
             return True
@@ -408,14 +496,20 @@ class Run:
     def asked_to_stop(self):
         """Whether a person stopped it, rather than the training loop failing (LeRobot logs that and returns as if done)."""
         stop = self.made.get("stop")
-        return stop is not None and stop.counter > 0
+        return self.memory_stop or (stop is not None and stop.counter > 0)
 
 
-def main(config_path, fresh=False, save_minutes=SAVE_MINUTES):
+def main(config_path, fresh=False, save_minutes=SAVE_MINUTES, warmup=rl_warmup.WARMUP_UPDATES,
+         memory_gb=rl_memory.MEMORY_GB):
     """Run LeRobot's learner on the config rl_prior.py wrote, resuming its last save if it has one. Returns an exit code."""
     config_path = Path(config_path).resolve()
     settings = json.loads(config_path.read_text())
     run = Path(settings["output_dir"])
+    try:
+        before = None if fresh else read_saved(run)
+    except SystemExit:
+        before = None
+    rl_memory.run_capped(rl_memory.steps_at_start(settings, before), memory_gb, say)      # returns once under a limit
     run.parent.mkdir(parents=True, exist_ok=True)
     lock = only_one(config_path, settings)
     saved = prepare(run, fresh)
@@ -432,7 +526,7 @@ def main(config_path, fresh=False, save_minutes=SAVE_MINUTES):
     import torch
     from lerobot.rl import learner
     torch.set_num_threads(TORCH_THREADS)
-    state = Run(saved, save_minutes, settings)
+    state = Run(saved, save_minutes, settings, warmup)
     state.wrap(learner)
     sys.argv = [sys.argv[0], *argv]
     try:

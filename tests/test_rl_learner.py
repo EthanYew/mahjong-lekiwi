@@ -16,7 +16,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import rl_learner as learner_script                                                     # noqa: E402
-from mahjong import rl_actions, rl_actor, rl_learner, rl_obs, rl_prior, rl_reward       # noqa: E402
+from mahjong import rl_actions, rl_actor, rl_learner, rl_memory, rl_obs, rl_prior, rl_reward  # noqa: E402
 from test_rl_train import tile_at                                                        # noqa: E402
 
 NOW = datetime(2026, 11, 30, 12, 0, 0)
@@ -137,7 +137,8 @@ def test_a_damaged_record_says_so_and_fresh_still_starts_over(tmp_path):
     assert (tmp_path / "run.replaced-20261130_120000" / "dataset" / "steps").exists()
 
 
-def test_a_config_changed_since_the_run_began_is_named(tmp_path):
+def test_a_config_changed_since_the_run_began_is_named(tmp_path, monkeypatch):
+    monkeypatch.setenv(rl_learner.rl_memory.SCOPE_ENV, "20")          # already under a limit: no restart
     before = {"batch_size": 256, "policy": {"device": "cuda", "actor_learner_config": {"learner_port": 1}}}
     after = {"batch_size": 256, "policy": {"device": "cuda", "actor_learner_config": {"learner_port": 2}}}
     assert rl_learner.differences(before, before) == []
@@ -194,6 +195,135 @@ def test_a_closed_terminal_stops_it_and_what_it_prints_then_goes_to_the_log(tmp_
     assert child.wait(timeout=60) == 0
     text = log.read_text()
     assert "stopping" in text and "still printing" in text and "saved" in text
+
+
+@pytest.mark.slow
+def test_a_new_run_learns_the_demos_before_it_sends_weights_and_saves_it_with_nothing_from_the_arm(monkeypatch, tmp_path):
+    """The warm-up on the real learner: the arm gets no weights until it's done, and stopping saves it with an empty buffer,
+    which a resume then starts from."""
+    import torch
+    import lerobot.utils.constants
+    from lerobot.datasets.lerobot_dataset import LeRobotDataset
+    import rl_prior as prior_script
+    from test_rl_prior import episodes as made_up_demos
+
+    home = tmp_path / "home"
+    monkeypatch.setattr(lerobot.utils.constants, "HF_LEROBOT_HOME", home)
+    root = home / "me" / "prior"
+    dataset = LeRobotDataset.create(repo_id="me/prior", root=root, fps=rl_actions.RL_FPS, features=rl_prior.FEATURES,
+                                    use_videos=False)
+    demos = prior_script.build(made_up_demos(), dataset, tile_at(252), log=lambda *a: None)["frames"]
+    dataset.finalize()
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    run = tmp_path / "run"
+    settings = rl_prior.learner_config("me/prior", root, run, demos, device="cpu")
+    settings.update(batch_size=8, log_freq=1)
+    settings["policy"]["actor_learner_config"].update(learner_port=port)
+    path = tmp_path / "learner.json"
+    path.write_text(json.dumps(settings))
+    env = {**os.environ, "HF_LEROBOT_HOME": str(home), "HF_HUB_OFFLINE": "1", "OMP_NUM_THREADS": "2"}
+    torch.set_num_threads(2)
+    cfg = rl_actor.load_settings(path, "cpu")
+    learner = Learner(tmp_path, "warm", env, "--config", str(path), "--warmup", "60")
+    link = None
+    try:
+        link = rl_actor.Link(cfg)
+        learner.wait_for("warm-up on the")
+        assert link.parameters.empty()                     # none of the untrained policy's
+        learner.wait_for("ready")
+        link.wait_for_weights(30)
+        text = learner.text()
+        assert "warm-up done: 60 updates" in text and text.index("warm-up done") < text.index("ready")
+        link.close()
+        link = None
+        learner.stop()
+        saved = rl_learner.read_saved(run)
+        assert saved["step"] == 60 and saved["arm_steps"] == 0 and saved["warmup"]["updates"] == 60
+        assert saved["warmup"]["error_after"] < saved["warmup"]["error_before"]
+        learner = Learner(tmp_path, "again", env, "--config", str(path))
+        learner.wait_for("ready")
+        text = learner.text()
+        assert "the saved policy came back" in text and "warm-up on the" not in text
+        learner.stop()
+    finally:
+        if link is not None:
+            link.close()
+        learner.process.kill()
+
+
+def test_the_limit_holds_what_starts_and_leaves_the_desktop_room():
+    need = rl_memory.need_gb(16682)
+    assert 7 < need < 9                                  # 3.3GB of steps over the learner's own
+    assert rl_memory.limit_for(16682, 20, free_gb=26)[0] == 20
+    assert rl_memory.limit_for(16682, 20, free_gb=15)[0] == 12
+    limit, why = rl_memory.limit_for(16682, 20, free_gb=9)
+    assert limit is None and "needs about 8GB" in why
+
+
+def test_it_refuses_to_start_without_room_and_names_the_biggest_programs(monkeypatch):
+    monkeypatch.delenv(rl_memory.SCOPE_ENV, raising=False)
+    monkeypatch.setattr(rl_memory, "available_gb", lambda: 6.0)
+    monkeypatch.setattr(rl_memory, "biggest", lambda n=5: [(14.1, 143899, "python something.py")])
+    monkeypatch.setattr(rl_memory.os, "execvp", lambda *a: pytest.fail("restarted without room"))
+    with pytest.raises(SystemExit, match="(?s)needs about.*14.1GB  143899  python something.py"):
+        rl_memory.run_capped(16682)
+
+
+def test_with_room_it_restarts_itself_under_a_limit_and_no_swap(monkeypatch):
+    monkeypatch.delenv(rl_memory.SCOPE_ENV, raising=False)
+    monkeypatch.setattr(rl_memory, "available_gb", lambda: 26.0)
+    ran = []
+    monkeypatch.setattr(rl_memory.os, "execvp", lambda program, argv: ran.append(argv))
+    rl_memory.run_capped(16682, 20, log=lambda *a: None)
+    assert ran and ran[0][:3] == ["systemd-run", "--user", "--scope"]
+    assert "MemoryMax=20480M" in ran[0] and "MemorySwapMax=0" in ran[0]
+    assert os.environ[rl_memory.SCOPE_ENV] == "20.0"
+    ran.clear()
+    rl_memory.run_capped(16682, 20, log=lambda *a: None)       # already under one
+    assert ran == []
+
+
+def test_the_guard_trips_near_the_limit_on_memory_that_cannot_be_dropped(tmp_path):
+    (tmp_path / "memory.max").write_text("1000\n")
+    (tmp_path / "memory.stat").write_text("anon 850\nfile 900\n")
+    guard = rl_memory.Guard(tmp_path)
+    assert guard.used() == 850 and not guard.full()
+    (tmp_path / "memory.stat").write_text("anon 910\nfile 0\n")
+    assert guard.full()
+    (tmp_path / "memory.max").write_text("max\n")
+    assert not rl_memory.Guard(tmp_path).full()
+
+
+@pytest.mark.slow
+def test_the_buffer_loads_a_step_at_a_time_into_what_lerobots_loader_gives(monkeypatch, tmp_path):
+    import torch
+    import lerobot.utils.constants
+    from lerobot.datasets.lerobot_dataset import LeRobotDataset
+    from lerobot.rl.buffer import ReplayBuffer
+    import rl_prior as prior_script
+    from test_rl_prior import episodes as made_up_demos
+
+    monkeypatch.setattr(lerobot.utils.constants, "HF_LEROBOT_HOME", tmp_path)
+    dataset = LeRobotDataset.create(repo_id="me/prior", root=tmp_path / "prior", fps=rl_actions.RL_FPS,
+                                    features=rl_prior.FEATURES, use_videos=False)
+    prior_script.build(made_up_demos(), dataset, tile_at(252), log=lambda *a: None)
+    dataset.finalize()
+    keys = [rl_obs.IMAGE_KEY, rl_obs.STATE_KEY]
+    for optimize in (True, False):
+        theirs = ReplayBuffer.from_lerobot_dataset(dataset, device="cpu", state_keys=keys, capacity=500,
+                                                   optimize_memory=optimize)
+        ours = rl_memory._replay_buffer().from_lerobot_dataset(dataset, device="cpu", state_keys=keys, capacity=500,
+                                                              optimize_memory=optimize)
+        assert len(ours) == len(theirs) == len(dataset) and ours.position == theirs.position
+        n = len(dataset)
+        for key in keys:
+            assert torch.equal(ours.states[key][:n], theirs.states[key][:n])
+            if not optimize:
+                assert torch.equal(ours.next_states[key][:n], theirs.next_states[key][:n])
+        for name in ("actions", "rewards", "dones"):
+            assert torch.equal(getattr(ours, name)[:n], getattr(theirs, name)[:n])
 
 
 def test_a_missing_config_is_refused():
@@ -287,7 +417,7 @@ def test_the_real_learner_saves_when_stopped_and_resumes_its_policy_and_buffers(
 
     try:
         # a check-in sends nothing; the training run after it still gets weights, with nothing trained yet
-        learner = start("first")
+        learner = start("first", "--warmup", "0")
         link, _ = connect()
         link.close()
         link, agent = connect()
@@ -296,7 +426,8 @@ def test_the_real_learner_saves_when_stopped_and_resumes_its_policy_and_buffers(
         link.close()
         learner.stop()
         assert rl_learner.read_saved(run) == {"save": 1, "checkpoint": "0000000", "step": 0, "arm_steps": 10,
-                                              "demo_steps": demos, "config": settings}
+                                              "demo_steps": demos, "warmup": {}, "config": settings}
+        assert "under a" in learner.text() and "memory limit" in learner.text()
 
         # resumed before it ever learned, then it learns
         learner = start("second")

@@ -159,27 +159,37 @@ def test_a_check_in_sends_nothing(fake_learner, tmp_path):
     assert episode["reward"] == 1.0 and episode["check"] and not episode["sent"] and Link.made[0].sent == []
 
 
+def test_a_takes_over_in_a_check_in_too(fake_learner, tmp_path):
+    """2026-11-30: in a check-in A did nothing, and Esc was the only way to stop an erratic arm."""
+    bench, folder, events = run(fake_learner + ["--spots", "S6", "--check"], tmp_path, teleop=Pad())
+    episode = next(e for e in events if e["type"] == "rl_episode")
+    assert episode["takeover_steps"] == 2 and episode["check"] and not episode["sent"] and Link.made[0].sent == []
+    assert any(e["type"] == "intervention" and e["kind"] == "takeover" for e in events)
+
+
+class Pad:
+    """Presses A during the second and fourth steps (four asks a step), and holds the arm where it is while it drives."""
+    asked, command = 0, None
+
+    def arm_takeover(self):
+        self.asked = 0
+
+    def takeover_pressed(self):
+        self.asked += 1
+        return self.asked - 1 in (4, 12)
+
+    def start(self, arm):
+        self.command = arm.commanded()
+
+    def off_centre(self):
+        return {}
+
+    def step(self, arm, dt):
+        arm.send(self.command)
+        return self.command
+
+
 def test_a_takeover_is_logged_as_a_rescue_and_marked_in_what_is_sent(fake_learner, tmp_path):
-    class Pad:
-        asked, command = 0, None
-
-        def arm_takeover(self):
-            self.asked = 0
-
-        def takeover_pressed(self):
-            self.asked += 1
-            return self.asked - 1 in (4, 12)            # four asks a step: during the second and fourth steps
-
-        def start(self, arm):
-            self.command = arm.commanded()
-
-        def off_centre(self):
-            return {}
-
-        def step(self, arm, dt):
-            arm.send(self.command)
-            return self.command
-
     bench, folder, events = run(fake_learner + ["--spots", "S6"], tmp_path, teleop=Pad())
     episode = next(e for e in events if e["type"] == "rl_episode")
     assert episode["takeover_steps"] == 2
@@ -322,7 +332,7 @@ def test_with_lerobots_learner_running(monkeypatch, tmp_path):
     log = tmp_path / "learner.out"
     with open(log, "w") as out:
         script = Path(__file__).resolve().parents[1] / "scripts" / "rl_learner.py"
-        learner = subprocess.Popen([sys.executable, str(script), "--config", str(path)], stdout=out,
+        learner = subprocess.Popen([sys.executable, str(script), "--config", str(path), "--warmup", "20"], stdout=out,
                                    stderr=subprocess.STDOUT,
                                    # few threads: the learner and the actor share this CPU, and torch would take it all twice
                                    env={**os.environ, "HF_LEROBOT_HOME": str(tmp_path / "home"), "HF_HUB_OFFLINE": "1",

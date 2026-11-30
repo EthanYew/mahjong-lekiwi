@@ -99,7 +99,8 @@ class Link:
         end = time.time() + timeout
         while self.parameters.empty():
             if time.time() > end:
-                raise SystemExit(f"the learner at {self.where} sent no weights within {timeout:.0f}s")
+                raise SystemExit(f"the learner at {self.where} sent no weights within {timeout:.0f}s: start this once it "
+                                 "says it's ready (a new run learns the demos first)")
             time.sleep(0.2)
 
     def send(self, transitions, figures):
@@ -166,12 +167,12 @@ def _taken(episode):
 
 class Pickup:
     """The RL policy where the bench runs a policy. hover: the ACT hover the demos started from (data/policies.json).
-    check: a check-in, not training: no takeover, nothing sent. neighbours(): the other tiles, as arm (x, y), asked as each
+    check: a check-in, not training: nothing sent (a person can still take over, and it's logged). neighbours(): the other tiles, as arm (x, y), asked as each
     episode starts."""
 
     def __init__(self, agent, link, hover, policy_id="rl", teleop=None, check=False, neighbours=lambda: ()):
         self.agent, self.link, self.hover, self.id = agent, link, dict(hover), policy_id
-        self.teleop = None if check else teleop
+        self.teleop = teleop
         self.check, self.neighbours = check, neighbours
         self.pending = None
         self.interaction_step = 0
