@@ -456,8 +456,8 @@ class Run:
             say("--skip-check: the arm gets a policy that failed its check. Keep a hand on A and Esc")
             return True
         self.check_failed = True
-        say("the policy failed its check, so the arm gets nothing: it saves and stops. --fresh with a longer --warmup "
-            "tries again; --skip-check sends it anyway")
+        say("the policy failed its check, so the arm gets nothing: it saves and stops. --skip-check sends it anyway "
+            "(a longer --warmup did worse on the v4 data: docs/usage.md)")
         return False
 
     def check_memory(self):

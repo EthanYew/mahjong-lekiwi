@@ -932,8 +932,9 @@ policy from random when resumed and doesn't save when stopped (`mahjong/rl_learn
   policies whose arm behaviour is known, and each fails one: the one that hovered on the arm reached the depth on 28%,
   an untrained one headed the demos' way at 0.49. A score per step on the demos' own frames had passed both, so it isn't
   used. Failing, it saves and stops (exit code 2); `--skip-check` sends it anyway. Passing says it heads down the way the
-  demos did, not that it picks up a tile: the check-in says that. A new run on the v4 data (2026-11-30) failed it: 44%,
-  0.78.
+  demos did, not that it picks up a tile: the check-in says that. On the v4 data (2026-11-30) it failed: 44% and 0.78
+  after 5000 updates, and worse after 20000 (32%, 0.75), so a longer warm-up isn't the way through. Held out: 25 demos, so
+  each is 4 points.
 - Then it trains once it has 100 steps from the arm (10 seconds of attempts), and goes on training while the arm is idle.
   `rl_train.py` can start, stop and start again against it, a check-in included.
 - A config that doesn't set them gets two of LeRobot's own recommendations: a starting temperature (what SAC pays for
