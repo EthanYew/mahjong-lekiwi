@@ -378,6 +378,7 @@ def test_jaws_stopped_short_of_shut_on_a_tile_are_closed_before_the_hold_is_aske
     assert not arm.holding()[0]
     *_, (_, reward, terminated, _, info) = run(env, [act()] * rl_env.MAX_STEPS)
     assert terminated and info["stop_reason"] == "cap" and info["held"] and reward == 1.0
+    assert info["squeezed_from"] == pytest.approx(env.aim.jaws) and env.aim.jaws >= config.GRIP_CLOSED_BELOW
 
 
 def test_a_step_out_of_reach_still_moves_the_jaws_and_takes_its_time(monkeypatch):

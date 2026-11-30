@@ -254,6 +254,22 @@ def test_a_policy_that_never_closes_misses_and_the_next_spot_still_runs(fake_lea
     assert not [e for e in events if e["type"] == "return"]
 
 
+def test_a_scripted_squeeze_is_logged_apart_from_the_policys_close(fake_learner, tmp_path, monkeypatch):
+    def stops_short(self, observation):
+        action = np.zeros(len(rl_actions.ACTION), np.float32)
+        if observation[rl_obs.STATE_KEY][STATE["aim_z"]] > -0.036:
+            action[2] = -1.0
+        elif observation[rl_obs.STATE_KEY][STATE["jaws_aim"]] > 8.5:
+            action[4] = -0.5
+        return action
+
+    monkeypatch.setattr(Agent, "act", stops_short)
+    bench, folder, events = run(fake_learner + ["--spots", "S6"], tmp_path)
+    attempt = next(e for e in events if e["type"] == "attempt")
+    assert 5.0 <= attempt["rl_squeezed_from"] < 12.0 and attempt["success"]
+    assert attempt["grasp_step"] is None and attempt["grasp_clearance_m"] is None
+
+
 def test_a_missing_config_is_refused():
     with pytest.raises(SystemExit):
         rl_train.parse_args(["--config", "no/such.json"])

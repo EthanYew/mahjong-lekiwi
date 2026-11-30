@@ -179,11 +179,11 @@ class PickupEnv(gym.Env):
             return observation, 0.0, False, False, info
         self.done = True
         try:
-            frame, held = self._lift()
+            frame, held, squeezed_from = self._lift()
         except CameraLost as lost:
             return self._discard(observation, info, "camera", str(lost))
         reward = self.task.judge(frame, held)
-        info.update(held=held, reward=reward)
+        info.update(held=held, reward=reward, squeezed_from=squeezed_from)
         if reward.value is None:
             info["discard"] = "; ".join(reward.reasons)
         return observation, float(reward.value or 0.0), True, False, info
@@ -294,12 +294,13 @@ class PickupEnv(gym.Env):
         return self.last_observation
 
     def _lift(self):
-        """Straight up with whatever is in the jaws, then (the lifted frame, held and lifted?)."""
+        """Straight up with whatever is in the jaws, then (the lifted frame, held and lifted?, the command the jaws were
+        squeezed shut from or None)."""
         closed_at = self.arm.tip_clearance()[0]
-        self.arm.squeeze()              # jaws stopped short of shut on a tile: a hold can't be told until they're closed
+        squeezed_from = self.arm.squeeze()      # jaws stopped short of shut on a tile: a hold can't be told until they're closed
         self.arm.lift(near_shoulder=True)
         self.arm.sleep(LIFT_SETTLE_S)
         self.camera.flush()
         self.frame = self._frame()
         held = self.arm.holding()[0] and self.arm.tip_clearance()[0] - closed_at >= HELD_RISE_M
-        return self.frame, bool(held)
+        return self.frame, bool(held), squeezed_from

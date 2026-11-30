@@ -155,6 +155,7 @@ class Episode:
         self.held = False
         self.lifted_frame = None
         self.discard = None           # why it mustn't be learned from
+        self.squeezed_from = None     # the command the jaws were at when the scripted squeeze closed them
         self.takeover_steps = 0
 
 
@@ -219,8 +220,9 @@ class Pickup:
                 after, _, done, _, info = env.step(action)
                 episode.steps.append((observation, info["executed_action"], after, info["is_intervention"]))
                 episode.takeover_steps += bool(info["is_intervention"])
-                # after the final step the arm has lifted, straight up, so its command still says where the jaws closed
-                command = arm.commanded()
+                # after the final step the arm has squeezed and lifted straight up: the row keeps the jaws as they were left, so
+                # that only a close that was commanded counts as one, as in policy.run
+                command = {**arm.commanded(), **({"gripper": env.aim.jaws} if done else {})}
                 states.append([measured[j] for j in config.JOINTS])
                 commands.append([command[j] for j in config.JOINTS])
                 observation = after
@@ -231,7 +233,7 @@ class Pickup:
         self.low = False                      # every way an episode ends lifts the arm
         stop = info.get("stop_reason")
         episode.held, episode.discard = bool(info.get("held")), info.get("discard")
-        episode.lifted_frame = env.frame
+        episode.lifted_frame, episode.squeezed_from = env.frame, info.get("squeezed_from")
         if stop == "camera":
             camera_problem = "torn" if "torn" in str(episode.discard) else "lost"
         stop_reason = {"closed": "done", "cap": "cap", "aborted": "aborted", "camera": "camera"}.get(stop, "cap")
@@ -264,6 +266,7 @@ class Pickup:
                 "descended": bool(len(commands)), "floored_steps": 0, "grasp_step": grasp, "grasp_xy": grasp_xy,
                 "grasp_clearance_m": clearance, "marks_s": marks, "torn_frames": int(camera_problem == "torn"),
                 "rl_takeover_steps": episode.takeover_steps,
+                **({} if episode.squeezed_from is None else {"rl_squeezed_from": episode.squeezed_from}),
                 **({"camera_problem": camera_problem} if camera_problem else {})}
 
     def finish(self, episode, reward):
