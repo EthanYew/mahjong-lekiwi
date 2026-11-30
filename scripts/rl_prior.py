@@ -1,8 +1,8 @@
 #!/usr/bin/env python
 """Build the RL learner's starting data from recorded demos, and the learner's config. No arm, no cameras, nothing uploaded.
 
-    python scripts/rl_prior.py --name Yewy/mahjong_rl_prior_v2                      # every dataset v17 trained on
-    python scripts/rl_prior.py --name Yewy/mahjong_rl_prior_v2 --recipe pickup_mat_cl_v13 --dry-run
+    python scripts/rl_prior.py --name Yewy/mahjong_rl_prior_v3                      # every dataset v17 trained on
+    python scripts/rl_prior.py --name Yewy/mahjong_rl_prior_v3 --recipe pickup_mat_cl_v13 --dry-run
 
 Keeps the face-down demos whose grip the held-tile measure calls fine (mahjong/rl_prior.py), converted into the actions and
 observations of mahjong/rl_env.py, with reward 1 at each one's end. Writes a local LeRobot dataset and outputs/rl/<name>.json,
@@ -83,7 +83,7 @@ def build(episodes_by_repo, dataset, segment, log=print):
 
 def main(argv=None, segment=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--name", required=True, help="the local dataset to write, e.g. Yewy/mahjong_rl_prior_v2")
+    parser.add_argument("--name", required=True, help="the local dataset to write, e.g. Yewy/mahjong_rl_prior_v3")
     source = parser.add_mutually_exclusive_group()
     source.add_argument("--recipe", default=RECIPE, help="the demos this registered policy trained on")
     source.add_argument("--dataset", help="one recorded dataset instead")

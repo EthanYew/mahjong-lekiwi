@@ -114,7 +114,7 @@ def write_episode(dataset, steps, image_of, task):
 
 
 def learner_config(repo_id, root, output_dir, frames, device="cuda"):
-    """LeRobot's learner config (python -m lerobot.rl.learner --config_path=<this, as JSON>) for the starting data at `root`."""
+    """LeRobot's learner config (scripts/rl_learner.py runs it, from this as JSON) for the starting data at `root`."""
     image = {"type": "VISUAL", "shape": [3, rl_obs.IMAGE_SIZE, rl_obs.IMAGE_SIZE]}
     state = {"type": "STATE", "shape": [len(rl_obs.STATE)]}
     action = {"type": "ACTION", "shape": [len(rl_actions.ACTION)]}
