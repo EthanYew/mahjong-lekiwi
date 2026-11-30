@@ -291,6 +291,58 @@ def test_an_unreachable_correction_is_halved_not_dropped():
         pytest.approx(0.004, abs=2e-4)
 
 
+def test_a_correction_the_arm_could_not_carry_out_is_reported_as_cut_with_what_was_done(monkeypatch):
+    env, arm, task = make()
+    env.reset()
+    monkeypatch.setattr(rl_actions, "solve", lambda *a, **k: None)          # nothing beyond ACT's own aim can be reached
+    info = env.step(np.array([1.0, 0.0, 0.0, 0.0]))[4]
+    assert info["cut"] and info["executed_action"] == pytest.approx(np.zeros(4), abs=1e-6)
+    assert env.unreachable == rl_actions.STRIDE
+
+
+def test_a_nudge_never_moves_faster_than_its_rate_whatever_the_stick_says():
+    class Wild(Nudger):
+        def change(self, dt):
+            return np.array([1.0, -1.0, 1.0, 90.0])              # a metre a frame
+
+    holder = {}
+    env, arm, task = make(nudger=Wild(lambda: holder["env"], presses={0}))
+    holder["env"] = env
+    env.reset()
+    env.step(np.zeros(4))
+    assert np.abs(env.offset) == pytest.approx(rl_residual.NUDGE_RATE / rl_actions.RL_FPS)
+
+
+def test_with_the_correction_off_a_nudge_does_nothing():
+    holder = {}
+    env, arm, task = make(correction="off", nudger=Nudger(lambda: holder["env"], presses={0}))
+    holder["env"] = env
+    env.reset()
+    infos = [env.step(np.zeros(4))[4] for _ in range(3)]
+    assert not env.nudging and not any(i["is_intervention"] for i in infos) and not env.offset.any()
+
+
+def test_no_joint_moves_more_than_a_third_of_the_step_cap_in_one_frame():
+    start, _ = kinematics.hover_command(*SPOTS["S6"], 0.04, 20.0)
+    far = {**start, "elbow_flex": start["elbow_flex"] + 6.0}
+    sent, cut = rl_residual.capped(far, start)
+    assert cut and sent["elbow_flex"] - start["elbow_flex"] == pytest.approx(rl_env.MAX_JOINT_STEP_DEG / rl_actions.STRIDE)
+    assert rl_residual.capped(start, start) == (start, False)
+
+
+def test_while_a_person_drives_the_observation_shows_the_correction_their_move_amounts_to():
+    holder = {}
+    pad = Pad(lambda: holder["env"], presses={1})
+    env, arm, task = make(teleop=pad)
+    holder["env"] = env
+    env.reset()
+    env.step(np.zeros(4))
+    observation, _, _, _, info = env.step(np.zeros(4))
+    state = dict(zip(rl_obs.RESIDUAL_STATE, observation[rl_obs.STATE_KEY]))
+    assert info["is_intervention"] and state["corr_y"] > 0
+    assert state["corr_y"] == pytest.approx(info["executed_action"][1] * rl_residual.LIMIT[1], abs=1e-6)
+
+
 @pytest.mark.slow
 @pytest.mark.parametrize("spot", ["S1", "S6"])
 def test_real_act_with_a_correction_on_the_sim_keeps_the_arm_s_rules_and_its_frame_time(spot):

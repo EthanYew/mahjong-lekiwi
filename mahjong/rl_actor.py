@@ -257,7 +257,8 @@ class Pickup:
         episode.lifted_frame, episode.squeezed_from = env.frame, info.get("squeezed_from")
         if stop == "camera":
             camera_problem = "torn" if "torn" in str(episode.discard) else "lost"
-        stop_reason = {"closed": "done", "cap": "cap", "aborted": "aborted", "camera": "camera"}.get(stop, "cap")
+        stop_reason = {"closed": "done", "cap": "cap", "aborted": "aborted", "camera": "camera",
+                       "pressed": "pressed"}.get(stop, "cap")        # pressed: a residual takeover ended by its button
         taken = _taken(episode)
         np.savez(trace_dir / "act_trace.npz", state=np.array(states), action=np.array(commands),
                  anchor=np.array(commands[0] if commands else []),

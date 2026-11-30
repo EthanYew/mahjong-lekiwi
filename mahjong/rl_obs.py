@@ -21,7 +21,9 @@ STATE_HIGH = np.array([*rl_actions.REACH_HIGH_M, rl_actions.ROLL_REACH_DEG, 40.0
 # as a step from the current aim (x, y, z, roll) and its jaw opening, then the correction (x, y, z, roll)
 CORRECTION = ("x", "y", "z", "roll")
 RESIDUAL_STATE = STATE + ("act_dx", "act_dy", "act_dz", "act_droll", "act_jaws") + tuple(f"corr_{c}" for c in CORRECTION)
-_ACT_STEP_M, _ACT_STEP_DEG = 0.01, 10.0     # ACT moves the tip ~1mm a frame; a command 3 frames on stays well inside
+# ACT's next command is one frame on: ~1mm of the tip. While a person drives, the arm can be centimetres off ACT's path,
+# and these go past the range (the normalised values past +-1): the learner keeps them as they are
+_ACT_STEP_M, _ACT_STEP_DEG = 0.01, 10.0
 CORRECTION_LIMIT = np.array([0.008, 0.008, 0.005, 10.0], np.float32)   # m, m, m, deg: the most a correction may be
 RESIDUAL_LOW = np.concatenate([STATE_LOW, [-_ACT_STEP_M] * 3 + [-_ACT_STEP_DEG, 0.0], -CORRECTION_LIMIT]).astype(np.float32)
 RESIDUAL_HIGH = np.concatenate([STATE_HIGH, [_ACT_STEP_M] * 3 + [_ACT_STEP_DEG, 40.0], CORRECTION_LIMIT]).astype(np.float32)

@@ -12,9 +12,13 @@ it), which a correction this size covers; ACT steering ~10mm out (v13 at S14, no
 - It is added in tool-point space, ACT's own wrist pitch kept (rl_actions.solve); the jaws are ACT's alone, so the rule
   "hold the gripper's command" is ACT's to keep, as on the bench.
 - Every command then passes the RL guards (rl_env): the tip 3mm above the table, the jaws off the neighbours, no joint more
-  than MAX_JOINT_STEP_DEG from the last command. With the correction at zero no IK runs: the command is ACT's, guarded.
+  than FRAME_STEP_DEG from the last command (rl_env's 4.5 degrees a step, over its three frames; v13 itself never moved a
+  joint more than 1.0 degree in a frame, 217,819 frames of 723 bench attempts). With the correction at zero no IK runs: the
+  command is ACT's, guarded. A step where a guard or the reach cut the correction short reports what was carried out, and
+  says it was cut.
 - Once ACT narrows the jaws below rl_env.MAY_HOLD_BELOW the correction is frozen: a tile may be in them.
-- `correction="off"`: ACT in this same wrapper, the control in a paired comparison.
+- `correction="off"`: ACT in this same wrapper, the control in a paired comparison. It is ACT under the RL guards (a tip
+  floor 3mm above the table where policy.run's is 5mm under it), not ACT exactly as the bench runs it; a nudge does nothing.
 
 A person has two ways in (the owner chose both):
 - nudge (`nudger`): ACT keeps driving and the person's stick moves the correction, slowly, held where they leave it. The
@@ -36,6 +40,7 @@ from . import config, policy, rl_actions, rl_env, rl_obs
 
 CORRECTION_RATE = np.array([0.002, 0.002, 0.002, 2.5])     # the most the correction changes in one step: m, m, m, deg
 NUDGE_RATE = np.array([0.010, 0.010, 0.010, 10.0])         # a nudge's fastest, per second (10mm/s at the jaws)
+FRAME_STEP_DEG = rl_env.MAX_JOINT_STEP_DEG / rl_actions.STRIDE      # no arm joint moves further in one frame
 LIMIT = rl_obs.CORRECTION_LIMIT.astype(float)
 
 
@@ -65,7 +70,7 @@ def corrected(command, correction, seed):
     return dict(command), np.zeros(4)
 
 
-def capped(command, last, limit=rl_env.MAX_JOINT_STEP_DEG):
+def capped(command, last, limit=FRAME_STEP_DEG):
     """The command, its arm joints brought back toward `last` so none moves further than `limit`. The jaws as commanded."""
     furthest = max(abs(command[j] - last[j]) for j in config.ARM_JOINTS)
     if furthest <= limit:
@@ -128,6 +133,7 @@ class ResidualEnv(rl_env.PickupEnv):
         self.offset, self.asked = np.zeros(4), np.zeros(4)
         self.nudging, self.nudge_pressed, self.nudged = False, False, False
         self.cut_steps = self.unreachable = 0
+        self.step_cut, self.applied = False, np.zeros(4)   # this step: a correction cut short, and what was carried out
         super().reset(seed=seed, options=options)          # the hover; its observation is redone below
         if self.nudger is not None:
             self.nudger.arm_takeover()                     # an A already held isn't a press
@@ -142,7 +148,11 @@ class ResidualEnv(rl_env.PickupEnv):
 
     def _executed(self, before):
         if self.driving:                                   # the correction that would have made the person's move
-            return action_of(np.array([*(self.aim.target - self.proposal.target), self.aim.roll - self.proposal.roll]))
+            would = np.array([*(self.aim.target - self.proposal.target), self.aim.roll - self.proposal.roll])
+            self.offset = np.clip(would, -LIMIT, LIMIT)    # what the next observation shows
+            return action_of(would)
+        if self.step_cut:                                  # what the arm was given, not what was asked
+            return action_of(self.applied)[0], True
         return action_of(self.offset)[0], False
 
     # --- ACT ---
@@ -185,6 +195,8 @@ class ResidualEnv(rl_env.PickupEnv):
     def step(self, action):
         if not self.done:
             self._poll()                                   # a press this step counts from this step, as A does
+        if not self.correction_on:
+            self.nudge_pressed = False                     # nothing to nudge
         if not self.done and self.nudge_pressed and not self.driving:
             self.nudge_pressed = False
             self.nudging = not self.nudging
@@ -200,6 +212,7 @@ class ResidualEnv(rl_env.PickupEnv):
         self.asked = correction_of(action) if self.correction_on else np.zeros(4)
         end = start + np.clip(self.asked - start, -CORRECTION_RATE, CORRECTION_RATE)
         last = self.arm.commanded()
+        self.step_cut = False
         for k in range(1, rl_actions.STRIDE + 1):
             t = time.time()
             command = self._proposal()
@@ -213,7 +226,9 @@ class ResidualEnv(rl_env.PickupEnv):
             elif self.gripping:
                 pass                                       # held where it is
             elif self.nudging:
-                self.offset = np.clip(self.offset + self.nudger.change(1.0 / config.FPS), -LIMIT, LIMIT)
+                most = NUDGE_RATE / config.FPS
+                change = np.clip(np.asarray(self.nudger.change(1.0 / config.FPS), float), -most, most)
+                self.offset = np.clip(self.offset + change, -LIMIT, LIMIT)
             else:
                 self.offset = start + (k / rl_actions.STRIDE) * (end - start)
             sent, used = corrected(command, self.offset, last)
@@ -221,7 +236,13 @@ class ResidualEnv(rl_env.PickupEnv):
             sent = {j: float(np.clip(v, *self.limits[j])) for j, v in sent.items()}
             sent, cut = capped(sent, last)
             sent, shortened = rl_env.guarded(sent, last, self.neighbours)
+            short = bool(cut or shortened or np.any(used != self.offset))
             self.cut_steps += bool(cut or shortened)
+            if short:
+                self.step_cut = True
+            if k == rl_actions.STRIDE and self.step_cut:
+                here, act = rl_actions.aim_of(sent), rl_actions.aim_of(command)
+                self.applied = np.array([*(here.target - act.target), here.roll - act.roll])
             self.arm.send(sent)
             last = sent
             self._pace(t)
