@@ -20,13 +20,14 @@ step, and 69% of them barely moved: it read 0.05 for a policy that hovered on th
 `check` is the gate before the arm, on demos the policy never trained on (rl_prior's held-out split), and it has to fail
 the policy that hovered on the arm (20261130_205331_rl), or it says nothing. Scores of single steps on the demo's own frames
 didn't: that policy came down where the demo did on 99% of steps and headed its way at 0.91, and even an untrained one came
-down on 100% (the project's offline-eval lesson: teacher-forced scores miss what only the arm shows). So the gate is two
-scores, each failing one of the two policies whose arm behaviour is known:
+down on 89-100% (the project's offline-eval lesson: teacher-forced scores miss what only the arm shows). So the gate is two
+scores: direction fails every untrained draw seen, and reached fails the policy that hovered (and an untrained one in one
+draw of two). An untrained policy's scores are a draw of its random weights, so two draws are given:
 - reached (`descend`): each demo replayed with the policy driving its own position from the demo's first step, seeing the
   demo's frame at the depth it has reached. The share of demos where it gets down to the demo's closing depth in time. The
-  hovering policy: 28%, its median ending above where it started. An untrained one: 88%, by the drift of its random weights.
+  hovering policy: 28%, its median ending above where it started. Untrained: 88% and 12%, by where its random weights drift.
 - direction: on the steps where the demo moves, the mean cosine between the policy's direction and the demo's. Untrained:
-  0.49; the hovering policy, 0.91.
+  0.49 and 0.32, failing both draws; the hovering policy, 0.91.
 It says whether it heads down the demo's way, not whether it picks up a tile: the check-in on the arm says that.
 """
 import math
@@ -40,7 +41,10 @@ STD_FLOOR = math.exp(TARGET_ENTROPY_PER_DIM) / math.sqrt(2 * math.pi * math.e)
 EDGE = 0.995                           # demo actions at +-1 (a step cut to the limit) are held inside the squash's range
 MOVING = 0.2                           # a demo step this much of a full step along x, y or z is a move
 DESCENT = 0.2                          # ... and this much down along z is the demo coming down
-PASS = {"reached": 0.8, "direction": 0.7}           # set on the two known policies above, before the new one was scored
+# Set on the two known policies above, before the new one was scored. reached is noisy: an untrained policy scored 88% and
+# 12% in two draws of its random weights, so a trained one near 80% passes or fails partly by chance (25 held-out demos,
+# each 4 points).
+PASS = {"reached": 0.8, "direction": 0.7}
 
 
 def _distribution(actor, batch):
