@@ -289,3 +289,25 @@ def test_an_unreachable_correction_is_halved_not_dropped():
     sent, used = rl_residual.corrected(hover, np.array([0.004, 0.0, 0.0, 0.0]), hover)
     assert used[0] == pytest.approx(0.004) and kinematics.tool_point(sent)[0] - kinematics.tool_point(hover)[0] == \
         pytest.approx(0.004, abs=2e-4)
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("spot", ["S1", "S6"])
+def test_real_act_with_a_correction_on_the_sim_keeps_the_arm_s_rules_and_its_frame_time(spot):
+    """v13 itself, on the GPU, driving the simulated arm through the wrapper with a correction pulling every way: the
+    watchdog checks every command, and ACT plus the correction stay well inside a 33ms frame (5.1ms p95, 2026-12-01)."""
+    import time
+    hardware = sim.connect(tiles=[(config.BACK, *xy) for xy in SPOTS.values()], wrist_view=True)
+    arm = hardware["arm"]
+    arm.robot.connect()
+    act = policy.Policy("pickup_mat_cl_v13")
+    env = rl_residual.ResidualEnv(arm, hardware["wrist_camera"], Task(arm, spot), act, log=lambda *a: None)
+    env.reset()
+    took = []
+    for k in range(40):
+        t = time.perf_counter()
+        done = env.step(np.array([1.0, -1.0, 0.5, 1.0]) * (-1) ** (k // 10))[2]
+        took.append((time.perf_counter() - t) / rl_actions.STRIDE)
+        if done:
+            break
+    assert np.percentile(took[3:], 95) < 0.020
