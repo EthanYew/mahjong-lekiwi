@@ -36,21 +36,32 @@ KEPT = ".save"                                  # <name>.save<n>: what save n he
 SAVE_MINUTES = 20.0
 SAVE_CHECK_STEPS = 100                          # training updates between looks at the clock
 TORCH_THREADS = 4                               # the training itself is on the GPU
+DRAIN_SETTLE_S = 1.0                            # for what the server took just before a stop to reach the queue
 # Arm steps kept in the learner's memory (10 a second): about 400 attempts. The buffer holds images as floats, 200KB a step,
 # and a resume needs about three times that for a moment: LeRobot's 100000 would not fit this machine's memory
 ONLINE_CAPACITY = 30000
 
 
 def say(text):
-    print(f"[rl_learner] {text}", flush=True)
+    """To the learner's terminal. A closed terminal, or a Ctrl-C landing inside a print, mustn't stop a save."""
+    try:
+        print(f"[rl_learner] {text}", flush=True)
+    except (OSError, RuntimeError, ValueError):
+        pass
 
 
 # --- the run folder ---
 
 def read_saved(run):
-    """saved.json: {"save": n, "checkpoint": name, "step", "arm_steps", "demo_steps"}, or None before the first save."""
+    """saved.json: {"save": n, "checkpoint": name, "step", "arm_steps", "demo_steps", "config"}, or None before the first
+    save."""
     path = Path(run) / SAVED
-    return json.loads(path.read_text()) if path.exists() else None
+    if not path.exists():
+        return None
+    try:
+        return json.loads(path.read_text())
+    except ValueError:
+        raise SystemExit(f"{path} is damaged: --fresh starts over (the folder is moved aside, not deleted)") from None
 
 
 def _kept(path, save):
@@ -103,9 +114,11 @@ def protected_save(run, checkpoint, write, figures):
             if path.exists():
                 path.rename(_kept(path, saved["save"]))
     write()
+    os.sync()                               # on disk before anything old is given up: a power cut must leave one save whole
     new = run / f"{SAVED}.new"
     new.write_text(json.dumps({"save": number, "checkpoint": checkpoint, **figures}) + "\n")
     os.replace(new, run / SAVED)            # from here the new save is the one
+    os.sync()
     repair(run)                             # clears the old copies
 
 
@@ -118,11 +131,18 @@ def prepare(run, fresh=False, now=None):
     saved = None if fresh else repair(run)
     if saved is not None:
         return saved
-    why = "replaced" if read_saved(run) else "unsaved"
+    why = "replaced" if (run / SAVED).exists() else "unsaved"          # not read: it may be what's damaged
     aside = run.with_name(f"{run.name}.{why}-{(now or datetime.now()):%Y%m%d_%H%M%S}")
     run.rename(aside)
     say(f"{'starting over' if why == 'replaced' else 'the last run here never saved'}: its folder is now {aside.name}")
     return None
+
+
+def differences(before, now, path=""):
+    """The settings, as dotted names, that differ between two configs."""
+    if isinstance(before, dict) and isinstance(now, dict):
+        return [d for k in sorted({*before, *now}) for d in differences(before.get(k), now.get(k), f"{path}.{k}" if path else k)]
+    return [] if before == now else [path]
 
 
 def listening(host, port):
@@ -150,22 +170,44 @@ def only_one(config_path, settings):
 
 class Stop:
     """In place of LeRobot's signal handler, which exits at the second Ctrl-C, in the middle of a save: the first asks it
-    to stop (and then it saves), the second only says so, the third quits."""
+    to stop (and then it saves), the second only says so, the third quits. A closed terminal asks it to stop too, and what
+    it would have printed goes to `log`: LeRobot's save prints, and a write to a dead terminal fails."""
+    log = os.devnull
 
     def __init__(self, use_threads=True, display_pid=False):
-        self.shutdown_event, self.counter = threading.Event(), 0
+        self.shutdown_event, self.counter, self.presses = threading.Event(), 0, 0
         for name in ("SIGINT", "SIGTERM", "SIGHUP"):
             signal.signal(getattr(signal, name), self._asked)
 
     def _asked(self, signum, frame):
+        if signum == signal.SIGHUP:
+            self._to_log()
         self.counter += 1
+        self.presses += signum == signal.SIGINT
         self.shutdown_event.set()
+        if self.presses > 2:
+            sys.exit(1)
         if self.counter == 1:
             say("stopping: saving what was learned first, which can take a minute or more. Leave it to finish")
-        elif self.counter == 2:
+        elif self.presses == 2:
             say("still saving. Press Ctrl-C once more to quit without it (the save before this one is kept)")
-        else:
-            sys.exit(1)
+
+    def _to_log(self):
+        try:
+            target = os.open(self.log, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o644)
+        except OSError:
+            target = os.open(os.devnull, os.O_WRONLY)
+        for stream in (1, 2):
+            os.dup2(target, stream)
+
+
+def newest_only(push, drain):
+    """LeRobot's push of the weights, first dropping any still waiting: with no arm script connected nothing takes them,
+    and the learner pushes 1.3MB every 4 seconds."""
+    def call(parameters_queue, algorithm):
+        drain(parameters_queue, block=False)
+        push(parameters_queue=parameters_queue, algorithm=algorithm)
+    return call
 
 
 def reconnecting_service(learner):
@@ -209,8 +251,9 @@ def restored(module, folder):
 class Run:
     """One run of the learner: what LeRobot made, kept so that it can be saved when it stops."""
 
-    def __init__(self, saved, save_minutes=SAVE_MINUTES):
+    def __init__(self, saved, save_minutes=SAVE_MINUTES, config=None):
         self.saved, self.save_minutes, self.last_save = saved, save_minutes, 0.0
+        self.config = config            # the settings the run is started with, saved with it
         self.made, self.ready, self.last_message, self.shift = {}, False, None, 0
         self.on_disk = None             # _where() as the run folder holds it
 
@@ -219,7 +262,8 @@ class Run:
         originals = {name: getattr(learner, name) for name in (
             "handle_resume_logic", "make_policy", "make_algorithm", "make_pre_post_processors", "initialize_replay_buffer",
             "initialize_offline_replay_buffer", "load_training_state", "process_interaction_messages",
-            "save_training_checkpoint", "LearnerService", "ProcessSignalHandler")}
+            "save_training_checkpoint", "LearnerService", "ProcessSignalHandler", "add_actor_information_and_train",
+            "process_transitions", "push_actor_policy_to_queue")}
         self.original_save = originals["save_training_checkpoint"]
 
         def keeping(name, original):
@@ -263,7 +307,18 @@ class Run:
             self.last_message = message or self.last_message
             return message
 
+        def train(**kwargs):
+            try:
+                originals["add_actor_information_and_train"](**kwargs)
+            finally:                                    # before LeRobot closes the queues
+                self.take_the_rest(originals["process_transitions"], originals["process_interaction_messages"],
+                                   kwargs["transition_queue"], kwargs["interaction_message_queue"])
+
+        from lerobot.rl import queue as learner_queue
         wrapped = {
+            "add_actor_information_and_train": train,
+            "push_actor_policy_to_queue": newest_only(originals["push_actor_policy_to_queue"],
+                                                      learner_queue.get_last_item_from_queue),
             "handle_resume_logic": resume, "make_policy": policy, "load_training_state": training_state,
             "process_interaction_messages": messages, "save_training_checkpoint": self.save_if_due,
             "make_algorithm": keeping("algorithm", originals["make_algorithm"]),
@@ -273,6 +328,22 @@ class Run:
             "LearnerService": reconnecting_service(learner), "ProcessSignalHandler": keeping("stop", Stop)}
         for name, function in wrapped.items():
             setattr(learner, name, function)
+
+    def take_the_rest(self, process_transitions, process_messages, transitions, messages):
+        """Put what the arm sent that the training loop hasn't taken into the buffers. LeRobot stops reading the moment it's
+        asked to stop, so attempts that arrived during a save would be left in the queue."""
+        if not self.ready:
+            return
+        time.sleep(DRAIN_SETTLE_S)
+        never = threading.Event()
+        try:
+            process_transitions(transition_queue=transitions, replay_buffer=self.made["replay_buffer"],
+                                offline_replay_buffer=self.made.get("offline"), dataset_repo_id=self.cfg.dataset.repo_id,
+                                shutdown_event=never)
+            self.last_message = process_messages(interaction_message_queue=messages, interaction_step_shift=self.shift,
+                                                 wandb_logger=None, shutdown_event=never) or self.last_message
+        except Exception as error:
+            say(f"couldn't take in the last of what the arm sent ({error!r})")
 
     def _check_back(self, what, module, folder):
         back, of = restored(module, folder)
@@ -294,6 +365,8 @@ class Run:
     def save(self, **kwargs):
         """LeRobot's save_training_checkpoint (its arguments), keeping the last save until this one has finished."""
         from lerobot.common.train_utils import get_step_checkpoint_dir
+        # the loop passes a message only if one came in that very update: the step count would be saved as 0
+        kwargs = {**kwargs, "interaction_message": self.last_message or {"Interaction step": self.shift}}
         run, step = Path(kwargs["cfg"].output_dir), kwargs["optimization_step"]
         offline = kwargs.get("offline_replay_buffer")
         arm_steps, demo_steps = len(kwargs["replay_buffer"]), 0 if offline is None else len(offline)
@@ -301,7 +374,7 @@ class Run:
         say(f"saving: {step} training updates, {arm_steps} arm steps")
         started = time.time()
         protected_save(run, checkpoint, lambda: self.original_save(**kwargs),
-                       {"step": step, "arm_steps": arm_steps, "demo_steps": demo_steps})
+                       {"step": step, "arm_steps": arm_steps, "demo_steps": demo_steps, "config": self.config})
         self.on_disk = (step, arm_steps, kwargs["replay_buffer"].position)
         self.last_save = time.time()
         say(f"saved in {self.last_save - started:.0f}s")
@@ -321,10 +394,9 @@ class Run:
             return True
         cfg, algorithm = self.cfg, self.made["algorithm"]
         preprocessor, postprocessor = self.made["processors"]
-        message = self.last_message or {"Interaction step": self.shift}
         try:
             self.save(cfg=cfg, optimization_step=algorithm.optimization_step, online_steps=cfg.policy.online_steps,
-                      interaction_message=message, policy=self.made["policy"], optimizers=algorithm.get_optimizers(),
+                      interaction_message=None, policy=self.made["policy"], optimizers=algorithm.get_optimizers(),
                       replay_buffer=replay, algorithm=algorithm, offline_replay_buffer=self.made.get("offline"),
                       dataset_repo_id=cfg.dataset.repo_id, fps=cfg.env.fps, preprocessor=preprocessor,
                       postprocessor=postprocessor)
@@ -347,6 +419,10 @@ def main(config_path, fresh=False, save_minutes=SAVE_MINUTES):
     run.parent.mkdir(parents=True, exist_ok=True)
     lock = only_one(config_path, settings)
     saved = prepare(run, fresh)
+    if saved and (changed := differences(saved.get("config") or settings, settings)):
+        raise SystemExit(f"{config_path.name} has changed since this run began ({', '.join(changed[:5])}), and a resumed run "
+                         "goes by the settings it began with: put the config back, or start over with --fresh")
+    Stop.log = str(run.parent / f"{run.name}.after-terminal-closed.log")
     if saved is None:
         say(f"a new run, in {run}")
         argv = [f"--config_path={config_path}"]
@@ -356,7 +432,7 @@ def main(config_path, fresh=False, save_minutes=SAVE_MINUTES):
     import torch
     from lerobot.rl import learner
     torch.set_num_threads(TORCH_THREADS)
-    state = Run(saved, save_minutes)
+    state = Run(saved, save_minutes, settings)
     state.wrap(learner)
     sys.argv = [sys.argv[0], *argv]
     try:

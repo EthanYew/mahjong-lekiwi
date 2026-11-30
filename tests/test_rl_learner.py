@@ -118,6 +118,84 @@ def test_a_second_learner_is_refused_before_it_touches_the_run(tmp_path):
     lock.close()
 
 
+def test_a_save_is_on_disk_before_the_one_before_it_goes(tmp_path, monkeypatch):
+    run, seen = tmp_path / "run", []
+    save(run, "0000000", "first")
+    monkeypatch.setattr(os, "sync", lambda: seen.append(((run / "dataset.save1").exists(),
+                                                         rl_learner.read_saved(run)["save"])))
+    save(run, "0000200", "second")
+    assert seen == [(True, 1), (True, 2)] and not list(run.rglob("*.save*"))
+
+
+def test_a_damaged_record_says_so_and_fresh_still_starts_over(tmp_path):
+    run = tmp_path / "run"
+    save(run, "0000000", "first")
+    (run / "saved.json").write_bytes(b"\0" * 40)
+    with pytest.raises(SystemExit, match="--fresh"):
+        rl_learner.prepare(run)
+    assert rl_learner.prepare(run, fresh=True, now=NOW) is None
+    assert (tmp_path / "run.replaced-20261130_120000" / "dataset" / "steps").exists()
+
+
+def test_a_config_changed_since_the_run_began_is_named(tmp_path):
+    before = {"batch_size": 256, "policy": {"device": "cuda", "actor_learner_config": {"learner_port": 1}}}
+    after = {"batch_size": 256, "policy": {"device": "cuda", "actor_learner_config": {"learner_port": 2}}}
+    assert rl_learner.differences(before, before) == []
+    assert rl_learner.differences(before, after) == ["policy.actor_learner_config.learner_port"]
+    run = tmp_path / "run"
+    rl_learner.protected_save(run, "0000000", writer(run, "0000000", "first"), {"step": 0, "config": {**before,
+                              "output_dir": str(run), "policy": {}}})
+    config = tmp_path / "learner.json"
+    config.write_text(json.dumps({"batch_size": 8, "output_dir": str(run), "policy": {}}))
+    with pytest.raises(SystemExit, match="batch_size.*--fresh"):
+        rl_learner.main(config)
+
+
+def test_what_the_arm_sent_during_a_save_is_taken_in_before_the_queues_close(monkeypatch):
+    monkeypatch.setattr(rl_learner, "DRAIN_SETTLE_S", 0.0)
+    state = rl_learner.Run(None)
+    taken = []
+
+    def transitions(**kwargs):
+        assert not kwargs["shutdown_event"].is_set()
+        taken.append((kwargs["transition_queue"], kwargs["replay_buffer"]))
+
+    state.take_the_rest(transitions, lambda **kwargs: None, "queue", "messages")
+    assert taken == []                                              # not ready: there are no buffers to put them in
+    state.ready, state.cfg = True, type("Cfg", (), {"dataset": type("Data", (), {"repo_id": "me/prior"})})
+    state.made["replay_buffer"] = "replay"
+    state.take_the_rest(transitions, lambda **kwargs: {"Interaction step": 9}, "queue", "messages")
+    assert taken == [("queue", "replay")] and state.last_message == {"Interaction step": 9}
+
+
+def test_weights_nobody_has_taken_are_dropped_for_the_new_ones():
+    waiting = ["old", "older"]
+    push = rl_learner.newest_only(lambda parameters_queue, algorithm: parameters_queue.append(algorithm),
+                                  lambda queue, block: queue.clear())
+    push(parameters_queue=waiting, algorithm="new")
+    assert waiting == ["new"]
+
+
+def test_a_closed_terminal_stops_it_and_what_it_prints_then_goes_to_the_log(tmp_path):
+    """In a process of its own: the signal moves its output."""
+    log = tmp_path / "closed.log"
+    code = (f"import sys, time; sys.path.insert(0, {str(Path(__file__).resolve().parents[1])!r})\n"
+            "from mahjong import rl_learner\n"
+            f"rl_learner.Stop.log = {str(log)!r}\n"
+            "stop = rl_learner.Stop()\n"
+            "print('up', flush=True)\n"
+            "assert stop.shutdown_event.wait(30)\n"
+            "print('still printing', flush=True); rl_learner.say('saved')\n")
+    child = subprocess.Popen([sys.executable, "-c", code], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    assert child.stdout.readline() == b"up\n"
+    child.stdout.close()                # the terminal goes
+    child.stderr.close()
+    child.send_signal(signal.SIGHUP)
+    assert child.wait(timeout=60) == 0
+    text = log.read_text()
+    assert "stopping" in text and "still printing" in text and "saved" in text
+
+
 def test_a_missing_config_is_refused():
     with pytest.raises(SystemExit):
         learner_script.parse_args(["--config", "no/such.json"])
@@ -218,7 +296,7 @@ def test_the_real_learner_saves_when_stopped_and_resumes_its_policy_and_buffers(
         link.close()
         learner.stop()
         assert rl_learner.read_saved(run) == {"save": 1, "checkpoint": "0000000", "step": 0, "arm_steps": 10,
-                                              "demo_steps": demos}
+                                              "demo_steps": demos, "config": settings}
 
         # resumed before it ever learned, then it learns
         learner = start("second")
@@ -251,6 +329,8 @@ def test_the_real_learner_saves_when_stopped_and_resumes_its_policy_and_buffers(
         assert third["arm_steps"] == 50 and third["demo_steps"] == demos + 5
         assert "SAVING FAILED" not in text and "Traceback" not in text, text[-3000:]
         assert not list(run.rglob("*.save*")) and not list(tmp_path.glob("run.*-*"))
+        interactions = json.loads((run / "checkpoints" / "last" / "training_state" / "training_step.json").read_text())
+        assert interactions["interaction_step"] > 0
     finally:
         torch.set_num_threads(threads)
         for link in links:

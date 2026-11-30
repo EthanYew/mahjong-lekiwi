@@ -857,12 +857,14 @@ python scripts/rl_learner.py --config outputs/rl/mahjong_rl_prior_v3.json
 # terminal 2: the arm
 python scripts/rl_train.py --config outputs/rl/mahjong_rl_prior_v3.json --rounds 2 --check    # a check-in
 python scripts/rl_train.py --config outputs/rl/mahjong_rl_prior_v3.json --rounds 3
-python scripts/rl_train.py --config outputs/rl/mahjong_rl_prior_v3.json --sim                 # no hardware; the learner is real
+python scripts/rl_train.py --config outputs/rl/sim.json --sim       # no hardware; a copy of the config (below), with its own learner
 ```
 
 **To finish:** let `rl_train.py` end (or Ctrl-C it), then Ctrl-C the learner and wait: it saves before it quits.
-**To carry on another day:** the same two commands. Nothing needs deleting. A `--sim` run teaches the learner made-up
-attempts, so give it a learner you'll throw away (`--fresh` afterwards).
+**To carry on another day:** the same two commands. Nothing needs deleting.
+
+**Never run `--sim` on the config you train with:** the learner learns the made-up attempts. Copy the config (say to
+`outputs/rl/sim.json`), change its `output_dir` (to end in `sim`), and give that copy to both commands.
 
 **Never run on the arm yet** (2026-11-30). Lay a tile green side up on every spot of the layout (`even-hand14`). It starts
 like a bench (setup questions, then the session folder, `sessions/<time>_rl`), and each round picks at S1, S6, S2, S8, S3
@@ -905,7 +907,8 @@ policy from random when resumed and doesn't save when stopped (`mahjong/rl_learn
 
 - It trains once it has 100 steps from the arm (10 seconds of attempts), and goes on training while the arm is idle.
   `rl_train.py` can start, stop and start again against it, a check-in included.
-- It saves the policy and both buffers when you Ctrl-C it, and every 20 minutes while training. A save took a minute on
+- It saves the policy and both buffers when you Ctrl-C it or close its terminal (what it prints then goes to
+  `outputs/rl/<name>.after-terminal-closed.log`), and every 20 minutes while training. A save took a minute on
   the starting data alone and grows with what the arm sends; training waits meanwhile. A second Ctrl-C only says it's
   still saving; a third quits without saving.
 - Started again, it resumes from the last save that finished and says what it read back ("the saved policy came back",
@@ -913,6 +916,7 @@ policy from random when resumed and doesn't save when stopped (`mahjong/rl_learn
   missing.
 - **Nothing is deleted.** A run that stopped before its first save is moved to `outputs/rl/<name>.unsaved-<time>` and a
   new one starts; one replaced with `--fresh` goes to `<name>.replaced-<time>`. Remove those yourself when you like.
+- A resumed run goes by the config it began with: it refuses one that has changed since.
 - A resumed run trains on the buffers it saved. New starting data (a rebuilt dataset) is only read by a new run: build it
   under a new name, or `--fresh` for the same one.
 - It keeps the arm's newest 30,000 steps (about 400 attempts), and the demos plus the steps you drove up to 100,000.

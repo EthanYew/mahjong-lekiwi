@@ -6,7 +6,8 @@
     # 2. this, from the main checkout:
     python scripts/rl_train.py --config outputs/rl/mahjong_rl_prior_v3.json --rounds 3
     python scripts/rl_train.py --config outputs/rl/mahjong_rl_prior_v3.json --rounds 2 --check     # a check-in
-    python scripts/rl_train.py --config outputs/rl/mahjong_rl_prior_v3.json --sim                  # no hardware
+    python scripts/rl_train.py --config outputs/rl/sim.json --sim     # no hardware; a copy of the config with another
+                                                                      # output_dir, so nothing made up joins the real run
 
 Lay a tile green side up on every spot of the layout. Each round visits the spots in turn (default S1, S6, S2, S8, S3, S10, so
 the low and the high spots alternate): the bench scans, hovers as v13's demos began, and the policy picks. A on the gamepad
