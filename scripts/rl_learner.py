@@ -1,8 +1,8 @@
 #!/usr/bin/env python
 """Run the HIL-SERL learner: LeRobot's, which trains on what scripts/rl_train.py sends it. No arm, no cameras.
 
-    python scripts/rl_learner.py --config outputs/rl/mahjong_rl_prior_v3.json            # new, or carries on where it stopped
-    python scripts/rl_learner.py --config outputs/rl/mahjong_rl_prior_v3.json --fresh    # start over
+    python scripts/rl_learner.py --config outputs/rl/mahjong_rl_prior_v4.json            # new, or carries on where it stopped
+    python scripts/rl_learner.py --config outputs/rl/mahjong_rl_prior_v4.json --fresh    # start over
 
 Start it first, in a terminal of its own, and leave it running while rl_train.py comes and goes. A new run first learns
 the starting demos (--warmup, a few minutes on the GPU) and only then says it's ready: start rl_train.py after that. It runs
@@ -32,6 +32,8 @@ def parse_args(argv=None):
                    help=f"a new run's updates on the demos alone before the arm drives (default {rl_warmup.WARMUP_UPDATES}; 0: none)")
     p.add_argument("--memory-gb", type=float, default=rl_memory.MEMORY_GB, metavar="G",
                    help=f"the memory limit it runs under (default {rl_memory.MEMORY_GB:.0f}, less if there isn't that much free)")
+    p.add_argument("--skip-check", action="store_true",
+                   help="send the arm a policy that failed its check on the held-out demos")
     p.add_argument("--save-minutes", type=float, default=rl_learner.SAVE_MINUTES, metavar="M",
                    help=f"minutes between saves while it trains, besides the one on stopping (default {rl_learner.SAVE_MINUTES:.0f})")
     args = p.parse_args(argv)
@@ -47,7 +49,7 @@ def parse_args(argv=None):
 def main(argv=None):
     args = parse_args(argv)
     return rl_learner.main(args.config, fresh=args.fresh, save_minutes=args.save_minutes, warmup=args.warmup,
-                           memory_gb=args.memory_gb)
+                           memory_gb=args.memory_gb, skip_check=args.skip_check)
 
 
 if __name__ == "__main__":

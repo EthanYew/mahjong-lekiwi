@@ -295,6 +295,32 @@ def test_a_camera_lost_on_the_closing_step_still_logs_the_close(fake_learner, tm
     assert Link.made[0].sent == []
 
 
+def test_the_wrist_window_shows_who_drives_and_its_keys_reach_the_bench(fake_learner, tmp_path, monkeypatch):
+    """Keys pressed in the window: b noted as a bump, Esc stopping the attempt, as from the terminal."""
+    shown = []
+
+    def view(frame, text):
+        shown.append(text)
+        return {3: "b", 6: "esc"}.get(len(shown))
+
+    real = rl_actor.Pickup.__init__
+
+    def with_view(self, *args, **kwargs):
+        real(self, *args, **{**kwargs, "view": view})
+
+    monkeypatch.setattr(rl_actor.Pickup, "__init__", with_view)
+    bench, folder, events = run(fake_learner + ["--spots", "S6"], tmp_path, teleop=Pad())
+    assert shown[0] == "POLICY drives: A takes over" and "YOU drive: A hands back" in shown
+    attempt = next(e for e in events if e["type"] == "attempt")
+    assert attempt["stop_reason"] == "aborted"
+    keys = next(e for e in events if e["type"] == "keys")
+    assert [p["kind"] for p in keys["presses"]] == ["collided"]
+
+
+def test_window_keys_are_named_as_the_terminal_names_them():
+    assert [rl_train.key_name(c) for c in (-1, 27, ord("b"), 0x10062, 13, ord(" "))] == [None, "esc", "b", "b", None, None]
+
+
 def test_a_missing_config_is_refused():
     with pytest.raises(SystemExit):
         rl_train.parse_args(["--config", "no/such.json"])

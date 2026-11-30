@@ -528,3 +528,19 @@ def test_a_first_run_into_a_folder_that_does_not_exist_yet_gets_past_the_lock(tm
                                   "dataset": {"root": str(tmp_path / "none")}}))
     with pytest.raises(Limited):                     # reached the memory limit's step, the lock taken and let go
         rl_learner.main(config)
+
+
+def test_no_check_after_a_stop_or_on_an_unfinished_warm_up(monkeypatch):
+    monkeypatch.setattr(rl_learner.rl_warmup, "check", lambda *a, **k: pytest.fail("checked"))
+    state = rl_learner.Run(None)
+
+    class Stop:
+        def __init__(self, stopped):
+            self.shutdown_event = type("E", (), {"is_set": lambda self: stopped})()
+
+    state.made = {"stop": Stop(True)}
+    state.warmed = {"updates": 5000, "target": 5000}
+    assert state._checked()                          # stopped: saved now, judged on the next start
+    state.made = {"stop": Stop(False)}
+    state.warmed = {"updates": 300, "target": 5000}
+    assert state._checked() and "check" not in state.warmed

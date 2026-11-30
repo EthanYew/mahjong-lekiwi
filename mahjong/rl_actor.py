@@ -16,7 +16,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from . import config, kinematics, rl_actions, rl_env, rl_reward
+from . import config, kinematics, rl_actions, rl_env, rl_prior, rl_reward
 
 CONNECT_TRIES = 30            # 2s apart, as LeRobot's actor waits for its learner
 FIRST_WEIGHTS_S = 60.0
@@ -33,6 +33,7 @@ def load_settings(path, device=None):
     if cfg.algorithm is None:
         from lerobot.rl.algorithms.factory import make_algorithm_config
         cfg.algorithm = make_algorithm_config("sac")
+    cfg.policy.vision_encoder_name = rl_prior.resolve_vision(cfg.policy.vision_encoder_name)
     cfg.algorithm.policy_config = cfg.policy
     return cfg
 
@@ -170,8 +171,11 @@ class Pickup:
     check: a check-in, not training: nothing sent (a person can still take over, and it's logged). neighbours(): the other tiles, as arm (x, y), asked as each
     episode starts."""
 
-    def __init__(self, agent, link, hover, policy_id="rl", teleop=None, check=False, neighbours=lambda: ()):
+    def __init__(self, agent, link, hover, policy_id="rl", teleop=None, check=False, neighbours=lambda: (), view=None,
+                 on_key=lambda key: None):
+        """view(frame, who drives) shows the wrist camera and returns a key pressed in its window or None; on_key gets it."""
         self.agent, self.link, self.hover, self.id = agent, link, dict(hover), policy_id
+        self.view, self.on_key = view, on_key
         self.teleop = teleop
         self.check, self.neighbours = check, neighbours
         self.pending = None
@@ -201,7 +205,14 @@ class Pickup:
                 video = cv2.VideoWriter(str(trace_dir / "wrist.mp4"), cv2.VideoWriter_fourcc(*"mp4v"),
                                         rl_actions.RL_FPS, (frame.shape[1], frame.shape[0]))
             video.write(frame)
+            if self.view is not None:
+                key = self.view(frame, "YOU drive: A hands back" if env.driving else
+                                "POLICY drives" + (": A takes over" if self.teleop else ""))
+                if key:
+                    self.on_key(key)
 
+        if hasattr(self.view, "flush"):
+            self.view.flush()                 # keys pressed in the window since the last attempt aren't this one's
         try:
             try:
                 observation, _ = env.reset()

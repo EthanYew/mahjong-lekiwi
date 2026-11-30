@@ -70,9 +70,9 @@ not a worktree, or the sessions go when the worktree does.
 | Find the hesitant / jerky demos and leave them out of training | `python scripts/quality_report.py --dataset Yewy/<name>` (then `--drop 8,39 --reason "..."`) |
 | See every episode left out of training after review, and why | `python scripts/quality_report.py` |
 | Check how demos convert into the reinforcement-learning actions | `python scripts/rl_data_report.py --recipe pickup_mat_cl_v13` |
-| Run the reinforcement learner: trains on the arm's attempts, saves and resumes (no arm) | `python scripts/rl_learner.py --config outputs/rl/mahjong_rl_prior_v3.json` |
-| Train the reinforcement-learning pickup on the arm (learner running; moves the arm) | `python scripts/rl_train.py --config outputs/rl/mahjong_rl_prior_v3.json --rounds 3` |
-| Build the reinforcement learner's starting data and config (no arm, nothing uploaded) | `python scripts/rl_prior.py --name Yewy/mahjong_rl_prior_v3` |
+| Run the reinforcement learner: trains on the arm's attempts, saves and resumes (no arm) | `python scripts/rl_learner.py --config outputs/rl/mahjong_rl_prior_v4.json` |
+| Train the reinforcement-learning pickup on the arm (learner running; moves the arm) | `python scripts/rl_train.py --config outputs/rl/mahjong_rl_prior_v4.json --rounds 3` |
+| Build the reinforcement learner's starting data and config (no arm, nothing uploaded) | `python scripts/rl_prior.py --name Yewy/mahjong_rl_prior_v4` |
 | Find the demos that gripped short of the tile's middle ("gripped low") | `python scripts/quality_report.py --grip-reach --recipe pickup_mat_cl_v13` |
 | Find the demos of tiles turned on purpose (sideways), and where to watch each one | `python scripts/quality_report.py --turned --recipe pickup_mat_cl_v16` |
 | Add hover-correction samples from demos or older bench sessions | `python scripts/hover_samples.py --dataset Yewy/<name>` / `--sessions` |
@@ -834,15 +834,26 @@ episodes): 0.5% of steps cut, and as the jaws close, x/y/z alone is within 3mm a
 ## The reinforcement learner's starting data: `scripts/rl_prior.py`
 
 ```
-python scripts/rl_prior.py --name Yewy/mahjong_rl_prior_v3 --dry-run     # what would be kept
-python scripts/rl_prior.py --name Yewy/mahjong_rl_prior_v3               # write it, and the learner's config
+python scripts/rl_prior.py --name Yewy/mahjong_rl_prior_v4 --dry-run     # what would be kept
+python scripts/rl_prior.py --name Yewy/mahjong_rl_prior_v4               # write it, and the learner's config
 ```
 
-Keeps the face-down demos (of `--recipe`, v17's by default, which holds every face-down recording, or one `--dataset`) whose grip the held-tile measure calls fine
-and whose close the new actions can reproduce (a tile lying sideways can't be), converts them into what the RL environment sees and does, and gives each a
-reward of 1 at its end. Writes a local dataset under `--name` (never appended to, never uploaded) and
-`outputs/rl/<name>.json`, the config for LeRobot's learner (`--device` for its device). On 2026-11-30: 268 demos, 16682 steps, 84 of them at
-spots S1, S2, S3, S6, S8 and S10 (S1 14, S2 19, S3 12, S6 9, S8 19, S10 11).
+Keeps the face-down demos (of `--recipe`, v17's by default, which holds every face-down recording, or one `--dataset`) whose
+grip the held-tile measure calls fine and whose close the new actions can reproduce (a tile lying sideways can't be), converts
+them into what the RL environment sees and does, and gives each a reward of 1 at its end. Writes a local dataset under
+`--name` (never appended to, never uploaded), `<name>_heldout` beside it, and `outputs/rl/<name>.json`, the config for the
+learner (`--device` for its device).
+
+- **Idle steps are left out**, by the rule the ACT datasets use (nothing moves within a quarter of a second either side):
+  still steps teach waiting. Before 2026-12, 69% of the steps barely moved, and the policy warmed on them hovered on the arm.
+- **One demo in ten is held out** (always the same ones), for the learner's check: demos the policy never trains on.
+- **The image model is LeRobot's pretrained ResNet-10** (`lerobot/resnet10`), not one trained from scratch on these demos.
+  It needs `transformers` in LeRobot's pinned range (`pip install 'transformers>=5.4.0,<5.6.0'` in the lerobot
+  environment; installed on this machine 2026-11-30). It runs code from the model's page, so it's pinned to the revision
+  whose code was read, checked by hash before it runs (`mahjong/rl_prior.py`). `--no-pretrained` trains one from scratch.
+
+Built 2026-11-30 (`mahjong_rl_prior_v4`): 235 demos, 9516 steps (16,682 before the idle steps went), 33 held out; at the
+priority spots S1 12, S2 15, S3 12, S6 8, S8 15, S10 10.
 
 ## Training on the arm: `scripts/rl_train.py`
 
@@ -852,11 +863,11 @@ lerobot environment; installed on this machine 2026-11-30). Build the starting d
 dataset and where the learner writes.
 
 ```
-# terminal 1: the learner. Leave it running; wait for "ready" (a new run learns the demos first, about 4 minutes)
-python scripts/rl_learner.py --config outputs/rl/mahjong_rl_prior_v3.json
+# terminal 1: the learner. Leave it running; wait for "ready" (a new run learns the demos first, about 6 minutes)
+python scripts/rl_learner.py --config outputs/rl/mahjong_rl_prior_v4.json
 # terminal 2: the arm
-python scripts/rl_train.py --config outputs/rl/mahjong_rl_prior_v3.json --rounds 2 --check    # a check-in
-python scripts/rl_train.py --config outputs/rl/mahjong_rl_prior_v3.json --rounds 3
+python scripts/rl_train.py --config outputs/rl/mahjong_rl_prior_v4.json --rounds 2 --check    # a check-in
+python scripts/rl_train.py --config outputs/rl/mahjong_rl_prior_v4.json --rounds 3
 python scripts/rl_train.py --config outputs/rl/sim.json --sim       # no hardware; a copy of the config (below), with its own learner
 ```
 
@@ -866,8 +877,9 @@ python scripts/rl_train.py --config outputs/rl/sim.json --sim       # no hardwar
 **Never run `--sim` on the config you train with:** the learner learns the made-up attempts. Copy the config (say to
 `outputs/rl/sim.json`), change its `output_dir` (to end in `sim`), and give that copy to both commands.
 
-One check-in has run on the arm (`20261130_164824_rl`, before the warm-up existed): the untrained policy moved
-erratically, A did nothing in a check-in then, and it knocked a neighbour at S1. Lay a tile green side up on every spot of the layout (`even-hand14`). It starts
+Two check-ins have run on the arm. `20261130_164824_rl`, before the warm-up: the untrained policy moved erratically, A did
+nothing in a check-in then, and it knocked a neighbour at S1. `20261130_205331_rl`, warmed on the v3 data: calmer, but it
+never came down (47mm above the table at its lowest) and rose in 4 of 5 attempts; both picks were the person's. Lay a tile green side up on every spot of the layout (`even-hand14`). It starts
 like a bench (setup questions, then the session folder, `sessions/<time>_rl`), and each round picks at S1, S6, S2, S8, S3
 and S10 in turn.
 
@@ -897,6 +909,10 @@ still push the tile it is picking up, and the guard doesn't see the moving jaw.
 | `--sim` | simulated arm, cameras and perception |
 | `--device cpu` | where the arm side runs the policy (default: the config's, cuda) |
 | `--gamepad PATH` | the gamepad's evdev path |
+| `--no-view` | no wrist camera window |
+
+**A window shows the wrist camera** through each attempt, saying who drives (`--no-view`: none). Keys pressed while it
+has focus (`b`, `p`, Esc) count as in the terminal.
 
 It needs detector weights with the `back` class, and stops before the next pickup if the learner has gone. The hover and
 return samples of these pickups stay in the session folder: they don't feed the correction models.
@@ -906,11 +922,19 @@ return samples of these pickups stay in the session folder: they don't feed the 
 LeRobot's learner, with what it lacks for this: use this script, not `python -m lerobot.rl.learner`, which starts the
 policy from random when resumed and doesn't save when stopped (`mahjong/rl_learner.py` has the list).
 
-- **A new run learns the demos before it's ready** (`--warmup`, 5000 updates, about 3 minutes on this GPU): the arm
-  gets no weights until then. LeRobot's learner trains only on steps from the arm, so without it the first attempts are
-  random: the policy's spread around its own guess was 1.08 (an action is -1 to 1), and its actions 0.20 from the
-  demos'. After the warm-up, on the same demos: 0.05, spread 0.15 (what SAC's own randomness target asks for). That
-  says it copies the demos it learned from, not that it picks up tiles; the check-in says that. `mahjong/rl_warmup.py`.
+- **A new run learns the demos before it's ready** (`--warmup`, 5000 updates, about 5 minutes on this GPU with the
+  pretrained image model): the arm gets no weights until then. LeRobot's learner trains only on steps from the arm, so
+  without it the first attempts are random (a spread of 1.08 around its own guess, where an action is -1 to 1); after it,
+  0.15, what SAC's own randomness target asks for. `mahjong/rl_warmup.py`.
+- **Then it's checked on the held-out demos, and the arm gets nothing unless it passes.** Each held-out demo is replayed
+  with the policy driving its own position from the demo's first step: it must come down to the demo's closing depth in
+  time on 80% of them, and head the demo's way (a mean cosine of 0.7 where the demo moves). Those marks were set on the two
+  policies whose arm behaviour is known, and each fails one: the one that hovered on the arm reached the depth on 28%,
+  an untrained one headed the demos' way at 0.49. A score per step on the demos' own frames had passed both, so it isn't
+  used. Failing, it saves and stops (exit code 2); `--skip-check` sends it anyway. Passing says it heads down the way the
+  demos did, not that it picks up a tile: the check-in says that. On the v4 data (2026-11-30) it failed: 44% and 0.78
+  after 5000 updates, and worse after 20000 (32%, 0.75), so a longer warm-up isn't the way through. Held out: 25 demos, so
+  each is 4 points.
 - Then it trains once it has 100 steps from the arm (10 seconds of attempts), and goes on training while the arm is idle.
   `rl_train.py` can start, stop and start again against it, a check-in included.
 - A config that doesn't set them gets two of LeRobot's own recommendations: a starting temperature (what SAC pays for
@@ -942,6 +966,7 @@ policy from random when resumed and doesn't save when stopped (`mahjong/rl_learn
 | `--save-minutes M` | minutes between saves while it trains (default 20) |
 | `--warmup N` | a new run's updates on the demos before it's ready (default 5000; 0: none, the policy starts untrained) |
 | `--memory-gb G` | the memory limit it runs under (default 20) |
+| `--skip-check` | send the arm a policy that failed its check |
 
 ## Training a policy: `scripts/make_policy.py`
 

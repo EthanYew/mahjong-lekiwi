@@ -1,8 +1,8 @@
 #!/usr/bin/env python
 """Build the RL learner's starting data from recorded demos, and the learner's config. No arm, no cameras, nothing uploaded.
 
-    python scripts/rl_prior.py --name Yewy/mahjong_rl_prior_v3                      # every dataset v17 trained on
-    python scripts/rl_prior.py --name Yewy/mahjong_rl_prior_v3 --recipe pickup_mat_cl_v13 --dry-run
+    python scripts/rl_prior.py --name Yewy/mahjong_rl_prior_v4                      # every dataset v17 trained on
+    python scripts/rl_prior.py --name Yewy/mahjong_rl_prior_v4 --recipe pickup_mat_cl_v13 --dry-run
 
 Keeps the face-down demos whose grip the held-tile measure calls fine (mahjong/rl_prior.py), converted into the actions and
 observations of mahjong/rl_env.py, with reward 1 at each one's end. Writes a local LeRobot dataset and outputs/rl/<name>.json,
@@ -52,10 +52,11 @@ def sources(repo):
         yield episode, record, states[a:b], commands[a:b], lambda frame, a=a: bgr(data[a + frame])
 
 
-def build(episodes_by_repo, dataset, segment, log=print):
-    """Write the qualifying demos into `dataset` (None: only count them). episodes_by_repo: {repo: iterable of sources()}.
-    Returns {"episodes", "frames", "priority": {spot: n}, "left_out": Counter}."""
-    kept, frames, spots, left_out = 0, 0, Counter(), Counter()
+def build(episodes_by_repo, dataset, segment, log=print, heldout=None):
+    """Write the qualifying demos into `dataset` (None: only count them), one in rl_prior.HELDOUT_EVERY into `heldout`
+    instead. episodes_by_repo: {repo: iterable of sources()}. Returns {"episodes", "frames", "heldout", "priority": {spot: n},
+    "left_out": Counter}."""
+    kept, frames, spots, left_out, apart = 0, 0, Counter(), Counter(), 0
     for repo, episodes in episodes_by_repo.items():
         before = kept
         for episode, record, states, commands, image_of in episodes:
@@ -71,6 +72,11 @@ def build(episodes_by_repo, dataset, segment, log=print):
             if not ok:
                 left_out[why] += 1
                 continue
+            if rl_prior.held_out(repo, episode):
+                apart += 1
+                if heldout is not None:
+                    rl_prior.write_episode(heldout, steps, image_of, "Pick up the mahjong tile from the mat")
+                continue
             if dataset is not None:
                 rl_prior.write_episode(dataset, steps, image_of, "Pick up the mahjong tile from the mat")
             kept, frames = kept + 1, frames + len(steps)
@@ -78,17 +84,20 @@ def build(episodes_by_repo, dataset, segment, log=print):
             if spot in PRIORITY_SPOTS:
                 spots[spot] += 1
         log(f"  {repo}: {kept - before} demos")
-    return {"episodes": kept, "frames": frames, "priority": {s: spots[s] for s in PRIORITY_SPOTS}, "left_out": left_out}
+    return {"episodes": kept, "frames": frames, "heldout": apart, "priority": {s: spots[s] for s in PRIORITY_SPOTS},
+            "left_out": left_out}
 
 
 def main(argv=None, segment=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--name", required=True, help="the local dataset to write, e.g. Yewy/mahjong_rl_prior_v3")
+    parser.add_argument("--name", required=True, help="the local dataset to write, e.g. Yewy/mahjong_rl_prior_v4")
     source = parser.add_mutually_exclusive_group()
     source.add_argument("--recipe", default=RECIPE, help="the demos this registered policy trained on")
     source.add_argument("--dataset", help="one recorded dataset instead")
     parser.add_argument("--dry-run", action="store_true", help="count what would be kept; write nothing")
     parser.add_argument("--device", default="cuda", help="the learner's device, in its config")
+    parser.add_argument("--no-pretrained", action="store_true",
+                        help="an image encoder trained from scratch, not the pinned pretrained ResNet-10 (as v3 had)")
     args = parser.parse_args(argv)
     if args.dataset:
         repos = [args.dataset]
@@ -102,35 +111,48 @@ def main(argv=None, segment=None):
     from lerobot.datasets.lerobot_dataset import LeRobotDataset
     from lerobot.utils.constants import HF_LEROBOT_HOME
     root = HF_LEROBOT_HOME / args.name
+    apart = rl_prior.heldout_root(root)
     segment = segment or held_tile.band_segmenter()           # before anything is written: other weights filter differently
-    dataset = None
+    vision = None if args.no_pretrained else rl_prior.VISION_REPO        # resolved where the config is loaded
+    dataset = heldout = None
     if not args.dry_run:
-        if root.exists():
-            raise SystemExit(f"{root} exists: choose a new name (starting data isn't appended to)")
-        dataset = LeRobotDataset.create(repo_id=args.name, root=root, fps=rl_actions.RL_FPS, features=rl_prior.FEATURES,
-                                        robot_type="so101_follower", use_videos=False)
+        for folder in (root, apart):
+            if folder.exists():
+                raise SystemExit(f"{folder} exists: choose a new name (starting data isn't appended to)")
+        if vision:
+            rl_prior.vision_encoder()           # downloaded and checked now, not first on the arm
+        dataset, heldout = (LeRobotDataset.create(repo_id=f"{args.name}{suffix}", root=folder, fps=rl_actions.RL_FPS,
+                                                  features=rl_prior.FEATURES, robot_type="so101_follower", use_videos=False)
+                            for suffix, folder in (("", root), ("_heldout", apart)))
     try:
-        summary = build({repo: sources(repo) for repo in repos}, dataset, segment)
+        summary = build({repo: sources(repo) for repo in repos}, dataset, segment, heldout=heldout)
         if dataset is not None and summary["episodes"]:
             dataset.finalize()
+        if heldout is not None and summary["heldout"]:
+            heldout.finalize()
+        elif heldout is not None:               # none fell to the held-out split: no folder, so the learner says so
+            shutil.rmtree(apart, ignore_errors=True)
     except BaseException:
-        if dataset is not None:
-            shutil.rmtree(root, ignore_errors=True)       # half a starting set would load without complaint
+        for folder in (root, apart):
+            if dataset is not None:
+                shutil.rmtree(folder, ignore_errors=True)       # half a starting set would load without complaint
         raise
-    print(f"\n{summary['episodes']} demos, {summary['frames']} steps at {rl_actions.RL_FPS} Hz"
+    print(f"\n{summary['episodes']} demos, {summary['frames']} steps at {rl_actions.RL_FPS} Hz, idle steps left out; "
+          f"{summary['heldout']} demos held out for the learner's check"
           + (" (dry run: nothing written)" if args.dry_run else ""))
     print("at the priority spots: " + ", ".join(f"{s} {n}" for s, n in summary["priority"].items()))
     print("left out: " + (", ".join(f"{why} {n}" for why, n in summary["left_out"].most_common()) or "none"))
     if dataset is None:
         return summary
     if not summary["episodes"]:
-        shutil.rmtree(root, ignore_errors=True)
+        for folder in (root, apart):
+            shutil.rmtree(folder, ignore_errors=True)
         raise SystemExit("no demo qualified: nothing written")
     name = args.name.split("/")[-1]
     path = config.REPO / "outputs" / "rl" / f"{name}.json"
     rl_prior.write_config(path, rl_prior.learner_config(args.name, root, config.REPO / "outputs" / "rl" / name,
-                                                        summary["frames"], args.device))
-    print(f"\ndataset: {root}\nlearner config: {path}")
+                                                        summary["frames"], args.device, vision))
+    print(f"\ndataset: {root}\nheld out: {apart}\nlearner config: {path}")
     return summary
 
 
