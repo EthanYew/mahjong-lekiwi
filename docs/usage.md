@@ -929,9 +929,9 @@ policy from random when resumed and doesn't save when stopped (`mahjong/rl_learn
 - **Then it's checked on the held-out demos, and the arm gets nothing unless it passes.** Each held-out demo is replayed
   with the policy driving its own position from the demo's first step: it must come down to the demo's closing depth in
   time on 80% of them, and head the demo's way (a mean cosine of 0.7 where the demo moves). Those marks were set on the two
-  policies whose arm behaviour is known, and each fails one: the one that hovered on the arm reached the depth on 28%,
-  an untrained one headed the demos' way at 0.49 and 0.32 (two draws of its random weights). A score per step on the demos' own frames had passed both, so it isn't
-  used. Failing, it saves and stops (exit code 2); `--skip-check` sends it anyway. Passing says it heads down the way the
+  policies whose arm behaviour is known: the one that hovered on the arm reached the depth on 28%, and an untrained one
+  headed the demos' way at 0.49 and 0.32 (two draws of its random weights; it reached the depth on 88% and 12%, so that
+  score is noisy near the mark). A score per step on the demos' own frames had passed both, so it isn't used. Failing, it saves and stops (exit code 2); `--skip-check` sends it anyway. Passing says it heads down the way the
   demos did, not that it picks up a tile: the check-in says that. On the v4 data (2026-11-30) it failed: 44% and 0.78
   after 5000 updates, and worse after 20000 (32%, 0.75), so a longer warm-up isn't the way through. Held out: 25 demos, so
   each is 4 points.

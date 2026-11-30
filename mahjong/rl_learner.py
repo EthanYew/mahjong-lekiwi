@@ -11,7 +11,7 @@ As it stands (LeRobot 0.5.2, tried 2026-11-30):
 - a run stopped before it saved leaves a folder it refuses to start in, and one that can't be resumed;
 - left to itself, torch reads the buffers on all 24 threads of this machine, fighting itself: on 4 threads about 2,400
   steps a second, on 24 only 951 on a quiet machine and 58 on a loaded one (2026-11-30). Loaded, that was on course for ten
-  minutes to load the starting data's 16,682 steps (LeRobot's loader read each twice), where 4 threads took 19 seconds;
+  minutes to load the v3 starting data's 16,682 steps (LeRobot's loader read each twice), where 4 threads took 19 seconds;
 - it trains only once steps come from the arm, so an untrained policy drives first (mahjong/rl_warmup.py: it now learns
   the demos before it's ready), and it loads a dataset holding it twice over (mahjong/rl_memory.py);
 - settings LeRobot's own guide recommends aren't its defaults: a starting temperature of 0.01 (1.0 "can make human
