@@ -475,6 +475,9 @@ segmentation model to `assets/mobile_sam.pt` and a GPU makes it quick. Run it fr
 
 The rows called fine are in `data/grip_reward.json`, set on three blind marking sheets (`data/grip_labels.jsonl`). On those
 marks, 5 of 75 low or high grips fall inside the band and 24 of 72 other grips fall outside it, mostly borderline ones.
+Below the table it prints the reward reinforcement learning would have given those pickups (`mahjong/rl_reward.py`): 1 only
+for a held, fine grip with nothing disturbed. Bumps come mostly from your `b` and `p` keys: the scans miss light touches.
+
 **Face down only** (face up has no band yet), and it says nothing about shallow grips. A camera or jaw that moves shifts the
 numbers: if a whole session reads low or high, check that before believing it.
 

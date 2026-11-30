@@ -1,5 +1,6 @@
 #!/usr/bin/env python
-"""Low, fine or high: where the held tile sat between the jaws (mahjong/held_tile.py, face down only). No arm, no cameras.
+"""Low, fine or high: where the held tile sat between the jaws (mahjong/held_tile.py, face down only), and the reward
+reinforcement learning would have given those pickups (mahjong/rl_reward.py). No arm, no cameras.
 
     python scripts/grip_report.py                                   # the band against the owner's blind marks
     python scripts/grip_report.py sessions/20261129_100338_bench    # every pickup of a bench session, by spot and policy
@@ -10,7 +11,7 @@ from collections import Counter, defaultdict
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from mahjong import held_tile                     # noqa: E402
+from mahjong import held_tile, rl_reward          # noqa: E402
 from mahjong.session import read_jsonl            # noqa: E402
 
 
@@ -78,7 +79,26 @@ def session_report(folder, segment, log=print):
     for policy in sorted({str(p) for p, _ in table}):
         total = sum((counts for (p, _), counts in table.items() if str(p) == policy), Counter())
         log(f"  {policy:<22}{'all':<6}" + "".join(f"{total[c] or '-':>14}" for c in columns))
+    reward_report(folder, rows, log)
     return rows
+
+
+def reward_report(folder, rows, log=print):
+    """What the RL reward would have given the session's face-down pickups, and why not 1."""
+    grips = {r["attempt_dir"]: r["grip"] for r in rows if r["side"] == held_tile.FACE_DOWN}
+    values, why = defaultdict(Counter), Counter()
+    for attempt, before, after, keys in rl_reward.logged_attempts(read_jsonl(Path(folder) / "events.jsonl")):
+        if attempt["attempt_dir"] not in grips:
+            continue
+        reward = rl_reward.logged_reward(attempt, before, after, keys, grips[attempt["attempt_dir"]])
+        values[str(attempt.get("policy"))][reward.value] += 1
+        why.update("a neighbour moved or turned" if " at " in reason else reason for reason in set(reward.reasons))
+    if not values:
+        return
+    log("\n  reward (face down; grip from the measure, bumps from the scans and your keys)")
+    for policy, counts in sorted(values.items()):
+        log(f"  {policy:<22} 1: {counts[1.0]:<4} 0: {counts[0.0]:<4} not judged: {counts[None]}")
+    log("  why not 1: " + (", ".join(f"{reason} {n}" for reason, n in why.most_common()) or "-"))
 
 
 def main(argv=None, segment=None):
