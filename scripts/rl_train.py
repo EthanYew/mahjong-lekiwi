@@ -2,10 +2,10 @@
 """Train the HIL-SERL pickup policy on the arm: the bench's face-down rounds with the RL policy driving. MOVES THE ARM.
 
     # 1. the learner, in a terminal of its own (no arm), with the config scripts/rl_prior.py wrote:
-    python scripts/rl_learner.py --config outputs/rl/mahjong_rl_prior_v3.json
+    python scripts/rl_learner.py --config outputs/rl/mahjong_rl_prior_v4.json
     # 2. this, from the main checkout:
-    python scripts/rl_train.py --config outputs/rl/mahjong_rl_prior_v3.json --rounds 3
-    python scripts/rl_train.py --config outputs/rl/mahjong_rl_prior_v3.json --rounds 2 --check     # a check-in
+    python scripts/rl_train.py --config outputs/rl/mahjong_rl_prior_v4.json --rounds 3
+    python scripts/rl_train.py --config outputs/rl/mahjong_rl_prior_v4.json --rounds 2 --check     # a check-in
     python scripts/rl_train.py --config outputs/rl/sim.json --sim     # no hardware; a copy of the config with another
                                                                       # output_dir, so nothing made up joins the real run
 
@@ -51,6 +51,13 @@ class TrainingBench(bench.Bench):
         self.returns_path = self.session.dir / "return_corrections.jsonl"
         if args.sim:                    # a policy that moves the sim arm itself needs the jaws to take hold of a tile
             self.arm.robot.grasps = True
+
+    def window_key(self, key):
+        """A key pressed in the wrist window, as if in the bench's terminal: Esc stops the attempt, letters are marks."""
+        if key == "esc":
+            self.events["stop_recording"] = self.events["exit_early"] = True
+        else:
+            self.keys.press(key)
 
     def load_policies(self, ids):
         return [self.pickup_policy]
@@ -132,12 +139,40 @@ def parse_args(argv=None):
     p.add_argument("--sim", action="store_true", help="simulated arm, cameras and perception; the learner is still real")
     p.add_argument("--device", default=None, help="the actor's device (default: the config's), e.g. cuda or cpu")
     p.add_argument("--gamepad", default=None, help="gamepad evdev path (default: the first found)")
+    p.add_argument("--no-view", action="store_true", help="no wrist camera window")
     args = p.parse_args(argv)
     if args.rounds < 1:
         p.error("--rounds is at least 1")
     if not Path(args.config).exists():
         p.error(f"no config at {args.config}: scripts/rl_prior.py writes one")
     return args
+
+
+class WristWindow:
+    """The wrist camera during each attempt, with who is driving (record.py shows the same while recording). A key pressed
+    while the window has focus would otherwise go nowhere: it's returned, for the bench's keys."""
+    NAME = "rl_train: wrist camera"
+
+    def __call__(self, frame, text):
+        import cv2
+        frame = frame.copy()
+        cv2.putText(frame, text, (10, 25), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 0, 255), 2)
+        cv2.imshow(self.NAME, frame)
+        return key_name(cv2.waitKey(1))
+
+    def close(self):
+        import cv2
+        cv2.destroyWindow(self.NAME)
+
+
+def key_name(code):
+    """What OpenCV's waitKey returned, as the bench's terminal names keys: "esc", a letter, or None."""
+    if code is None or code < 0:
+        return None
+    code &= 0xFF
+    if code == 27:
+        return "esc"
+    return chr(code) if 32 < code < 127 else None
 
 
 def open_teleop(args):
@@ -160,12 +195,15 @@ def main(argv=None, segment=None, teleop=None):
     cfg = rl_actor.load_settings(args.config, args.device)
     agent = rl_actor.Agent(cfg)
     link = rl_actor.Link(cfg)
-    pad = training = None
+    pad = training = window = None
     try:
         link.wait_for_weights()
         pad = teleop if teleop is not None else open_teleop(args)
-        pickup = rl_actor.Pickup(agent, link, hover, policy_id=f"rl:{cfg.job_name}", teleop=pad, check=args.check)
+        window = None if args.sim or args.no_view else WristWindow()
+        pickup = rl_actor.Pickup(agent, link, hover, policy_id=f"rl:{cfg.job_name}", teleop=pad, check=args.check,
+                                 view=window)
         training = TrainingBench(bench_args, pickup, segment)
+        pickup.on_key = training.window_key
         if not training.sees_backs:     # no scan could see a neighbour move, and every pickup would pass for a clean one
             raise SystemExit(f"training needs detector weights with the {config.BACK!r} class: the reward goes by the scans")
         training.arm.rest()
@@ -189,6 +227,8 @@ def main(argv=None, segment=None, teleop=None):
         finally:
             if pad is not None and teleop is None:
                 pad.close()
+            if window is not None:
+                window.close()
             link.close()
     return training
 

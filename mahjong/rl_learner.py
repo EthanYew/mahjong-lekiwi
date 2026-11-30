@@ -33,7 +33,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-from . import rl_memory, rl_warmup
+from . import rl_memory, rl_prior, rl_warmup
 
 SAVED = "saved.json"
 BUFFERS = ("dataset", "dataset_offline")        # the folders LeRobot writes the replay buffers to, in the run folder
@@ -293,11 +293,12 @@ def restored(module, folder):
 class Run:
     """One run of the learner: what LeRobot made, kept so that it can be saved when it stops."""
 
-    def __init__(self, saved, save_minutes=SAVE_MINUTES, config=None, warmup=0):
+    def __init__(self, saved, save_minutes=SAVE_MINUTES, config=None, warmup=0, skip_check=False):
         self.saved, self.save_minutes, self.last_save = saved, save_minutes, 0.0
         self.config = config            # the settings the run is started with, saved with it
         self.warmup = warmup            # updates on the demos before it's ready, in a new run
         self.warmed = (saved or {}).get("warmup", {})
+        self.skip_check, self.check_failed = skip_check, False
         self.guard, self.memory_stop, self.checked_memory = rl_memory.Guard(), False, 0.0
         self.made, self.ready, self.last_message, self.shift = {}, False, None, 0
         self.on_disk = None             # _where() as the run folder holds it
@@ -348,6 +349,9 @@ class Run:
                 self.on_disk = self._where()            # a new run with nothing in it yet: nothing to save
             step = (step or 0) + self._warm_up()
             self.ready, self.last_save = True, time.time()
+            if not self._checked():
+                self.made["stop"].shutdown_event.set()         # it saves what it learned, sends the arm nothing, and stops
+                return step, interaction
             self.push(parameters_queue=self.parameters_queue, algorithm=self.made["algorithm"])
             if self.saved:
                 say(f"carrying on from {self.saved['step']} training updates and {self.saved['arm_steps']} arm steps")
@@ -419,6 +423,33 @@ class Run:
                            **({"error_before": self.warmed["error_before"], "spread_before": self.warmed["spread_before"]}
                               if had else {})}
         return done
+
+    def _checked(self):
+        """The held-out check after a warm-up (rl_warmup.check), once per run: whether the arm may have the policy."""
+        if "check" not in self.warmed and self.warmed.get("updates"):
+            heldout = rl_prior.heldout_root(self.cfg.dataset.root)
+            if not (heldout / "meta" / "info.json").exists():
+                say(f"no held-out demos ({heldout}): the policy goes to the arm unchecked. rl_prior.py builds them")
+                return True
+            from lerobot.datasets.lerobot_dataset import LeRobotDataset
+            figures = rl_warmup.check(self.made["policy"].actor, self.made["processors"][0],
+                                      LeRobotDataset(f"{self.cfg.dataset.repo_id}_heldout", root=heldout),
+                                      self.cfg.policy.device)
+            self.warmed = {**self.warmed, "check": figures}
+            say(f"check on {figures['demos']} held-out demos: replayed, it comes down to the demo's closing depth on "
+                f"{figures['reached'] * 100:.0f}% (needs {rl_warmup.PASS['reached'] * 100:.0f}%), and heads the demo's way "
+                f"{figures['direction']:.2f} (needs {rl_warmup.PASS['direction']:.2f}): "
+                + ("PASSED" if figures["passed"] else "FAILED"))
+        figures = self.warmed.get("check")
+        if figures is None or figures["passed"]:
+            return True
+        if self.skip_check:
+            say("--skip-check: the arm gets a policy that failed its check. Keep a hand on A and Esc")
+            return True
+        self.check_failed = True
+        say("the policy failed its check, so the arm gets nothing: it saves and stops. --fresh with a longer --warmup "
+            "tries again; --skip-check sends it anyway")
+        return False
 
     def check_memory(self):
         """Save and stop before the memory limit: past it the kernel stops the learner with nothing saved."""
@@ -521,9 +552,14 @@ class Run:
         stop = self.made.get("stop")
         return self.memory_stop or (stop is not None and stop.counter > 0)
 
+    def exit_code(self, saved_it):
+        if self.check_failed:
+            return 2
+        return 0 if self.ready and saved_it and self.asked_to_stop() else 1
+
 
 def main(config_path, fresh=False, save_minutes=SAVE_MINUTES, warmup=rl_warmup.WARMUP_UPDATES,
-         memory_gb=rl_memory.MEMORY_GB):
+         memory_gb=rl_memory.MEMORY_GB, skip_check=False):
     """Run LeRobot's learner on the config rl_prior.py wrote, resuming its last save if it has one. Returns an exit code."""
     config_path = Path(config_path).resolve()
     settings = json.loads(config_path.read_text())
@@ -551,7 +587,7 @@ def main(config_path, fresh=False, save_minutes=SAVE_MINUTES, warmup=rl_warmup.W
     import torch
     from lerobot.rl import learner
     torch.set_num_threads(TORCH_THREADS)
-    state = Run(saved, save_minutes, settings, warmup)
+    state = Run(saved, save_minutes, settings, warmup, skip_check)
     state.wrap(learner)
     sys.argv = [sys.argv[0], *argv]
     try:
@@ -559,6 +595,6 @@ def main(config_path, fresh=False, save_minutes=SAVE_MINUTES, warmup=rl_warmup.W
         saved_it = state.save_on_exit()
     finally:
         lock.close()
-    if not state.asked_to_stop():
+    if not (state.asked_to_stop() or state.check_failed):
         say("the learner stopped by itself: look above for the error")
-    return 0 if state.ready and saved_it and state.asked_to_stop() else 1
+    return state.exit_code(saved_it)
