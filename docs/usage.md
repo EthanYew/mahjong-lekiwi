@@ -908,8 +908,8 @@ policy from random when resumed and doesn't save when stopped (`mahjong/rl_learn
 
 - **A new run learns the demos before it's ready** (`--warmup`, 5000 updates, about 3 minutes on this GPU): the arm
   gets no weights until then. LeRobot's learner trains only on steps from the arm, so without it the first attempts are
-  random: the policy's spread around its own guess was 1.18 (an action is -1 to 1), and its actions 0.20 from the
-  demos'. After the warm-up, on the same demos: about 0.06, spread 0.15 (what SAC's own randomness target asks for). That
+  random: the policy's spread around its own guess was 1.08 (an action is -1 to 1), and its actions 0.20 from the
+  demos'. After the warm-up, on the same demos: 0.05, spread 0.15 (what SAC's own randomness target asks for). That
   says it copies the demos it learned from, not that it picks up tiles; the check-in says that. `mahjong/rl_warmup.py`.
 - Then it trains once it has 100 steps from the arm (10 seconds of attempts), and goes on training while the arm is idle.
   `rl_train.py` can start, stop and start again against it, a check-in included.

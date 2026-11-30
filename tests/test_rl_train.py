@@ -16,7 +16,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import rl_train                                                                              # noqa: E402
-from mahjong import config, layout, rl_actions, rl_actor, rl_obs, rl_prior, sim          # noqa: E402
+from mahjong import config, layout, rl_actions, rl_actor, rl_memory, rl_obs, rl_prior, sim  # noqa: E402
 from mahjong import session as sessions                                                    # noqa: E402
 from mahjong.session import read_events                                                      # noqa: E402
 
@@ -336,7 +336,7 @@ def test_with_lerobots_learner_running(monkeypatch, tmp_path):
                                    stderr=subprocess.STDOUT,
                                    # few threads: the learner and the actor share this CPU, and torch would take it all twice
                                    env={**os.environ, "HF_LEROBOT_HOME": str(tmp_path / "home"), "HF_HUB_OFFLINE": "1",
-                                        "OMP_NUM_THREADS": "2"})
+                                        "OMP_NUM_THREADS": "2", rl_memory.SCOPE_ENV: "20"})   # test_rl_learner tries the limit
     try:
         monkeypatch.setattr(config, "SESSIONS", tmp_path / "sessions")
         # a tile the untrained policy lost is never re-laid on the sim: the person skips that spot rather than rescan forever

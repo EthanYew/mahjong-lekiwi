@@ -8,8 +8,10 @@ The warm-up runs before the learner says it's ready, on the demos alone, as many
 - the critics (what an action is worth) learn by SAC's own update, as they will online;
 - the policy learns to copy the demos: the likelihood of each demo's action under its distribution, at a spread of
   STD_FLOOR, the spread SAC's entropy target asks for; its own spread is trained to STD_FLOOR apart. SAC's own actor update
-  would instead chase the untrained critics. (A floor on the spread in the likelihood alone let it fall to 0.10 in 1000
-  updates on the real demos, as the shared layers carried it past the floor.)
+  would instead chase the untrained critics. (A floor on the spread in the likelihood alone let it fall below the floor in
+  1000 updates on the real demos, as the shared layers carried it past.)
+  LeRobot's actor calls its std layer's output a standard deviation and hands it to MultivariateNormal as the covariance,
+  a variance: the sampled spread is its square root. The spread here is the real one (the untrained policy's was 1.09).
 - the temperature (how much SAC pays for randomness) is left as set.
 It reports how far the policy's actions are from the demos' on a fixed batch of them, before and after: on the training
 demos themselves, so it shows the copy took, not that it generalises.
@@ -31,8 +33,8 @@ def _distribution(actor, batch):
     encoded = actor.encoder(batch["state"], cache=batch.get("observation_feature"), detach=actor.encoder_is_shared)
     outputs = actor.network(encoded)
     means = actor.mean_layer(outputs)
-    std = torch.exp(actor.std_layer(outputs))
-    return means, std, TanhMultivariateNormalDiag
+    variance = torch.exp(actor.std_layer(outputs))              # what LeRobot calls std (see above)
+    return means, variance, TanhMultivariateNormalDiag
 
 
 def demo_loss(actor, batch):
@@ -40,10 +42,10 @@ def demo_loss(actor, batch):
     how far its own spread is from STD_FLOOR."""
     import torch
     from lerobot.utils.constants import ACTION
-    means, std, dist = _distribution(actor, batch)
-    fixed = torch.full_like(means, STD_FLOOR)
+    means, variance, dist = _distribution(actor, batch)
+    fixed = torch.full_like(means, STD_FLOOR ** 2)
     unlikely = -dist(loc=means, scale_diag=fixed).log_prob(batch[ACTION].clamp(-EDGE, EDGE)).mean()
-    return unlikely + ((torch.log(std) - math.log(STD_FLOOR)) ** 2).mean()
+    return unlikely + ((torch.log(variance) - 2 * math.log(STD_FLOOR)) ** 2).mean()
 
 
 def copying(actor, batch):
@@ -51,16 +53,20 @@ def copying(actor, batch):
     import torch
     from lerobot.utils.constants import ACTION
     with torch.no_grad():
-        means, std, _ = _distribution(actor, batch)
-        return float((torch.tanh(means) - batch[ACTION]).abs().mean()), float(std.mean())
+        means, variance, _ = _distribution(actor, batch)
+        return float((torch.tanh(means) - batch[ACTION]).abs().mean()), float(variance.sqrt().mean())
 
 
 def warm_up(algorithm, demos, batch_size, preprocessor, updates=WARMUP_UPDATES, stop=lambda: False, log=print):
-    """Train `algorithm` (LeRobot's SAC) on the replay buffer `demos` for `updates` steps. Returns (updates done, figures)."""
+    """Train `algorithm` (LeRobot's SAC) on the replay buffer `demos` for `updates` steps. Returns (updates done, figures:
+    updates done, the target, and the copying error and spread before and after)."""
     import torch
     from lerobot.rl.data_sources import OnlineOfflineMixer
     from lerobot.rl.trainer import _PreprocessedIterator
-    if not updates or demos is None or len(demos) == 0:
+    if not updates:
+        return 0, {}
+    if demos is None or len(demos) == 0:
+        log("WARNING: no demos to warm up on (the config's dataset is empty or missing): the policy starts untrained")
         return 0, {}
     batches = _PreprocessedIterator(algorithm.configure_data_iterator(
         data_mixer=OnlineOfflineMixer(online_buffer=demos, offline_buffer=None), batch_size=batch_size,
@@ -93,7 +99,7 @@ def warm_up(algorithm, demos, batch_size, preprocessor, updates=WARMUP_UPDATES, 
             log(f"  {done}/{updates}: {now[0]:.2f} from the demos (spread {now[1]:.2f}), critic loss "
                 f"{critic.item():.3f}, {done / (time.time() - started):.0f} updates/s")
     after = copying(actor, fixed)
-    figures = {"updates": done, "error_before": round(before[0], 3), "error_after": round(after[0], 3),
+    figures = {"updates": done, "target": updates, "error_before": round(before[0], 3), "error_after": round(after[0], 3),
                "spread_before": round(before[1], 3), "spread_after": round(after[1], 3),
                "seconds": round(time.time() - started)}
     log(f"warm-up done: {done} updates in {figures['seconds']}s; the policy's actions are {after[0]:.2f} from the demos' "

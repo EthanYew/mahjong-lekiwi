@@ -255,11 +255,13 @@ def test_a_new_run_learns_the_demos_before_it_sends_weights_and_saves_it_with_no
 
 def test_the_limit_holds_what_starts_and_leaves_the_desktop_room():
     need = rl_memory.need_gb(16682)
-    assert 7 < need < 9                                  # 3.3GB of steps over the learner's own
+    assert 7 < need < 8                                  # 3.4GB of steps over the learner's own
     assert rl_memory.limit_for(16682, 20, free_gb=26)[0] == 20
     assert rl_memory.limit_for(16682, 20, free_gb=15)[0] == 12
     limit, why = rl_memory.limit_for(16682, 20, free_gb=9)
-    assert limit is None and "needs about 8GB" in why
+    assert limit is None and "needs about 7GB" in why and "only 9GB" in why
+    limit, why = rl_memory.limit_for(16682, 4, free_gb=25)
+    assert limit is None and "over --memory-gb 4" in why
 
 
 def test_it_refuses_to_start_without_room_and_names_the_biggest_programs(monkeypatch):
@@ -274,6 +276,7 @@ def test_it_refuses_to_start_without_room_and_names_the_biggest_programs(monkeyp
 def test_with_room_it_restarts_itself_under_a_limit_and_no_swap(monkeypatch):
     monkeypatch.delenv(rl_memory.SCOPE_ENV, raising=False)
     monkeypatch.setattr(rl_memory, "available_gb", lambda: 26.0)
+    monkeypatch.setattr(rl_memory, "can_limit", lambda: True)
     ran = []
     monkeypatch.setattr(rl_memory.os, "execvp", lambda program, argv: ran.append(argv))
     rl_memory.run_capped(16682, 20, log=lambda *a: None)
@@ -283,6 +286,27 @@ def test_with_room_it_restarts_itself_under_a_limit_and_no_swap(monkeypatch):
     ran.clear()
     rl_memory.run_capped(16682, 20, log=lambda *a: None)       # already under one
     assert ran == []
+
+
+def test_without_a_user_systemd_it_runs_unlimited_and_says_so(monkeypatch):
+    monkeypatch.delenv(rl_memory.SCOPE_ENV, raising=False)
+    monkeypatch.setattr(rl_memory, "can_limit", lambda: False)
+    monkeypatch.setattr(rl_memory.os, "execvp", lambda *a: pytest.fail("restarted"))
+    said = []
+    rl_memory.run_capped(16682, log=said.append)
+    assert "without one" in said[0]
+
+
+def test_a_save_cut_off_after_a_warm_up_only_save_leaves_no_half_buffer(tmp_path):
+    run = tmp_path / "run"
+    rl_learner.protected_save(run, "0005000", writer(run, "0005000", "warm"), {"step": 5000, "arm_steps": 0})
+    _remove = rl_learner._remove
+    _remove(run / "dataset")                         # a warm-up-only save writes no online buffer
+    with pytest.raises(KeyboardInterrupt):
+        save(run, "0005100", "with arm steps", stop_after=3)        # the online buffer written, the save cut off
+    assert (run / "dataset").exists()
+    rl_learner.repair(run)
+    assert not (run / "dataset").exists() and rl_learner.read_saved(run)["checkpoint"] == "0005000"
 
 
 def test_the_guard_trips_near_the_limit_on_memory_that_cannot_be_dropped(tmp_path):
@@ -469,3 +493,21 @@ def test_the_real_learner_saves_when_stopped_and_resumes_its_policy_and_buffers(
                 link.close()
         for learner in learners:
             learner.process.kill()
+
+
+def test_a_warm_up_stopped_partway_is_finished_on_the_next_start(monkeypatch):
+    asked = []
+
+    def warm_up(algorithm, demos, batch_size, preprocessor, updates, stop, log):
+        asked.append(updates)
+        return updates, {"updates": updates, "target": updates, "error_before": 0.1, "error_after": 0.05,
+                         "spread_before": 0.2, "spread_after": 0.15}
+
+    monkeypatch.setattr(rl_learner.rl_warmup, "warm_up", warm_up)
+    state = rl_learner.Run({"warmup": {"updates": 300, "target": 5000, "error_before": 0.2, "spread_before": 1.09}},
+                           warmup=5000)
+    state.cfg = type("Cfg", (), {"resume": True, "batch_size": 8})
+    state.made = {"algorithm": None, "offline": None, "processors": (None, None)}
+    assert state._warm_up() == 4700 and asked == [4700]
+    assert state.warmed["updates"] == 5000 and state.warmed["error_before"] == 0.2
+    assert state._warm_up() == 0                      # finished: a later resume does none

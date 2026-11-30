@@ -12,6 +12,7 @@ given back. So:
 """
 import os
 import shutil
+import subprocess
 import sys
 from pathlib import Path
 
@@ -26,15 +27,18 @@ STEP_BYTES = 4 * (3 * rl_obs.IMAGE_SIZE ** 2 + len(rl_obs.STATE) + 8) + 16
 GUARD_FRACTION = 0.9                     # of the limit: save and stop here
 
 
+GIB = 2 ** 30                            # every GB here is a GiB, as systemd's MemoryMax=...M reads it
+
+
 def need_gb(steps):
     """What the learner needs holding `steps` buffer steps, GB."""
-    return BASE_GB + 1.1 * steps * STEP_BYTES / 1e9
+    return BASE_GB + 1.1 * steps * STEP_BYTES / GIB
 
 
 def available_gb():
     for line in Path("/proc/meminfo").read_text().splitlines():
         if line.startswith("MemAvailable:"):
-            return int(line.split()[1]) / 1e6
+            return int(line.split()[1]) * 1024 / GIB
     return 0.0
 
 
@@ -44,7 +48,7 @@ def biggest(n=5):
     for status in Path("/proc").glob("[0-9]*/status"):
         try:
             fields = dict(line.split(":", 1) for line in status.read_text().splitlines() if ":" in line)
-            rss = int(fields.get("VmRSS", "0 kB").split()[0]) / 1e6
+            rss = int(fields.get("VmRSS", "0 kB").split()[0]) * 1024 / GIB
             command = (status.parent / "cmdline").read_bytes().replace(b"\0", b" ").decode(errors="replace").strip()
         except (OSError, ValueError):
             continue
@@ -67,10 +71,23 @@ def limit_for(start_steps, memory_gb=MEMORY_GB, free_gb=None):
     need = need_gb(start_steps)
     limit = min(memory_gb, free_gb - DESKTOP_GB)
     if limit < need:
+        if memory_gb <= free_gb - DESKTOP_GB:
+            return None, (f"the learner needs about {need:.0f}GB to start ({start_steps} steps to load), over "
+                          f"--memory-gb {memory_gb:g}")
         return None, (f"the learner needs about {need:.0f}GB to start ({start_steps} steps to load), and only "
-                      f"{max(free_gb, 0):.0f}GB of memory is free, {DESKTOP_GB:.0f}GB of which is kept for everything else"
-                      + ("" if limit < memory_gb else f" (--memory-gb {memory_gb:g})"))
+                      f"{max(free_gb, 0):.0f}GB of memory is free, {DESKTOP_GB:.0f}GB of which is kept for everything else")
     return limit, None
+
+
+def can_limit():
+    """Whether systemd will run a scope for this user: over SSH without a user session, in a container, it won't."""
+    if not shutil.which("systemd-run"):
+        return False
+    try:
+        return subprocess.run(["systemd-run", "--user", "--scope", "--quiet", "true"], capture_output=True,
+                              timeout=20).returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
+        return False
 
 
 def run_capped(start_steps, memory_gb=MEMORY_GB, log=print):
@@ -78,8 +95,9 @@ def run_capped(start_steps, memory_gb=MEMORY_GB, log=print):
     (then it says so and carries on without). Refuses, listing the biggest programs, when there isn't room."""
     if os.environ.get(SCOPE_ENV):
         return
-    if not shutil.which("systemd-run"):
-        log("WARNING: no systemd-run, so no memory limit: if memory runs out, the desktop can go with it")
+    if not can_limit():
+        log("WARNING: systemd can't run it under a memory limit here, so it runs without one: if memory runs out, the "
+            "desktop can go with it")
         return
     limit, why = limit_for(start_steps, memory_gb)
     if limit is None:

@@ -102,6 +102,8 @@ def repair(run):
         if old.exists():                    # kept for a save that never wrote saved.json
             _remove(path)
             old.rename(path)
+    if saved.get("arm_steps") == 0:         # saved with nothing from the arm, so no online buffer: anything there is half
+        _remove(run / "dataset")            # of a later save that never finished
     for folder in (run, run / "checkpoints"):
         for leftover in folder.glob(f"*{KEPT}*"):
             _remove(leftover)
@@ -337,7 +339,7 @@ class Run:
                 self.on_disk = (step, *self._where()[1:])
             else:
                 self.on_disk = self._where()            # a new run with nothing in it yet: nothing to save
-                step = self._warm_up()
+            step = (step or 0) + self._warm_up()
             self.ready, self.last_save = True, time.time()
             self.push(parameters_queue=self.parameters_queue, algorithm=self.made["algorithm"])
             if self.saved:
@@ -365,7 +367,8 @@ class Run:
             self.check_memory()
 
         def online_buffer(cfg, *args, **kwargs):
-            if cfg.resume and not (Path(cfg.output_dir) / "dataset").exists():    # saved before the arm sent anything
+            saved_none = (self.saved or {}).get("arm_steps") == 0
+            if cfg.resume and (saved_none or not (Path(cfg.output_dir) / "dataset").exists()):   # saved before the arm sent
                 cfg = copy.copy(cfg)
                 cfg.resume = False
             return keeping("replay_buffer", originals["initialize_replay_buffer"])(cfg, *args, **kwargs)
@@ -387,14 +390,27 @@ class Run:
             setattr(learner, name, function)
 
     def _warm_up(self):
-        """The warm-up of a new run: returns the training updates it made (the training loop's step to start from)."""
-        if not self.warmup:
+        """A new run's warm-up, or the rest of one a stop cut short: returns the training updates it made (added to the
+        step the training loop starts from)."""
+        had, target = self.warmed.get("updates", 0), self.warmed.get("target", self.warmed.get("updates", 0))
+        if self.cfg.resume:
+            if had >= target:
+                return 0
+            left = target - had
+            say(f"the warm-up was stopped after {had} of {target} updates: the rest first")
+        elif not self.warmup:
             say("no warm-up (--warmup 0): the policy starts untrained")
             return 0
+        else:
+            left = target = self.warmup
         stop = self.made.get("stop")
-        done, self.warmed = rl_warmup.warm_up(self.made["algorithm"], self.made.get("offline"), self.cfg.batch_size,
-                                              self.made["processors"][0], self.warmup,
-                                              stop=lambda: stop is not None and stop.shutdown_event.is_set(), log=say)
+        done, figures = rl_warmup.warm_up(self.made["algorithm"], self.made.get("offline"), self.cfg.batch_size,
+                                          self.made["processors"][0], left,
+                                          stop=lambda: stop is not None and stop.shutdown_event.is_set(), log=say)
+        if figures:
+            self.warmed = {**figures, "updates": had + done, "target": target,
+                           **({"error_before": self.warmed["error_before"], "spread_before": self.warmed["spread_before"]}
+                              if had else {})}
         return done
 
     def check_memory(self):
@@ -509,6 +525,8 @@ def main(config_path, fresh=False, save_minutes=SAVE_MINUTES, warmup=rl_warmup.W
         before = None if fresh else read_saved(run)
     except SystemExit:
         before = None
+    if not os.environ.get(rl_memory.SCOPE_ENV):       # a learner already running says so, not that memory is short
+        only_one(config_path, settings).close()
     rl_memory.run_capped(rl_memory.steps_at_start(settings, before), memory_gb, say)      # returns once under a limit
     run.parent.mkdir(parents=True, exist_ok=True)
     lock = only_one(config_path, settings)
