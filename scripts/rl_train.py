@@ -16,7 +16,8 @@ turned its own) as they happen: the scans miss light touches, and the reward is 
 and it isn't learned from. After each attempt the arm lifts, the mat is scanned, the reward is worked out (mahjong/
 rl_reward.py) and sent to the learner, and the tile is put back; a tile it can't find is yours to re-lay, as on the bench.
 
---check: nothing is sent to the learner and there's no takeover: how the policy does on its own.
+--check: nothing is sent to the learner: how the policy does on its own. A still takes over (2026-11-30: a check-in
+with it off left Esc as the only way to stop an erratic arm).
 
 The session folder (sessions/<time>_rl) is a bench session's, with an rl_episode event per attempt.
 """
@@ -127,7 +128,7 @@ def parse_args(argv=None):
     p.add_argument("--spots", type=bench.parse_names, default=list(ORDER), metavar="S1,S6,...",
                    help="the spots to train on, in this order (default: the priority spots, low and high alternating)")
     p.add_argument("--layout", default="even-hand14", help="every spot of it holds a tile")
-    p.add_argument("--check", action="store_true", help="a check-in: the policy alone, nothing sent to the learner")
+    p.add_argument("--check", action="store_true", help="a check-in: nothing sent to the learner (A still takes over)")
     p.add_argument("--sim", action="store_true", help="simulated arm, cameras and perception; the learner is still real")
     p.add_argument("--device", default=None, help="the actor's device (default: the config's), e.g. cuda or cpu")
     p.add_argument("--gamepad", default=None, help="gamepad evdev path (default: the first found)")
@@ -140,8 +141,8 @@ def parse_args(argv=None):
 
 
 def open_teleop(args):
-    """The gamepad for takeovers, its tilt buttons locked (the actions hold the wrist's pitch). None in the sim or a check."""
-    if args.sim or args.check:
+    """The gamepad for takeovers, its tilt buttons locked (the actions hold the wrist's pitch). None in the sim."""
+    if args.sim:
         return None
     from mahjong import hardware, takeover
     return hardware.connect(["gamepad"], gamepad_kwargs={**takeover.gamepad_kwargs(args.gamepad),

@@ -852,7 +852,7 @@ lerobot environment; installed on this machine 2026-11-30). Build the starting d
 dataset and where the learner writes.
 
 ```
-# terminal 1: the learner. Leave it running; wait for "ready"
+# terminal 1: the learner. Leave it running; wait for "ready" (a new run learns the demos first, about 4 minutes)
 python scripts/rl_learner.py --config outputs/rl/mahjong_rl_prior_v3.json
 # terminal 2: the arm
 python scripts/rl_train.py --config outputs/rl/mahjong_rl_prior_v3.json --rounds 2 --check    # a check-in
@@ -866,7 +866,8 @@ python scripts/rl_train.py --config outputs/rl/sim.json --sim       # no hardwar
 **Never run `--sim` on the config you train with:** the learner learns the made-up attempts. Copy the config (say to
 `outputs/rl/sim.json`), change its `output_dir` (to end in `sim`), and give that copy to both commands.
 
-**Never run on the arm yet** (2026-11-30). Lay a tile green side up on every spot of the layout (`even-hand14`). It starts
+One check-in has run on the arm (`20261130_164824_rl`, before the warm-up existed): the untrained policy moved
+erratically, A did nothing in a check-in then, and it knocked a neighbour at S1. Lay a tile green side up on every spot of the layout (`even-hand14`). It starts
 like a bench (setup questions, then the session folder, `sessions/<time>_rl`), and each round picks at S1, S6, S2, S8, S3
 and S10 in turn.
 
@@ -881,8 +882,8 @@ and S10 in turn.
 An attempt ends once the jaws have been shut for half a second, or after 16s (30s if you took over). Jaws that stopped
 nearly shut on a tile are closed the rest of the way, the arm lifts straight up, goes to rest, scans, scores the attempt
 (1 only for a held tile gripped inside `data/grip_reward.json`'s range, with no neighbour within 85mm moved or turned and
-no `b` or `p` pressed), sends it, and puts the tile back. **An untrained policy moves badly:** keep a hand on
-Esc and expect to take over often at first. What the script holds it to: no joint further than 4.5° a step, the jaws
+no `b` or `p` pressed), sends it, and puts the tile back. **It is still learning:** keep a hand on Esc and A, and
+expect to take over often at first. What the script holds it to: no joint further than 4.5° a step, the jaws
 3mm above the table, not low over a neighbouring tile, and straight up only once the jaws are narrower than 12. It can
 still push the tile it is picking up, and the guard doesn't see the moving jaw.
 
@@ -892,7 +893,7 @@ still push the tile it is picking up, and the guard doesn't see the moving jaw.
 | `--rounds N` | times round the spots (default 1) |
 | `--spots S1,S6,...` | the spots, in order (default S1,S6,S2,S8,S3,S10) |
 | `--layout NAME` | the layout the tiles lie on (default even-hand14) |
-| `--check` | a check-in: the policy alone, no takeover, nothing sent to the learner |
+| `--check` | a check-in: nothing sent to the learner. A still takes over (logged as a rescue) |
 | `--sim` | simulated arm, cameras and perception |
 | `--device cpu` | where the arm side runs the policy (default: the config's, cuda) |
 | `--gamepad PATH` | the gamepad's evdev path |
@@ -905,8 +906,15 @@ return samples of these pickups stay in the session folder: they don't feed the 
 LeRobot's learner, with what it lacks for this: use this script, not `python -m lerobot.rl.learner`, which starts the
 policy from random when resumed and doesn't save when stopped (`mahjong/rl_learner.py` has the list).
 
-- It trains once it has 100 steps from the arm (10 seconds of attempts), and goes on training while the arm is idle.
+- **A new run learns the demos before it's ready** (`--warmup`, 5000 updates, about 3 minutes on this GPU): the arm
+  gets no weights until then. LeRobot's learner trains only on steps from the arm, so without it the first attempts are
+  random: the policy's spread around its own guess was 1.08 (an action is -1 to 1), and its actions 0.20 from the
+  demos'. After the warm-up, on the same demos: 0.05, spread 0.15 (what SAC's own randomness target asks for). That
+  says it copies the demos it learned from, not that it picks up tiles; the check-in says that. `mahjong/rl_warmup.py`.
+- Then it trains once it has 100 steps from the arm (10 seconds of attempts), and goes on training while the arm is idle.
   `rl_train.py` can start, stop and start again against it, a check-in included.
+- A config that doesn't set them gets two of LeRobot's own recommendations: a starting temperature (what SAC pays for
+  randomness) of 0.01, not 1.0, and weights sent every 2 seconds, not 4. New configs from `rl_prior.py` set them.
 - It saves the policy and both buffers when you Ctrl-C it or close its terminal (what it prints then goes to
   `outputs/rl/<name>.after-terminal-closed.log`), and every 20 minutes while training. A save took a minute on
   the starting data alone and grows with what the arm sends; training waits meanwhile. A second Ctrl-C only says it's
@@ -919,9 +927,12 @@ policy from random when resumed and doesn't save when stopped (`mahjong/rl_learn
 - A resumed run goes by the config it began with: it refuses one that has changed since.
 - A resumed run trains on the buffers it saved. New starting data (a rebuilt dataset) is only read by a new run: build it
   under a new name, or `--fresh` for the same one.
+- **It runs under a memory limit of its own** (`--memory-gb`, 20 by default, less if there isn't that much free with 3GB
+  left for everything else): past it, only the learner stops. On 2026-11-30 the learner and another program filled this
+  machine's memory and Ubuntu logged you out to free it. It refuses to start without room, naming the biggest programs,
+  and saves and stops itself at 90% of its limit. It holds about 0.2MB a step: 5.2GB with the starting data loaded (13.6GB
+  before it loaded a step at a time), and up to about 11GB with the arm's 30,000 steps.
 - It keeps the arm's newest 30,000 steps (about 400 attempts), and the demos plus the steps you drove up to 100,000.
-  Resuming needs about 600KB of memory for each step it saved, for a moment: 11GB measured for the starting data. After
-  a few hundred attempts that may not fit this machine (untried): close other programs first.
 - `outputs/` and the datasets are local to this machine.
 
 | Option | |
@@ -929,6 +940,8 @@ policy from random when resumed and doesn't save when stopped (`mahjong/rl_learn
 | `--config PATH` | the config `rl_prior.py` wrote, the file `rl_train.py` takes too (required) |
 | `--fresh` | start over, moving the saved run aside |
 | `--save-minutes M` | minutes between saves while it trains (default 20) |
+| `--warmup N` | a new run's updates on the demos before it's ready (default 5000; 0: none, the policy starts untrained) |
+| `--memory-gb G` | the memory limit it runs under (default 20) |
 
 ## Training a policy: `scripts/make_policy.py`
 

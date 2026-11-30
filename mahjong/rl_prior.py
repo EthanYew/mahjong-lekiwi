@@ -133,8 +133,11 @@ def learner_config(repo_id, root, output_dir, frames, device="cuda"):
                 rl_obs.IMAGE_KEY: {"mean": [0.485, 0.456, 0.406], "std": [0.229, 0.224, 0.225]},
                 rl_obs.STATE_KEY: {"min": [float(v) for v in rl_obs.STATE_LOW], "max": [float(v) for v in rl_obs.STATE_HIGH]},
                 "action": {"min": [-1.0] * len(rl_actions.ACTION), "max": [1.0] * len(rl_actions.ACTION)}},
-            "offline_buffer_capacity": max(100000, frames), "online_buffer_capacity": 100000},
-        "algorithm": {"type": "sac"},
+            "offline_buffer_capacity": max(100000, frames), "online_buffer_capacity": 100000,
+            # and fresher weights than its default 4s
+            "actor_learner_config": {"policy_parameters_push_frequency": 2}},
+        # LeRobot's guide: temperature 0.01 to start (its default 1.0 "can make human interventions ineffective")
+        "algorithm": {"type": "sac", "temperature_init": 0.01},
         "dataset": {"repo_id": repo_id, "root": str(root)},
     }
 
