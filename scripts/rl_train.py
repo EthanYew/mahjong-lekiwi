@@ -2,11 +2,11 @@
 """Train the HIL-SERL pickup policy on the arm: the bench's face-down rounds with the RL policy driving. MOVES THE ARM.
 
     # 1. the learner, in a terminal of its own (no arm), with the config scripts/rl_prior.py wrote:
-    python -m lerobot.rl.learner --config_path=outputs/rl/mahjong_rl_prior_v2.json
+    python scripts/rl_learner.py --config outputs/rl/mahjong_rl_prior_v3.json
     # 2. this, from the main checkout:
-    python scripts/rl_train.py --config outputs/rl/mahjong_rl_prior_v2.json --rounds 3
-    python scripts/rl_train.py --config outputs/rl/mahjong_rl_prior_v2.json --rounds 2 --check     # a check-in
-    python scripts/rl_train.py --config outputs/rl/mahjong_rl_prior_v2.json --sim                  # no hardware
+    python scripts/rl_train.py --config outputs/rl/mahjong_rl_prior_v3.json --rounds 3
+    python scripts/rl_train.py --config outputs/rl/mahjong_rl_prior_v3.json --rounds 2 --check     # a check-in
+    python scripts/rl_train.py --config outputs/rl/mahjong_rl_prior_v3.json --sim                  # no hardware
 
 Lay a tile green side up on every spot of the layout. Each round visits the spots in turn (default S1, S6, S2, S8, S3, S10, so
 the low and the high spots alternate): the bench scans, hovers as v13's demos began, and the policy picks. A on the gamepad
@@ -74,7 +74,8 @@ class TrainingBench(bench.Bench):
 
     def pickup(self, *args, **kwargs):
         if not self.pickup_policy.check and not self.pickup_policy.link.alive():
-            raise SystemExit("the learner has gone (look at its terminal): stopping. Start it again with --resume=true")
+            raise SystemExit("the learner has gone (look at its terminal): stopping. Start scripts/rl_learner.py again and "
+                             "it carries on from its last save")
         success = super().pickup(*args, **kwargs)           # scans after the lift, and asks what it must
         episode, self.pickup_policy.pending = self.pickup_policy.pending, None
         if episode is not None:

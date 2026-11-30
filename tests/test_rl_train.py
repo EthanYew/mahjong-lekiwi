@@ -3,6 +3,7 @@ The fast tests stand in for the learner with a scripted agent and a link that ke
 LeRobot's real learner in its own process and talks to it over gRPC."""
 import json
 import os
+import signal
 import socket
 import subprocess
 import sys
@@ -311,7 +312,7 @@ def test_with_lerobots_learner_running(monkeypatch, tmp_path):
         s.bind(("127.0.0.1", 0))
         port = s.getsockname()[1]
     settings = rl_prior.learner_config("me/prior", root, tmp_path / "run", summary["frames"], device="cpu")
-    settings.update(batch_size=8, save_checkpoint=False, log_freq=1)
+    settings.update(batch_size=8, log_freq=1)
     settings["policy"].update(online_step_before_learning=20,
                               actor_learner_config={"learner_port": port, "policy_parameters_push_frequency": 1})
     path = tmp_path / "learner.json"
@@ -320,7 +321,8 @@ def test_with_lerobots_learner_running(monkeypatch, tmp_path):
     torch.set_num_threads(2)
     log = tmp_path / "learner.out"
     with open(log, "w") as out:
-        learner = subprocess.Popen([sys.executable, "-m", "lerobot.rl.learner", f"--config_path={path}"], stdout=out,
+        script = Path(__file__).resolve().parents[1] / "scripts" / "rl_learner.py"
+        learner = subprocess.Popen([sys.executable, str(script), "--config", str(path)], stdout=out,
                                    stderr=subprocess.STDOUT,
                                    # few threads: the learner and the actor share this CPU, and torch would take it all twice
                                    env={**os.environ, "HF_LEROBOT_HOME": str(tmp_path / "home"), "HF_HUB_OFFLINE": "1",
@@ -351,6 +353,10 @@ def test_with_lerobots_learner_running(monkeypatch, tmp_path):
             time.sleep(1)
         assert "optimization step" in text.lower(), text[-3000:]
         assert "Traceback" not in text, text[-3000:]
+        learner.send_signal(signal.SIGINT)
+        assert learner.wait(timeout=120) == 0, log.read_text(errors="replace")[-3000:]
+        saved = json.loads((tmp_path / "run" / "saved.json").read_text())
+        assert saved["arm_steps"] == sum(e["steps"] for e in bench.episodes if e["sent"])
     finally:
         torch.set_num_threads(threads)
         learner.terminate()

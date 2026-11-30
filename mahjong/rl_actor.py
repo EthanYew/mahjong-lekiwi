@@ -1,7 +1,7 @@
 """The arm's side of HIL-SERL training: the policy that acts, the link to LeRobot's learner, and a pickup that runs one
 episode of rl_env where the bench would run an ACT policy.
 
-LeRobot's learner (python -m lerobot.rl.learner, its own process) holds the replay buffers and trains. This side sends it
+LeRobot's learner (scripts/rl_learner.py, its own process) holds the replay buffers and trains. This side sends it
 every attempt's transitions and takes the new weights between attempts, over LeRobot's own gRPC code (lerobot.rl.actor).
 Its actor isn't used as it stands: its loop builds the environment from LeRobot's robot classes and judges success from a
 gamepad button, where here the bench places the arm, the scans and a person's keys judge, and motion goes through arm.py.
@@ -83,7 +83,7 @@ class Link:
         stub, self.channel = actor.learner_service_client(host=settings.learner_host, port=settings.learner_port)
         log(f"Connecting to the learner at {self.where} (start it first: docs/usage.md)")
         if not actor.establish_learner_connection(stub, self.stop, attempts=tries):
-            raise SystemExit(f"no learner at {self.where}: start it with python -m lerobot.rl.learner --config_path=...")
+            raise SystemExit(f"no learner at {self.where}: start it with python scripts/rl_learner.py --config ...")
         self.parameters, self.transitions, self.interactions = Queue(), Queue(), Queue()
         self.threads = [threading.Thread(target=target, args=(cfg, queue, self.stop), daemon=True) for target, queue in
                         ((actor.receive_policy, self.parameters), (actor.send_transitions, self.transitions),

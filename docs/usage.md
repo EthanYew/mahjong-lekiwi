@@ -70,8 +70,9 @@ not a worktree, or the sessions go when the worktree does.
 | Find the hesitant / jerky demos and leave them out of training | `python scripts/quality_report.py --dataset Yewy/<name>` (then `--drop 8,39 --reason "..."`) |
 | See every episode left out of training after review, and why | `python scripts/quality_report.py` |
 | Check how demos convert into the reinforcement-learning actions | `python scripts/rl_data_report.py --recipe pickup_mat_cl_v13` |
-| Train the reinforcement-learning pickup on the arm (learner running; moves the arm) | `python scripts/rl_train.py --config outputs/rl/mahjong_rl_prior_v2.json --rounds 3` |
-| Build the reinforcement learner's starting data and config (no arm, nothing uploaded) | `python scripts/rl_prior.py --name Yewy/mahjong_rl_prior_v2` |
+| Run the reinforcement learner: trains on the arm's attempts, saves and resumes (no arm) | `python scripts/rl_learner.py --config outputs/rl/mahjong_rl_prior_v3.json` |
+| Train the reinforcement-learning pickup on the arm (learner running; moves the arm) | `python scripts/rl_train.py --config outputs/rl/mahjong_rl_prior_v3.json --rounds 3` |
+| Build the reinforcement learner's starting data and config (no arm, nothing uploaded) | `python scripts/rl_prior.py --name Yewy/mahjong_rl_prior_v3` |
 | Find the demos that gripped short of the tile's middle ("gripped low") | `python scripts/quality_report.py --grip-reach --recipe pickup_mat_cl_v13` |
 | Find the demos of tiles turned on purpose (sideways), and where to watch each one | `python scripts/quality_report.py --turned --recipe pickup_mat_cl_v16` |
 | Add hover-correction samples from demos or older bench sessions | `python scripts/hover_samples.py --dataset Yewy/<name>` / `--sessions` |
@@ -833,8 +834,8 @@ episodes): 0.5% of steps cut, and as the jaws close, x/y/z alone is within 3mm a
 ## The reinforcement learner's starting data: `scripts/rl_prior.py`
 
 ```
-python scripts/rl_prior.py --name Yewy/mahjong_rl_prior_v2 --dry-run     # what would be kept
-python scripts/rl_prior.py --name Yewy/mahjong_rl_prior_v2               # write it, and the learner's config
+python scripts/rl_prior.py --name Yewy/mahjong_rl_prior_v3 --dry-run     # what would be kept
+python scripts/rl_prior.py --name Yewy/mahjong_rl_prior_v3               # write it, and the learner's config
 ```
 
 Keeps the face-down demos (of `--recipe`, v17's by default, which holds every face-down recording, or one `--dataset`) whose grip the held-tile measure calls fine
@@ -845,19 +846,23 @@ spots S1, S2, S3, S6, S8 and S10 (S1 14, S2 19, S3 12, S6 9, S8 19, S10 11).
 
 ## Training on the arm: `scripts/rl_train.py`
 
-Two processes, both from the main checkout: LeRobot's learner (holds the replay buffers and trains; no arm), and
-`rl_train.py` (drives the arm and sends it every attempt). Both need `grpcio` (`pip install 'lerobot[grpcio-dep]'` in the
+Two processes, both from the main checkout: the learner (`rl_learner.py`: holds the replay buffers and trains; no arm),
+and `rl_train.py` (drives the arm and sends it every attempt). Both need `grpcio` (`pip install 'lerobot[grpcio-dep]'` in the
 lerobot environment; installed on this machine 2026-11-30). Build the starting data first (above): its config names the
 dataset and where the learner writes.
 
 ```
-# terminal 1: the learner
-python -m lerobot.rl.learner --config_path=outputs/rl/mahjong_rl_prior_v2.json
+# terminal 1: the learner. Leave it running; wait for "ready"
+python scripts/rl_learner.py --config outputs/rl/mahjong_rl_prior_v3.json
 # terminal 2: the arm
-python scripts/rl_train.py --config outputs/rl/mahjong_rl_prior_v2.json --rounds 3
-python scripts/rl_train.py --config outputs/rl/mahjong_rl_prior_v2.json --rounds 2 --check    # a check-in
-python scripts/rl_train.py --config outputs/rl/mahjong_rl_prior_v2.json --sim                 # no hardware; the learner is real
+python scripts/rl_train.py --config outputs/rl/mahjong_rl_prior_v3.json --rounds 2 --check    # a check-in
+python scripts/rl_train.py --config outputs/rl/mahjong_rl_prior_v3.json --rounds 3
+python scripts/rl_train.py --config outputs/rl/mahjong_rl_prior_v3.json --sim                 # no hardware; the learner is real
 ```
+
+**To finish:** let `rl_train.py` end (or Ctrl-C it), then Ctrl-C the learner and wait: it saves before it quits.
+**To carry on another day:** the same two commands. Nothing needs deleting. A `--sim` run teaches the learner made-up
+attempts, so give it a learner you'll throw away (`--fresh` afterwards).
 
 **Never run on the arm yet** (2026-11-30). Lay a tile green side up on every spot of the layout (`even-hand14`). It starts
 like a bench (setup questions, then the session folder, `sessions/<time>_rl`), and each round picks at S1, S6, S2, S8, S3
@@ -893,9 +898,33 @@ still push the tile it is picking up, and the guard doesn't see the moving jaw.
 It needs detector weights with the `back` class, and stops before the next pickup if the learner has gone. The hover and
 return samples of these pickups stay in the session folder: they don't feed the correction models.
 
-The learner refuses an output folder that already exists: to carry on a run, start it with `--resume=true` and the same
-config; to start over, remove `outputs/rl/<name>/` or build starting data under a new name. `outputs/` and the dataset are
-local to this machine.
+## The reinforcement learner: `scripts/rl_learner.py`
+
+LeRobot's learner, with what it lacks for this: use this script, not `python -m lerobot.rl.learner`, which starts the
+policy from random when resumed and doesn't save when stopped (`mahjong/rl_learner.py` has the list).
+
+- It trains once it has 100 steps from the arm (10 seconds of attempts), and goes on training while the arm is idle.
+  `rl_train.py` can start, stop and start again against it, a check-in included.
+- It saves the policy and both buffers when you Ctrl-C it, and every 20 minutes while training. A save took a minute on
+  the starting data alone and grows with what the arm sends; training waits meanwhile. A second Ctrl-C only says it's
+  still saving; a third quits without saving.
+- Started again, it resumes from the last save that finished and says what it read back ("the saved policy came back",
+  "carrying on from ... training updates and ... arm steps"). It stops with an error rather than carry on with anything
+  missing.
+- **Nothing is deleted.** A run that stopped before its first save is moved to `outputs/rl/<name>.unsaved-<time>` and a
+  new one starts; one replaced with `--fresh` goes to `<name>.replaced-<time>`. Remove those yourself when you like.
+- A resumed run trains on the buffers it saved. New starting data (a rebuilt dataset) is only read by a new run: build it
+  under a new name, or `--fresh` for the same one.
+- It keeps the arm's newest 30,000 steps (about 400 attempts), and the demos plus the steps you drove up to 100,000.
+  Resuming needs about 600KB of memory for each step it saved, for a moment: 11GB measured for the starting data. After
+  a few hundred attempts that may not fit this machine (untried): close other programs first.
+- `outputs/` and the datasets are local to this machine.
+
+| Option | |
+|---|---|
+| `--config PATH` | the config `rl_prior.py` wrote, the file `rl_train.py` takes too (required) |
+| `--fresh` | start over, moving the saved run aside |
+| `--save-minutes M` | minutes between saves while it trains (default 20) |
 
 ## Training a policy: `scripts/make_policy.py`
 
