@@ -435,8 +435,7 @@ def residual(fake_learner, tmp_path, monkeypatch):
     monkeypatch.setattr(rl_actor, "Agent", ResidualAgent)
     ResidualAgent.deterministic = []
     checks = {"figures": {"passed": True}}
-    from mahjong import rl_residual_check
-    monkeypatch.setattr(rl_residual_check, "latest", lambda folder: checks["figures"])
+    monkeypatch.setattr(rl_train, "check_weights", lambda cfg, agent: checks["figures"])
     Settings.output_dir = str(tmp_path / "run")
     return fake_learner + ["--residual"], checks
 
@@ -480,10 +479,7 @@ def test_compare_alternates_off_and_on_at_each_spot_and_sends_nothing(residual, 
 
 def test_a_residual_check_in_waits_for_the_learners_offline_check(residual, tmp_path):
     argv, checks = residual
-    checks["figures"] = None
-    with pytest.raises(SystemExit, match="no check from the learner"):
-        rl_train.main(argv + ["--spots", "S6", "--check"], segment=tile_at(260))
-    checks["figures"] = {"passed": False, "size": "too big"}
+    checks["figures"] = {"passed": False, "median_mm": 6.0}
     with pytest.raises(SystemExit, match="failed"):
         rl_train.main(argv + ["--spots", "S6", "--check"], segment=tile_at(260))
     checks["figures"] = {"passed": False, "error": "no held-out attempts"}
@@ -491,6 +487,15 @@ def test_a_residual_check_in_waits_for_the_learners_offline_check(residual, tmp_
         rl_train.main(argv + ["--spots", "S6", "--check"], segment=tile_at(260))
     bench, folder, events = run(argv + ["--spots", "S6", "--check", "--force-check"], tmp_path)
     assert next(e for e in events if e["type"] == "rl_episode")["check"]
+
+
+def test_a_check_in_drives_the_weights_it_checked_and_takes_no_newer_ones(residual, tmp_path, monkeypatch):
+    """The learner sends new weights as it trains; a check-in loads once, checks those, and keeps them (review, round 1)."""
+    argv, _ = residual
+    seen = []
+    monkeypatch.setattr(rl_train, "check_weights", lambda cfg, agent: seen.append(agent.loads) or {"passed": True})
+    bench, folder, events = run(argv + ["--spots", "S1,S6", "--check"], tmp_path)
+    assert seen == [1] and bench.pickups[0].agent.loads == 1 and bench.pickups[0].frozen
 
 
 def test_x_drops_an_attempt_from_what_the_learner_gets(residual, tmp_path, monkeypatch):
@@ -512,10 +517,9 @@ def test_x_drops_an_attempt_from_what_the_learner_gets(residual, tmp_path, monke
     assert episode["reward"] is None and "not to learn" in episode["reasons"][0] and not episode["sent"]
     assert Link.made[0].sent == []
     assert shown[0].startswith("ACT + the policy's correction") and "out +" in shown[-1] and "% of the limit" in shown[-1]
-    keys = next(e for e in events if e["type"] == "keys")
-    assert [p["kind"] for p in keys["presses"]] == ["dont_learn"]
-    from mahjong import interventions
-    assert not [i for i in interventions.derive(events) if i["kind"] == "dont_learn"]      # said of learning, not the arm
+    assert any(e["type"] == "rl_dont_learn" for e in events)
+    # x isn't one of the bench's keys: the attempt isn't keyed (a → in it is still asked about), and nothing is derived
+    assert not [e for e in events if e["type"] == "keys"]
 
 
 def test_a_residual_run_refuses_another_act(residual, tmp_path):
@@ -540,6 +544,8 @@ def test_residual_options_and_configs_go_together(tmp_path):
         rl_train.parse_args(["--config", str(path)])                         # a residual run's config, without --residual
     with pytest.raises(SystemExit):
         rl_train.parse_args(["--config", str(path), "--residual", "--compare", "--correction", "off"])
+    with pytest.raises(SystemExit):
+        rl_train.parse_args(["--config", str(path), "--residual", "--takeover-button", "305"])   # A is the nudge
     args = rl_train.parse_args(["--config", str(path), "--residual", "--compare"])
     assert args.check
 
@@ -559,3 +565,26 @@ def test_a_residual_attempt_is_scored_on_the_graded_reward(residual, tmp_path):
     episode = next(e for e in events if e["type"] == "rl_episode")
     assert episode["grip"] == "high" and 0.0 < episode["reward"] < 1.0 and episode["sent"]
     assert Link.made[0].sent[0][-1]["reward"] == pytest.approx(episode["reward"], abs=1e-6)
+
+
+@pytest.mark.slow
+def test_the_check_in_checks_the_weights_the_agent_holds(monkeypatch, tmp_path):
+    """check_weights on LeRobot's real actor and a made-up held-out set: it passes the zero start and fails random weights,
+    and says so when there's nothing to check on."""
+    import torch
+    from mahjong import rl_residual
+    from test_rl_residual_check import SPOTS, residual_dataset
+    _, settings = residual_dataset(tmp_path, SPOTS, monkeypatch)
+    path = tmp_path / "learner.json"
+    rl_prior.write_config(path, settings)
+    cfg = rl_actor.load_settings(path, "cpu")
+    cfg.dataset.root, cfg.dataset.repo_id = str(tmp_path / "me" / "residual"), "me/residual"    # its _heldout is the set
+    agent = rl_actor.Agent(cfg)
+    rl_residual.zero_start(agent.policy.actor)
+    assert rl_train.check_weights(cfg, agent)["passed"]
+    torch.manual_seed(0)
+    torch.nn.init.orthogonal_(agent.policy.actor.mean_layer.weight)
+    torch.nn.init.uniform_(agent.policy.actor.mean_layer.bias, -1, 1)
+    assert not rl_train.check_weights(cfg, agent)["passed"]
+    cfg.dataset.root = str(tmp_path / "me" / "nothing")
+    assert "no held-out attempts" in rl_train.check_weights(cfg, agent)["error"]

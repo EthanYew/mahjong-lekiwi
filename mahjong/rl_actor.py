@@ -182,11 +182,12 @@ class Pickup:
     episode starts."""
 
     def __init__(self, agent, link, hover, policy_id="rl", teleop=None, check=False, neighbours=lambda: (), view=None,
-                 on_key=lambda key: None, deterministic=False):
+                 on_key=lambda key: None, deterministic=False, frozen=False):
         """view(frame, who drives) shows the wrist camera and returns a key pressed in its window or None; on_key gets it.
-        deterministic: act on the policy's most likely action, not a sample (check-ins of the residual policy)."""
+        deterministic: act on the policy's most likely action, not a sample (check-ins of the residual policy). frozen: keep
+        the weights the agent has, taking no new ones from the learner (a residual check-in drives the weights it checked)."""
         self.agent, self.link, self.hover, self.id = agent, link, dict(hover), policy_id
-        self.deterministic = deterministic
+        self.deterministic, self.frozen = deterministic, frozen
         self.view, self.on_key = view, on_key
         self.teleop = teleop
         self.check, self.neighbours = check, neighbours
@@ -199,7 +200,7 @@ class Pickup:
         lifted one) as policy.run does, and returns its kind of summary. takeover is the bench's DAgger recorder: unused."""
         trace_dir = Path(trace_dir)
         trace_dir.mkdir(parents=True, exist_ok=True)
-        if self.agent.load(self.link):
+        if not self.frozen and self.agent.load(self.link):
             log("  new weights from the learner")
         env = self.make_env(arm, camera, _Hovered(self.neighbours()), abort, log)
         self.low = True
@@ -228,6 +229,7 @@ class Pickup:
                 observation, _ = env.reset()
             except rl_env.CameraLost as lost:
                 episode.discard, camera_problem = str(lost), "torn" if "torn" in str(lost) else "lost"
+                episode.figures = self.figures(env)       # which arm of a comparison it was, all the same
                 self.low = False              # nothing moved: still at the hover
                 return self._summary(states, commands, marks, "camera", camera_problem, time.time() - start, episode)
             keep(env.frame)
@@ -352,8 +354,9 @@ def summary_line(rows):
         return "no episodes"
     judged = [r for r in rows if r["reward"] is not None]
     steps = sum(r["steps"] for r in rows)
+    mean = f" (mean {sum(r['reward'] for r in judged) / len(judged):.2f})" if judged else ""
     return (f"{len(rows)} episodes, {sum(r['sent'] for r in rows)} sent to the learner; reward 1 on "
-            f"{sum(r['reward'] == 1.0 for r in judged)} of {len(judged)} judged; a person stepped in on "
+            f"{sum(r['reward'] == 1.0 for r in judged)} of {len(judged)} judged{mean}; a person stepped in on "
             f"{sum(r['takeover_steps'] > 0 for r in rows)} ({100 * sum(r['takeover_steps'] for r in rows) / max(steps, 1):.0f}% of steps)")
 
 

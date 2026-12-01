@@ -946,7 +946,7 @@ still push the tile it is picking up, and the guard doesn't see the moving jaw.
 | `--correction off` | with `--residual`: ACT alone, in the same wrapper (the guards included) |
 | `--compare` | with `--residual`: the eval. At each spot, one attempt with the correction off and one with it on, the order swapping each round; nothing sent |
 | `--takeover-button CODE` | with `--residual`: the evdev code of the full takeover's button (default 304, the bottom face button) |
-| `--force-check` | with `--residual --check` or `--compare`: go on though the learner's offline check hasn't passed |
+| `--force-check` | with `--residual --check` or `--compare`: go on though the offline check of the weights failed |
 
 **A window shows the wrist camera** through each attempt, saying who drives (`--no-view`: none). Keys pressed while it
 has focus (`b`, `p`, `x`, Esc) count as in the terminal.
@@ -982,10 +982,11 @@ python scripts/rl_train.py --config outputs/rl/mahjong_rl_residual_prior_v1.json
 - **A bad nudge needn't be thrown away**: the policy learns from the score, not by copying you, so a nudge that ends in a low
   or high grip teaches "not that". Press `x` only for an attempt that says nothing (you were testing the stick, say).
 - **Once the jaws narrow on a tile the correction freezes**, and every guard above still applies on top of it.
-- **A check-in (`--check`) and `--compare` use the policy's most likely correction**, without the exploring noise, and refuse
-  to start until the learner's offline check of that policy has passed (the learner reruns it every 10 minutes). If it says there's
-  no check from the learner, the learner hasn't been started on this config. If the check couldn't run (no held-out
-  attempts, or starting data built before the check by halves existed), rebuild the starting data.
+- **A check-in (`--check`) and `--compare` use the policy's most likely correction**, without the exploring noise. Before
+  the arm moves they run the learner's offline check (`mahjong/rl_residual_check.py`) on the very weights they'll drive
+  with, and refuse if it fails; those weights then stay fixed for the session, whatever the learner sends meanwhile. If the
+  check couldn't run (no held-out attempts, or starting data built before the check by halves existed), rebuild the
+  starting data.
 - **A run is tied to one ACT**: if that policy's weights change, `rl_train.py` refuses the run, and a new base policy
   needs a new run.
 - **Scored on a sliding scale**, as its starting data: 1 for a grip in the band, less the further its far edge is outside

@@ -279,3 +279,21 @@ def test_a_nudge_moves_the_correction_as_teleop_moves_the_jaws_and_stops_when_le
     # the sticks carry the arm the same way when you have it: pan + is the arm's right
     q, _ = kinematics.hover_command(0.2, 0.0, 0.03, 20.0)
     assert kinematics.tool_point({**q, "shoulder_pan": q["shoulder_pan"] + 10})[1] < 0
+
+
+def test_a_during_a_full_takeover_leaves_the_persons_sticks_alone():
+    """Review, round 1: a press of A was asked for (and ignored) while a person drove, and reset the sticks they were using."""
+    from mahjong.gamepad import FULL_TAKEOVER_KEY, TAKEOVER_KEY, Nudger
+    pad = ScriptedPad()
+    teleop = teleop_with(pad)
+    teleop.takeover_key = FULL_TAKEOVER_KEY
+    nudger = Nudger(teleop, rate=(0.01, 0.01, 0.01, 10.0))
+    nudger.arm_takeover()
+    pad.values["ly"] = 1.0
+    for _ in range(10):
+        teleop.sticks.tick(DT)
+    driving = teleop.sticks.stick("ly")
+    pad.keys = [TAKEOVER_KEY]
+    assert nudger.toggle_pressed()
+    teleop.sticks.tick(DT)
+    assert driving > 0 and teleop.sticks.stick("ly") == driving

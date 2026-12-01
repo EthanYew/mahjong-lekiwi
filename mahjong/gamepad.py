@@ -313,12 +313,12 @@ class Nudger:
             raise ValueError("the nudge and the full takeover need different buttons")
         self.teleop, self.rate, self.key = teleop, rate, key
         self.last = {}
-        self._held = False
+        self._held, self._fresh = False, True
 
     def arm_takeover(self):
         """As the episode starts: A already held isn't a press. The sticks start from rest."""
         self._held = self.key in self.teleop.pad.device.active_keys()
-        self.teleop.sticks.reset()
+        self._fresh = True
 
     def toggle_pressed(self):
         """A fresh press of A: nudging starts, or hands the correction back."""
@@ -326,14 +326,19 @@ class Nudger:
         pressed = down and not self._held
         self._held = down
         if pressed:
-            self.teleop.sticks.reset()                     # a stick held before the press counts from now
-            for side, (x, y) in self.teleop.off_centre().items():
-                print(f"  {side} stick reads ({x:+.2f}, {y:+.2f}) untouched? — let go of it")
+            # a stick held before the press counts from the nudge's first frame. Not here: an A during a full takeover is
+            # asked too (and ignored), and resetting the sticks then would pause the person's drive
+            self._fresh = True
         return pressed
 
     def change(self, dt):
         """What the sticks move the correction by this frame (m, m, m, deg)."""
         sticks = self.teleop.sticks
+        if self._fresh:
+            self._fresh = False
+            sticks.reset()
+            for side, (x, y) in self.teleop.off_centre().items():
+                print(f"  {side} stick reads ({x:+.2f}, {y:+.2f}) untouched? — let go of it")
         sticks.tick(dt)
         values = {name: sticks.stick(name) for name in sticks.stick_names}
         self.last = {"sticks": values, "raw": self.teleop.raw_sticks(), "buttons": []}

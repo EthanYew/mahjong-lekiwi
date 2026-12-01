@@ -29,7 +29,8 @@ nudges: ACT keeps driving and the left stick moves the correction out / sideways
 slowly (10mm/s at most), held where you leave it; the wrist window shows it in mm. A again hands it back. The full takeover
 is the bottom face button (--takeover-button): you drive, as on the bench; it's a rescue. x, any time until the arm is back
 at rest, drops the attempt from what the learner gets. --check acts on the policy's most likely correction, not a sample,
-and only once the learner's offline check of it has passed (--force-check to go anyway). --correction off: ACT alone in the
+with the weights it checked offline before the arm moved (refused if the check fails; --force-check to go anyway), kept
+fixed for the session. --correction off: ACT alone in the
 same wrapper. --compare: an eval, nothing sent: each spot visit has one attempt with the correction off and one with it on,
 alternating which goes first (the bench's --policy a,b order).
 
@@ -52,12 +53,24 @@ HOVER_OF = "pickup_mat_cl_v13"          # the starting demos begin at its hover 
 
 
 class TrainingKeys(bench.KeyMarks):
-    """The bench's keys, with x (don't learn from this attempt) during a pickup: interventions.TRAINING_KEYS."""
+    """The bench's keys, and x (don't learn from this attempt) during a pickup: interventions.TRAINING_KEYS. x is kept
+    apart from the presses the bench logs, so an attempt keyed only x is still unkeyed there (a → in it is still asked
+    about). `dropped`: x was pressed since the last pickup started."""
+    dropped = False
 
     def start(self, phase):
-        super().start(interventions.TRAINING_PICKUP if phase == "pickup" else phase)
+        super().start(phase)
         if phase == "pickup":
-            print("  → mark  Esc stop")
+            self.dropped = False
+            print(f"  also: x {interventions.KEY_LABELS['x']}")
+
+    def press(self, char):
+        if self.phase == "pickup" and (char or "").lower() in interventions.TRAINING_KEYS:
+            if not self.dropped:
+                print(f"  [x] {interventions.KEY_LABELS['x']} (noted)")
+            self.dropped = True
+            return
+        super().press(char)
 
 
 class TrainingBench(bench.Bench):
@@ -133,6 +146,9 @@ class TrainingBench(bench.Bench):
         if not logged:                  # voided by the bench (the wrist camera): nothing to learn from
             return
         attempt, before, after, keys = logged[-1]
+        if self.keys.dropped:                       # x: unjudged, as rl_reward scores it
+            keys = set(keys) | {interventions.DONT_LEARN}
+            self.session.event("rl_dont_learn", attempt_dir=episode.attempt_dir)
         held = episode.held and bool(attempt.get("success"))
         edge = grip = None
         if held and episode.discard is None:
@@ -183,7 +199,7 @@ def parse_args(argv=None):
                    help="--residual: the evdev code of the full takeover's button (default: the bottom face button, "
                         "gamepad.FULL_TAKEOVER_KEY); A nudges")
     p.add_argument("--force-check", action="store_true",
-                   help="--residual --check or --compare: go on though the learner's offline check hasn't passed")
+                   help="--residual --check or --compare: go on though the offline check of the weights failed")
     args = p.parse_args(argv)
     if args.rounds < 1:
         p.error("--rounds is at least 1")
@@ -198,6 +214,9 @@ def parse_args(argv=None):
         p.error("--compare runs the correction both off and on")
     if args.compare:
         args.check = True               # an eval: what the correction does, learned from by nothing
+    from mahjong import gamepad
+    if args.takeover_button == gamepad.TAKEOVER_KEY:
+        p.error(f"--takeover-button {gamepad.TAKEOVER_KEY} is A, the nudge: the full takeover needs another button")
     base = base_path(args.config)
     if args.residual and not base.exists():
         p.error(f"--residual: no {base.name} beside the config: scripts/rl_residual_prior.py writes both")
@@ -227,22 +246,29 @@ def load_base(policy_id, device):
     return Policy(policy_id, device=device or "cuda")
 
 
-def check_passed(cfg, force, log=print):
-    """A residual check-in only once the learner's offline check of the policy it's sending has passed: its run folder holds
-    the newest (mahjong/rl_residual_check.py, rechecked at every save). Not passed, or never checked: refused, or with
-    `force` said and gone on with."""
-    from mahjong import rl_residual_check
-    figures = rl_residual_check.latest(cfg.output_dir)
-    if figures is not None and figures.get("passed"):
-        log("The learner's offline check of this policy passed.")
+def check_weights(cfg, agent):
+    """rl_residual_check's check of the weights the agent holds, on the starting data's held-out attempts: the same check
+    the learner runs, on exactly what the arm will drive with (the learner's own newest check may be of older weights).
+    {"passed": False, "error": ...} when there's nothing to check on."""
+    from lerobot.datasets.lerobot_dataset import LeRobotDataset
+    from mahjong import rl_prior, rl_residual_check
+    root = rl_prior.heldout_root(cfg.dataset.root)
+    if not (root / "meta" / "info.json").exists():
+        return {"passed": False, "error": f"no held-out attempts at {root} (rl_residual_prior.py builds them)"}
+    result = rl_residual_check.check(agent.policy.actor, agent.preprocess,
+                                     LeRobotDataset(f"{cfg.dataset.repo_id}_heldout", root=root), agent.device,
+                                     rl_residual_check.read_spots(root))
+    print(rl_residual_check.describe(result))
+    return result
+
+
+def checked(result, force, log=print):
+    """Refuse a residual check-in on weights whose check didn't pass, unless `force`."""
+    if result.get("passed"):
+        log("The check passed on the weights this check-in drives with; they stay fixed for the session.")
         return
-    if figures is None:
-        why = "no check from the learner for this run: start rl_learner.py on this config (it checks before it trains)"
-    elif figures.get("error"):
-        why = f"the learner's offline check couldn't run: {figures['error']}"
-    else:
-        why = ("the learner's offline check of it failed: "
-               + ", ".join(f"{k} {v}" for k, v in figures.items() if k not in ("passed", "time")))
+    why = (f"the offline check couldn't run: {result['error']}" if result.get("error")
+           else "the offline check failed on the weights the learner sent")
     if not force:
         raise SystemExit(f"Not checking in on the arm: {why}. --force-check to go anyway.")
     log(f"WARNING: {why}. Going on (--force-check).")
@@ -308,7 +334,7 @@ def make_pickups(args, cfg, agent, link, pad, window, base_id, base):
     corrections = ["off", "on"] if args.compare else [args.correction]
     return [rl_actor.ResidualPickup(agent, link, hover, base, nudger=nudger, correction=c, button=button,
                                     policy_id=f"rl-residual:{cfg.job_name}:{c}", teleop=pad, check=args.check,
-                                    view=window, deterministic=args.check) for c in corrections]
+                                    view=window, deterministic=args.check, frozen=args.check) for c in corrections]
 
 
 def main(argv=None, segment=None, teleop=None):
@@ -319,14 +345,15 @@ def main(argv=None, segment=None, teleop=None):
     # everything that can fail without the arm, first: the measure's weights, the learner and its check, ACT, the first weights
     segment = segment or held_tile.band_segmenter()
     cfg = rl_actor.load_settings(args.config, args.device)
-    if args.residual and args.check:
-        check_passed(cfg, args.force_check)
     base = load_base(base_id, args.device) if args.residual else None
     agent = rl_actor.Agent(cfg)
     link = rl_actor.Link(cfg)
     pad = training = window = None
     try:
         link.wait_for_weights()
+        if args.residual and args.check:        # the weights it checks are the ones it drives with, for the whole session
+            agent.load(link)
+            checked(check_weights(cfg, agent), args.force_check)
         pad = teleop if teleop is not None else open_teleop(args)
         window = None if args.sim or args.no_view else WristWindow()
         pickups = make_pickups(args, cfg, agent, link, pad, window, base_id, base)

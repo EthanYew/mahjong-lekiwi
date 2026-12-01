@@ -102,15 +102,13 @@ KEY_LABELS = {"b": "bumped another tile", "p": "pushed the tile it's picking up"
 PICKUP_ONLY_KEYS = {"e"}        # a return opens the jaws, it doesn't close them: not offered or heard then
 # RL training only (scripts/rl_train.py): x, pressed any time until the arm is back at rest, drops the attempt from what the
 # learner gets, finished or not (a nudge a person regrets). It says nothing about what the arm did, so it's no intervention
+# and not one of KEYS: rl_train keeps it apart, so it neither counts as keying the attempt nor reaches the bench's keys event
 DONT_LEARN = "dont_learn"
 TRAINING_KEYS = {"x": DONT_LEARN}
-TRAINING_PICKUP = "training_pickup"         # the phase rl_train's pickups count keys in: a pickup's, and x
 
 
 def keys_for(phase):
-    """The KEYS a person can press during `phase` (pickup, return, or TRAINING_PICKUP)."""
-    if phase == TRAINING_PICKUP:
-        return {**keys_for("pickup"), **TRAINING_KEYS}
+    """The KEYS a person can press during `phase` (pickup or return)."""
     return {k: v for k, v in KEYS.items() if phase == "pickup" or k not in PICKUP_ONLY_KEYS}
 NOTE_KINDS = ["straightened", "tile_reset", "helped_arm", "discard_missed", "other", "note"]
 ABORT_REASONS = {"frozen": "frozen at the hover", "wrong_place": "heading for the wrong place",
@@ -539,7 +537,7 @@ def derive(events):
                 add("success_overridden", last_attempt, "derived", time, gripper_says_held=a["gripper_says_held"],
                     success=a["success"])
         elif kind == "keys":
-            for k in dict.fromkeys(p["kind"] for p in e["presses"] if p["kind"] not in (BY_HAND, DONT_LEARN)):
+            for k in dict.fromkeys(p["kind"] for p in e["presses"] if p["kind"] != BY_HAND):
                 add(k, e["attempt_dir"], "key", time, during=e["during"],
                     at_s=[p["t_s"] for p in e["presses"] if p["kind"] == k])
         elif kind == "intervention":
