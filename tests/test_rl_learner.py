@@ -139,6 +139,7 @@ def test_a_damaged_record_says_so_and_fresh_still_starts_over(tmp_path):
 
 def test_a_config_changed_since_the_run_began_is_named(tmp_path, monkeypatch):
     monkeypatch.setenv(rl_learner.rl_memory.SCOPE_ENV, "20")          # already under a limit: no restart
+    monkeypatch.setattr(rl_learner, "listening", lambda host, port: False)     # a learner training meanwhile isn't this
     before = {"batch_size": 256, "policy": {"device": "cuda", "actor_learner_config": {"learner_port": 1}}}
     after = {"batch_size": 256, "policy": {"device": "cuda", "actor_learner_config": {"learner_port": 2}}}
     assert rl_learner.differences(before, before) == []
@@ -528,6 +529,7 @@ def test_a_first_run_into_a_folder_that_does_not_exist_yet_gets_past_the_lock(tm
         raise Limited
 
     monkeypatch.setattr(rl_memory, "run_capped", stop_there)
+    monkeypatch.setattr(rl_learner, "listening", lambda host, port: False)     # a learner training meanwhile isn't this
     config = tmp_path / "learner.json"
     config.write_text(json.dumps({"output_dir": str(tmp_path / "new" / "deeper" / "run"), "policy": {},
                                   "dataset": {"root": str(tmp_path / "none")}}))
