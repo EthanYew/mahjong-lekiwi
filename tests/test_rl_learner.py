@@ -274,7 +274,11 @@ def test_it_refuses_to_start_without_room_and_names_the_biggest_programs(monkeyp
 
 
 def test_with_room_it_restarts_itself_under_a_limit_and_no_swap(monkeypatch):
-    monkeypatch.delenv(rl_memory.SCOPE_ENV, raising=False)
+    # set, then removed: monkeypatch then restores it afterwards. A delenv of an unset variable records nothing, so the
+    # "20.0" run_capped writes stayed for every later test, and the real learner's test then started "already under a
+    # limit" and never said so (2026-12-01, test_the_real_learner_saves_when_stopped_...)
+    monkeypatch.setenv(rl_memory.SCOPE_ENV, "")
+    monkeypatch.delenv(rl_memory.SCOPE_ENV)
     monkeypatch.setattr(rl_memory, "available_gb", lambda: 26.0)
     monkeypatch.setattr(rl_memory, "can_limit", lambda: True)
     ran = []
