@@ -65,6 +65,11 @@ What must stay true of anything that moves the arm. Each cost a debugging round 
   the shoulder too (Esc, a lost camera, and Ctrl-C when the session closes), since the bench's way to rest doesn't there. It
   reads a wrist frame after each command and past any queued ones: a read per step would show the policy frames left in the
   camera's buffer, about 0.3s old. Unconfirmed on the arm.
+- **A learning policy's exploring must drift, not jump each step** (`rl_residual.SmoothNoise`, 2026-12-01): LeRobot draws a
+  fresh sample every 0.1s, and on the arm the residual's correction re-rolled by up to its rate limit each step: the arm
+  jerked on the way down and the wrist rolled back and forth (`20261201_153513_rl`), with bumps on 4 of 18 attempts against
+  1 of 12 with the correction off. The rate limit didn't help, being about the size of the jumps. Detail:
+  `docs/invariant_notes.md`.
 - **Wrist roll runs out at the left edge.** The hover turns the roll to keep the jaws square to the mat:
   ~−147° at (13, +19) cm, 23° from the −170° command limit. A tile turned clockwise more than ~20° there
   is only reachable by rolling ~+150° the other way, jaws flipped and the wrist image upside down from

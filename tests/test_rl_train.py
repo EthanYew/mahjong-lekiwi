@@ -405,11 +405,14 @@ def test_with_lerobots_learner_running(monkeypatch, tmp_path):
 # --- the residual policy (--residual): ACT drives, the RL policy corrects it ---
 
 class ResidualAgent(Agent):
-    """Asks for a correction 2mm further out, always; remembers whether it was asked for its most likely action."""
+    """Asks for a correction 2mm further out, always; remembers whether it was asked for its most likely action, and the
+    exploring noise it was given."""
     deterministic = []
+    noises = []
 
-    def act(self, observation, deterministic=False):
+    def act(self, observation, deterministic=False, noise=None):
         ResidualAgent.deterministic.append(deterministic)
+        ResidualAgent.noises.append(noise)
         return np.array([0.25, 0.0, 0.0, 0.0], np.float32)
 
 
@@ -434,6 +437,7 @@ def residual(fake_learner, tmp_path, monkeypatch):
     monkeypatch.setattr(rl_train, "load_base", lambda policy_id, device: act)
     monkeypatch.setattr(rl_actor, "Agent", ResidualAgent)
     ResidualAgent.deterministic = []
+    ResidualAgent.noises = []
     checks = {"figures": {"passed": True}}
     monkeypatch.setattr(rl_train, "check_weights", lambda cfg, agent: checks["figures"])
     Settings.output_dir = str(tmp_path / "run")
@@ -454,7 +458,8 @@ def test_residual_training_corrects_act_and_sends_four_number_actions(residual, 
     transitions = Link.made[0].sent[0]
     assert transitions[0]["action"].shape == (1, 4)
     assert all(t["complementary_info"][rl_residual.BEYOND] is False for t in transitions)
-    assert not any(ResidualAgent.deterministic)                          # training samples
+    assert not any(ResidualAgent.deterministic)                          # training samples...
+    assert ResidualAgent.noises and all(isinstance(n, rl_residual.SmoothNoise) for n in ResidualAgent.noises)
     assert not any(e["type"] == "intervention" and e["kind"] == "takeover" for e in events)
 
 
@@ -475,6 +480,7 @@ def test_compare_alternates_off_and_on_at_each_spot_and_sends_nothing(residual, 
         ("S1", "on"), ("S1", "off"), ("S6", "on"), ("S6", "off")]
     assert all(e["check"] and not e["sent"] for e in episodes) and Link.made[0].sent == []
     assert ResidualAgent.deterministic and all(ResidualAgent.deterministic)    # the most likely correction, no noise
+    assert not any(ResidualAgent.noises)
 
 
 def test_a_residual_check_in_waits_for_the_learners_offline_check(residual, tmp_path):

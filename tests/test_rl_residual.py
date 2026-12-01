@@ -388,6 +388,33 @@ def test_while_a_person_drives_the_observation_shows_the_correction_their_move_a
     assert state["corr_y"] == pytest.approx(info["executed_action"][1] * rl_residual.LIMIT[1], abs=1e-6)
 
 
+def test_the_exploring_noise_drifts_instead_of_jumping_each_step():
+    """2026-12-01: LeRobot's fresh sample each step jerked the arm and rolled the wrist back and forth. The noise must keep
+    its spread but change little from one step to the next, start each attempt at zero, and stay small."""
+    noise = rl_residual.SmoothNoise(rng=np.random.default_rng(0))
+    assert not noise.state.any()
+    draws = np.array([noise.step() for _ in range(20000)])
+    assert np.allclose(draws.std(0), 1.0, atol=0.1)                       # the same spread as a fresh sample
+    lag1 = [np.corrcoef(draws[:-1, i], draws[1:, i])[0, 1] for i in range(4)]
+    assert min(lag1) > 0.85                                                  # a fresh sample's is 0
+    assert np.abs(np.diff(draws, axis=0)).mean() < 0.4 * np.abs(np.diff(np.random.default_rng(1).standard_normal(
+        draws.shape), axis=0)).mean()                                       # step to step, well under half a fresh one's
+    noise.reset()
+    assert not noise.state.any()
+
+
+def test_the_exploring_noise_is_capped_and_rolls_the_wrist_half_as_far():
+    from mahjong.rl_warmup import STD_FLOOR
+    noise = rl_residual.SmoothNoise(rng=np.random.default_rng(0))
+    wide = np.array([noise.around(np.zeros(4), np.full(4, 0.9)) for _ in range(20000)])   # the spread seen on 12-01
+    spread = np.arctanh(wide).std(0)
+    assert np.allclose(spread[:3], STD_FLOOR, rtol=0.15)                    # capped at the starting spread
+    assert np.isclose(spread[3], STD_FLOOR / 2, rtol=0.15)                  # the roll half that
+    assert np.allclose(noise.around(np.full(4, 0.3), np.zeros(4)), np.tanh(0.3))       # no spread: the mean
+    mm = rl_residual.correction_of(wide)
+    assert np.percentile(np.abs(mm[:, 0]), 95) < 0.003                      # x: within 3mm, 95% of the time
+
+
 @pytest.mark.slow
 @pytest.mark.parametrize("spot", ["S1", "S6"])
 def test_real_act_with_a_correction_on_the_sim_keeps_the_arm_s_rules(spot):

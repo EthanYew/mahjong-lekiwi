@@ -396,3 +396,20 @@ The bullets below were shortened in CLAUDE.md (now `.claude/rules/`), to keep wh
   `hardware.reopen_wrist_camera` in any new script. Evidence: `docs/invariant_notes.md`. It can also fall off
   USB altogether (`/dev/wristcam` gone, 2026-10-30 `20261030_115706_bench`, 3 dropouts in 5 min first): only a
   replug brought it back, and the bench waits at "Fix that, then Enter".
+
+## The residual's exploring jerked the arm (2026-12-01)
+
+Found on the first training session of the residual policy (`20261201_153513_rl`, 18 attempts, v13 with the correction on).
+- **What the owner saw:** erratic movement on the way to the tile, the wrist jerking and rolling unpredictably.
+- **In the commands** (how much each joint's speed changed between steps, averaged over the attempts' `act_trace.npz`):
+  shoulder and elbow 0.81 degrees with the correction on against 0.15 off (`20261201_150310_rl`, `20261201_151903_rl`);
+  wrist roll 1.7 against 0.04 (95th percentile 4.9 against 0.09).
+- **The cause:** LeRobot's `select_action` samples the policy's Gaussian afresh every 0.1s, so the correction asked for
+  jumped each step; the residual's rate limit (2mm, 2.5 degrees a step) is about the size of the jumps, so the arm followed
+  them. The spread was also larger than a new run's 0.15 (in action units, 1 = the limit): 0.88 at the first checkpoint
+  after the warm-up, 0.26-0.39 by the session, 0.18 after it (median over the 29 held-out attempts).
+- **Replayed** on one held-out attempt with the weights of step 12,938: the correction asked for changed by 5.0mm and 6.7
+  degrees a step with LeRobot's sample, 0.4mm and 0.3 degrees with `SmoothNoise` (a 1s time constant, capped at 0.15, the
+  roll at half).
+- Bumps: 4 of 18 attempts with the correction on, 1 of 12 off. Too few to pin on the jerking, and one bumped attempt wasn't
+  nudged.
