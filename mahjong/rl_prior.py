@@ -170,15 +170,20 @@ def write_episode(dataset, steps, image_of, task):
     dataset.save_episode()
 
 
-def learner_config(repo_id, root, output_dir, frames, device="cuda", vision=None):
+def learner_config(repo_id, root, output_dir, frames, device="cuda", vision=None, state_range=None, actions=None,
+                   job_name="mahjong_hil_serl"):
     """LeRobot's learner config (scripts/rl_learner.py runs it, from this as JSON) for the starting data at `root`. vision:
-    the image model's folder (vision_encoder()), or None for an encoder trained from scratch."""
+    the image model's folder (vision_encoder()), or None for an encoder trained from scratch. state_range: (low, high) the
+    observation's state is normalised over, and actions: how many actions (default: the policy that drives, rl_obs.STATE and
+    rl_actions.ACTION; the residual's are rl_obs.RESIDUAL_LOW / _HIGH and its 4 corrections)."""
+    low, high = state_range or (rl_obs.STATE_LOW, rl_obs.STATE_HIGH)
+    actions = actions or len(rl_actions.ACTION)
     image = {"type": "VISUAL", "shape": [3, rl_obs.IMAGE_SIZE, rl_obs.IMAGE_SIZE]}
-    state = {"type": "STATE", "shape": [len(rl_obs.STATE)]}
-    action = {"type": "ACTION", "shape": [len(rl_actions.ACTION)]}
+    state = {"type": "STATE", "shape": [len(low)]}
+    action = {"type": "ACTION", "shape": [actions]}
     keys = (rl_obs.IMAGE_KEY, rl_obs.STATE_KEY, "action")
     return {
-        "job_name": "mahjong_hil_serl", "output_dir": str(output_dir), "batch_size": 256,
+        "job_name": job_name, "output_dir": str(output_dir), "batch_size": 256,
         "env": {"type": "gym_manipulator", "task": "mahjong_pickup", "fps": rl_actions.RL_FPS,
                 "features": dict(zip(keys, (image, state, action))), "features_map": {k: k for k in keys}},
         "policy": {
@@ -189,8 +194,8 @@ def learner_config(repo_id, root, output_dir, frames, device="cuda", vision=None
             "output_features": {"action": action},
             "dataset_stats": {
                 rl_obs.IMAGE_KEY: {"mean": [0.485, 0.456, 0.406], "std": [0.229, 0.224, 0.225]},
-                rl_obs.STATE_KEY: {"min": [float(v) for v in rl_obs.STATE_LOW], "max": [float(v) for v in rl_obs.STATE_HIGH]},
-                "action": {"min": [-1.0] * len(rl_actions.ACTION), "max": [1.0] * len(rl_actions.ACTION)}},
+                rl_obs.STATE_KEY: {"min": [float(v) for v in low], "max": [float(v) for v in high]},
+                "action": {"min": [-1.0] * actions, "max": [1.0] * actions}},
             "offline_buffer_capacity": max(100000, frames), "online_buffer_capacity": 100000,
             # and fresher weights than its default 4s
             "actor_learner_config": {"policy_parameters_push_frequency": 2}},
