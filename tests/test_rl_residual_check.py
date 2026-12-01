@@ -8,6 +8,8 @@ import numpy as np
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 from mahjong import rl_actions, rl_learner, rl_obs, rl_prior, rl_residual, rl_residual_check as check  # noqa: E402
 
 SPOTS = ["S1", "S2", "S3", "S6", "S8", "S10"] * 4         # 24 held-out attempts, 4 a spot
@@ -332,3 +334,46 @@ def test_a_correction_policys_warm_up_trains_the_critics_alone(monkeypatch, tmp_
     state.cfg.resume, state.cfg.batch_size = False, 8
     state.made.update(algorithm=None, offline=None, processors=(None, None))
     assert state._warm_up() == 100 and asked == [False] and state.warmed["critic_loss_before"] == 0.5
+
+
+@pytest.mark.slow
+def test_the_real_learner_starts_a_correction_policy_at_zero_warms_the_critics_and_writes_its_check(monkeypatch, tmp_path):
+    """A correction policy's run through scripts/rl_learner.py: zero start, the leash, critics-only warm-up, the check
+    on the held-out attempts written for the arm, then ready."""
+    import os
+    import socket
+    import lerobot.utils.constants
+    import rl_residual_prior as prior_script
+    from test_rl_learner import Learner
+    from test_rl_prior import tile_at
+    from test_rl_residual_prior import session
+    from mahjong import config
+
+    home = tmp_path / "hf"
+    monkeypatch.setattr(lerobot.utils.constants, "HF_LEROBOT_HOME", home)
+    monkeypatch.setattr(config, "REPO", tmp_path)
+    monkeypatch.setattr(rl_prior, "vision_encoder", lambda: None)
+    folder = session(tmp_path / "s_bench", [{"spot": s} for s in ["S1", "S2", "S3", "S6", "S8", "S10"] * 4])
+    prior_script.main(["--name", "me/residual", "--sessions", str(folder), "--policy", "pickup_mat_cl_v13",
+                       "--device", "cpu"], segment=tile_at(252))
+    path = tmp_path / "outputs" / "rl" / "residual.json"
+    settings = json.loads(path.read_text())
+    settings["policy"]["vision_encoder_name"], settings["policy"]["freeze_vision_encoder"] = None, False   # no download
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        settings["policy"]["actor_learner_config"]["learner_port"] = s.getsockname()[1]
+    settings.update(batch_size=8, log_freq=1)
+    path.write_text(json.dumps(settings))
+    env = {**os.environ, "HF_LEROBOT_HOME": str(home), "HF_HUB_OFFLINE": "1", "OMP_NUM_THREADS": "2"}
+    learner = Learner(tmp_path, "residual", env, "--config", str(path), "--warmup", "30")
+    try:
+        learner.wait_for("ready", seconds=300)
+        text = learner.text()
+        assert "starts at no correction" in text and "the leash" in text
+        assert "warm-up of the critics alone" in text and "warm-up done: 30 updates" in text
+        assert "PASSED" in text and "no corrections yet" in text, text[-3000:]
+        newest = check.latest(settings["output_dir"])
+        assert newest["passed"] and newest["median_mm"] == 0 and newest["spots_known"]
+        learner.stop()
+    finally:
+        learner.process.kill()

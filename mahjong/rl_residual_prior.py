@@ -193,8 +193,9 @@ def write_episode(dataset, made):
 def build(folders, policy_id, segment, dataset=None, heldout=None, spots=SPOTS, log=print):
     """Every usable attempt of the sessions in `folders` into `dataset`, one in rl_prior.HELDOUT_EVERY into `heldout`
     (None: only count). Returns a summary: {"episodes", "heldout", "steps", "by_spot": {spot: [rewards]}, "left_out":
-    Counter, "cut_frames", "frames", "ended": Counter}."""
-    left_out, by_spot, ended = Counter(), {s: [] for s in spots}, Counter()
+    Counter, "cut_frames", "frames", "ended": Counter, "heldout_spots": the held-out attempts' spots, in the order written
+    (the learner's check needs them: rl_residual_check.write_spots)}."""
+    left_out, by_spot, ended, heldout_spots = Counter(), {s: [] for s in spots}, Counter(), []
     kept = apart = steps = cut_frames = frame_count = 0
     for folder in folders:
         folder = Path(folder)
@@ -208,6 +209,7 @@ def build(folders, policy_id, segment, dataset=None, heldout=None, spots=SPOTS, 
             cut_frames, frame_count = cut_frames + made["cuts"], frame_count + made["frames"]
             if rl_prior.held_out(folder.name, attempt["attempt_dir"]):
                 apart += 1
+                heldout_spots.append(spot)
                 if heldout is not None:
                     write_episode(heldout, made)
                 continue
@@ -216,4 +218,4 @@ def build(folders, policy_id, segment, dataset=None, heldout=None, spots=SPOTS, 
                 write_episode(dataset, made)
         log(f"  {folder.name}: {kept + apart} so far")
     return {"episodes": kept, "heldout": apart, "steps": steps, "by_spot": by_spot, "left_out": left_out,
-            "cut_frames": cut_frames, "frames": frame_count, "ended": ended}
+            "cut_frames": cut_frames, "frames": frame_count, "ended": ended, "heldout_spots": heldout_spots}

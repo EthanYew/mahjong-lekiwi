@@ -21,7 +21,8 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from mahjong import config, held_tile, policy, rl_actions, rl_obs, rl_prior, rl_residual, rl_residual_prior  # noqa: E402
+from mahjong import (config, held_tile, policy, rl_actions, rl_obs, rl_prior, rl_residual, rl_residual_check,  # noqa: E402
+                     rl_residual_prior)
 
 
 def report(summary, log=print):
@@ -80,6 +81,7 @@ def main(argv=None, segment=None):
             dataset.finalize()
         if heldout is not None and summary["heldout"]:
             heldout.finalize()
+            rl_residual_check.write_spots(apart, summary["heldout_spots"])     # for the learner's check by half
         elif heldout is not None:
             shutil.rmtree(apart, ignore_errors=True)
     except BaseException:
