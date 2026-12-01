@@ -34,7 +34,7 @@ from .session import read_jsonl
 
 SPOTS = ("S1", "S2", "S3", "S6", "S8", "S10")        # the problem spots (owner, 2026-11-30)
 # One attempt in this many is held out for the learner's check (owner, 2026-12-01). rl_prior's 1 in 10 left 5 of 83, one at
-# S6-S10, too few for the check's direction by half; 1 in 3 costs the critics about 20 attempts
+# S6-S10, too few for the check's direction by half. 1 in 3: 54 to learn from, 29 held out, 13 at S6-S10 (2026-12-01)
 HELDOUT_EVERY = 3
 FACE_DOWN_TILES = rl_prior.FACE_DOWN_TILES          # an attempt's `tile` for a tile lying green side up
 TASK = "Pick up the mahjong tile from the mat"

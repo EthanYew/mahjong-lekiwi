@@ -1006,10 +1006,10 @@ policy from random when resumed and doesn't save when stopped (`mahjong/rl_learn
   It prints one line ("check on ... held-out attempts: ... PASSED / FAILED") and writes the newest to
   `outputs/rl/<name>/residual_check.json`, which a check-in on the arm reads. Failing as it starts, the arm gets nothing
   (exit code 2; `--skip-check` sends it anyway); failing later, training goes on and the check-in is refused.
-  Calibrated on v13's 5 held-out attempts (2026-12-01, the starting data built locally, not uploaded): it fails random
-  weights in three draws (median 4.4-7.7mm), LeRobot's own untrained policy in three (2.4-3.0mm, so on direction) and a
-  constant +3mm everywhere (wrong at S6), and passes the zero start and a 2mm correction toward the middle. **Thin**: 4 of
-  the 5 are at S1-S3 and 1 at S6, so S6-S10's direction rests on one attempt.
+  The starting data holds out 1 attempt in 3 for it (owner, 2026-12-01; 1 in 10 left one attempt at S6-S10). Calibrated
+  on v13's 29 held-out attempts (16 at S1-S3, 13 at S6-S10; built locally, not uploaded): it fails random weights in three
+  draws (median 4.0-7.7mm), LeRobot's own untrained policy in three (2.7-3.1mm, on direction) and a constant +3mm
+  everywhere (all 13 wrong at S6-S10), and passes the zero start and a 2mm correction toward the middle.
   Teacher-forced on attempts ACT drove with no correction, it says the corrections are small and point the right way, not
   that they pick up a tile: the check-in says that.
 
