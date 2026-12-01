@@ -98,12 +98,19 @@ KEYS = {"b": "collided", "p": "pushed_target", "e": "closed_early", "r": BY_HAND
 KEY_LABELS = {"b": "bumped another tile", "p": "pushed the tile it's picking up", "e": "closed too early",
               "r": "I moved a tile by hand",
               "d": "gripped low", "u": "gripped high", "s": "gripped shallow",
-              "l": "look at this"}
+              "l": "look at this", "x": "don't learn from this attempt"}
 PICKUP_ONLY_KEYS = {"e"}        # a return opens the jaws, it doesn't close them: not offered or heard then
+# RL training only (scripts/rl_train.py): x, pressed any time until the arm is back at rest, drops the attempt from what the
+# learner gets, finished or not (a nudge a person regrets). It says nothing about what the arm did, so it's no intervention
+DONT_LEARN = "dont_learn"
+TRAINING_KEYS = {"x": DONT_LEARN}
+TRAINING_PICKUP = "training_pickup"         # the phase rl_train's pickups count keys in: a pickup's, and x
 
 
 def keys_for(phase):
-    """The KEYS a person can press during `phase` (pickup or return)."""
+    """The KEYS a person can press during `phase` (pickup, return, or TRAINING_PICKUP)."""
+    if phase == TRAINING_PICKUP:
+        return {**keys_for("pickup"), **TRAINING_KEYS}
     return {k: v for k, v in KEYS.items() if phase == "pickup" or k not in PICKUP_ONLY_KEYS}
 NOTE_KINDS = ["straightened", "tile_reset", "helped_arm", "discard_missed", "other", "note"]
 ABORT_REASONS = {"frozen": "frozen at the hover", "wrong_place": "heading for the wrong place",
@@ -532,7 +539,7 @@ def derive(events):
                 add("success_overridden", last_attempt, "derived", time, gripper_says_held=a["gripper_says_held"],
                     success=a["success"])
         elif kind == "keys":
-            for k in dict.fromkeys(p["kind"] for p in e["presses"] if p["kind"] != BY_HAND):
+            for k in dict.fromkeys(p["kind"] for p in e["presses"] if p["kind"] not in (BY_HAND, DONT_LEARN)):
                 add(k, e["attempt_dir"], "key", time, during=e["during"],
                     at_s=[p["t_s"] for p in e["presses"] if p["kind"] == k])
         elif kind == "intervention":
