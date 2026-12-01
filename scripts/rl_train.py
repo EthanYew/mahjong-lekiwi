@@ -8,6 +8,10 @@
     python scripts/rl_train.py --config outputs/rl/mahjong_rl_prior_v4.json --rounds 2 --check     # a check-in
     python scripts/rl_train.py --config outputs/rl/sim.json --sim     # no hardware; a copy of the config with another
                                                                       # output_dir, so nothing made up joins the real run
+    # the residual policy (ACT drives, RL corrects), with the config scripts/rl_residual_prior.py wrote:
+    python scripts/rl_train.py --config outputs/rl/mahjong_rl_residual_prior_v1.json --residual --rounds 3
+    python scripts/rl_train.py --config outputs/rl/mahjong_rl_residual_prior_v1.json --residual --rounds 2 --correction off
+    python scripts/rl_train.py --config outputs/rl/mahjong_rl_residual_prior_v1.json --residual --rounds 4 --compare  # the eval
 
 Lay a tile green side up on every spot of the layout. Each round visits the spots in turn (default S1, S6, S2, S8, S3, S10, so
 the low and the high spots alternate): the bench scans, hovers as v13's demos began, and the policy picks. A on the gamepad
@@ -18,6 +22,16 @@ rl_reward.py) and sent to the learner, and the tile is put back; a tile it can't
 
 --check: nothing is sent to the learner: how the policy does on its own. A still takes over (2026-11-30: a check-in
 with it off left Esc as the only way to stop an erratic arm).
+
+--residual: the residual policy (mahjong/rl_residual.py): ACT (the base policy scripts/rl_residual_prior.py recorded beside
+the config, <config>.base.json) drives every frame and the RL policy corrects where it aims, by a few mm. A on the gamepad
+nudges: ACT keeps driving and the left stick moves the correction out / sideways, the right stick up / down or the roll,
+slowly (10mm/s at most), held where you leave it; the wrist window shows it in mm. A again hands it back. The full takeover
+is the bottom face button (--takeover-button): you drive, as on the bench; it's a rescue. x, any time until the arm is back
+at rest, drops the attempt from what the learner gets. --check acts on the policy's most likely correction, not a sample,
+and only once the learner's offline check of it has passed (--force-check to go anyway). --correction off: ACT alone in the
+same wrapper. --compare: an eval, nothing sent: each spot visit has one attempt with the correction off and one with it on,
+alternating which goes first (the bench's --policy a,b order).
 
 The session folder (sessions/<time>_rl) is a bench session's, with an rl_episode event per attempt.
 """
@@ -30,21 +44,35 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import bench                                                                        # noqa: E402
-from mahjong import config, held_tile, rl_actor, rl_env, rl_reward                    # noqa: E402
+from mahjong import config, held_tile, interventions, rl_actor, rl_env, rl_reward     # noqa: E402
 from mahjong.session import read_events                                             # noqa: E402
 
 ORDER = ("S1", "S6", "S2", "S8", "S3", "S10")
 HOVER_OF = "pickup_mat_cl_v13"          # the starting demos begin at its hover (data/policies.json)
 
 
+class TrainingKeys(bench.KeyMarks):
+    """The bench's keys, with x (don't learn from this attempt) during a pickup: interventions.TRAINING_KEYS."""
+
+    def start(self, phase):
+        super().start(interventions.TRAINING_PICKUP if phase == "pickup" else phase)
+        if phase == "pickup":
+            print("  → mark  Esc stop")
+
+
 class TrainingBench(bench.Bench):
     SESSION_KIND = "rl"                 # counted by nothing that reads *_bench sessions
 
-    def __init__(self, args, pickup, segment):
-        self.pickup_policy, self.segment, self.episodes = pickup, segment, []
+    def __init__(self, args, pickups, segment):
+        """pickups: what drives, one rl_actor.Pickup, or two (--compare: the correction off, then on) that the bench's
+        trials take turns with."""
+        self.pickups = pickups if isinstance(pickups, list) else [pickups]
+        self.segment, self.episodes = segment, []
         self.target_spot = self.target = None
-        pickup.neighbours = self.neighbour_points
+        for pickup in self.pickups:
+            pickup.neighbours = self.neighbour_points
         super().__init__(args)
+        self.keys = TrainingKeys(self.terminal)     # the terminal's letters reach it through self.keys, as the bench's
         # an untrained policy's grasps, and a person's after a takeover, are no samples for the hover or return models:
         # they're kept with the session (the models still aim from data/)
         self.samples_path = self.session.dir / "hover_corrections.jsonl"
@@ -60,10 +88,10 @@ class TrainingBench(bench.Bench):
             self.keys.press(key)
 
     def load_policies(self, ids):
-        return [self.pickup_policy]
+        return list(self.pickups)
 
     def sim_policies(self, ids):
-        return [self.pickup_policy]
+        return list(self.pickups)
 
     def hover_over(self, tile, perturb=(0.0, 0.0)):
         self.target = tile
@@ -82,18 +110,18 @@ class TrainingBench(bench.Bench):
         return [self.correction.apply(x, y, log=lambda *a: None) for x, y in points]
 
     def pickup(self, *args, **kwargs):
-        if not self.pickup_policy.check and not self.pickup_policy.link.alive():
+        if not self.policy.check and not self.policy.link.alive():
             raise SystemExit("the learner has gone (look at its terminal): stopping. Start scripts/rl_learner.py again and "
                              "it carries on from its last save")
         success = super().pickup(*args, **kwargs)           # scans after the lift, and asks what it must
-        episode, self.pickup_policy.pending = self.pickup_policy.pending, None
+        episode, self.policy.pending = self.policy.pending, None
         if episode is not None:
             self.learn(episode)
         return success
 
     def close(self):
         try:
-            if self.pickup_policy.low:      # stopped mid-episode: straight up first, near the shoulder too (S4, S6, S8)
+            if any(p.low for p in self.pickups):    # stopped mid-episode: straight up first, near the shoulder too (S4, S6, S8)
                 self.arm.lift(near_shoulder=True)
         finally:
             super().close()
@@ -115,17 +143,19 @@ class TrainingBench(bench.Bench):
         else:
             reward = rl_reward.logged_reward({**attempt, "success": held}, before, after, keys, grip,
                                              read_events(self.session.dir))
-        sent = self.pickup_policy.finish(episode, reward)
-        row = {"attempt_dir": episode.attempt_dir, "spot": attempt.get("spot"), "reward": reward.value,
-               "reasons": list(reward.reasons), "grip": grip, "far_edge": edge, "steps": len(episode.steps),
-               "takeover_steps": episode.takeover_steps, "sent": sent, "check": self.pickup_policy.check}
+        sent = self.policy.finish(episode, reward)
+        drove = sum(episode.drove)
+        row = {"attempt_dir": episode.attempt_dir, "spot": attempt.get("spot"), "policy": self.policy.id,
+               "reward": reward.value, "reasons": list(reward.reasons), "grip": grip, "far_edge": edge,
+               "steps": len(episode.steps), "takeover_steps": episode.takeover_steps, "driven_steps": drove,
+               "sent": sent, "check": self.policy.check, **episode.figures}
         self.session.event("rl_episode", **row)
-        if episode.takeover_steps:
-            self.session.intervention("takeover", attempt_dir=episode.attempt_dir, steps=episode.takeover_steps)
+        if drove:                       # a person had the arm: a rescue. A nudge leaves ACT driving, and is in the row
+            self.session.intervention("takeover", attempt_dir=episode.attempt_dir, steps=drove)
         self.episodes.append(row)
         said = "not judged" if reward.value is None else f"reward {reward.value:.0f}"
         print(f"  {said}" + (f": {'; '.join(reward.reasons)}" if reward.reasons else "")
-              + ("" if sent or self.pickup_policy.check else " — not sent to the learner"))
+              + ("" if sent or self.policy.check else " — not sent to the learner"))
 
 
 def parse_args(argv=None):
@@ -140,12 +170,75 @@ def parse_args(argv=None):
     p.add_argument("--device", default=None, help="the actor's device (default: the config's), e.g. cuda or cpu")
     p.add_argument("--gamepad", default=None, help="gamepad evdev path (default: the first found)")
     p.add_argument("--no-view", action="store_true", help="no wrist camera window")
+    p.add_argument("--residual", action="store_true",
+                   help="the residual policy: ACT drives, the RL policy corrects it (the config's <name>.base.json)")
+    p.add_argument("--correction", choices=("on", "off"), default="on",
+                   help="--residual: off is ACT alone in the same wrapper (default on)")
+    p.add_argument("--compare", action="store_true",
+                   help="--residual: an eval, nothing sent; each spot visit runs the correction off and on, in turn")
+    p.add_argument("--takeover-button", type=int, default=None, metavar="CODE",
+                   help="--residual: the evdev code of the full takeover's button (default: the bottom face button, "
+                        "gamepad.FULL_TAKEOVER_KEY); A nudges")
+    p.add_argument("--force-check", action="store_true",
+                   help="--residual --check or --compare: go on though the learner's offline check hasn't passed")
     args = p.parse_args(argv)
     if args.rounds < 1:
         p.error("--rounds is at least 1")
     if not Path(args.config).exists():
         p.error(f"no config at {args.config}: scripts/rl_prior.py writes one")
+    residual_only = [flag for flag, given in (("--compare", args.compare), ("--correction off", args.correction == "off"),
+                                              ("--takeover-button", args.takeover_button is not None),
+                                              ("--force-check", args.force_check)) if given]
+    if residual_only and not args.residual:
+        p.error(f"{', '.join(residual_only)}: only with --residual")
+    if args.compare and args.correction == "off":
+        p.error("--compare runs the correction both off and on")
+    if args.compare:
+        args.check = True               # an eval: what the correction does, learned from by nothing
+    base = base_path(args.config)
+    if args.residual and not base.exists():
+        p.error(f"--residual: no {base.name} beside the config: scripts/rl_residual_prior.py writes both")
+    if base.exists() and not args.residual:
+        p.error(f"{args.config} is a residual run's (there's a {base.name}): add --residual")
     return args
+
+
+def base_path(config_path):
+    """Where scripts/rl_residual_prior.py records the ACT policy a residual run's corrections are learned on."""
+    config_path = Path(config_path)
+    return config_path.with_name(f"{config_path.stem}.base.json")
+
+
+def base_policy(config_path):
+    """The ACT policy a residual run drives with: refused if its weights are no longer the ones the run was started on."""
+    import json
+    from mahjong import rl_residual
+    saved = json.loads(base_path(config_path).read_text())
+    rl_residual.check_base(saved, saved["base_policy"])
+    return saved["base_policy"]
+
+
+def load_base(policy_id, device):
+    """The ACT policy, loaded (the GPU, seconds)."""
+    from mahjong.policy import Policy
+    return Policy(policy_id, device=device or "cuda")
+
+
+def check_passed(cfg, force, log=print):
+    """A residual check-in only once the learner's offline check of the policy it's sending has passed: its run folder holds
+    the newest (mahjong/rl_residual_check.py, rechecked at every save). Not passed, or never checked: refused, or with
+    `force` said and gone on with."""
+    from mahjong import rl_residual_check
+    figures = rl_residual_check.latest(cfg.output_dir)
+    if figures is not None and figures.get("passed"):
+        log("The learner's offline check of this policy passed.")
+        return
+    why = ("the learner hasn't saved a check of it yet (it checks after its warm-up and saves it with its first save: "
+           "Ctrl-C it once, or wait for its next save)" if figures is None
+           else f"the learner's offline check of it failed: {figures}")
+    if not force:
+        raise SystemExit(f"Not checking in on the arm: {why}. --force-check to go anyway.")
+    log(f"WARNING: {why}. Going on (--force-check).")
 
 
 class WristWindow:
@@ -156,7 +249,8 @@ class WristWindow:
     def __call__(self, frame, text):
         import cv2
         frame = frame.copy()
-        cv2.putText(frame, text, (10, 25), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 0, 255), 2)
+        for n, line in enumerate(text.split("\n")):
+            cv2.putText(frame, line, (10, 25 + 25 * n), cv2.FONT_HERSHEY_SIMPLEX, 0.7 if n == 0 else 0.55, (0, 0, 255), 2)
         cv2.imshow(self.NAME, frame)
         return key_name(cv2.waitKey(1))
 
@@ -183,23 +277,44 @@ def key_name(code):
 
 
 def open_teleop(args):
-    """The gamepad for takeovers, its tilt buttons locked (the actions hold the wrist's pitch). None in the sim."""
+    """The gamepad for takeovers, its tilt buttons locked (the actions hold the wrist's pitch). None in the sim. With
+    --residual the takeover is its own button, A being the nudge."""
     if args.sim:
         return None
-    from mahjong import hardware, takeover
-    return hardware.connect(["gamepad"], gamepad_kwargs={**takeover.gamepad_kwargs(args.gamepad),
+    from mahjong import gamepad, hardware, takeover
+    key = {} if not args.residual else {"takeover_key": args.takeover_button or gamepad.FULL_TAKEOVER_KEY}
+    return hardware.connect(["gamepad"], gamepad_kwargs={**takeover.gamepad_kwargs(args.gamepad), **key,
                                                          "locked_buttons": set(rl_env.TAKEOVER_LOCKED_BUTTONS)})["gamepad"]
+
+
+def make_pickups(args, cfg, agent, link, pad, window, base_id, base):
+    """What drives: the RL policy, or --residual's correction on ACT (both off and on with --compare)."""
+    from mahjong import policy as policies
+    hover = policies.spec(base_id)[1]["hover"]
+    if not args.residual:
+        return [rl_actor.Pickup(agent, link, hover, policy_id=f"rl:{cfg.job_name}", teleop=pad, check=args.check,
+                                view=window)]
+    from mahjong import gamepad, rl_residual
+    nudger = None if pad is None else gamepad.Nudger(pad, rl_residual.NUDGE_RATE)
+    button = "B" if (args.takeover_button or gamepad.FULL_TAKEOVER_KEY) == gamepad.FULL_TAKEOVER_KEY \
+        else f"button {args.takeover_button}"
+    corrections = ["off", "on"] if args.compare else [args.correction]
+    return [rl_actor.ResidualPickup(agent, link, hover, base, nudger=nudger, correction=c, button=button,
+                                    policy_id=f"rl-residual:{cfg.job_name}:{c}", teleop=pad, check=args.check,
+                                    view=window, deterministic=args.check) for c in corrections]
 
 
 def main(argv=None, segment=None, teleop=None):
     args = parse_args(argv)
-    from mahjong import policy as policies
-    hover = policies.spec(HOVER_OF)[1]["hover"]
-    bench_args = bench.parse_args(["--policy", HOVER_OF, "--layout", args.layout, "--face-down",
+    base_id = base_policy(args.config) if args.residual else HOVER_OF
+    bench_args = bench.parse_args(["--policy", base_id, "--layout", args.layout, "--face-down",
                                    "--spots", ",".join(args.spots), *(["--sim"] if args.sim else [])])
-    # everything that can fail without the arm, first: the measure's weights, the learner and its first weights
+    # everything that can fail without the arm, first: the measure's weights, the learner and its check, ACT, the first weights
     segment = segment or held_tile.band_segmenter()
     cfg = rl_actor.load_settings(args.config, args.device)
+    if args.residual and args.check:
+        check_passed(cfg, args.force_check)
+    base = load_base(base_id, args.device) if args.residual else None
     agent = rl_actor.Agent(cfg)
     link = rl_actor.Link(cfg)
     pad = training = window = None
@@ -207,10 +322,10 @@ def main(argv=None, segment=None, teleop=None):
         link.wait_for_weights()
         pad = teleop if teleop is not None else open_teleop(args)
         window = None if args.sim or args.no_view else WristWindow()
-        pickup = rl_actor.Pickup(agent, link, hover, policy_id=f"rl:{cfg.job_name}", teleop=pad, check=args.check,
-                                 view=window)
-        training = TrainingBench(bench_args, pickup, segment)
-        pickup.on_key = training.window_key
+        pickups = make_pickups(args, cfg, agent, link, pad, window, base_id, base)
+        training = TrainingBench(bench_args, pickups, segment)
+        for pickup in pickups:
+            pickup.on_key = training.window_key
         if not training.sees_backs:     # no scan could see a neighbour move, and every pickup would pass for a clean one
             raise SystemExit(f"training needs detector weights with the {config.BACK!r} class: the reward goes by the scans")
         training.arm.rest()
@@ -221,13 +336,18 @@ def main(argv=None, segment=None, teleop=None):
             training.lay_face_down(training.spots)               # every spot, so the neighbours are there
             for n in range(args.rounds):
                 print(f"\n##### round {n + 1}/{args.rounds}")
+                # --compare: off then on at each spot, on then off the next round, as the bench's --policy a,b alternates
+                training.policies = pickups if n % 2 == 0 else pickups[::-1]
                 training.trials(1)
 
         training.run_command("trials", rounds)                  # Ctrl-C stops the rounds and is logged
     finally:
         try:
             if training is not None:
-                print(f"\n{rl_actor.summary_line(training.episodes)}")
+                for pickup in training.pickups:
+                    rows = [r for r in training.episodes if r["policy"] == pickup.id]
+                    print(f"\n{pickup.id if len(training.pickups) > 1 else ''}{' ' if len(training.pickups) > 1 else ''}"
+                          f"{rl_actor.summary_line(rows)}")
                 if not (args.check or link.alive()):
                     print("The learner has gone: the last episodes may not have reached it.")
                 training.close()

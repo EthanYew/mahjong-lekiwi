@@ -160,17 +160,20 @@ class Episode:
 
     def __init__(self, attempt_dir):
         self.attempt_dir = attempt_dir
-        self.steps = []               # (observation, executed action, next observation, a person drove it)
+        self.steps = []               # (observation, executed action, next observation, a person intervened)
+        self.infos = []               # each step's info from the environment
+        self.drove = []               # each step: a person had the arm (a takeover; a residual nudge leaves ACT driving)
         self.held = False
         self.lifted_frame = None
         self.discard = None           # why it mustn't be learned from
         self.squeezed_from = None     # the command the jaws were at when the scripted squeeze closed them
         self.takeover_steps = 0
+        self.figures = {}             # what the environment says of the attempt as a whole (ResidualPickup: the correction)
 
 
 def _taken(episode):
-    """The first step a person drove, or None."""
-    return next((i for i, step in enumerate(episode.steps) if step[3]), None)
+    """The first step a person drove the arm, or None."""
+    return next((i for i, drove in enumerate(episode.drove) if drove), None)
 
 
 class Pickup:
@@ -179,9 +182,11 @@ class Pickup:
     episode starts."""
 
     def __init__(self, agent, link, hover, policy_id="rl", teleop=None, check=False, neighbours=lambda: (), view=None,
-                 on_key=lambda key: None):
-        """view(frame, who drives) shows the wrist camera and returns a key pressed in its window or None; on_key gets it."""
+                 on_key=lambda key: None, deterministic=False):
+        """view(frame, who drives) shows the wrist camera and returns a key pressed in its window or None; on_key gets it.
+        deterministic: act on the policy's most likely action, not a sample (check-ins of the residual policy)."""
         self.agent, self.link, self.hover, self.id = agent, link, dict(hover), policy_id
+        self.deterministic = deterministic
         self.view, self.on_key = view, on_key
         self.teleop = teleop
         self.check, self.neighbours = check, neighbours
@@ -196,15 +201,14 @@ class Pickup:
         trace_dir.mkdir(parents=True, exist_ok=True)
         if self.agent.load(self.link):
             log("  new weights from the learner")
-        env = rl_env.PickupEnv(arm, camera, _Hovered(self.neighbours()), teleop=self.teleop, abort=abort, log=log)
+        env = self.make_env(arm, camera, _Hovered(self.neighbours()), abort, log)
         self.low = True
         episode = self.pending = Episode(trace_dir.name)
         states, commands, marks, video = [], [], [], None
         camera_problem, stop_reason, info = None, "cap", {}
         start = time.time()
         log(f"RL ({self.id}) for up to {rl_env.MAX_STEPS / rl_actions.RL_FPS:.0f}s — Esc stops it"
-            + ("; A on the gamepad takes over, A again hands back" if self.teleop else "")
-            + ("; a check-in: nothing is learned from it" if self.check else ""))
+            + self.controls() + ("; a check-in: nothing is learned from it" if self.check else ""))
 
         def keep(frame):
             nonlocal video
@@ -213,8 +217,7 @@ class Pickup:
                                         rl_actions.RL_FPS, (frame.shape[1], frame.shape[0]))
             video.write(frame)
             if self.view is not None:
-                key = self.view(frame, "YOU drive: A hands back" if env.driving else
-                                "POLICY drives" + (": A takes over" if self.teleop else ""))
+                key = self.view(frame, self.label(env))
                 if key:
                     self.on_key(key)
 
@@ -234,10 +237,12 @@ class Pickup:
                     mark.clear()
                     marks.append(round(len(episode.steps) / rl_actions.RL_FPS, 2))
                     log("  marked (the policy carries on)")
-                action = self.agent.act(observation)
+                action = self.agent.act(observation, deterministic=self.deterministic)
                 measured = arm.measured()
                 after, _, done, _, info = env.step(action)
                 episode.steps.append((observation, info["executed_action"], after, info["is_intervention"]))
+                episode.infos.append(info)
+                episode.drove.append(bool(env.driving))
                 episode.takeover_steps += bool(info["is_intervention"])
                 # after the final step the arm has lifted straight up, so its command still says where the jaws closed. Where
                 # a scripted squeeze shut them, the row keeps them as they were left: only a commanded close counts as one
@@ -255,6 +260,7 @@ class Pickup:
         stop = info.get("stop_reason")
         episode.held, episode.discard = bool(info.get("held")), info.get("discard")
         episode.lifted_frame, episode.squeezed_from = env.frame, info.get("squeezed_from")
+        episode.figures = self.figures(env)
         if stop == "camera":
             camera_problem = "torn" if "torn" in str(episode.discard) else "lost"
         stop_reason = {"closed": "done", "cap": "cap", "aborted": "aborted", "camera": "camera",
@@ -264,6 +270,31 @@ class Pickup:
                  anchor=np.array(commands[0] if commands else []),
                  joints=np.array(config.JOINTS), takeover_step=np.array(-1 if taken is None else taken))
         return self._summary(states, commands, marks, stop_reason, camera_problem, time.time() - start, episode)
+
+    # --- what differs for the residual policy (ResidualPickup) ---
+
+    def make_env(self, arm, camera, task, abort, log):
+        return rl_env.PickupEnv(arm, camera, task, teleop=self.teleop, abort=abort, log=log)
+
+    def controls(self):
+        """The gamepad's part of the line said as an episode starts."""
+        return "; A on the gamepad takes over, A again hands back" if self.teleop else ""
+
+    def label(self, env):
+        """Who drives, for the wrist window."""
+        return "YOU drive: A hands back" if env.driving else "POLICY drives" + (": A takes over" if self.teleop else "")
+
+    def figures(self, env):
+        """The attempt's own figures, into its summary and the session's rl_episode event."""
+        return {}
+
+    def extra_info(self, info):
+        """What a transition carries in complementary_info besides the learner's own, from its step's info."""
+        return {}
+
+    def step_reward(self, info, person):
+        """A step's own reward, on top of the attempt's one at its end: none."""
+        return 0.0
 
     def _summary(self, states, commands, marks, stop_reason, camera_problem, seconds, episode):
         """policy.run's summary, steps counted at RL_FPS. After a takeover the bench must not take the grasp for the
@@ -287,7 +318,7 @@ class Pickup:
                 "aborted": stop_reason == "aborted", "held_at_s": None, "slipped": False, "stall_warning": False,
                 "descended": bool(len(commands)), "floored_steps": 0, "grasp_step": grasp, "grasp_xy": grasp_xy,
                 "grasp_clearance_m": clearance, "marks_s": marks, "torn_frames": int(camera_problem == "torn"),
-                "rl_takeover_steps": episode.takeover_steps,
+                "rl_takeover_steps": episode.takeover_steps, **episode.figures,
                 **({} if episode.squeezed_from is None else {"rl_squeezed_from": episode.squeezed_from}),
                 **({"camera_problem": camera_problem} if camera_problem else {})}
 
@@ -302,10 +333,11 @@ class Pickup:
         last = len(episode.steps) - 1
         transitions = [Transition(
             state=self.agent.batch(observation), action=torch.from_numpy(np.asarray(action, np.float32)).unsqueeze(0),
-            reward=float(reward.value) if i == last else 0.0, next_state=self.agent.batch(after), done=i == last,
+            reward=(float(reward.value) if i == last else 0.0) + self.step_reward(info, person),
+            next_state=self.agent.batch(after), done=i == last,
             truncated=False, complementary_info={"discrete_penalty": torch.tensor([0.0]),
-                                                 TeleopEvents.IS_INTERVENTION.value: bool(person)})
-            for i, (observation, action, after, person) in enumerate(episode.steps)]
+                                                 TeleopEvents.IS_INTERVENTION.value: bool(person), **self.extra_info(info)})
+            for i, ((observation, action, after, person), info) in enumerate(zip(episode.steps, episode.infos))]
         self.interaction_step += len(transitions)
         self.link.send(transitions, {
             "Episodic reward": float(reward.value), "Interaction step": self.interaction_step,
@@ -321,5 +353,69 @@ def summary_line(rows):
     judged = [r for r in rows if r["reward"] is not None]
     steps = sum(r["steps"] for r in rows)
     return (f"{len(rows)} episodes, {sum(r['sent'] for r in rows)} sent to the learner; reward 1 on "
-            f"{sum(r['reward'] == 1.0 for r in judged)} of {len(judged)} judged; a takeover in "
+            f"{sum(r['reward'] == 1.0 for r in judged)} of {len(judged)} judged; a person stepped in on "
             f"{sum(r['takeover_steps'] > 0 for r in rows)} ({100 * sum(r['takeover_steps'] for r in rows) / max(steps, 1):.0f}% of steps)")
+
+
+# What a step the guards cut costs the residual policy (the plan's only per-step term, proposed): a genuine "don't do that",
+# small beside the attempt's reward of up to 1 over ~50 steps. A person's step costs nothing: it was theirs
+CUT_COST = 0.01
+# A full-takeover step whose correction went past the limit (ResidualEnv's info; the learner drops those transitions). The
+# residual leash branch names it rl_residual.BEYOND: this is that key until it merges
+BEYOND = "beyond_limit"
+
+
+def correction_text(offset, limit):
+    """The correction as a person reads it in the wrist window: from behind the arm, mm and degrees, and how near the limit."""
+    x, y, z, roll = offset
+    near = max(abs(v) / m for v, m in zip(offset, limit))
+    return (f"out {x * 1000:+.1f}mm  right {-y * 1000:+.1f}mm  up {z * 1000:+.1f}mm  roll {roll:+.0f}deg"
+            f"  ({100 * near:.0f}% of the limit)")
+
+
+class ResidualPickup(Pickup):
+    """The residual policy where the bench runs a policy: ACT (`base`, a policy.Policy) drives every frame and the RL policy
+    corrects it (mahjong/rl_residual.py). nudger: A's nudge (gamepad.Nudger), teleop: the full takeover on its own button,
+    correction: "off" for ACT alone in the same wrapper (the eval's control arm). `button`: what the full takeover's button
+    is called, for the lines a person reads."""
+
+    def __init__(self, agent, link, hover, base, nudger=None, correction="on", button="B", **kwargs):
+        super().__init__(agent, link, hover, **kwargs)
+        self.base, self.nudger, self.correction, self.button = base, nudger, correction, button
+
+    def make_env(self, arm, camera, task, abort, log):
+        from .rl_residual import ResidualEnv
+        return ResidualEnv(arm, camera, task, self.base, teleop=self.teleop, nudger=self.nudger, abort=abort,
+                           correction=self.correction, log=log)
+
+    def controls(self):
+        if self.correction == "off":
+            return "; ACT alone, no correction" + (f"; {self.button} takes over" if self.teleop else "")
+        return (("; A nudges the correction, A again hands it back" if self.nudger else "")
+                + (f"; {self.button} takes over the arm, {self.button} again ends the attempt" if self.teleop else ""))
+
+    def label(self, env):
+        from .rl_residual import LIMIT
+        if env.driving:
+            who = f"YOU drive: shut the jaws or {self.button} to end"
+        elif self.correction == "off":
+            who = "ACT alone (no correction)"
+        elif env.nudging:
+            who = "ACT + YOUR nudge: A hands it back"
+        else:
+            who = "ACT + the policy's correction" + (": A nudges" if self.nudger else "")
+        return who + "\n" + correction_text(env.offset, LIMIT)
+
+    def figures(self, env):
+        from .rl_residual import LIMIT
+        steps = max(env.steps, 1)
+        return {"rl_correction": self.correction, "rl_nudged": bool(env.nudged), "rl_took_over": bool(env.intervened), "rl_cut_steps": int(env.cut_steps),
+                "rl_unreachable_frames": int(env.unreachable), "rl_cut_share": round(env.cut_steps / steps, 3),
+                "rl_final_correction": [round(float(v), 4) for v in env.offset],
+                "rl_final_near_limit": round(float(max(abs(env.offset) / LIMIT)), 3)}
+
+    def extra_info(self, info):
+        return {BEYOND: bool(info.get(BEYOND, False))}
+
+    def step_reward(self, info, person):
+        return -CUT_COST if info.get("cut") and not person else 0.0

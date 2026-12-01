@@ -70,6 +70,7 @@ not a worktree, or the sessions go when the worktree does.
 | Find the hesitant / jerky demos and leave them out of training | `python scripts/quality_report.py --dataset Yewy/<name>` (then `--drop 8,39 --reason "..."`) |
 | See every episode left out of training after review, and why | `python scripts/quality_report.py` |
 | Check how demos convert into the reinforcement-learning actions | `python scripts/rl_data_report.py --recipe pickup_mat_cl_v13` |
+| Train the residual policy on the arm: ACT picks, RL corrects it by a few mm; A nudges (learner running; moves the arm) | `python scripts/rl_train.py --config outputs/rl/mahjong_rl_residual_prior_v1.json --residual --rounds 3` |
 | Run the reinforcement learner: trains on the arm's attempts, saves and resumes (no arm) | `python scripts/rl_learner.py --config outputs/rl/mahjong_rl_prior_v4.json` |
 | Train the reinforcement-learning pickup on the arm (learner running; moves the arm) | `python scripts/rl_train.py --config outputs/rl/mahjong_rl_prior_v4.json --rounds 3` |
 | Build the reinforcement learner's starting data and config (no arm, nothing uploaded) | `python scripts/rl_prior.py --name Yewy/mahjong_rl_prior_v4` |
@@ -910,9 +911,59 @@ still push the tile it is picking up, and the guard doesn't see the moving jaw.
 | `--device cpu` | where the arm side runs the policy (default: the config's, cuda) |
 | `--gamepad PATH` | the gamepad's evdev path |
 | `--no-view` | no wrist camera window |
+| `--residual` | the residual policy (below): ACT picks, the RL policy corrects it. Needs the config's `<name>.base.json` |
+| `--correction off` | with `--residual`: ACT alone, in the same wrapper (the guards included) |
+| `--compare` | with `--residual`: the eval. At each spot, one attempt with the correction off and one with it on, the order swapping each round; nothing sent |
+| `--takeover-button CODE` | with `--residual`: the evdev code of the full takeover's button (default 304, the bottom face button) |
+| `--force-check` | with `--residual --check` or `--compare`: go on though the learner's offline check hasn't passed |
 
 **A window shows the wrist camera** through each attempt, saying who drives (`--no-view`: none). Keys pressed while it
-has focus (`b`, `p`, Esc) count as in the terminal.
+has focus (`b`, `p`, `x`, Esc) count as in the terminal.
+
+### The residual policy: `--residual`
+
+ACT (the policy the starting data was built from, named in `<config name>.base.json`) picks up exactly as on the bench, and
+the RL policy only adds a **correction**: a shift of where ACT is aiming, at most 8mm sideways or along, 5mm in height and
+10° of wrist roll (`mahjong/rl_residual.py`). A new run starts with the correction at zero, so at first it *is* ACT. Build
+the starting data and config with `scripts/rl_residual_prior.py` (above), start the learner on that config, then:
+
+```
+python scripts/rl_train.py --config outputs/rl/mahjong_rl_residual_prior_v1.json --residual --rounds 2 --correction off  # the wrapper check
+python scripts/rl_train.py --config outputs/rl/mahjong_rl_residual_prior_v1.json --residual --rounds 2 --check          # a check-in
+python scripts/rl_train.py --config outputs/rl/mahjong_rl_residual_prior_v1.json --residual --rounds 3                  # training
+python scripts/rl_train.py --config outputs/rl/mahjong_rl_residual_prior_v1.json --residual --rounds 4 --compare        # the eval
+```
+
+| You do | What happens |
+|---|---|
+| A | **nudge**: ACT keeps driving, and the sticks move the correction instead of the policy. A again hands the correction back, from where you left it |
+| left stick, while nudging | up: further out from the base; sideways: the arm's left or right |
+| right stick, while nudging | up / down: higher / lower; sideways: the wrist's roll (one or the other, never both) |
+| the bottom face button (B) | **full takeover**: you drive, as on the bench. Shut the jaws to end, or press it again to end the attempt there. A rescue |
+| `x` | don't learn from this attempt. Works until the arm is back at rest, so you can watch the lift first |
+| `b`, `p`, Esc, Ctrl-C | as above |
+
+- **Nudges are slow on purpose**: a full push moves the correction 10mm a second, a tap about 1mm. Nothing happens inside the
+  0.35 deadzone, and a stick resting off centre is called out when you press A. Let go and the correction stays where it
+  is: push, let go, look, push again.
+- **The wrist window shows the correction in numbers**, for example `out +3.0mm  right +0.0mm  up -1.0mm  roll +0deg  (38% of
+  the limit)`, and who has it (`ACT + the policy's correction`, `ACT + YOUR nudge`, `YOU drive`).
+- **A bad nudge needn't be thrown away**: the policy learns from the score, not by copying you, so a nudge that ends in a low
+  or high grip teaches "not that". Press `x` only for an attempt that says nothing (you were testing the stick, say).
+- **Once the jaws narrow on a tile the correction freezes**, and every guard above still applies on top of it.
+- **A check-in (`--check`) and `--compare` use the policy's most likely correction**, without the exploring noise, and refuse
+  to start until the learner's offline check of that policy has passed (the learner runs it at every save). If it says the
+  learner hasn't saved a check yet, Ctrl-C the learner once (it saves) and start it again, or wait for its next save.
+- **A run is tied to one ACT**: if that policy's weights change, `rl_train.py` refuses the run, and a new base policy
+  needs a new run.
+- **Each step the guards cut costs the policy a little** (0.01, against an attempt's reward of up to 1), so it learns to stay
+  clear of them. Your steps cost nothing.
+- `--compare` is the eval, not a bench result: its session is a `*_rl` one, never counted. Score it from each attempt's
+  `rl_episode` events (`rl_correction` says which arm) and the held-tile grip, plus a blind mark sheet.
+- **The takeover button is unconfirmed**: 304 is the bottom face button as Linux names it, not yet pressed on this pad. If B
+  does nothing, find its code with XLeRobot's teleop scripts (their probe option prints each press) and pass `--takeover-button`.
+
+Not yet run on the arm.
 
 It needs detector weights with the `back` class, and stops before the next pickup if the learner has gone. The hover and
 return samples of these pickups stay in the session folder: they don't feed the correction models.

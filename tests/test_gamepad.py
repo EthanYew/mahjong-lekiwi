@@ -226,3 +226,56 @@ def test_a_stick_resting_off_centre_is_said_at_the_handoff_and_every_step_keeps_
     for _ in range(10):                                              # past the commit time
         teleop.step(arm, DT)
     assert moving(teleop.last) and teleop.last["sticks"]["ly"] < 0
+
+
+def test_the_residual_policys_nudge_is_a_and_its_full_takeover_another_button():
+    """--residual: A nudges the correction, the bottom face button (B, 304 on this pad) takes the arm."""
+    from mahjong.gamepad import FULL_TAKEOVER_KEY, TAKEOVER_KEY, Nudger
+    pad = ScriptedPad()
+    teleop = teleop_with(pad)
+    teleop.takeover_key = FULL_TAKEOVER_KEY
+    nudger = Nudger(teleop, rate=(0.01, 0.01, 0.01, 10.0))
+    pad.keys = [TAKEOVER_KEY]
+    nudger.arm_takeover()
+    teleop.arm_takeover()
+    assert not nudger.toggle_pressed()                # held as the episode starts
+    pad.keys = []
+    assert not nudger.toggle_pressed() and not teleop.takeover_pressed()
+    pad.keys = [TAKEOVER_KEY]
+    assert nudger.toggle_pressed() and not teleop.takeover_pressed()
+    assert not nudger.toggle_pressed()                # one press, one toggle
+    pad.keys = [FULL_TAKEOVER_KEY]
+    assert teleop.takeover_pressed() and not nudger.toggle_pressed()
+    with pytest.raises(ValueError):
+        Nudger(teleop_with(ScriptedPad()), rate=(0.01, 0.01, 0.01, 10.0))     # both on A
+
+
+def test_a_nudge_moves_the_correction_as_teleop_moves_the_jaws_and_stops_when_let_go():
+    """Up on the left stick is further out (+x), right is the arm's right (-y, pan as teleop turns it), up on the right
+    stick is higher; a full push is the rate, and nothing moves while the stick is still committing or is let go."""
+    from mahjong.gamepad import Nudger
+    rate = (0.01, 0.01, 0.01, 10.0)
+    pad = ScriptedPad()
+    teleop = teleop_with(pad)
+    teleop.takeover_key = 304
+    nudger = Nudger(teleop, rate=rate)
+    nudger.arm_takeover()
+
+    def held(values, seconds):
+        pad.values = dict(values)
+        total = 0
+        for _ in range(round(seconds / DT)):
+            total = total + nudger.change(DT)
+        return total
+
+    assert list(held({"ly": 1.0}, 0.1)) == [0.0, 0.0, 0.0, 0.0]             # still committing
+    out = held({"ly": 1.0}, 1.0)
+    assert 0.007 < out[0] <= 0.01 and list(out[1:]) == [0.0, 0.0, 0.0]
+    assert held({}, 1.0).tolist() == [0.0, 0.0, 0.0, 0.0]
+    right = held({"lx": 1.0}, 1.0)
+    assert right[1] < 0 and right[0] == 0.0
+    up = held({"ry": 0.5}, 1.0)
+    assert 0.0 < up[2] <= 0.005
+    # the sticks carry the arm the same way when you have it: pan + is the arm's right
+    q, _ = kinematics.hover_command(0.2, 0.0, 0.03, 20.0)
+    assert kinematics.tool_point({**q, "shoulder_pan": q["shoulder_pan"] + 10})[1] < 0

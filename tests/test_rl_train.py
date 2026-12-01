@@ -46,7 +46,7 @@ class Agent:
         import torch
         return {k: torch.from_numpy(np.asarray(v)).unsqueeze(0) for k, v in observation.items()}
 
-    def act(self, observation):
+    def act(self, observation, deterministic=False):
         action = np.zeros(len(rl_actions.ACTION), np.float32)
         if observation[rl_obs.STATE_KEY][STATE["aim_z"]] > -0.036:
             action[2] = -1.0
@@ -132,12 +132,12 @@ def test_a_high_grip_scores_zero_and_is_still_learned_from(fake_learner, tmp_pat
 def test_a_bump_keyed_during_the_pickup_scores_zero(fake_learner, tmp_path, monkeypatch):
     original = Agent.act
 
-    def act_and_press(self, observation):
+    def act_and_press(self, observation, deterministic=False):
         import bench as bench_script
         keys = bench_script.KeyMarks.live
         if observation[rl_obs.STATE_KEY][STATE["aim_z"]] == 0:
             keys.press("b")
-        return original(self, observation)
+        return original(self, observation, deterministic)
 
     import bench as bench_script
     start = bench_script.KeyMarks.start
@@ -228,7 +228,7 @@ def test_a_learner_that_goes_stops_the_run_before_the_next_pickup(fake_learner, 
 def test_ctrl_c_low_over_a_near_spot_lifts_straight_up_before_the_way_to_rest(fake_learner, tmp_path, monkeypatch):
     original, lifted = Agent.act, []
 
-    def act_then_interrupt(self, observation):
+    def act_then_interrupt(self, observation, deterministic=False):
         if observation[rl_obs.STATE_KEY][STATE["aim_z"]] < -0.02:
             from mahjong import arm as arms
             lift = arms.Arm.lift
@@ -240,7 +240,7 @@ def test_ctrl_c_low_over_a_near_spot_lifts_straight_up_before_the_way_to_rest(fa
 
             monkeypatch.setattr(arms.Arm, "lift", seen)
             raise KeyboardInterrupt
-        return original(self, observation)
+        return original(self, observation, deterministic)
 
     monkeypatch.setattr(Agent, "act", act_then_interrupt)
     bench, folder, events = run(fake_learner + ["--spots", "S6"], tmp_path)
@@ -258,7 +258,7 @@ def test_weights_that_cannot_see_backs_are_refused(fake_learner, tmp_path, monke
 
 
 def test_a_policy_that_never_closes_misses_and_the_next_spot_still_runs(fake_learner, tmp_path, monkeypatch):
-    monkeypatch.setattr(Agent, "act", lambda self, observation: np.zeros(len(rl_actions.ACTION), np.float32))
+    monkeypatch.setattr(Agent, "act", lambda self, observation, deterministic=False: np.zeros(len(rl_actions.ACTION), np.float32))
     bench, folder, events = run(fake_learner + ["--spots", "S1,S6"], tmp_path)
     episodes = [e for e in events if e["type"] == "rl_episode"]
     assert [e["reward"] for e in episodes] == [0.0, 0.0] and all(e["sent"] for e in episodes)
@@ -266,7 +266,7 @@ def test_a_policy_that_never_closes_misses_and_the_next_spot_still_runs(fake_lea
 
 
 def test_a_scripted_squeeze_is_logged_apart_from_the_policys_close(fake_learner, tmp_path, monkeypatch):
-    def stops_short(self, observation):
+    def stops_short(self, observation, deterministic=False):
         action = np.zeros(len(rl_actions.ACTION), np.float32)
         if observation[rl_obs.STATE_KEY][STATE["aim_z"]] > -0.036:
             action[2] = -1.0
@@ -400,3 +400,149 @@ def test_with_lerobots_learner_running(monkeypatch, tmp_path):
             learner.wait(timeout=20)
         except subprocess.TimeoutExpired:
             learner.kill()
+
+
+# --- the residual policy (--residual): ACT drives, the RL policy corrects it ---
+
+class ResidualAgent(Agent):
+    """Asks for a correction 2mm further out, always; remembers whether it was asked for its most likely action."""
+    deterministic = []
+
+    def act(self, observation, deterministic=False):
+        ResidualAgent.deterministic.append(deterministic)
+        return np.array([0.25, 0.0, 0.0, 0.0], np.float32)
+
+
+@pytest.fixture
+def residual(fake_learner, tmp_path, monkeypatch):
+    """--residual on the sim: the scripted stand-in for ACT (test_rl_residual), the base record beside the config, and the
+    learner's offline check passed unless a test says otherwise."""
+    from mahjong import rl_residual
+    from test_rl_residual import ScriptedACT
+    config_path = Path(fake_learner[1])
+    (config_path.with_name(f"{config_path.stem}.base.json")).write_text(
+        json.dumps(rl_residual.base_record(rl_train.HOVER_OF)))
+    act = ScriptedACT(None)
+    connect = sim.connect
+
+    def connect_and_keep_the_arm(*a, **k):
+        devices = connect(*a, **k)
+        act.arm = devices["arm"]
+        return devices
+
+    monkeypatch.setattr(sim, "connect", connect_and_keep_the_arm)
+    monkeypatch.setattr(rl_train, "load_base", lambda policy_id, device: act)
+    monkeypatch.setattr(rl_actor, "Agent", ResidualAgent)
+    ResidualAgent.deterministic = []
+    checks = {"figures": {"passed": True}}
+    module = type(sys)("mahjong.rl_residual_check")
+    module.latest = lambda folder: checks["figures"]
+    monkeypatch.setitem(sys.modules, "mahjong.rl_residual_check", module)
+    Settings.output_dir = str(tmp_path / "run")
+    return fake_learner + ["--residual"], checks
+
+
+def test_residual_training_corrects_act_and_sends_four_number_actions(residual, tmp_path):
+    argv, _ = residual
+    bench, folder, events = run(argv + ["--spots", "S1,S6"], tmp_path)
+    episodes = [e for e in events if e["type"] == "rl_episode"]
+    attempts = [e for e in events if e["type"] == "attempt"]
+    assert all(a["success"] for a in attempts) and [e["reward"] for e in episodes] == [1.0, 1.0]
+    assert {e["policy"] for e in episodes} == {"rl-residual:test:on"} and all(e["sent"] for e in episodes)
+    for e in episodes:
+        assert e["rl_correction"] == "on" and not e["rl_nudged"] and not e["rl_took_over"]
+        assert 0.0 < e["rl_final_correction"][0] <= 0.002 + 1e-9        # toward 2mm out, frozen once the jaws narrowed
+    transitions = Link.made[0].sent[0]
+    assert transitions[0]["action"].shape == (1, 4)
+    assert all(t["complementary_info"][rl_actor.BEYOND] is False for t in transitions)
+    assert not any(ResidualAgent.deterministic)                          # training samples
+    assert not any(e["type"] == "intervention" and e["kind"] == "takeover" for e in events)
+
+
+def test_with_the_correction_off_it_is_act_alone(residual, tmp_path):
+    argv, _ = residual
+    bench, folder, events = run(argv + ["--spots", "S6", "--correction", "off"], tmp_path)
+    episode = next(e for e in events if e["type"] == "rl_episode")
+    assert episode["rl_correction"] == "off" and episode["rl_final_correction"] == [0.0, 0.0, 0.0, 0.0]
+    assert episode["reward"] == 1.0
+
+
+def test_compare_alternates_off_and_on_at_each_spot_and_sends_nothing(residual, tmp_path):
+    argv, _ = residual
+    bench, folder, events = run(argv + ["--spots", "S1,S6", "--compare", "--rounds", "2"], tmp_path)
+    episodes = [e for e in events if e["type"] == "rl_episode"]
+    assert [(e["spot"], e["rl_correction"]) for e in episodes] == [
+        ("S1", "off"), ("S1", "on"), ("S6", "off"), ("S6", "on"),
+        ("S1", "on"), ("S1", "off"), ("S6", "on"), ("S6", "off")]
+    assert all(e["check"] and not e["sent"] for e in episodes) and Link.made[0].sent == []
+    assert ResidualAgent.deterministic and all(ResidualAgent.deterministic)    # the most likely correction, no noise
+
+
+def test_a_residual_check_in_waits_for_the_learners_offline_check(residual, tmp_path):
+    argv, checks = residual
+    checks["figures"] = None
+    with pytest.raises(SystemExit, match="hasn't saved a check"):
+        rl_train.main(argv + ["--spots", "S6", "--check"], segment=tile_at(260))
+    checks["figures"] = {"passed": False, "size": "too big"}
+    with pytest.raises(SystemExit, match="failed"):
+        rl_train.main(argv + ["--spots", "S6", "--check"], segment=tile_at(260))
+    bench, folder, events = run(argv + ["--spots", "S6", "--check", "--force-check"], tmp_path)
+    assert next(e for e in events if e["type"] == "rl_episode")["check"]
+
+
+def test_x_drops_an_attempt_from_what_the_learner_gets(residual, tmp_path, monkeypatch):
+    shown = []
+
+    def view(frame, text):
+        shown.append(text)
+        return "x" if len(shown) == 5 else None
+
+    real = rl_actor.ResidualPickup.__init__
+
+    def with_view(self, *args, **kwargs):
+        real(self, *args, **{**kwargs, "view": view})
+
+    monkeypatch.setattr(rl_actor.ResidualPickup, "__init__", with_view)
+    argv, _ = residual
+    bench, folder, events = run(argv + ["--spots", "S6"], tmp_path)
+    episode = next(e for e in events if e["type"] == "rl_episode")
+    assert episode["reward"] is None and "not to learn" in episode["reasons"][0] and not episode["sent"]
+    assert Link.made[0].sent == []
+    assert shown[0].startswith("ACT + the policy's correction") and "out +" in shown[-1] and "% of the limit" in shown[-1]
+    keys = next(e for e in events if e["type"] == "keys")
+    assert [p["kind"] for p in keys["presses"]] == ["dont_learn"]
+    from mahjong import interventions
+    assert not [i for i in interventions.derive(events) if i["kind"] == "dont_learn"]      # said of learning, not the arm
+
+
+def test_a_residual_run_refuses_another_act(residual, tmp_path):
+    argv, _ = residual
+    path = Path(argv[1])
+    base = path.with_name(f"{path.stem}.base.json")
+    base.write_text(json.dumps({"base_policy": rl_train.HOVER_OF, "base_repo": "Yewy/some_other_weights"}))
+    with pytest.raises(SystemExit, match="new base policy needs a new run"):
+        rl_train.main(argv + ["--spots", "S6"], segment=tile_at(260))
+
+
+def test_residual_options_and_configs_go_together(tmp_path):
+    path = tmp_path / "run.json"
+    path.write_text("{}")
+    for extra in (["--compare"], ["--correction", "off"], ["--force-check"], ["--takeover-button", "307"]):
+        with pytest.raises(SystemExit):
+            rl_train.parse_args(["--config", str(path), *extra])
+    with pytest.raises(SystemExit):
+        rl_train.parse_args(["--config", str(path), "--residual"])           # no base record beside it
+    (tmp_path / "run.base.json").write_text("{}")
+    with pytest.raises(SystemExit):
+        rl_train.parse_args(["--config", str(path)])                         # a residual run's config, without --residual
+    with pytest.raises(SystemExit):
+        rl_train.parse_args(["--config", str(path), "--residual", "--compare", "--correction", "off"])
+    args = rl_train.parse_args(["--config", str(path), "--residual", "--compare"])
+    assert args.check
+
+
+def test_a_step_the_guards_cut_costs_the_residual_policy_a_little_and_a_persons_nothing():
+    pickup = rl_actor.ResidualPickup(Agent(), Link(), {}, base=None)
+    assert pickup.step_reward({"cut": True}, False) == -rl_actor.CUT_COST
+    assert pickup.step_reward({"cut": True}, True) == 0.0 and pickup.step_reward({"cut": False}, False) == 0.0
+    assert rl_actor.Pickup(Agent(), Link(), {}).step_reward({"cut": True}, False) == 0.0     # the RL-from-scratch run: as before
