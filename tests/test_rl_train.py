@@ -435,14 +435,14 @@ def residual(fake_learner, tmp_path, monkeypatch):
     monkeypatch.setattr(rl_actor, "Agent", ResidualAgent)
     ResidualAgent.deterministic = []
     checks = {"figures": {"passed": True}}
-    module = type(sys)("mahjong.rl_residual_check")
-    module.latest = lambda folder: checks["figures"]
-    monkeypatch.setitem(sys.modules, "mahjong.rl_residual_check", module)
+    from mahjong import rl_residual_check
+    monkeypatch.setattr(rl_residual_check, "latest", lambda folder: checks["figures"])
     Settings.output_dir = str(tmp_path / "run")
     return fake_learner + ["--residual"], checks
 
 
 def test_residual_training_corrects_act_and_sends_four_number_actions(residual, tmp_path):
+    from mahjong import rl_residual
     argv, _ = residual
     bench, folder, events = run(argv + ["--spots", "S1,S6"], tmp_path)
     episodes = [e for e in events if e["type"] == "rl_episode"]
@@ -454,7 +454,7 @@ def test_residual_training_corrects_act_and_sends_four_number_actions(residual, 
         assert 0.0 < e["rl_final_correction"][0] <= 0.002 + 1e-9        # toward 2mm out, frozen once the jaws narrowed
     transitions = Link.made[0].sent[0]
     assert transitions[0]["action"].shape == (1, 4)
-    assert all(t["complementary_info"][rl_actor.BEYOND] is False for t in transitions)
+    assert all(t["complementary_info"][rl_residual.BEYOND] is False for t in transitions)
     assert not any(ResidualAgent.deterministic)                          # training samples
     assert not any(e["type"] == "intervention" and e["kind"] == "takeover" for e in events)
 
@@ -485,6 +485,9 @@ def test_a_residual_check_in_waits_for_the_learners_offline_check(residual, tmp_
         rl_train.main(argv + ["--spots", "S6", "--check"], segment=tile_at(260))
     checks["figures"] = {"passed": False, "size": "too big"}
     with pytest.raises(SystemExit, match="failed"):
+        rl_train.main(argv + ["--spots", "S6", "--check"], segment=tile_at(260))
+    checks["figures"] = {"passed": False, "error": "no held-out attempts"}
+    with pytest.raises(SystemExit, match="couldn't run: no held-out attempts"):
         rl_train.main(argv + ["--spots", "S6", "--check"], segment=tile_at(260))
     bench, folder, events = run(argv + ["--spots", "S6", "--check", "--force-check"], tmp_path)
     assert next(e for e in events if e["type"] == "rl_episode")["check"]

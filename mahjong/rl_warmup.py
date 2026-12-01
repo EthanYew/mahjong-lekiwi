@@ -160,20 +160,22 @@ def check(actor, preprocessor, dataset, device, batch_size=256):
     return {**figures, "passed": passed(figures)}
 
 
-def warm_up(algorithm, demos, batch_size, preprocessor, updates=WARMUP_UPDATES, stop=lambda: False, log=print):
+def warm_up(algorithm, demos, batch_size, preprocessor, updates=WARMUP_UPDATES, stop=lambda: False, log=print,
+            copy=True):
     """Train `algorithm` (LeRobot's SAC) on the replay buffer `demos` for `updates` steps. Returns (updates done, figures:
-    updates done, the target, and the copying error and spread before and after)."""
+    updates done, the target, and the copying error and spread before and after).
+    copy=False: the critics alone learn, the policy isn't touched. The correction policy's (rl_residual.py) starting data is
+    ACT's own attempts with no correction: copying them would teach nothing but zero, which is where it starts. Its figures
+    are then the critics' loss before and after."""
+    if not copy:
+        return _critics_only(algorithm, demos, batch_size, preprocessor, updates, stop, log)
     import torch
-    from lerobot.rl.data_sources import OnlineOfflineMixer
-    from lerobot.rl.trainer import _PreprocessedIterator
     if not updates:
         return 0, {}
     if demos is None or len(demos) == 0:
         log("WARNING: no demos to warm up on (the config's dataset is empty or missing): the policy starts untrained")
         return 0, {}
-    batches = _PreprocessedIterator(algorithm.configure_data_iterator(
-        data_mixer=OnlineOfflineMixer(online_buffer=demos, offline_buffer=None), batch_size=batch_size,
-        async_prefetch=False), preprocessor)
+    batches = _batches(algorithm, demos, batch_size, preprocessor)
     actor, clip = algorithm.policy.actor, algorithm.config.grad_clip_norm
     fixed = algorithm._prepare_forward_batch(next(batches), include_complementary_info=False)
     before = copying(actor, fixed)
@@ -207,4 +209,49 @@ def warm_up(algorithm, demos, batch_size, preprocessor, updates=WARMUP_UPDATES, 
                "seconds": round(time.time() - started)}
     log(f"warm-up done: {done} updates in {figures['seconds']}s; the policy's actions are {after[0]:.2f} from the demos' "
         f"(were {before[0]:.2f}), spread {after[1]:.2f} (was {before[1]:.2f})")
+    return done, figures
+
+
+def _batches(algorithm, demos, batch_size, preprocessor):
+    from lerobot.rl.data_sources import OnlineOfflineMixer
+    from lerobot.rl.trainer import _PreprocessedIterator
+    return _PreprocessedIterator(algorithm.configure_data_iterator(
+        data_mixer=OnlineOfflineMixer(online_buffer=demos, offline_buffer=None), batch_size=batch_size,
+        async_prefetch=False), preprocessor)
+
+
+def _critics_only(algorithm, demos, batch_size, preprocessor, updates, stop, log):
+    import torch
+    if not updates:
+        return 0, {}
+    if demos is None or len(demos) == 0:
+        log("WARNING: no starting data to warm up on (the config's dataset is empty or missing): the critics start untrained")
+        return 0, {}
+    batches = _batches(algorithm, demos, batch_size, preprocessor)
+    clip = algorithm.config.grad_clip_norm
+    fixed = algorithm._prepare_forward_batch(next(batches), include_complementary_info=False)
+    with torch.no_grad():
+        before = float(algorithm._compute_loss_critic(fixed))
+    log(f"warm-up of the critics alone on the {len(demos)} starting steps, {updates} updates (the policy stays as it is): "
+        f"critic loss {before:.3f}")
+    started, done = time.time(), 0
+    for done in range(1, updates + 1):
+        if stop():
+            log(f"warm-up stopped after {done - 1} updates")
+            done -= 1
+            break
+        batch = algorithm._prepare_forward_batch(next(batches), include_complementary_info=False)
+        critic = algorithm._compute_loss_critic(batch)
+        algorithm.optimizers["critic"].zero_grad()
+        critic.backward()
+        torch.nn.utils.clip_grad_norm_(algorithm.critic_ensemble.parameters(), max_norm=clip)
+        algorithm.optimizers["critic"].step()
+        algorithm._update_target_networks()
+        if done % REPORT_EVERY == 0:
+            log(f"  {done}/{updates}: critic loss {critic.item():.3f}, {done / (time.time() - started):.0f} updates/s")
+    with torch.no_grad():
+        after = float(algorithm._compute_loss_critic(fixed))
+    figures = {"updates": done, "target": updates, "critics_only": True, "critic_loss_before": round(before, 4),
+               "critic_loss_after": round(after, 4), "seconds": round(time.time() - started)}
+    log(f"warm-up done: {done} updates in {figures['seconds']}s; critic loss {after:.3f} (was {before:.3f})")
     return done, figures

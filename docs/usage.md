@@ -984,8 +984,8 @@ python scripts/rl_train.py --config outputs/rl/mahjong_rl_residual_prior_v1.json
 - **Once the jaws narrow on a tile the correction freezes**, and every guard above still applies on top of it.
 - **A check-in (`--check`) and `--compare` use the policy's most likely correction**, without the exploring noise, and refuse
   to start until the learner's offline check of that policy has passed (the learner reruns it every 10 minutes). If it says there's
-  no check from the learner, start `rl_learner.py` on this config and look for its "check on ... held-out attempts" line;
-  if it says instead that there are no held-out attempts, the starting data was built without any, and nothing can check it.
+  no check from the learner, the learner hasn't been started on this config. If the check couldn't run (no held-out
+  attempts, or starting data built before the check by halves existed), rebuild the starting data.
 - **A run is tied to one ACT**: if that policy's weights change, `rl_train.py` refuses the run, and a new base policy
   needs a new run.
 - **Scored on a sliding scale**, as its starting data: 1 for a grip in the band, less the further its far edge is outside
@@ -1043,6 +1043,31 @@ policy from random when resumed and doesn't save when stopped (`mahjong/rl_learn
   before it loaded a step at a time), and up to about 11GB with the arm's 30,000 steps.
 - It keeps the arm's newest 30,000 steps (about 400 attempts), and the demos plus the steps you drove up to 100,000.
 - `outputs/` and the datasets are local to this machine.
+
+**A correction policy's run** (a config with 4 actions, from `rl_residual_prior.py`: RL correcting ACT's aim,
+`mahjong/rl_residual.py`) differs in these ways (`mahjong/rl_residual_check.py`):
+- A new run starts at no correction (plain ACT) and refuses to start otherwise. Its warm-up trains the critics alone (SAC's
+  guess of how well a situation ends), on ACT's own past attempts; the policy isn't touched, since all those attempts
+  show is no correction. It prints the critics' loss before and after.
+- **The leash**: the actor's loss gets 1.0 times the correction's squared size (1 = at the limit), so a correction grows
+  only where the rewards pay for it. 1.0 is the plan's proposal, not tuned.
+- A step a person drove past the correction's limit (a full takeover) isn't learned from: it prints how many it left out.
+- **The check**, as it starts and every 10 minutes while it trains, on the held-out attempts. It passes when both hold:
+  - size: the median correction is at most 3mm, and at most 10% of steps are at the limit on any axis;
+  - direction: in the half second before ACT's jaws narrow, the correction along x points toward the tile's middle in
+    more attempts than away, in each half that has corrections (S1-S3: forward; S6, S8, S10: back toward the robot).
+    With no corrections anywhere it says "no corrections yet" and passes on size.
+  It prints one line ("check on ... held-out attempts: ... PASSED / FAILED") and writes the newest to
+  `outputs/rl/<name>/residual_check.json`, which a check-in on the arm reads. Failing as it starts, the arm gets nothing
+  (exit code 2; `--skip-check` sends it anyway); failing later, training goes on and the check-in is refused. No held-out
+  attempts, held-out data that doesn't name its spots (built before they were kept: rebuild it), or a check that breaks
+  counts as a fail.
+  The starting data holds out 1 attempt in 3 for it (owner, 2026-12-01; 1 in 10 left one attempt at S6-S10). Calibrated
+  on v13's 29 held-out attempts (16 at S1-S3, 13 at S6-S10; built locally, not uploaded): it fails random weights in three
+  draws (median 4.0-7.7mm), LeRobot's own untrained policy in three (2.7-3.1mm, on direction) and a constant +3mm
+  everywhere (all 13 wrong at S6-S10), and passes the zero start and a 2mm correction toward the middle.
+  Teacher-forced on attempts ACT drove with no correction, it says the corrections are small and point the right way, not
+  that they pick up a tile: the check-in says that.
 
 | Option | |
 |---|---|

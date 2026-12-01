@@ -360,9 +360,6 @@ def summary_line(rows):
 # What a step the guards cut costs the residual policy (the plan's only per-step term, proposed): a genuine "don't do that",
 # small beside the attempt's reward of up to 1 over ~50 steps. A person's step costs nothing: it was theirs
 CUT_COST = 0.01
-# A full-takeover step whose correction went past the limit (ResidualEnv's info; the learner drops those transitions). The
-# residual leash branch names it rl_residual.BEYOND: this is that key until it merges
-BEYOND = "beyond_limit"
 
 
 def correction_text(offset, limit):
@@ -415,6 +412,7 @@ class ResidualPickup(Pickup):
                 "rl_final_near_limit": round(float(max(abs(env.offset) / LIMIT)), 3)}
 
     def extra_info(self, info):
+        from .rl_residual import BEYOND      # a person's step past the limit: the learner leaves it out (bar the last)
         return {BEYOND: bool(info.get(BEYOND, False))}
 
     def step_reward(self, info, person):
