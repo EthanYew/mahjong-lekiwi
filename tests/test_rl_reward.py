@@ -68,3 +68,30 @@ def test_a_logged_pickup_takes_the_scan_before_it_and_only_the_pickups_keys():
     assert first[3] == {"grip_low"}
     assert rl_reward.logged_reward(*first, grip="fine").value == 1.0
     assert rl_reward.logged_reward(*second, grip="fine").value is None                             # no scans logged
+
+
+BAND = {"low_px": 242, "high_px": 285}
+
+
+def test_a_graded_grip_falls_off_outside_the_band_and_everything_else_scores_as_before():
+    assert rl_reward.graded(True, 260, [], band=BAND).value == 1.0
+    assert rl_reward.graded(True, 285 + 5, [], band=BAND).value == 1 - 5 / rl_reward.GRADE_PX
+    assert rl_reward.graded(True, 242 - 10, [], band=BAND).value == 0.5
+    assert rl_reward.graded(True, 285 + 40, [], band=BAND).value == 0.0                 # past GRADE_PX
+    assert rl_reward.graded(True, 290, [], band=BAND).reasons == ("gripped high",)
+    # anything but the grip is still 0, and what couldn't be judged is still None
+    assert rl_reward.graded(False, 260, [], band=BAND).value == 0.0
+    assert rl_reward.graded(True, 290, ["5D at 0.200, +0.010 moved 7mm"], band=BAND).value == 0.0
+    assert rl_reward.graded(True, 290, [], keys={"collided"}, band=BAND).value == 0.0
+    assert rl_reward.graded(True, None, [], band=BAND).value is None
+    assert rl_reward.graded(True, 260, None, band=BAND).value is None
+    assert rl_reward.graded(True, 290, None, band=BAND).value is None             # a near miss with no scans: as fine
+    assert rl_reward.graded(False, 290, None, band=BAND).value == 0.0             # a miss is a miss, scans or not
+
+
+def test_a_logged_pickup_grades_the_same_way():
+    attempt = {"type": "attempt", "attempt_dir": "a", "success": True}
+    assert rl_reward.logged_graded(attempt, None, None, set(), 260).value is None             # no scans
+    after = {"tiles": [], "target_xy": TARGET}
+    high = rl_reward.held_tile.settings()["face_down"]["high_px"]
+    assert rl_reward.logged_graded(attempt, [], after, set(), high + 10).value == 0.5
