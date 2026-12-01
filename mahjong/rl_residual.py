@@ -245,15 +245,15 @@ class ResidualEnv(rl_env.PickupEnv):
             sent = {j: float(np.clip(v, *self.limits[j])) for j, v in sent.items()}
             sent, shortened = rl_env.guarded(sent, last, self.neighbours)
             self.share = {j: sent[j] - command[j] for j in config.ARM_JOINTS}
-            if unreachable or cut or shortened:
-                self.step_cut = True
-                here, act = rl_actions.aim_of(sent), rl_actions.aim_of(command)
-                self.applied = np.array([*(here.target - act.target), here.roll - act.roll])
-                if self.correction_on:
-                    self.offset = np.clip(self.applied, -LIMIT, LIMIT)     # the observation shows what the arm got
+            self.step_cut = self.step_cut or unreachable or cut or shortened
             self.arm.send(sent)
             last = sent
             self._pace(t)
+        if self.step_cut:                                  # what the arm got by the step's end: reported, and shown
+            here, act = rl_actions.aim_of(last), rl_actions.aim_of(command)
+            self.applied = np.array([*(here.target - act.target), here.roll - act.roll])
+            if self.correction_on:
+                self.offset = np.clip(self.applied, -LIMIT, LIMIT)
         self.cut_steps += self.step_cut
         self.aim = rl_actions.aim_of(last)
 

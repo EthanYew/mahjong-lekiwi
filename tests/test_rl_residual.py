@@ -301,6 +301,20 @@ def test_a_correction_the_arm_could_not_carry_out_is_reported_as_cut_with_what_w
     assert env.offset == pytest.approx(np.zeros(4), abs=1e-6)                  # what the arm got, not what was asked
 
 
+def test_a_step_cut_on_its_first_frame_reports_where_the_arm_ended_it(monkeypatch):
+    env, arm, task = make()
+    env.reset()
+    real, calls = rl_actions.solve, []
+
+    def first_frame_fails(*a, **k):                     # the first frame's IK fails (all its halvings), the rest solve
+        calls.append(1)
+        return None if len(calls) <= 4 else real(*a, **k)
+    monkeypatch.setattr(rl_actions, "solve", first_frame_fails)
+    info = env.step(np.array([1.0, 0.0, 0.0, 0.0]))[4]
+    assert info["cut"] and info["executed_action"][0] * rl_residual.LIMIT[0] == pytest.approx(env.offset[0])
+    assert env.offset[0] == pytest.approx(rl_residual.CORRECTION_RATE[0], abs=3e-4)    # frame 3's, not frame 1's zero
+
+
 def test_a_nudge_never_moves_faster_than_its_rate_whatever_the_stick_says():
     class Wild(Nudger):
         def change(self, dt):
