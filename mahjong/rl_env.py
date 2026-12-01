@@ -138,6 +138,7 @@ class PickupEnv(gym.Env):
         self.squeezed_from = None                            # the command a scripted squeeze closed the jaws from
         self.previous_frame = None
         self.pressed = False
+        self.ended = None                                    # a reason the attempt ends now, set by a subclass
         if self.teleop is not None:
             self.teleop.arm_takeover()                       # an A already held isn't a press
         self.camera.flush()
@@ -162,10 +163,11 @@ class PickupEnv(gym.Env):
                 self._policy_moves(action)
         except CameraLost as error:
             lost = error
-        executed, cut = rl_actions.action_to(before, self.aim)
+        executed, cut = self._executed(before)
         self.steps += 1
         self.shut = self.shut + 1 if self.aim.jaws < config.GRIP_CLOSED_BELOW else 0
-        info = {"executed_action": executed, "is_intervention": self.driving, "cut": cut, "stop_reason": None, "discard": None}
+        info = {"executed_action": executed, "is_intervention": self._intervening(), "cut": cut, "stop_reason": None,
+                "discard": None}
         if lost is not None:
             return self._discard(self.last_observation, info, "camera", str(lost))
         observation = self._observe()
@@ -174,6 +176,8 @@ class PickupEnv(gym.Env):
         cap = TAKEOVER_MAX_STEPS if self.intervened else MAX_STEPS
         if self.shut >= CLOSED_STEPS:
             info["stop_reason"] = "closed"
+        elif self.ended:
+            info["stop_reason"] = self.ended
         elif self.steps >= cap:
             info["stop_reason"] = "cap"
         else:
@@ -199,6 +203,13 @@ class PickupEnv(gym.Env):
         return observation, 0.0, True, False, info
 
     # --- moving ---
+
+    def _executed(self, before):
+        """(the action the step carried out, as the learner stores it; whether part of it was cut)."""
+        return rl_actions.action_to(before, self.aim)
+
+    def _intervening(self):
+        return self.driving
 
     def _toggle_takeover(self):
         self.driving = not self.driving

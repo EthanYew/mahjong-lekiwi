@@ -39,6 +39,8 @@ Recording, datasets, training and scoring a policy. Evidence in `docs/invariant_
 - **Idle frames teach waiting.** A policy has no clock; still frames all look the same, so it learns to
   wait at the hover forever (v1). Training datasets drop idle frames (`dataset.build`); new
   recordings should avoid pauses before the descent.
+- **Torch on all 24 threads made ACT's step 28.6ms of a 33ms frame**, almost all of it the wrist image's resize. On 8 it is
+  4.1ms, with the same actions to the last digit (2026-12-01). `policy.Policy` caps the threads (`policy.TORCH_THREADS`).
 - **Lighting is part of the policy's input.** v2 was recorded with the lamp behind the robot on and
   froze on the first row in a dim evening room without it — but went 9/9 in daylight with the lamp
   off (2026-10-23). What matters is enough light on the mat, not the lamp itself. Every session

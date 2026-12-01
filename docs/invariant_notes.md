@@ -248,6 +248,24 @@ attempts), the shape found the back in 859 of 1,092 first frames at the hover (7
 check (`mahjong/back_check.py`). Its gap is "empty" photos: the arm hovers only where a tile is, so to 2026-11-18 there were 2
 (looks a person answered "gone") against 1,162 backs.
 
+## Torch on 24 threads made ACT's step most of a frame (2026-12-01)
+
+Found timing the residual wrapper (`mahjong/rl_residual.py`) with v13 on the GPU, on the simulated arm.
+- **v13's step on 24 threads:** a median of 27.0ms of the 33ms frame (p95 29.9ms).
+- **Where the time went:** building the observation took 20.6ms, the network 3.4ms, the postprocess 0.1ms. Almost all of
+  the 20.6ms is the resize of the 640x480 wrist image to 224x224 (`torchvision` `F.resize` with antialias, on the CPU).
+- **The resize alone, by thread count:** 24.0ms on 24 threads, 0.7ms on 8, 0.8ms on 4, 0.6ms on the GPU (which differs
+  from the CPU's result by 4e-6).
+- **The same actions either way:** the first 60 frames of `20261130_101646_bench/001_101649_7C` (its wrist video and
+  states), through `Policy.step` from a reset, gave identical joint commands on 24 threads and on 8 (largest difference 0),
+  at 28.6ms against 4.1ms a step.
+- **With the cap** (`policy.TORCH_THREADS`), v13 plus the correction's IK takes 5.1ms of the frame at the 95th percentile.
+  ACT used 0.23GB of the GPU.
+
+The bench has run v13 this way since it became the default, so its 30 frames a second had little slack. Nothing points to a
+missed frame on the arm (the trace's timing is counted in frames, not measured), but the headroom is now there. The learner's
+loader was slow on 24 threads too: 58-951 steps a second against 2,400 on 4 (`docs/retrospectives/2026-11-30_hil_serl.md`).
+
 ## Moved from CLAUDE.md on 2026-11-02, verbatim
 
 The bullets below were shortened in CLAUDE.md (now `.claude/rules/`), to keep what loads small.
