@@ -89,8 +89,8 @@ def test_one_spot_wrong_in_a_half_where_the_rest_are_right_still_passes_by_major
 def test_without_spots_the_direction_is_unchecked_and_says_so():
     index, aim = episodes()
     result = check.figures(actions_for(SPOTS, lambda s: 3.0), index, aim, None)
-    assert result["direction"] == "no evidence" and not result["spots_known"]
-    assert "direction unchecked" in check.describe(result)
+    assert result["direction"] == "no evidence" and not result["spots_known"] and not result["passed"]
+    assert "names no spots" in check.describe(result)
 
 
 def test_too_many_steps_at_the_limit_fail_even_with_a_small_median():
@@ -186,6 +186,9 @@ def test_a_persons_steps_past_the_limit_are_left_out_and_the_rest_lose_the_mark(
     buffer.add(state=3, complementary_info=None)
     assert buffer.dropped == 2 and len(buffer) == 4
     assert all(check.BEYOND not in (t["complementary_info"] or {}) for t in buffer.buffer.added)
+    # the attempt's last step keeps its reward and its end, past the limit or not
+    buffer.add(state=4, reward=1.0, done=True, complementary_info={check.BEYOND: True})
+    assert buffer.dropped == 2 and buffer.buffer.added[-1]["reward"] == 1.0
 
 
 # --- in the learner ---
@@ -212,8 +215,20 @@ def test_a_correction_policy_that_fails_its_check_is_kept_from_the_arm_unless_sk
     monkeypatch.setattr(state, "residual_check", lambda: {"passed": False})
     assert state._checked()
     state = residual_run(tmp_path)
-    monkeypatch.setattr(state, "residual_check", lambda: None)              # no held-out attempts: said, and it goes on
-    assert state._checked()
+
+    def broken():
+        raise KeyError("observation.state")
+    monkeypatch.setattr(state, "residual_check", broken)                    # a check that breaks is a fail, not a crash
+    assert not state._checked() and state.check_failed
+    assert check.latest(tmp_path / "run")["passed"] is False
+
+
+def test_without_held_out_attempts_a_correction_policy_fails_its_check(tmp_path):
+    state = residual_run(tmp_path)
+    state.cfg.dataset = type("D", (), {"root": str(tmp_path / "me" / "residual"), "repo_id": "me/residual"})
+    assert not state._checked() and state.check_failed
+    assert check.latest(tmp_path / "run") == {**check.latest(tmp_path / "run"), "passed": False,
+                                              "error": "no held-out attempts"}
 
 
 def test_the_learner_checks_again_while_it_trains_and_a_check_that_breaks_records_a_fail(monkeypatch, tmp_path):

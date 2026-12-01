@@ -98,7 +98,7 @@ def _flag(value):
 
 class WithoutBeyond:
     """A replay buffer that leaves out steps marked BEYOND, and takes the mark off the rest (the buffers hold what they
-    held before it existed)."""
+    held before it existed). An attempt's last step is kept, marked or not: it carries the attempt's one reward and its end."""
 
     def __init__(self, buffer):
         self.buffer, self.dropped = buffer, 0
@@ -106,7 +106,7 @@ class WithoutBeyond:
     def add(self, **transition):
         info = transition.get("complementary_info")
         if info and BEYOND in info:
-            if _flag(info[BEYOND]):
+            if _flag(info[BEYOND]) and not _flag(transition.get("done", False)):
                 self.dropped += 1
                 return None
             transition = {**transition, "complementary_info": {k: v for k, v in info.items() if k != BEYOND}}
@@ -166,38 +166,54 @@ def figures(actions, episodes, jaws_aim, spots=None):
         halves[half][way] += 1
     shown = [h for h in halves.values() if h["toward"] + h["away"]]
     direction = all(h["toward"] > h["away"] for h in shown) if shown else "no evidence"
+    # without the spots the direction can't be judged, and a check that can't fail isn't one
     return {"median_mm": round(median, 2), "at_limit": round(at_limit, 3), "size": size, "halves": halves,
-            "direction": direction, "passed": bool(size and direction is not False), "steps": int(len(mm)),
+            "direction": direction, "passed": bool(size and direction is not False and spots is not None),
+            "steps": int(len(mm)),
             "episodes": int(len(np.unique(episodes))), "spots_known": spots is not None}
 
 
-def corrections(actor, preprocessor, dataset, device, batch_size=256):
-    """(the actor's most likely action on every step of `dataset`, N x 4; the steps' episode indices; the jaws' aim)."""
+def loaded(dataset, batch_size=256):
+    """A LeRobotDataset of held-out attempts read once, kept in memory for every check after: [(images as 8-bit, states,
+    episode indices, the jaws' aim)] a batch each. Reading the frames is most of a check: 14-21s for 2141 steps on this
+    machine (2026-12-01), the training waiting meanwhile; read once, a check takes 0.2-0.4s. The frames are stored 8-bit
+    (as the dataset holds them), ~100MB."""
+    import torch
+    batches = []
+    for start in range(0, len(dataset), batch_size):
+        items = [dataset[i] for i in range(start, min(start + batch_size, len(dataset)))]
+        images = (torch.stack([item[rl_obs.IMAGE_KEY] for item in items]) * 255).round().to(torch.uint8)
+        states = torch.stack([item[rl_obs.STATE_KEY] for item in items])
+        batches.append((images, states, np.array([int(item["episode_index"]) for item in items]),
+                        states[:, JAWS_AIM].numpy().astype(float)))
+    return batches
+
+
+def corrections(actor, preprocessor, batches, device):
+    """(the actor's most likely action on every step of loaded()'s batches, N x 4; the steps' episode indices; the jaws'
+    aim)."""
     import torch
     from .rl_warmup import _distribution
-    actions, episodes, jaws = [], [], []
+    actions = []
     training = actor.training
     actor.eval()                                         # nothing it sees here changes it
     try:
         with torch.no_grad():
-            for start in range(0, len(dataset), batch_size):
-                items = [dataset[i] for i in range(start, min(start + batch_size, len(dataset)))]
-                observation = {key: torch.stack([item[key] for item in items]).to(device)
-                               for key in (rl_obs.IMAGE_KEY, rl_obs.STATE_KEY)}
+            for images, states, _, _ in batches:
+                observation = {rl_obs.IMAGE_KEY: images.to(device).float() / 255, rl_obs.STATE_KEY: states.to(device)}
                 means, _, _ = _distribution(actor, {"state": preprocessor.process_observation(observation)})
                 actions.append(torch.tanh(means).cpu().numpy())
-                episodes.append(np.array([int(item["episode_index"]) for item in items]))
-                jaws.append(np.array([float(item[rl_obs.STATE_KEY][JAWS_AIM]) for item in items]))
     finally:
         actor.train(training)
     if not actions:
         return np.zeros((0, len(rl_obs.CORRECTION))), np.zeros(0, int), np.zeros(0)
-    return np.concatenate(actions), np.concatenate(episodes), np.concatenate(jaws)
+    return (np.concatenate(actions), np.concatenate([b[2] for b in batches]), np.concatenate([b[3] for b in batches]))
 
 
-def check(actor, preprocessor, dataset, device, spots=None):
-    """figures() for the actor on a LeRobotDataset of held-out attempts."""
-    return figures(*corrections(actor, preprocessor, dataset, device), spots)
+def check(actor, preprocessor, held_out, device, spots=None):
+    """figures() for the actor on held-out attempts: a LeRobotDataset, or loaded()'s batches of one."""
+    batches = held_out if isinstance(held_out, list) else loaded(held_out)
+    return figures(*corrections(actor, preprocessor, batches, device), spots)
 
 
 def describe(result):
@@ -207,7 +223,8 @@ def describe(result):
     return (f"check on {result['episodes']} held-out attempts: median correction {result['median_mm']:.1f}mm (at most "
             f"{MEDIAN_MM:.0f}), {result['at_limit'] * 100:.0f}% of steps at the limit (at most {AT_LIMIT_SHARE * 100:.0f}%); "
             f"direction at the close {direction} ({halves})" + ("" if result.get("spots_known", True) else
-                                                                 " [the held-out data names no spots: direction unchecked]")
+                                                                 " [the held-out data names no spots (built before "
+                                                                 "they were kept): rebuild it]")
             + (": PASSED" if result["passed"] else ": FAILED"))
 
 

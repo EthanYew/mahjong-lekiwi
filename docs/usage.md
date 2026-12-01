@@ -1005,7 +1005,9 @@ policy from random when resumed and doesn't save when stopped (`mahjong/rl_learn
     With no corrections anywhere it says "no corrections yet" and passes on size.
   It prints one line ("check on ... held-out attempts: ... PASSED / FAILED") and writes the newest to
   `outputs/rl/<name>/residual_check.json`, which a check-in on the arm reads. Failing as it starts, the arm gets nothing
-  (exit code 2; `--skip-check` sends it anyway); failing later, training goes on and the check-in is refused.
+  (exit code 2; `--skip-check` sends it anyway); failing later, training goes on and the check-in is refused. No held-out
+  attempts, held-out data that doesn't name its spots (built before they were kept: rebuild it), or a check that breaks
+  counts as a fail.
   The starting data holds out 1 attempt in 3 for it (owner, 2026-12-01; 1 in 10 left one attempt at S6-S10). Calibrated
   on v13's 29 held-out attempts (16 at S1-S3, 13 at S6-S10; built locally, not uploaded): it fails random weights in three
   draws (median 4.0-7.7mm), LeRobot's own untrained policy in three (2.7-3.1mm, on direction) and a constant +3mm

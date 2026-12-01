@@ -346,6 +346,9 @@ class Run:
             if self.cfg.resume:
                 self._check_back("policy", made, self.cfg.policy.pretrained_path)
             elif self.residual:
+                if getattr(self.cfg.policy, "pretrained_path", None):
+                    raise RuntimeError("a new correction run starts at no correction: it can't also start from "
+                                       f"{self.cfg.policy.pretrained_path}")
                 rl_residual.zero_start(made.actor)
                 if not rl_residual_check.starts_at_zero(made.actor):
                     raise RuntimeError("the new correction policy doesn't start at no correction: not starting")
@@ -485,9 +488,14 @@ class Run:
         return False
 
     def _residual_checked(self):
-        """The correction policy's check as it starts: the arm gets it only if it passes (or --skip-check)."""
-        result = self.residual_check()
-        if result is None or result["passed"]:
+        """The correction policy's check as it starts: the arm gets it only if it passes (or --skip-check). No held-out
+        attempts, or a check that breaks, is a fail: a policy unchecked could be anything once trained."""
+        try:
+            result = self.residual_check()
+        except Exception as error:
+            say(f"the correction policy's check failed to run ({error!r})")
+            result = self._unchecked(repr(error))
+        if result["passed"]:
             return True
         if self.skip_check:
             say("--skip-check: the arm gets a correction policy that failed its check. Keep a hand on Esc")
@@ -498,19 +506,20 @@ class Run:
 
     def residual_check(self):
         """rl_residual_check.check on the held-out attempts, said and written to the run folder for the arm's check-in.
-        Returns it, or None without held-out attempts."""
+        Without held-out attempts, a fail saying so."""
         if self.heldout is None:
             root = rl_prior.heldout_root(self.cfg.dataset.root)
             if not (root / "meta" / "info.json").exists():
-                say(f"no held-out attempts ({root}): the correction policy isn't checked. rl_residual_prior.py builds them")
+                say(f"no held-out attempts ({root}): the correction policy can't be checked, which counts as a fail. "
+                    "rl_residual_prior.py builds them")
                 self.heldout = False
             else:
                 from lerobot.datasets.lerobot_dataset import LeRobotDataset
-                self.heldout = (LeRobotDataset(f"{self.cfg.dataset.repo_id}_heldout", root=root),
+                self.heldout = (rl_residual_check.loaded(LeRobotDataset(f"{self.cfg.dataset.repo_id}_heldout", root=root)),
                                 rl_residual_check.read_spots(root))
         self.last_check = time.time()
         if not self.heldout:
-            return None
+            return self._unchecked("no held-out attempts")
         dataset, spots = self.heldout
         result = rl_residual_check.check(self.made["policy"].actor, self.made["processors"][0], dataset,
                                          self.cfg.policy.device, spots)
@@ -518,6 +527,12 @@ class Run:
         result = {**result, "step": getattr(algorithm, "optimization_step", 0), "time": datetime.now().isoformat(timespec="seconds")}
         rl_residual_check.record(self.cfg.output_dir, result)
         say(rl_residual_check.describe(result))
+        return result
+
+    def _unchecked(self, why):
+        """A failed check's record, for when it couldn't be made: the check-in mustn't go by an older pass."""
+        result = {"passed": False, "error": why, "time": datetime.now().isoformat(timespec="seconds")}
+        rl_residual_check.record(self.cfg.output_dir, result)
         return result
 
     def _buffers(self, kwargs):
@@ -585,8 +600,7 @@ class Run:
                 self.residual_check()
             except Exception as error:          # it mustn't stop the training; the check-in mustn't go by an older pass
                 say(f"the correction policy's check failed to run ({error!r})")
-                rl_residual_check.record(self.cfg.output_dir, {"passed": False, "error": repr(error),
-                                                               "time": datetime.now().isoformat(timespec="seconds")})
+                self._unchecked(repr(error))
         if time.time() - self.last_save >= self.save_minutes * 60:
             self.save(**kwargs)
 
