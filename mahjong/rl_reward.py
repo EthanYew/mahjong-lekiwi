@@ -74,6 +74,8 @@ def graded(held, edge, neighbours=(), keys=(), band=None):
         return plain
     if any(not reason.startswith("gripped ") for reason in plain.reasons):
         return plain                                 # 0 for something besides the grip
+    if neighbours is None:                           # graded up from 0, it could be a bump nobody saw: as a fine grip, unjudged
+        return Reward(None, ("no scans to tell whether a neighbour moved",))
     outside = band["low_px"] - edge if edge < band["low_px"] else edge - band["high_px"]
     return Reward(round(max(0.0, 1.0 - outside / GRADE_PX), 3), plain.reasons)
 

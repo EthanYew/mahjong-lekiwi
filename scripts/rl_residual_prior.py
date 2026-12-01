@@ -45,7 +45,7 @@ def main(argv=None, segment=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--name", required=True, help="the local dataset to write, e.g. Yewy/mahjong_rl_residual_prior_v1")
     parser.add_argument("--policy", help="the ACT policy the corrections are learned on (default: the registry's default)")
-    parser.add_argument("--sessions", nargs="*", help="bench session folders (default: every sessions/*_bench)")
+    parser.add_argument("--sessions", nargs="+", help="bench session folders (default: every sessions/*_bench)")
     parser.add_argument("--spots", default=",".join(rl_residual_prior.SPOTS), help="comma-separated spots")
     parser.add_argument("--dry-run", action="store_true", help="the report only; write nothing")
     parser.add_argument("--device", default="cuda", help="the learner's device, in its config")

@@ -14,7 +14,11 @@ command `action`, and `anchor`, the measured pose ACT started from; wrist.mp4's 
   the commanded hover), the jaws, the measured tip relative to the start, ACT's command for this frame (the proposal), and
   the correction (0).
 - the commanded hover isn't in the trace: its tool point is the anchor's less the hover's sag, which the bench logs
-  (hover_sag_xyz_m, measured minus commanded). Sessions before it was logged are left out.
+  (hover_sag_xyz_m, measured minus commanded). Sessions before it was logged are left out. The roll's sag isn't logged, so the
+  start's roll is the measured one: off by however far the roll servo sat from its command (likely a degree or two).
+- each command goes through the residual's guards (rl_env.guarded), from the last one sent, as the environment does: the aim
+  and the end follow what would have been sent; the proposal is ACT's own command.
+- attempts started off the hover on purpose (bench.py --hover-perturb-mm) are left out: that's another situation.
 - it ends where the environment would: ACT's jaws commanded shut for rl_env.CLOSED_STEPS, or the trace's end. Idle steps are
   kept: nothing here is copied, so "idle frames teach waiting" doesn't apply, and the critic should see ACT's pauses as they are.
 """
@@ -29,7 +33,7 @@ from .rl_data import joints
 from .session import read_jsonl
 
 SPOTS = ("S1", "S2", "S3", "S6", "S8", "S10")        # the problem spots (owner, 2026-11-30)
-FACE_DOWN_TILES = ("back", "face_down")              # an attempt's `tile` for a tile lying green side up (grip_report.py)
+FACE_DOWN_TILES = rl_prior.FACE_DOWN_TILES          # an attempt's `tile` for a tile lying green side up
 TASK = "Pick up the mahjong tile from the mat"
 REWARD_KEY, DONE_KEY = rl_prior.REWARD_KEY, rl_prior.DONE_KEY
 FEATURES = {
@@ -53,16 +57,29 @@ def start_aim(anchor, attempt):
                           float(jaws))
 
 
-def attempt_steps(states, commands, anchor, start):
+def sent(commands, nearby=()):
+    """(the commands the residual environment would have sent for ACT's, with the correction at zero: each through its
+    guards from the last one sent; a per-frame list of whether a guard cut it). Frame 0 has no sent command before it in
+    the trace (the commanded hover isn't logged), so it passes as it is and isn't counted."""
+    out, cut = [joints(commands[0])], [False]
+    for k in range(1, len(commands)):
+        command, shortened = rl_env.guarded(joints(commands[k]), out[-1], nearby)
+        out.append(command)
+        cut.append(shortened)
+    return out, cut
+
+
+def attempt_steps(states, commands, anchor, start, nearby=()):
     """[{"frame", "state", "action", "done"}] for one trace, ending as the environment would, and how it ended ("closed" or
-    "end"). states, commands: the trace's measured joints and ACT's commands, a row a frame."""
+    "end"). states, commands: the trace's measured joints and ACT's commands, a row a frame. nearby: the neighbours."""
     start_measured, zero = joints(anchor), np.zeros(len(rl_obs.CORRECTION), np.float32)
+    given, _ = sent(commands, nearby)
     aim, steps, shut = start, [], 0
     for frame in range(0, len(commands), rl_actions.STRIDE):
         proposal = rl_actions.aim_of(joints(commands[frame]))
         state = rl_obs.residual_state(aim, start, joints(states[frame]), start_measured, proposal, zero)
         steps.append({"frame": frame, "state": state, "action": zero, "done": False})
-        aim = rl_actions.aim_of(joints(commands[min(frame + rl_actions.STRIDE, len(commands)) - 1]))
+        aim = rl_actions.aim_of(given[min(frame + rl_actions.STRIDE, len(commands)) - 1])
         shut = shut + 1 if aim.jaws < config.GRIP_CLOSED_BELOW else 0
         if shut >= rl_env.CLOSED_STEPS:
             steps[-1]["done"] = True
@@ -81,12 +98,10 @@ def neighbours(attempt, spot, spots=None):
 
 
 def guard_cuts(commands, until, nearby):
-    """How many of ACT's commands, up to frame `until`, the residual's guards (rl_env.guarded: the tip floor, the jaws off
-    the neighbours) would have cut. With the correction at zero these are the only changes to ACT's commands."""
-    cuts = 0
-    for k in range(1, min(until + 1, len(commands))):
-        cuts += rl_env.guarded(joints(commands[k]), joints(commands[k - 1]), nearby)[1]
-    return cuts
+    """How many of ACT's commands, frames 1 to `until`, the residual's guards (rl_env.guarded: the tip floor, the jaws off
+    the neighbours) would have cut, each from the last one sent. With the correction at zero these are the only changes to
+    ACT's commands."""
+    return int(sum(sent(commands[:until + 1], nearby)[1]))
 
 
 def frames(video_path, wanted):
@@ -130,6 +145,9 @@ def attempts(folder, policy_id, spots=SPOTS, why=None):
         if attempt.get("takeover_step") is not None:
             why["a person took over"] += 1
             continue
+        if any(attempt.get("hover_perturb_xy") or ()):
+            why["hover moved off on purpose"] += 1
+            continue
         if attempt.get("hover_sag_xyz_m") is None:
             why["no hover sag logged (before it was)"] += 1
             continue
@@ -142,12 +160,13 @@ def episode(folder, attempt, before, after, keys, events, segment, spot):
     here = Path(folder) / attempt["attempt_dir"]
     trace = np.load(here / "act_trace.npz")
     states, commands, anchor = trace["state"], trace["action"], trace["anchor"]
-    if int(trace["takeover_step"]) >= 0:
+    # traces before 2026-11-12 don't say; the attempt's own log does (attempts() checked it)
+    if "takeover_step" in trace.files and int(trace["takeover_step"]) >= 0:
         return "a person took over"
     if len(commands) < rl_actions.STRIDE:
         return "too short"
-    start = start_aim(anchor, attempt)
-    steps, ended = attempt_steps(states, commands, anchor, start)
+    start, nearby = start_aim(anchor, attempt), neighbours(attempt, spot)
+    steps, ended = attempt_steps(states, commands, anchor, start, nearby)
     lifted = held_tile.last_frame(here)
     edge = held_tile.far_edge(lifted, segment) if lifted is not None and attempt.get("success") else None
     reward = rl_reward.logged_graded(attempt, before, after, keys, edge, events)
@@ -157,8 +176,8 @@ def episode(folder, attempt, before, after, keys, events, segment, spot):
     if len(images) < len(steps):
         return "the video is shorter than the trace"
     return {"steps": steps, "ended": ended, "reward": reward, "edge": edge, "images": images, "spot": spot,
-            "cuts": guard_cuts(commands, steps[-1]["frame"] + rl_actions.STRIDE - 1, neighbours(attempt, spot)),
-            "frames": min(steps[-1]["frame"] + rl_actions.STRIDE, len(commands))}
+            "cuts": guard_cuts(commands, steps[-1]["frame"] + rl_actions.STRIDE - 1, nearby),
+            "frames": min(steps[-1]["frame"] + rl_actions.STRIDE, len(commands)) - 1}       # frame 0 isn't checked
 
 
 def write_episode(dataset, made):

@@ -873,7 +873,7 @@ bump or a push (`rl_reward.graded`).
 
 - **It teaches the critics, not the corrections.** Every action in it is "no correction", so it shows which of ACT's
   situations end well, not which corrections help. Those come from the arm and from nudges.
-- **Left out:** attempts someone took over, attempts from before the bench logged the hover's sag (the commanded hover isn't
+- **Left out:** attempts someone took over, attempts hovered off on purpose (`--hover-perturb-mm`), attempts from before the bench logged the hover's sag (the commanded hover isn't
   in the trace without it), and anything the reward can't judge.
 - **One in ten is held out**, for the learner's check.
 - **The report** gives each spot's attempts and rewards, and how often the residual's guards would have cut ACT's own
@@ -882,8 +882,9 @@ bump or a push (`rl_reward.graded`).
 Writes a local dataset under `--name`, `<name>_heldout` beside it, `outputs/rl/<name>.json` (the learner's config: 18 numbers of
 state, 4 corrections) and `outputs/rl/<name>.base.json` (the ACT policy the corrections are learned on; a run refuses another).
 
-Dry run, 2026-12-01, v13: 86 attempts (81 + 5 held out), 5,971 steps. Mean reward S1 0.27 (18 attempts), S2 0.63 (16),
-S3 0.97 (17), S6 0.70 (12), S8 0.59 (11), S10 0.71 (12). The guards would have cut none of ACT's 19,005 commands.
+Dry run, 2026-12-01, v13: 83 attempts (78 + 5 held out), 5,761 steps. Mean reward S1 0.28 (17 attempts), S2 0.61 (15),
+S3 0.97 (16), S6 0.70 (12), S8 0.59 (11), S10 0.71 (12). The guards would have cut none of ACT's 18,292 commands. Left out:
+3 started off the hover on purpose, 1 not judged.
 
 ## Training on the arm: `scripts/rl_train.py`
 

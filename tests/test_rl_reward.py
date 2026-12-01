@@ -85,6 +85,8 @@ def test_a_graded_grip_falls_off_outside_the_band_and_everything_else_scores_as_
     assert rl_reward.graded(True, 290, [], keys={"collided"}, band=BAND).value == 0.0
     assert rl_reward.graded(True, None, [], band=BAND).value is None
     assert rl_reward.graded(True, 260, None, band=BAND).value is None
+    assert rl_reward.graded(True, 290, None, band=BAND).value is None             # a near miss with no scans: as fine
+    assert rl_reward.graded(False, 290, None, band=BAND).value == 0.0             # a miss is a miss, scans or not
 
 
 def test_a_logged_pickup_grades_the_same_way():

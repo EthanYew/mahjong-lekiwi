@@ -118,12 +118,34 @@ def test_only_the_base_policys_face_down_attempts_at_the_spots_with_a_sag_and_no
     assert sorted(summary["by_spot"]["S6"]) == [0.0, 1.0]           # the miss scores 0, the fine grip 1
 
 
-def test_the_guards_count_a_command_that_would_have_gone_under_the_floor():
+def test_the_guards_count_every_frame_held_under_the_floor_as_the_environment_would_cut_it():
     commands, _, _ = trace(SPOTS["S6"])
     deep, _ = kinematics.hover_command(*SPOTS["S6"], -0.01, 0.0)
-    commands = np.vstack([commands, [list(deep.values())]])
-    assert prior.guard_cuts(commands, len(commands) - 1, []) == 1
-    assert prior.guard_cuts(commands, len(commands) - 2, []) == 0
+    commands = np.vstack([commands] + [[list(deep.values())]] * 5)          # down under the floor, and held there
+    assert prior.guard_cuts(commands, len(commands) - 1, []) == 5           # each from the guarded one before it
+    assert prior.guard_cuts(commands, len(commands) - 6, []) == 0
+    # and the steps' aim follows what would have been sent: never under the floor
+    start = rl_actions.aim_of(dict(zip(config.JOINTS, commands[0])))
+    steps, _ = prior.attempt_steps(commands, commands, commands[0], start)
+    lowest = min(dict(zip(rl_obs.RESIDUAL_STATE, s["state"]))["aim_z"] for s in steps) + start.target[2]
+    assert lowest > kinematics.tool_point(deep)[2] + 0.01     # the guarded command, not ACT's 1cm under the table
+
+
+def test_an_old_trace_without_its_takeover_field_still_goes_in(tmp_path):
+    folder = session(tmp_path / "s_bench", [{}])
+    path = folder / "001_000000_back" / "act_trace.npz"
+    t = dict(np.load(path))
+    del t["takeover_step"]
+    np.savez(path, **t)
+    summary = prior.build([folder], "pickup_mat_cl_v13", tile_at(252), log=lambda *a: None)
+    assert summary["episodes"] + summary["heldout"] == 1
+
+
+def test_an_attempt_hovered_off_on_purpose_is_left_out(tmp_path):
+    folder = session(tmp_path / "s_bench", [{"hover_perturb_xy": [0.006, 0.0]}, {"hover_perturb_xy": [0.0, 0.0]}])
+    why = Counter()
+    assert len(list(prior.attempts(folder, "pickup_mat_cl_v13", why=why))) == 1
+    assert why == {"hover moved off on purpose": 1}
 
 
 def test_the_script_reports_and_a_dry_run_writes_nothing(tmp_path, monkeypatch, capsys):
