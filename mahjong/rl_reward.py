@@ -8,7 +8,8 @@ Given once, at the end of the attempt (HIL-SERL's sparse reward), from:
   from or new to a scan is not counted: the detector misses tiles for a scan or two;
 - a person's keys during the attempt (interventions.KEYS), which count even where the scans saw nothing: `b` bumped
   another tile, `p` pushed or turned the tile it was picking up, `e` closed too early are 0; `r` (moved a tile by hand)
-  makes the scans useless, so the attempt isn't judged. The grip keys `d` / `u` / `s` are not used: the measure decides.
+  makes the scans useless, so the attempt isn't judged, and neither is one keyed `x` (training only: a person said not to
+  learn from it, interventions.TRAINING_KEYS). The grip keys `d` / `u` / `s` are not used: the measure decides.
 
 The keys are not a backup: they are how bumps are seen at all. Replayed over 183 face-down v13 bench pickups (2026-11-17
 to 11-29), the scans saw a neighbour move or turn in none of the 11 a person keyed `b` (touches under KNOCK_M), and in 2
@@ -19,7 +20,7 @@ from dataclasses import dataclass
 from . import held_tile, interventions
 
 FAILING_KEYS = ("collided", "pushed_target", "closed_early")
-UNJUDGEABLE_KEYS = (interventions.BY_HAND,)
+UNJUDGEABLE_KEYS = (interventions.BY_HAND, interventions.DONT_LEARN)    # x: a person said not to learn from it
 
 
 @dataclass(frozen=True)
@@ -42,6 +43,8 @@ def score(held, grip, neighbours=(), keys=()):
     """held: the tile was held and lifted at the end. grip: held_tile.judge's verdict, None if it couldn't be measured.
     neighbours: disturbed()'s list, or None when there are no scans to tell. keys: interventions kinds pressed."""
     keys = set(keys)
+    if interventions.DONT_LEARN in keys:
+        return Reward(None, ("a person said not to learn from it (x)",))
     if keys & set(UNJUDGEABLE_KEYS):
         return Reward(None, ("a person moved a tile by hand",))
     failed = [interventions.KINDS[k][0] for k in FAILING_KEYS if k in keys]

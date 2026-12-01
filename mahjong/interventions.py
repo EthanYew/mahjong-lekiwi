@@ -98,8 +98,13 @@ KEYS = {"b": "collided", "p": "pushed_target", "e": "closed_early", "r": BY_HAND
 KEY_LABELS = {"b": "bumped another tile", "p": "pushed the tile it's picking up", "e": "closed too early",
               "r": "I moved a tile by hand",
               "d": "gripped low", "u": "gripped high", "s": "gripped shallow",
-              "l": "look at this"}
+              "l": "look at this", "x": "don't learn from this attempt"}
 PICKUP_ONLY_KEYS = {"e"}        # a return opens the jaws, it doesn't close them: not offered or heard then
+# RL training only (scripts/rl_train.py): x, pressed any time until the arm is back at rest, drops the attempt from what the
+# learner gets, finished or not (a nudge a person regrets). It says nothing about what the arm did, so it's no intervention
+# and not one of KEYS: rl_train keeps it apart, so it neither counts as keying the attempt nor reaches the bench's keys event
+DONT_LEARN = "dont_learn"
+TRAINING_KEYS = {"x": DONT_LEARN}
 
 
 def keys_for(phase):
