@@ -60,6 +60,29 @@ def score(held, grip, neighbours=(), keys=()):
     return Reward(None, tuple(unknown)) if unknown else Reward(1.0, ())
 
 
+# The graded score (owner, 2026-12-01, for the residual policy): a grip outside the band scores less the further out its far
+# edge is, reaching 0 this many pixels past the band. A residual's whole job is to move that edge, so a near miss says which
+# way to go where 0 / 1 doesn't. ~20px: the band's own width is 43, and the high marks pile up 0-20px past its top
+GRADE_PX = 20.0
+
+
+def graded(held, edge, neighbours=(), keys=(), band=None):
+    """score()'s reward with the grip graded: 1 with the far edge inside the band, falling to 0 over GRADE_PX outside it.
+    Not held, a bump, a push or an early close is 0, and what score() can't judge (no edge, no scans, a tile moved by hand)
+    is None, as there. edge: held_tile.far_edge's row, or None."""
+    band = band or held_tile.settings()["face_down"]
+    grip = held_tile.judge(edge, band=band)
+    plain = score(held, grip, neighbours, keys)
+    if plain.value is None or plain.value == 1.0:
+        return plain
+    if any(not reason.startswith("gripped ") for reason in plain.reasons):
+        return plain                                 # 0 for something besides the grip
+    if neighbours is None:                           # graded up from 0, it could be a bump nobody saw: as a fine grip, unjudged
+        return Reward(None, ("no scans to tell whether a neighbour moved",))
+    outside = band["low_px"] - edge if edge < band["low_px"] else edge - band["high_px"]
+    return Reward(round(max(0.0, 1.0 - outside / GRADE_PX), 3), plain.reasons)
+
+
 def logged_attempts(events):
     """A bench session's pickups with what score() needs from its log: [(attempt event, tiles before or None, the scan after
     or None, keys pressed during the pickup)]. The reward is for the pickup, so keys pressed during the return don't count."""
@@ -87,6 +110,19 @@ def logged_reward(attempt, before, after, keys, grip, events=()):
     """The reward a logged bench pickup would have had, with `grip` measured from its wrist video. events: the session's, so
     that a person's answer about what the scan saw move counts over the scan: "a detection glitch" clears the neighbours, and
     "moved by hand" (logged as straightened or tile_reset) leaves the attempt unjudged."""
+    neighbours, keys = _logged(before, after, keys, events)
+    return score(bool(attempt.get("success")), grip, neighbours, keys)
+
+
+def logged_graded(attempt, before, after, keys, edge, events=()):
+    """logged_reward() with the grip graded (graded()): `edge` is the far edge's row measured from its wrist video."""
+    neighbours, keys = _logged(before, after, keys, events)
+    return graded(bool(attempt.get("success")), edge, neighbours, keys)
+
+
+def _logged(before, after, keys, events):
+    """(the neighbours a logged pickup disturbed, or None with no scans to tell; its keys, with a person's answer about the
+    scan applied)."""
     neighbours = None
     if before is not None and after is not None and after.get("target_xy"):
         neighbours = disturbed(before, after["tiles"], after["target_xy"])
@@ -96,4 +132,4 @@ def logged_reward(attempt, before, after, keys, grip, events=()):
                 keys = set(keys) | {interventions.BY_HAND}
             elif "scan_glitch" in said:
                 neighbours = []
-    return score(bool(attempt.get("success")), grip, neighbours, keys)
+    return neighbours, keys

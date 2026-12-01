@@ -74,6 +74,7 @@ not a worktree, or the sessions go when the worktree does.
 | Run the reinforcement learner: trains on the arm's attempts, saves and resumes (no arm) | `python scripts/rl_learner.py --config outputs/rl/mahjong_rl_prior_v4.json` |
 | Train the reinforcement-learning pickup on the arm (learner running; moves the arm) | `python scripts/rl_train.py --config outputs/rl/mahjong_rl_prior_v4.json --rounds 3` |
 | Build the reinforcement learner's starting data and config (no arm, nothing uploaded) | `python scripts/rl_prior.py --name Yewy/mahjong_rl_prior_v4` |
+| Build the residual learner's starting data from ACT's own bench attempts (no arm, nothing uploaded) | `python scripts/rl_residual_prior.py --name Yewy/mahjong_rl_residual_prior_v1` |
 | Find the demos that gripped short of the tile's middle ("gripped low") | `python scripts/quality_report.py --grip-reach --recipe pickup_mat_cl_v13` |
 | Find the demos of tiles turned on purpose (sideways), and where to watch each one | `python scripts/quality_report.py --turned --recipe pickup_mat_cl_v16` |
 | Add hover-correction samples from demos or older bench sessions | `python scripts/hover_samples.py --dataset Yewy/<name>` / `--sessions` |
@@ -855,6 +856,36 @@ learner (`--device` for its device).
 
 Built 2026-11-30 (`mahjong_rl_prior_v4`): 235 demos, 9516 steps (16,682 before the idle steps went), 33 held out; at the
 priority spots S1 12, S2 15, S3 12, S6 8, S8 15, S10 10.
+
+## The residual learner's starting data: `scripts/rl_residual_prior.py`
+
+For RL that corrects ACT instead of replacing it (`mahjong/rl_residual.py`). Run it from the main checkout: it reads `sessions/`.
+
+```
+python scripts/rl_residual_prior.py --name Yewy/mahjong_rl_residual_prior_v1 --dry-run     # the report only
+python scripts/rl_residual_prior.py --name Yewy/mahjong_rl_residual_prior_v1               # write it, and the config
+```
+
+Takes the base policy's own bench attempts (`--policy`, the registry's default if left out): face down, at the problem spots
+(`--spots`, S1, S2, S3, S6, S8, S10 by default), from every `sessions/*_bench` (or `--sessions` named). Each becomes the steps
+the residual environment would have recorded with the correction at zero: what it saw, ACT's command at each step, and the
+**graded** reward at the end: 1 for a grip in the band, falling to 0 over 20 pixels of far edge outside it, and 0 for a miss, a
+bump or a push (`rl_reward.graded`).
+
+- **It teaches the critics, not the corrections.** Every action in it is "no correction", so it shows which of ACT's
+  situations end well, not which corrections help. Those come from the arm and from nudges.
+- **Left out:** attempts someone took over, attempts hovered off on purpose (`--hover-perturb-mm`), attempts from before the bench logged the hover's sag (the commanded hover isn't
+  in the trace without it), and anything the reward can't judge.
+- **One in ten is held out**, for the learner's check.
+- **The report** gives each spot's attempts and rewards, and how often the residual's guards would have cut ACT's own
+  commands with the correction at zero (a check that the wrapper leaves ACT alone).
+
+Writes a local dataset under `--name`, `<name>_heldout` beside it, `outputs/rl/<name>.json` (the learner's config: 18 numbers of
+state, 4 corrections) and `outputs/rl/<name>.base.json` (the ACT policy the corrections are learned on; a run refuses another).
+
+Dry run, 2026-12-01, v13: 83 attempts (78 + 5 held out), 5,761 steps. Mean reward S1 0.28 (17 attempts), S2 0.61 (15),
+S3 0.97 (16), S6 0.70 (12), S8 0.59 (11), S10 0.71 (12). The guards would have cut none of ACT's 18,292 commands. Left out:
+3 started off the hover on purpose, 1 not judged.
 
 ## Training on the arm: `scripts/rl_train.py`
 
