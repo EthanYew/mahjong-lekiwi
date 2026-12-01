@@ -297,7 +297,8 @@ def test_a_correction_the_arm_could_not_carry_out_is_reported_as_cut_with_what_w
     monkeypatch.setattr(rl_actions, "solve", lambda *a, **k: None)          # nothing beyond ACT's own aim can be reached
     info = env.step(np.array([1.0, 0.0, 0.0, 0.0]))[4]
     assert info["cut"] and info["executed_action"] == pytest.approx(np.zeros(4), abs=1e-6)
-    assert env.unreachable == rl_actions.STRIDE
+    assert env.unreachable == rl_actions.STRIDE and env.cut_steps == 1
+    assert env.offset == pytest.approx(np.zeros(4), abs=1e-6)                  # what the arm got, not what was asked
 
 
 def test_a_nudge_never_moves_faster_than_its_rate_whatever_the_stick_says():
@@ -322,12 +323,40 @@ def test_with_the_correction_off_a_nudge_does_nothing():
     assert not env.nudging and not any(i["is_intervention"] for i in infos) and not env.offset.any()
 
 
-def test_no_joint_moves_more_than_a_third_of_the_step_cap_in_one_frame():
-    start, _ = kinematics.hover_command(*SPOTS["S6"], 0.04, 20.0)
-    far = {**start, "elbow_flex": start["elbow_flex"] + 6.0}
-    sent, cut = rl_residual.capped(far, start)
-    assert cut and sent["elbow_flex"] - start["elbow_flex"] == pytest.approx(rl_env.MAX_JOINT_STEP_DEG / rl_actions.STRIDE)
-    assert rl_residual.capped(start, start) == (start, False)
+def test_what_the_correction_adds_to_a_joint_changes_by_a_third_of_the_step_cap_a_frame():
+    act, _ = kinematics.hover_command(*SPOTS["S6"], 0.04, 20.0)
+    swung = {**act, "elbow_flex": act["elbow_flex"] + 6.0}               # an IK answer that swings the elbow
+    sent, share, cut = rl_residual.capped(swung, act, {})
+    assert cut and sent["elbow_flex"] - act["elbow_flex"] == pytest.approx(rl_env.MAX_JOINT_STEP_DEG / rl_actions.STRIDE)
+    assert share["elbow_flex"] == pytest.approx(rl_env.MAX_JOINT_STEP_DEG / rl_actions.STRIDE)
+    sent, _, cut = rl_residual.capped(swung, act, share)                 # the next frame: another third
+    assert cut and sent["elbow_flex"] - act["elbow_flex"] == pytest.approx(2 * rl_env.MAX_JOINT_STEP_DEG / rl_actions.STRIDE)
+
+
+def test_act_s_own_jump_from_the_sagging_hover_passes_untouched():
+    """On the arm ACT anchors at the measured pose, which sits below the commanded hover, so its first command can jump
+    further than the frame cap: that's ACT's, as on the bench, and with no correction nothing is held back or called cut."""
+    hover, _ = kinematics.hover_command(*SPOTS["S6"], 0.04, 20.0)
+    act = {**hover, "shoulder_lift": hover["shoulder_lift"] + 3.0, "elbow_flex": hover["elbow_flex"] - 3.0}
+    assert rl_residual.capped(act, act, {}) == (act, {j: 0.0 for j in config.ARM_JOINTS}, False)
+
+
+def test_the_residual_state_and_its_ranges_line_up():
+    assert len(rl_obs.RESIDUAL_LOW) == len(rl_obs.RESIDUAL_HIGH) == len(rl_obs.RESIDUAL_STATE) == 18
+    assert np.all(rl_obs.RESIDUAL_LOW < rl_obs.RESIDUAL_HIGH)
+
+
+def test_the_press_that_ends_a_takeover_leaves_the_arm_where_it_is():
+    holder = {}
+    pad = Pad(lambda: holder["env"], presses={1, 3})
+    env, arm, task = make(teleop=pad)
+    holder["env"] = env
+    env.reset()
+    for _ in range(3):
+        env.step(np.zeros(4))
+    before = dict(pad.command)
+    info = env.step(np.zeros(4))[4]
+    assert info["stop_reason"] == "pressed" and pad.command == before
 
 
 def test_while_a_person_drives_the_observation_shows_the_correction_their_move_amounts_to():

@@ -11,11 +11,13 @@ it), which a correction this size covers; ACT steering ~10mm out (v13 at S14, no
   noise or a change of mind never jerks the arm.
 - It is added in tool-point space, ACT's own wrist pitch kept (rl_actions.solve); the jaws are ACT's alone, so the rule
   "hold the gripper's command" is ACT's to keep, as on the bench.
-- Every command then passes the RL guards (rl_env): the tip 3mm above the table, the jaws off the neighbours, no joint more
-  than FRAME_STEP_DEG from the last command (rl_env's 4.5 degrees a step, over its three frames; v13 itself never moved a
-  joint more than 1.0 degree in a frame, 217,819 frames of 723 bench attempts). With the correction at zero no IK runs: the
-  command is ACT's, guarded. A step where a guard or the reach cut the correction short reports what was carried out, and
-  says it was cut.
+- What the correction adds to a joint changes by at most FRAME_STEP_DEG a frame (rl_env's 4.5 degrees a step, over its three
+  frames): an IK answer near full reach can't swing a joint. ACT's own move isn't held back: its first command, from the
+  measured pose that sags below the commanded hover, can jump further, and does so on the bench too (v13 otherwise never
+  moved a joint more than 1.0 degree a frame, 217,819 frames of 723 bench attempts).
+- Every command then passes the RL guards (rl_env): the tip 3mm above the table, the jaws off the neighbours. With the
+  correction at zero no IK runs: the command is ACT's, guarded. A step where a guard or the reach cut the correction short
+  reports what was carried out, and says it was cut; the observation shows what the arm got.
 - Once ACT narrows the jaws below rl_env.MAY_HOLD_BELOW the correction is frozen: a tile may be in them.
 - `correction="off"`: ACT in this same wrapper, the control in a paired comparison. It is ACT under the RL guards (a tip
   floor 3mm above the table where policy.run's is 5mm under it), not ACT exactly as the bench runs it; a nudge does nothing.
@@ -27,7 +29,7 @@ A person has two ways in (the owner chose both):
 - full takeover (`teleop`, its takeover button): the person drives the arm, as on the bench, until the jaws shut or they
   press it again, which ends the attempt there (no hand back: the arm would jump back to ACT's path). ACT keeps seeing
   frames meanwhile, so each step records the correction that would have produced the person's move; one beyond the limit
-  is marked `cut` (the learner leaves those out).
+  is clipped and marked `cut` (leaving those out is the learner's, a later branch).
 
 All motion goes through arm.py.
 """
@@ -70,13 +72,17 @@ def corrected(command, correction, seed):
     return dict(command), np.zeros(4)
 
 
-def capped(command, last, limit=FRAME_STEP_DEG):
-    """The command, its arm joints brought back toward `last` so none moves further than `limit`. The jaws as commanded."""
-    furthest = max(abs(command[j] - last[j]) for j in config.ARM_JOINTS)
-    if furthest <= limit:
-        return command, False
-    k = limit / furthest
-    return {**{j: last[j] + k * (command[j] - last[j]) for j in config.ARM_JOINTS}, "gripper": command["gripper"]}, True
+def capped(sent, command, before, limit=FRAME_STEP_DEG):
+    """`sent` (ACT's `command` with the correction added), the correction's share of each arm joint (sent - command) brought
+    back toward `before` (that share on the last frame, joint -> degrees) so none changes by more than `limit`. ACT's own
+    move passes as it is. Returns (the command, its share now, whether it was held back)."""
+    share = {j: sent[j] - command[j] for j in config.ARM_JOINTS}
+    furthest = max(abs(share[j] - before.get(j, 0.0)) for j in config.ARM_JOINTS)
+    if furthest > limit:
+        k = limit / furthest
+        share = {j: before.get(j, 0.0) + k * (share[j] - before.get(j, 0.0)) for j in config.ARM_JOINTS}
+    out = {**{j: command[j] + share[j] for j in config.ARM_JOINTS}, "gripper": sent["gripper"]}
+    return out, share, furthest > limit
 
 
 def zero_start(actor):
@@ -133,6 +139,7 @@ class ResidualEnv(rl_env.PickupEnv):
         self.offset, self.asked = np.zeros(4), np.zeros(4)
         self.nudging, self.nudge_pressed, self.nudged = False, False, False
         self.cut_steps = self.unreachable = 0
+        self.share = {}                                    # what the correction added to each joint on the last frame
         self.step_cut, self.applied = False, np.zeros(4)   # this step: a correction cut short, and what was carried out
         super().reset(seed=seed, options=options)          # the hover; its observation is redone below
         if self.nudger is not None:
@@ -232,24 +239,29 @@ class ResidualEnv(rl_env.PickupEnv):
             else:
                 self.offset = start + (k / rl_actions.STRIDE) * (end - start)
             sent, used = corrected(command, self.offset, last)
-            self.unreachable += bool(np.any(used != self.offset))
+            unreachable = bool(np.any(used != self.offset))
+            self.unreachable += unreachable
+            sent, self.share, cut = capped(sent, command, self.share)
             sent = {j: float(np.clip(v, *self.limits[j])) for j, v in sent.items()}
-            sent, cut = capped(sent, last)
             sent, shortened = rl_env.guarded(sent, last, self.neighbours)
-            short = bool(cut or shortened or np.any(used != self.offset))
-            self.cut_steps += bool(cut or shortened)
-            if short:
+            self.share = {j: sent[j] - command[j] for j in config.ARM_JOINTS}
+            if unreachable or cut or shortened:
                 self.step_cut = True
-            if k == rl_actions.STRIDE and self.step_cut:
                 here, act = rl_actions.aim_of(sent), rl_actions.aim_of(command)
                 self.applied = np.array([*(here.target - act.target), here.roll - act.roll])
+                if self.correction_on:
+                    self.offset = np.clip(self.applied, -LIMIT, LIMIT)     # the observation shows what the arm got
             self.arm.send(sent)
             last = sent
             self._pace(t)
+        self.cut_steps += self.step_cut
         self.aim = rl_actions.aim_of(last)
 
     def _person_moves(self):
-        """The person drives; ACT still sees every frame, so its proposal is known (and its ensembler stays current)."""
+        """The person drives; ACT still sees every frame, so its proposal is known (and its ensembler stays current). Once
+        they've pressed to end it, the arm stays where it is for the lift."""
+        if self.ended:
+            return
         command = None
         for _ in range(rl_actions.STRIDE):
             t = time.time()
