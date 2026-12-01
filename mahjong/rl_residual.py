@@ -62,7 +62,7 @@ LIMIT = rl_obs.CORRECTION_LIMIT.astype(float)
 class SmoothNoise:
     """Exploring noise that drifts (an Ornstein-Uhlenbeck process sampled every step): each axis keeps a spread of 1 but
     changes direction over NOISE_TIME_S, not every step. reset() at each attempt's start puts it at zero, so an attempt
-    starts as ACT. around(mean, spread) is the action: the policy's mean (before its tanh) plus the noise, at the policy's
+    starts near the policy's own correction (its first step already a little noise away). around(mean, spread) is the action: the policy's mean (before its tanh) plus the noise, at the policy's
     spread capped at `cap`, times NOISE_SCALE."""
 
     def __init__(self, step_s=None, time_s=NOISE_TIME_S, scale=NOISE_SCALE, cap=None, rng=None):

@@ -388,7 +388,6 @@ def test_while_a_person_drives_the_observation_shows_the_correction_their_move_a
     assert state["corr_y"] == pytest.approx(info["executed_action"][1] * rl_residual.LIMIT[1], abs=1e-6)
 
 
-@pytest.mark.slow
 def test_the_exploring_noise_drifts_instead_of_jumping_each_step():
     """2026-12-01: LeRobot's fresh sample each step jerked the arm and rolled the wrist back and forth. The noise must keep
     its spread but change little from one step to the next, start each attempt at zero, and stay small."""
@@ -416,6 +415,7 @@ def test_the_exploring_noise_is_capped_and_rolls_the_wrist_half_as_far():
     assert np.percentile(np.abs(mm[:, 0]), 95) < 0.003                      # x: within 3mm, 95% of the time
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("spot", ["S1", "S6"])
 def test_real_act_with_a_correction_on_the_sim_keeps_the_arm_s_rules(spot):
     """v13 itself, on the GPU, driving the simulated arm through the wrapper with a correction pulling every way: the

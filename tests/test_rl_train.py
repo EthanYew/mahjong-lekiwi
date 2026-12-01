@@ -459,7 +459,7 @@ def test_residual_training_corrects_act_and_sends_four_number_actions(residual, 
     assert transitions[0]["action"].shape == (1, 4)
     assert all(t["complementary_info"][rl_residual.BEYOND] is False for t in transitions)
     assert not any(ResidualAgent.deterministic)                          # training samples...
-    assert all(isinstance(n, rl_residual.SmoothNoise) for n in ResidualAgent.noises)    # ...with the smooth noise
+    assert ResidualAgent.noises and all(isinstance(n, rl_residual.SmoothNoise) for n in ResidualAgent.noises)
     assert not any(e["type"] == "intervention" and e["kind"] == "takeover" for e in events)
 
 
