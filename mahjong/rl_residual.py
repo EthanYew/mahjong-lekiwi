@@ -29,7 +29,7 @@ A person has two ways in (the owner chose both):
 - full takeover (`teleop`, its takeover button): the person drives the arm, as on the bench, until the jaws shut or they
   press it again, which ends the attempt there (no hand back: the arm would jump back to ACT's path). ACT keeps seeing
   frames meanwhile, so each step records the correction that would have produced the person's move; one beyond the limit
-  is clipped and marked `cut` (leaving those out is the learner's, a later branch).
+  is clipped and marked `cut`, and info[BEYOND] says so: the learner leaves those out (rl_residual_check.py).
 
 All motion goes through arm.py.
 """
@@ -39,6 +39,7 @@ import gymnasium as gym
 import numpy as np
 
 from . import config, policy, rl_actions, rl_env, rl_obs
+from .rl_residual_check import BEYOND
 
 CORRECTION_RATE = np.array([0.002, 0.002, 0.002, 2.5])     # the most the correction changes in one step: m, m, m, deg
 NUDGE_RATE = np.array([0.010, 0.010, 0.010, 10.0])         # a nudge's fastest, per second (10mm/s at the jaws)
@@ -157,7 +158,8 @@ class ResidualEnv(rl_env.PickupEnv):
         if self.driving:                                   # the correction that would have made the person's move
             would = np.array([*(self.aim.target - self.proposal.target), self.aim.roll - self.proposal.roll])
             self.offset = np.clip(would, -LIMIT, LIMIT)    # what the next observation shows
-            return action_of(would)
+            action, self.beyond = action_of(would)
+            return action, self.beyond
         if self.step_cut:                                  # what the arm was given, not what was asked
             return action_of(self.applied)[0], True
         return action_of(self.offset)[0], False
@@ -200,6 +202,7 @@ class ResidualEnv(rl_env.PickupEnv):
         self.log("  YOU have the arm: shut the jaws fully to end, or press the takeover button again to end here")
 
     def step(self, action):
+        self.beyond = False
         if not self.done:
             self._poll()                                   # a press this step counts from this step, as A does
         if not self.correction_on:
@@ -210,7 +213,9 @@ class ResidualEnv(rl_env.PickupEnv):
             self.nudged = self.nudged or self.nudging
             self.log("  nudging: the stick moves the correction, A again hands it back" if self.nudging
                      else "  the policy has the correction again")
-        return super().step(action)
+        observation, reward, done, truncated, info = super().step(action)
+        info[BEYOND] = self.beyond                         # a person's step the correction can't represent
+        return observation, reward, done, truncated, info
 
     def _policy_moves(self, action):
         """Three frames of ACT, each with the correction added. The correction moves toward what the policy asks (at most
