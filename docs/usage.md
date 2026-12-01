@@ -983,10 +983,12 @@ python scripts/rl_train.py --config outputs/rl/mahjong_rl_residual_prior_v1.json
   or high grip teaches "not that". Press `x` only for an attempt that says nothing (you were testing the stick, say).
 - **Once the jaws narrow on a tile the correction freezes**, and every guard above still applies on top of it.
 - **A check-in (`--check`) and `--compare` use the policy's most likely correction**, without the exploring noise, and refuse
-  to start until the learner's offline check of that policy has passed (the learner runs it at every save). If it says the
-  learner hasn't saved a check yet, Ctrl-C the learner once (it saves) and start it again, or wait for its next save.
+  to start until the learner's offline check of that policy has passed (the learner reruns it every 10 minutes). If it says the
+  learner has no check yet, the learner hasn't finished its warm-up on this config: start it, and wait.
 - **A run is tied to one ACT**: if that policy's weights change, `rl_train.py` refuses the run, and a new base policy
   needs a new run.
+- **Scored on a sliding scale**, as its starting data: 1 for a grip in the band, less the further its far edge is outside
+  it, 0 past 20 pixels, and 0 for a miss, a bump or a push (`rl_reward.graded`).
 - **Each step the guards cut costs the policy a little** (0.01, against an attempt's reward of up to 1), so it learns to stay
   clear of them. Your steps cost nothing.
 - `--compare` is the eval, not a bench result: its session is a `*_rl` one, never counted. Score it from each attempt's

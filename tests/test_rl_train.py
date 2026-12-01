@@ -481,7 +481,7 @@ def test_compare_alternates_off_and_on_at_each_spot_and_sends_nothing(residual, 
 def test_a_residual_check_in_waits_for_the_learners_offline_check(residual, tmp_path):
     argv, checks = residual
     checks["figures"] = None
-    with pytest.raises(SystemExit, match="hasn't saved a check"):
+    with pytest.raises(SystemExit, match="no check of it yet"):
         rl_train.main(argv + ["--spots", "S6", "--check"], segment=tile_at(260))
     checks["figures"] = {"passed": False, "size": "too big"}
     with pytest.raises(SystemExit, match="failed"):
@@ -546,3 +546,13 @@ def test_a_step_the_guards_cut_costs_the_residual_policy_a_little_and_a_persons_
     assert pickup.step_reward({"cut": True}, False) == -rl_actor.CUT_COST
     assert pickup.step_reward({"cut": True}, True) == 0.0 and pickup.step_reward({"cut": False}, False) == 0.0
     assert rl_actor.Pickup(Agent(), Link(), {}).step_reward({"cut": True}, False) == 0.0     # the RL-from-scratch run: as before
+
+
+def test_a_residual_attempt_is_scored_on_the_graded_reward(residual, tmp_path):
+    """A grip just past the band scores between 0 and 1, as the residual's starting data does: a near miss tells the
+    correction which way to go."""
+    argv, _ = residual
+    bench, folder, events = run(argv + ["--spots", "S6"], tmp_path, row=295)
+    episode = next(e for e in events if e["type"] == "rl_episode")
+    assert episode["grip"] == "high" and 0.0 < episode["reward"] < 1.0 and episode["sent"]
+    assert Link.made[0].sent[0][-1]["reward"] == pytest.approx(episode["reward"], abs=1e-6)

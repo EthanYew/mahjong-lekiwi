@@ -140,6 +140,9 @@ class TrainingBench(bench.Bench):
             grip = held_tile.judge(edge)
         if episode.discard:
             reward = rl_reward.Reward(None, (episode.discard,))
+        elif isinstance(self.policy, rl_actor.ResidualPickup):     # graded, as its starting data (scripts/rl_residual_prior.py)
+            reward = rl_reward.logged_graded({**attempt, "success": held}, before, after, keys, edge,
+                                             read_events(self.session.dir))
         else:
             reward = rl_reward.logged_reward({**attempt, "success": held}, before, after, keys, grip,
                                              read_events(self.session.dir))
@@ -153,7 +156,7 @@ class TrainingBench(bench.Bench):
         if drove:                       # a person had the arm: a rescue. A nudge leaves ACT driving, and is in the row
             self.session.intervention("takeover", attempt_dir=episode.attempt_dir, steps=drove)
         self.episodes.append(row)
-        said = "not judged" if reward.value is None else f"reward {reward.value:.0f}"
+        said = "not judged" if reward.value is None else f"reward {reward.value:g}"
         print(f"  {said}" + (f": {'; '.join(reward.reasons)}" if reward.reasons else "")
               + ("" if sent or self.policy.check else " — not sent to the learner"))
 
@@ -233,8 +236,8 @@ def check_passed(cfg, force, log=print):
     if figures is not None and figures.get("passed"):
         log("The learner's offline check of this policy passed.")
         return
-    why = ("the learner hasn't saved a check of it yet (it checks after its warm-up and saves it with its first save: "
-           "Ctrl-C it once, or wait for its next save)" if figures is None
+    why = ("the learner has no check of it yet (it writes one right after its warm-up, then every 10 minutes): start "
+           "the learner on this config and wait for its warm-up" if figures is None
            else f"the learner's offline check of it failed: {figures}")
     if not force:
         raise SystemExit(f"Not checking in on the arm: {why}. --force-check to go anyway.")
