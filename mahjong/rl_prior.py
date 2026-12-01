@@ -72,9 +72,9 @@ def resolve_vision(name):
     raise SystemExit(f"image model {name!r} isn't the pinned one (mahjong/rl_prior.py): not running its code")
 
 
-def held_out(repo, episode):
-    """Whether a demo is kept out of training for the check: the same answer every time it's built."""
-    return zlib.crc32(f"{repo}:{episode}".encode()) % HELDOUT_EVERY == 0
+def held_out(repo, episode, every=HELDOUT_EVERY):
+    """Whether a demo is kept out of training for the check, one in `every`: the same answer every time it's built."""
+    return zlib.crc32(f"{repo}:{episode}".encode()) % every == 0
 
 
 def heldout_root(root):

@@ -213,10 +213,16 @@ def test_the_held_out_attempts_say_their_spots_for_the_learners_check(monkeypatc
     spots = ["S1", "S2", "S3", "S6", "S8", "S10"]
     folder = session(tmp_path / "s_bench", [{"spot": s} for s in spots * 4])
     # which are held out is a hash of the session and attempt names: which spots that picks is fixed but arbitrary
-    expected = [s for n, s in enumerate(spots * 4) if rl_prior.held_out(folder.name, f"{n + 1:03d}_000000_back")]
+    expected = [s for n, s in enumerate(spots * 4) if rl_prior.held_out(folder.name, f"{n + 1:03d}_000000_back", prior.HELDOUT_EVERY)]
     assert expected, "no attempt held out: give the made-up session more"
     summary = script.main(["--name", "me/residual", "--sessions", str(folder), "--policy", "pickup_mat_cl_v13",
                            "--device", "cpu"], segment=tile_at(252))
     apart = rl_prior.heldout_root(tmp_path / "hf" / "me" / "residual")
     assert summary["heldout_spots"] == expected and rl_residual_check.read_spots(apart) == expected
     assert LeRobotDataset("me/residual_heldout", root=apart).num_episodes == len(expected)
+
+
+def test_one_attempt_in_three_is_held_out_and_the_demos_keep_one_in_ten():
+    picks = [rl_prior.held_out("20261130_101646_bench", f"{n:03d}_000000_back", prior.HELDOUT_EVERY) for n in range(3000)]
+    assert prior.HELDOUT_EVERY == 3 and abs(sum(picks) / len(picks) - 1 / 3) < 0.03
+    assert rl_prior.HELDOUT_EVERY == 10                       # the driving policy's demos: as they were
