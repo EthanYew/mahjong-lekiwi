@@ -253,6 +253,8 @@ def test_a_full_takeover_records_the_correction_it_would_take_and_a_second_press
     assert [i["is_intervention"] for i in infos] == [False] * 3 + [True] * 5
     ys = [i["executed_action"][1] for i in infos[3:]]
     assert ys[0] > 0 and ys[-1] == 1.0 and infos[-1]["cut"]         # the person walks past the limit: marked cut
+    # the person's 12mm a step is past the limit at once: each of their steps is marked for the learner to leave out
+    assert [i[rl_residual.BEYOND] for i in infos] == [False] * 3 + [True] * 5
     assert task.judged == [False]                                    # lifted and judged where it ended
 
 

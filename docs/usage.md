@@ -959,6 +959,27 @@ policy from random when resumed and doesn't save when stopped (`mahjong/rl_learn
 - It keeps the arm's newest 30,000 steps (about 400 attempts), and the demos plus the steps you drove up to 100,000.
 - `outputs/` and the datasets are local to this machine.
 
+**A correction policy's run** (a config with 4 actions, from `rl_residual_prior.py`: RL correcting ACT's aim,
+`mahjong/rl_residual.py`) differs in these ways (`mahjong/rl_residual_check.py`):
+- A new run starts at no correction (plain ACT) and refuses to start otherwise. Its warm-up trains the critics alone (SAC's
+  guess of how well a situation ends), on ACT's own past attempts; the policy isn't touched, since all those attempts
+  show is no correction. It prints the critics' loss before and after.
+- **The leash**: the actor's loss gets 1.0 times the correction's squared size (1 = at the limit), so a correction grows
+  only where the rewards pay for it. 1.0 is the plan's proposal, not tuned.
+- A step a person drove past the correction's limit (a full takeover) isn't learned from: it prints how many it left out.
+- **The check**, as it starts and every 10 minutes while it trains, on the held-out attempts. It passes when both hold:
+  - size: the median correction is at most 3mm, and at most 10% of steps are at the limit on any axis;
+  - direction: in the half second before ACT's jaws narrow, the correction along x points toward the tile's middle in
+    more attempts than away, in each half that has corrections (S1-S3: forward; S6, S8, S10: back toward the robot).
+    With no corrections anywhere it says "no corrections yet" and passes on size.
+  It prints one line ("check on ... held-out attempts: ... PASSED / FAILED") and writes the newest to
+  `outputs/rl/<name>/residual_check.json`, which a check-in on the arm reads. Failing as it starts, the arm gets nothing
+  (exit code 2; `--skip-check` sends it anyway); failing later, training goes on and the check-in is refused.
+  It was set to fail a policy with random weights (median 5.6-7.5mm in three draws) and a constant +3mm everywhere (wrong
+  in S6-S10), and to pass the zero start; that's on made-up frames, as the real held-out set is small (5 attempts).
+  Teacher-forced on attempts ACT drove with no correction, it says the corrections are small and point the right way, not
+  that they pick up a tile: the check-in says that.
+
 | Option | |
 |---|---|
 | `--config PATH` | the config `rl_prior.py` wrote, the file `rl_train.py` takes too (required) |

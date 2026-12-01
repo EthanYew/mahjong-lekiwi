@@ -17,6 +17,11 @@ As it stands (LeRobot 0.5.2, tried 2026-11-30):
 - settings LeRobot's own guide recommends aren't its defaults: a starting temperature of 0.01 (1.0 "can make human
   interventions ineffective") and weights pushed every 1-2 seconds (4). A config that doesn't set them gets RECOMMENDED.
 
+A config for the correction policy (rl_residual.py: 4 actions) also gets (mahjong/rl_residual_check.py): a new policy that
+starts at no correction, a warm-up of the critics alone, the leash on the actor's loss, a person's steps past the limit left
+out, and a check on held-out attempts after the warm-up and every rl_residual_check.CHECK_MINUTES, written to the run folder
+for the arm's check-in to read.
+
 So a run folder (the config's output_dir) is always usable: `prepare` resumes what was saved, and moves anything else aside.
 Nothing here deletes a run. saved.json in the folder names the last save that finished; while the next one is written the old
 buffers are kept beside it, and `repair` puts them back if it never finished.
@@ -34,7 +39,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-from . import rl_memory, rl_prior, rl_warmup
+from . import rl_memory, rl_prior, rl_residual, rl_residual_check, rl_warmup
 
 SAVED = "saved.json"
 BUFFERS = ("dataset", "dataset_offline")        # the folders LeRobot writes the replay buffers to, in the run folder
@@ -303,6 +308,9 @@ class Run:
         self.guard, self.memory_stop, self.checked_memory = rl_memory.Guard(), False, 0.0
         self.made, self.ready, self.last_message, self.shift = {}, False, None, 0
         self.on_disk = None             # _where() as the run folder holds it
+        self.residual = rl_residual_check.is_residual(config)
+        self.heldout, self.last_check = None, 0.0     # the correction policy's held-out attempts, and when last checked
+        self.without_beyond, self.said_dropped = {}, 0   # the buffers, leaving out a person's steps past the limit
 
     def wrap(self, learner):
         """Replace the functions of the learner module with ones that do the same and keep what they made."""
@@ -337,6 +345,18 @@ class Run:
             made = keeping("policy", originals["make_policy"])(*args, **kwargs)
             if self.cfg.resume:
                 self._check_back("policy", made, self.cfg.policy.pretrained_path)
+            elif self.residual:
+                rl_residual.zero_start(made.actor)
+                if not rl_residual_check.starts_at_zero(made.actor):
+                    raise RuntimeError("the new correction policy doesn't start at no correction: not starting")
+                say("a new correction policy: it starts at no correction, plain ACT")
+            return made
+
+        def algorithm(*args, **kwargs):
+            made = keeping("algorithm", originals["make_algorithm"])(*args, **kwargs)
+            if self.residual:
+                rl_residual_check.leashed(made)
+                say(f"the leash: {rl_residual_check.LEASH} x the correction's squared size is added to the actor's loss")
             return made
 
         def training_state(*args, **kwargs):
@@ -377,7 +397,7 @@ class Run:
                                    kwargs["transition_queue"], kwargs["interaction_message_queue"])
 
         def transitions(**kwargs):
-            originals["process_transitions"](**kwargs)
+            originals["process_transitions"](**self._buffers(kwargs))
             self.check_memory()
 
         def online_buffer(cfg, *args, **kwargs):
@@ -395,7 +415,7 @@ class Run:
                                                       learner_queue.get_last_item_from_queue, lambda: self.ready),
             "handle_resume_logic": resume, "make_policy": policy, "load_training_state": training_state,
             "process_interaction_messages": messages, "save_training_checkpoint": self.save_if_due,
-            "make_algorithm": keeping("algorithm", originals["make_algorithm"]),
+            "make_algorithm": algorithm,
             "make_pre_post_processors": keeping("processors", originals["make_pre_post_processors"]),
             "initialize_replay_buffer": online_buffer,
             "initialize_offline_replay_buffer": keeping("offline", originals["initialize_offline_replay_buffer"]),
@@ -420,11 +440,12 @@ class Run:
         stop = self.made.get("stop")
         done, figures = rl_warmup.warm_up(self.made["algorithm"], self.made.get("offline"), self.cfg.batch_size,
                                           self.made["processors"][0], left,
-                                          stop=lambda: stop is not None and stop.shutdown_event.is_set(), log=say)
+                                          stop=lambda: stop is not None and stop.shutdown_event.is_set(), log=say,
+                                          copy=not self.residual)
         if figures:
+            first = ("error_before", "spread_before", "critic_loss_before")      # as the warm-up began, before a stop
             self.warmed = {**figures, "updates": had + done, "target": target,
-                           **({"error_before": self.warmed["error_before"], "spread_before": self.warmed["spread_before"]}
-                              if had else {})}
+                           **({k: self.warmed[k] for k in first if k in self.warmed} if had else {})}
         return done
 
     def _checked(self):
@@ -433,6 +454,8 @@ class Run:
         stop = self.made.get("stop")
         if stop is not None and stop.shutdown_event.is_set():
             return True
+        if self.residual:
+            return self._residual_checked()
         finished = self.warmed.get("updates", 0) >= self.warmed.get("target", 0)
         if "check" not in self.warmed and self.warmed.get("updates") and finished:
             heldout = rl_prior.heldout_root(self.cfg.dataset.root)
@@ -461,6 +484,59 @@ class Run:
             "(a longer --warmup did worse on the v4 data: docs/usage.md)")
         return False
 
+    def _residual_checked(self):
+        """The correction policy's check as it starts: the arm gets it only if it passes (or --skip-check)."""
+        result = self.residual_check()
+        if result is None or result["passed"]:
+            return True
+        if self.skip_check:
+            say("--skip-check: the arm gets a correction policy that failed its check. Keep a hand on Esc")
+            return True
+        self.check_failed = True
+        say("the correction policy failed its check, so the arm gets nothing: it saves and stops. --skip-check sends it anyway")
+        return False
+
+    def residual_check(self):
+        """rl_residual_check.check on the held-out attempts, said and written to the run folder for the arm's check-in.
+        Returns it, or None without held-out attempts."""
+        if self.heldout is None:
+            root = rl_prior.heldout_root(self.cfg.dataset.root)
+            if not (root / "meta" / "info.json").exists():
+                say(f"no held-out attempts ({root}): the correction policy isn't checked. rl_residual_prior.py builds them")
+                self.heldout = False
+            else:
+                from lerobot.datasets.lerobot_dataset import LeRobotDataset
+                self.heldout = (LeRobotDataset(f"{self.cfg.dataset.repo_id}_heldout", root=root),
+                                rl_residual_check.read_spots(root))
+        self.last_check = time.time()
+        if not self.heldout:
+            return None
+        dataset, spots = self.heldout
+        result = rl_residual_check.check(self.made["policy"].actor, self.made["processors"][0], dataset,
+                                         self.cfg.policy.device, spots)
+        algorithm = self.made.get("algorithm")
+        result = {**result, "step": getattr(algorithm, "optimization_step", 0), "time": datetime.now().isoformat(timespec="seconds")}
+        rl_residual_check.record(self.cfg.output_dir, result)
+        say(rl_residual_check.describe(result))
+        return result
+
+    def _buffers(self, kwargs):
+        """process_transitions' arguments, the buffers leaving out a person's steps past the limit (a correction policy's)."""
+        if not self.residual:
+            return kwargs
+        out = dict(kwargs)
+        for name in ("replay_buffer", "offline_replay_buffer"):
+            buffer = kwargs.get(name)
+            if buffer is not None:
+                if name not in self.without_beyond or self.without_beyond[name].buffer is not buffer:
+                    self.without_beyond[name] = rl_residual_check.WithoutBeyond(buffer)
+                out[name] = self.without_beyond[name]
+        dropped = self.without_beyond.get("replay_buffer")
+        if dropped is not None and dropped.dropped != self.said_dropped:
+            self.said_dropped = dropped.dropped
+            say(f"{dropped.dropped} of a person's steps past the correction's limit left out so far")
+        return out
+
     def check_memory(self):
         """Save and stop before the memory limit: past it the kernel stops the learner with nothing saved."""
         if self.memory_stop or time.time() - self.checked_memory < MEMORY_CHECK_S:
@@ -480,9 +556,10 @@ class Run:
         time.sleep(DRAIN_SETTLE_S)
         never = threading.Event()
         try:
-            process_transitions(transition_queue=transitions, replay_buffer=self.made["replay_buffer"],
-                                offline_replay_buffer=self.made.get("offline"), dataset_repo_id=self.cfg.dataset.repo_id,
-                                shutdown_event=never)
+            process_transitions(**self._buffers(dict(
+                transition_queue=transitions, replay_buffer=self.made["replay_buffer"],
+                offline_replay_buffer=self.made.get("offline"), dataset_repo_id=self.cfg.dataset.repo_id,
+                shutdown_event=never)))
             self.last_message = process_messages(interaction_message_queue=messages, interaction_step_shift=self.shift,
                                                  wandb_logger=None, shutdown_event=never) or self.last_message
         except Exception as error:
@@ -501,7 +578,15 @@ class Run:
         return self.made["algorithm"].optimization_step, len(replay), replay.position
 
     def save_if_due(self, **kwargs):
-        """What the training loop calls every SAVE_CHECK_STEPS updates."""
+        """What the training loop calls every SAVE_CHECK_STEPS updates. A correction policy is checked again every
+        rl_residual_check.CHECK_MINUTES, the arm's check-in going by the newest."""
+        if self.residual and time.time() - self.last_check >= rl_residual_check.CHECK_MINUTES * 60:
+            try:
+                self.residual_check()
+            except Exception as error:          # it mustn't stop the training; the check-in mustn't go by an older pass
+                say(f"the correction policy's check failed to run ({error!r})")
+                rl_residual_check.record(self.cfg.output_dir, {"passed": False, "error": repr(error),
+                                                               "time": datetime.now().isoformat(timespec="seconds")})
         if time.time() - self.last_save >= self.save_minutes * 60:
             self.save(**kwargs)
 

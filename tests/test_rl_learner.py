@@ -502,7 +502,8 @@ def test_the_real_learner_saves_when_stopped_and_resumes_its_policy_and_buffers(
 def test_a_warm_up_stopped_partway_is_finished_on_the_next_start(monkeypatch):
     asked = []
 
-    def warm_up(algorithm, demos, batch_size, preprocessor, updates, stop, log):
+    def warm_up(algorithm, demos, batch_size, preprocessor, updates, stop, log, copy):
+        assert copy                                  # the policy that drives copies its demos
         asked.append(updates)
         return updates, {"updates": updates, "target": updates, "error_before": 0.1, "error_after": 0.05,
                          "spread_before": 0.2, "spread_after": 0.15}
