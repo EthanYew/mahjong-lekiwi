@@ -151,8 +151,9 @@ def figures(actions, episodes, jaws_aim, spots=None):
     episode's spot (a list by episode index, or None). Returns {"median_mm", "at_limit", "size", "halves": {half: {"toward",
     "away", "none"}}, "direction" (True, False, or "no evidence"), "passed", "steps", "episodes"}."""
     actions, episodes, jaws_aim = np.asarray(actions, float), np.asarray(episodes), np.asarray(jaws_aim, float)
-    # a spots list that doesn't reach every episode can't say which half the rest are in: it's no spots, not a skip
-    if spots is not None and len(episodes) and len(spots) <= int(episodes.max()):
+    # write_spots keeps one spot per held-out attempt: a list of any other length isn't this dataset's, so it's no spots
+    # (not a skip, and not a pass on the episodes it does reach)
+    if spots is not None and len(spots) != (int(episodes.max()) + 1 if len(episodes) else 0):
         spots = None
     mm = np.linalg.norm(actions[:, :3] * LIMIT[:3], axis=1) * 1000
     median, at_limit = float(np.median(mm)) if len(mm) else 0.0, float((np.abs(actions) >= AT_LIMIT).any(axis=1).mean()) if len(mm) else 0.0
@@ -171,7 +172,7 @@ def figures(actions, episodes, jaws_aim, spots=None):
     direction = all(h["toward"] > h["away"] for h in shown) if shown else "no evidence"
     # without the spots the direction can't be judged, and a check that can't fail isn't one
     return {"median_mm": round(median, 2), "at_limit": round(at_limit, 3), "size": size, "halves": halves,
-            "direction": direction, "passed": bool(size and direction is not False and spots is not None),
+            "direction": direction, "passed": bool(size and direction is not False and spots is not None and len(mm)),
             "steps": int(len(mm)),
             "episodes": int(len(np.unique(episodes))), "spots_known": spots is not None}
 
@@ -226,8 +227,8 @@ def describe(result):
     return (f"check on {result['episodes']} held-out attempts: median correction {result['median_mm']:.1f}mm (at most "
             f"{MEDIAN_MM:.0f}), {result['at_limit'] * 100:.0f}% of steps at the limit (at most {AT_LIMIT_SHARE * 100:.0f}%); "
             f"direction at the close {direction} ({halves})" + ("" if result.get("spots_known", True) else
-                                                                 " [the held-out data names no spots (built before "
-                                                                 "they were kept): rebuild it]")
+                                                                 " [the held-out spots don't match its attempts (missing, "
+                                                                 "cut short or from another build): rebuild it]")
             + (": PASSED" if result["passed"] else ": FAILED"))
 
 

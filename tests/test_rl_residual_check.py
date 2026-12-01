@@ -90,7 +90,7 @@ def test_without_spots_the_direction_is_unchecked_and_says_so():
     index, aim = episodes()
     result = check.figures(actions_for(SPOTS, lambda s: 3.0), index, aim, None)
     assert result["direction"] == "no evidence" and not result["spots_known"] and not result["passed"]
-    assert "names no spots" in check.describe(result)
+    assert "spots don't match its attempts" in check.describe(result)
 
 
 def test_a_spots_list_that_misses_episodes_fails_rather_than_skipping_them():
@@ -99,6 +99,18 @@ def test_a_spots_list_that_misses_episodes_fails_rather_than_skipping_them():
     index, aim = episodes()
     result = check.figures(np.zeros((len(index), 4)), index, aim, SPOTS[:-1])
     assert result["episodes"] == len(SPOTS) and not result["spots_known"] and not result["passed"]
+
+
+def test_a_spots_list_longer_than_the_episodes_is_not_their_spots():
+    # write_spots writes one entry per held-out attempt, so a longer list is another dataset's (a stale file)
+    index, aim = episodes()
+    result = check.figures(np.zeros((len(index), 4)), index, aim, SPOTS + ["S1"])
+    assert not result["spots_known"] and not result["passed"]
+
+
+def test_an_empty_held_out_set_does_not_pass_with_a_spots_file():
+    result = check.figures(np.zeros((0, 4)), np.zeros(0, int), np.zeros(0), [])
+    assert result["steps"] == 0 and not result["passed"]
 
 
 def test_too_many_steps_at_the_limit_fail_even_with_a_small_median():
