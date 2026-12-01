@@ -507,6 +507,7 @@ class Run:
     def residual_check(self):
         """rl_residual_check.check on the held-out attempts, said and written to the run folder for the arm's check-in.
         Without held-out attempts, a fail saying so."""
+        self.last_check = time.time()            # first: held-out data that can't be read isn't retried every update
         if self.heldout is None:
             root = rl_prior.heldout_root(self.cfg.dataset.root)
             if not (root / "meta" / "info.json").exists():
@@ -517,7 +518,6 @@ class Run:
                 from lerobot.datasets.lerobot_dataset import LeRobotDataset
                 self.heldout = (rl_residual_check.loaded(LeRobotDataset(f"{self.cfg.dataset.repo_id}_heldout", root=root)),
                                 rl_residual_check.read_spots(root))
-        self.last_check = time.time()
         if not self.heldout:
             return self._unchecked("no held-out attempts")
         dataset, spots = self.heldout

@@ -392,3 +392,23 @@ def test_the_real_learner_starts_a_correction_policy_at_zero_warms_the_critics_a
         learner.stop()
     finally:
         learner.process.kill()
+
+
+def test_held_out_data_that_cannot_be_read_is_not_read_again_at_every_update(monkeypatch, tmp_path):
+    root = tmp_path / "me" / "residual_heldout"
+    (root / "meta").mkdir(parents=True)
+    (root / "meta" / "info.json").write_text("{}")                       # there, but unreadable
+    state = residual_run(tmp_path)
+    state.cfg.dataset = type("D", (), {"root": str(tmp_path / "me" / "residual"), "repo_id": "me/residual"})
+    state.last_save = 1e18
+    reads = []
+
+    def unreadable(*a, **k):
+        reads.append(1)
+        raise OSError("a corrupt frame")
+    monkeypatch.setattr(check, "loaded", unreadable)
+    import lerobot.datasets.lerobot_dataset as lerobot_dataset
+    monkeypatch.setattr(lerobot_dataset, "LeRobotDataset", lambda *a, **k: None)
+    state.save_if_due()
+    state.save_if_due()
+    assert reads == [1] and check.latest(tmp_path / "run")["passed"] is False
