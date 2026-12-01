@@ -982,6 +982,9 @@ python scripts/rl_train.py --config outputs/rl/mahjong_rl_residual_prior_v1.json
 - **A bad nudge needn't be thrown away**: the policy learns from the score, not by copying you, so a nudge that ends in a low
   or high grip teaches "not that". Press `x` only for an attempt that says nothing (you were testing the stick, say).
 - **Once the jaws narrow on a tile the correction freezes**, and every guard above still applies on top of it.
+- **While training it explores gently**: the policy's correction wanders by about 1mm (one sigma; the wrist roll about
+  0.7 degrees), drifting over about a second and starting each attempt at the policy's own correction. Until 2026-12-01 it
+  re-rolled every 0.1s and the arm jerked; if it jerks now, that's a fault to report, not something to steer around.
 - **A check-in (`--check`) and `--compare` use the policy's most likely correction**, without the exploring noise. Before
   the arm moves they run the learner's offline check (`mahjong/rl_residual_check.py`) on the very weights they'll drive
   with, and refuse if it fails; those weights then stay fixed for the session, whatever the learner sends meanwhile. If the

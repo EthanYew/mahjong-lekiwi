@@ -56,15 +56,21 @@ class Agent:
         import torch
         return {k: torch.from_numpy(np.asarray(v)).unsqueeze(0).to(self.device) for k, v in observation.items()}
 
-    def act(self, observation, deterministic=False):
+    def act(self, observation, deterministic=False, noise=None):
         """A sample from the policy (LeRobot's select_action), or with `deterministic` its most likely action: the
-        check-ins and a paired eval, so an attempt shows what was learned and not the exploring noise."""
+        check-ins and a paired eval, so an attempt shows what was learned and not the exploring noise. noise: a
+        rl_residual.SmoothNoise to explore with instead of LeRobot's fresh sample each step (the residual policy)."""
         import torch
         with torch.no_grad():
             batch = self.preprocess.process_observation(self.batch(observation))
-            if deterministic:
+            if deterministic or noise is not None:
                 from .rl_warmup import _distribution
-                action = torch.tanh(_distribution(self.policy.actor, {"state": batch})[0])
+                means, variance, _ = _distribution(self.policy.actor, {"state": batch})
+                if deterministic:
+                    action = torch.tanh(means)
+                else:                          # LeRobot's "std" layer gives a variance (rl_warmup)
+                    action = torch.as_tensor(noise.around(means.cpu().numpy(), variance.sqrt().cpu().numpy()),
+                                             dtype=means.dtype, device=means.device)
             else:
                 action = self.policy.select_action(batch=batch)
             action = self.postprocess.process_action(action)
@@ -194,6 +200,7 @@ class Pickup:
         self.pending = None
         self.interaction_step = 0
         self.low = False              # an episode may have left the jaws down among the tiles (Ctrl-C ends it where it is)
+        self.noise = None             # how it explores, if not by LeRobot's own sample (ResidualPickup's SmoothNoise)
 
     def run(self, arm, camera, trace_dir, abort=None, mark=None, log=print, takeover=None):
         """One episode from the hover the arm is at. Saves act_trace.npz and wrist.mp4 (at RL_FPS; the last frame is the
@@ -234,12 +241,16 @@ class Pickup:
                 return self._summary(states, commands, marks, "camera", camera_problem, time.time() - start, episode)
             keep(env.frame)
             done = False
+            explore = {}
+            if self.noise is not None and not self.deterministic:
+                self.noise.reset()            # each attempt starts at the policy's own correction
+                explore = {"noise": self.noise}
             while not done:
                 if mark is not None and mark.is_set():
                     mark.clear()
                     marks.append(round(len(episode.steps) / rl_actions.RL_FPS, 2))
                     log("  marked (the policy carries on)")
-                action = self.agent.act(observation, deterministic=self.deterministic)
+                action = self.agent.act(observation, deterministic=self.deterministic, **explore)
                 measured = arm.measured()
                 after, _, done, _, info = env.step(action)
                 episode.steps.append((observation, info["executed_action"], after, info["is_intervention"]))
@@ -382,6 +393,8 @@ class ResidualPickup(Pickup):
     def __init__(self, agent, link, hover, base, nudger=None, correction="on", button="B", **kwargs):
         super().__init__(agent, link, hover, **kwargs)
         self.base, self.nudger, self.correction, self.button = base, nudger, correction, button
+        from .rl_residual import SmoothNoise
+        self.noise = SmoothNoise()    # explores smoothly: LeRobot's fresh sample each step jerked the arm (rl_residual)
 
     def make_env(self, arm, camera, task, abort, log):
         from .rl_residual import ResidualEnv

@@ -7,8 +7,14 @@ action is the correction itself, four numbers in [-1, 1] times rl_obs.CORRECTION
 of zero is plain ACT. The faults it is for are a few mm (S1-S3 close ~2mm short of the tile's middle, S6/S8/S10 ~3.7mm past
 it), which a correction this size covers; ACT steering ~10mm out (v13 at S14, no neighbours) it can't.
 
-- The correction moves at most CORRECTION_RATE a step toward what was asked, spread over the step's frames: sampled
-  noise or a change of mind never jerks the arm.
+- The correction moves at most CORRECTION_RATE a step toward what was asked, spread over the step's frames: a change of
+  mind never jerks the arm.
+- Training explores with SmoothNoise, not LeRobot's sample: a fresh draw every step re-rolled the correction about as far as
+  CORRECTION_RATE allows, every 0.1s, and the arm jerked and rolled its wrist back and forth on the way down (2026-12-01,
+  `20261201_153513_rl`: wrist roll's speed changing 1.7 degrees a step against 0.04 with the correction off, bumps on 4 of
+  18 attempts against 1 of 12; the policy's spread 0.18-0.88, not the 0.15 it starts at). The noise drifts over about a
+  second instead, its size capped at the starting spread, half that on the wrist roll. SAC learns off-policy from the
+  correction actually carried out, so how it was picked doesn't matter to the learner.
 - It is added in tool-point space, ACT's own wrist pitch kept (rl_actions.solve); the jaws are ACT's alone, so the rule
   "hold the gripper's command" is ACT's to keep, as on the bench.
 - What the correction adds to a joint changes by at most FRAME_STEP_DEG a frame (rl_env's 4.5 degrees a step, over its three
@@ -43,8 +49,43 @@ from .rl_residual_check import BEYOND
 
 CORRECTION_RATE = np.array([0.002, 0.002, 0.002, 2.5])     # the most the correction changes in one step: m, m, m, deg
 NUDGE_RATE = np.array([0.010, 0.010, 0.010, 10.0])         # a nudge's fastest, per second (10mm/s at the jaws)
+# Exploring while training (SmoothNoise): the noise wanders with this time constant, so it reverses over ~a second, not
+# every step. Its spread is the policy's own, capped at rl_warmup.STD_FLOOR (the 0.15 a new run starts at: ~1.2mm at the
+# jaws, one sigma, along x and y), times NOISE_SCALE: the wrist roll explores half as far, since rolling the wrist turns the
+# whole wrist view, and the faults it is for are along the tile, not its angle.
+NOISE_TIME_S = 1.0
+NOISE_SCALE = np.array([1.0, 1.0, 1.0, 0.5])
 FRAME_STEP_DEG = rl_env.MAX_JOINT_STEP_DEG / rl_actions.STRIDE      # no arm joint moves further in one frame
 LIMIT = rl_obs.CORRECTION_LIMIT.astype(float)
+
+
+class SmoothNoise:
+    """Exploring noise that drifts (an Ornstein-Uhlenbeck process sampled every step): each axis keeps a spread of 1 but
+    changes direction over NOISE_TIME_S, not every step. reset() at each attempt's start puts it at zero, so an attempt
+    starts as ACT. around(mean, spread) is the action: the policy's mean (before its tanh) plus the noise, at the policy's
+    spread capped at `cap`, times NOISE_SCALE."""
+
+    def __init__(self, step_s=None, time_s=NOISE_TIME_S, scale=NOISE_SCALE, cap=None, rng=None):
+        from .rl_warmup import STD_FLOOR
+        step_s = 1.0 / rl_actions.RL_FPS if step_s is None else step_s
+        self.keep = float(np.exp(-step_s / time_s))
+        self.fresh = float(np.sqrt(1.0 - self.keep ** 2))
+        self.scale = np.asarray(scale, float)
+        self.cap = STD_FLOOR if cap is None else cap
+        self.rng = rng or np.random.default_rng()
+        self.reset()
+
+    def reset(self):
+        self.state = np.zeros(len(self.scale))
+
+    def step(self):
+        self.state = self.keep * self.state + self.fresh * self.rng.standard_normal(len(self.scale))
+        return self.state
+
+    def around(self, mean, spread):
+        """The action for the policy's mean and spread (pre-tanh, one row or a flat vector), the noise stepped once."""
+        mean, spread = np.asarray(mean, float), np.asarray(spread, float)
+        return np.tanh(mean + np.minimum(spread, self.cap) * self.scale * self.step())
 
 
 def correction_of(action):
