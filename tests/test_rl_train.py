@@ -481,7 +481,7 @@ def test_compare_alternates_off_and_on_at_each_spot_and_sends_nothing(residual, 
 def test_a_residual_check_in_waits_for_the_learners_offline_check(residual, tmp_path):
     argv, checks = residual
     checks["figures"] = None
-    with pytest.raises(SystemExit, match="no check of it yet"):
+    with pytest.raises(SystemExit, match="no check from the learner"):
         rl_train.main(argv + ["--spots", "S6", "--check"], segment=tile_at(260))
     checks["figures"] = {"passed": False, "size": "too big"}
     with pytest.raises(SystemExit, match="failed"):

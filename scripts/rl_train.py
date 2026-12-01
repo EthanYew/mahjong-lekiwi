@@ -236,8 +236,8 @@ def check_passed(cfg, force, log=print):
     if figures is not None and figures.get("passed"):
         log("The learner's offline check of this policy passed.")
         return
-    why = ("the learner has no check of it yet (it writes one right after its warm-up, then every 10 minutes): start "
-           "the learner on this config and wait for its warm-up" if figures is None
+    why = ("no check from the learner for this run: start rl_learner.py on this config and look for its 'check on ... "
+           "held-out attempts' line (none: the starting data has no held-out attempts to check on)" if figures is None
            else f"the learner's offline check of it failed: {figures}")
     if not force:
         raise SystemExit(f"Not checking in on the arm: {why}. --force-check to go anyway.")
