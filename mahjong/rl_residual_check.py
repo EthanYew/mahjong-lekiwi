@@ -151,6 +151,9 @@ def figures(actions, episodes, jaws_aim, spots=None):
     episode's spot (a list by episode index, or None). Returns {"median_mm", "at_limit", "size", "halves": {half: {"toward",
     "away", "none"}}, "direction" (True, False, or "no evidence"), "passed", "steps", "episodes"}."""
     actions, episodes, jaws_aim = np.asarray(actions, float), np.asarray(episodes), np.asarray(jaws_aim, float)
+    # a spots list that doesn't reach every episode can't say which half the rest are in: it's no spots, not a skip
+    if spots is not None and len(episodes) and len(spots) <= int(episodes.max()):
+        spots = None
     mm = np.linalg.norm(actions[:, :3] * LIMIT[:3], axis=1) * 1000
     median, at_limit = float(np.median(mm)) if len(mm) else 0.0, float((np.abs(actions) >= AT_LIMIT).any(axis=1).mean()) if len(mm) else 0.0
     size = median <= MEDIAN_MM and at_limit <= AT_LIMIT_SHARE

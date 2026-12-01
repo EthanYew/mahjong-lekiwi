@@ -93,6 +93,14 @@ def test_without_spots_the_direction_is_unchecked_and_says_so():
     assert "names no spots" in check.describe(result)
 
 
+def test_a_spots_list_that_misses_episodes_fails_rather_than_skipping_them():
+    # the spots file is read by episode order: one short of the episodes, the last episode is never judged, and a
+    # check that skips it must not pass on the rest (the zero start passes on size and would pass with no direction)
+    index, aim = episodes()
+    result = check.figures(np.zeros((len(index), 4)), index, aim, SPOTS[:-1])
+    assert result["episodes"] == len(SPOTS) and not result["spots_known"] and not result["passed"]
+
+
 def test_too_many_steps_at_the_limit_fail_even_with_a_small_median():
     index, aim = episodes()
     actions = np.zeros((len(index), 4))
