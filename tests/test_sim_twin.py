@@ -1,0 +1,74 @@
+"""The twin's scene numbers (sim_twin/spec.py) and its mat texture: no Isaac needed."""
+import json
+
+import numpy as np
+import pytest
+
+from mahjong import config
+from sim_twin import make_mat, spec
+
+
+def test_the_table_comes_out_level_in_the_world():
+    for x, y in [(0.0, 0.0), (0.142, 0.141), (0.192, -0.165), (0.3, 0.2)]:
+        world = spec.base_to_world([x, y, config.table_z(x, y)])
+        assert world[2] == pytest.approx(0.0, abs=1e-9)
+    assert spec.base_rotation() @ spec.table_normal_base() == pytest.approx([0, 0, 1], abs=1e-12)
+
+
+def test_the_base_rotation_is_a_rotation_and_its_quaternion_matches():
+    R = spec.base_rotation()
+    assert R @ R.T == pytest.approx(np.eye(3), abs=1e-12)
+    assert np.linalg.det(R) == pytest.approx(1.0)
+    w, x, y, z = spec.quat_wxyz(R)
+    rebuilt = np.array([[1 - 2 * (y * y + z * z), 2 * (x * y - w * z), 2 * (x * z + w * y)],
+                        [2 * (x * y + w * z), 1 - 2 * (x * x + z * z), 2 * (y * z - w * x)],
+                        [2 * (x * z - w * y), 2 * (y * z + w * x), 1 - 2 * (x * x + y * y)]])
+    assert rebuilt == pytest.approx(R, abs=1e-6)
+
+
+def test_each_spot_s_tile_rests_on_the_table_under_its_spot():
+    spots = spec.spots()
+    assert [s["id"] for s in spots] == [f"S{i}" for i in range(1, 15)]
+    for s in spots:
+        assert s["world_pos"][2] == pytest.approx(spec.TILE_SIZE_M[2] / 2)
+        x, y = s["base_xy"]
+        under = spec.base_to_world([x, y, config.table_z(x, y)])
+        assert s["world_pos"][:2] == pytest.approx(under[:2].tolist(), abs=1e-9)
+        assert abs(s["world_yaw"]) < 0.01
+
+
+def test_spacing_on_the_table_matches_the_layout():
+    """even-hand14 is 51 mm along a row and 50 mm between rows, measured on the real table."""
+    by_id = {s["id"]: np.array(s["world_pos"]) for s in spec.spots()}
+    along_row = np.linalg.norm(by_id["S1"] - by_id["S3"])
+    between_rows = np.linalg.norm(by_id["S1"] - by_id["S2"])
+    assert along_row == pytest.approx(0.051, abs=0.0005)
+    # the layout's 50 mm is in the base frame's x; on the pitched-up table the same spots are a little further apart
+    assert between_rows == pytest.approx(0.050 / spec.table_normal_base()[2], abs=0.0005)
+
+
+def test_the_tile_is_the_measured_one():
+    assert spec.TILE_SIZE_M == (0.035, 0.026, 0.020)
+    assert spec.TILE_MASS_KG == 0.040
+    assert 0 < spec.BACK_LAYER_M < spec.TILE_SIZE_M[2]
+
+
+def test_the_scene_spec_is_plain_json():
+    json.dumps(spec.scene_spec())
+
+
+def test_the_mat_texture_covers_its_range_at_its_scale():
+    photo = np.zeros((4032, 2268, 3), np.uint8)
+    photo[::50] = 255                                       # stripes across the photo's height
+    texture, size_m = make_mat.make(photo)
+    length = spec.MAT_X_RANGE_M[1] - spec.MAT_X_RANGE_M[0]
+    assert size_m[0] == pytest.approx(length, abs=0.001)
+    trimmed_mm = (4032 - 2 * make_mat.EDGE_TRIM_PX) / spec.MAT_PHOTO_PX_PER_MM
+    assert size_m[1] * 1000 == pytest.approx(trimmed_mm, abs=1)
+    assert texture.shape[1] == round(length * 1000 * spec.MAT_TEXTURE_PX_PER_MM)
+
+
+def test_the_committed_mat_matches_its_metadata():
+    meta = json.loads((make_mat.ASSETS / "standard_mat.json").read_text())
+    assert meta["x_range_m"] == list(spec.MAT_X_RANGE_M)
+    assert meta["px_per_mm"] == spec.MAT_TEXTURE_PX_PER_MM
