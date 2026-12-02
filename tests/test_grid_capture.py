@@ -79,3 +79,31 @@ def test_an_unreachable_board_is_reported_as_skipped_not_as_not_seen(tmp_path, m
     assert all(e.get("skipped") for e in read_events(out) if e["type"] == "grid_pose")
     printed = capsys.readouterr().out
     assert "3 out of reach" in printed and "Frames in" not in printed
+
+
+def test_bench_poses_hover_as_the_default_policy_does_at_each_station(tmp_path, monkeypatch):
+    import grid_capture
+    from mahjong import policy
+    monkeypatch.setattr(config, "SESSIONS", tmp_path)
+    out = grid_capture.main(["--sim", "--bench-poses", "--stations", "3", "--poses", "4", "--frames", "1"])
+    events = read_events(out)
+    located = [e for e in events if e["type"] == "grid_located"]
+    assert [tuple(e["centre_xy"]) for e in located] == [xy for _, xy in grid_capture.STATIONS]
+    poses = [e for e in events if e["type"] == "grid_pose"]
+    assert [e["n"] for e in poses] == list(range(1, 13))                   # numbered on across stations: no file overwritten
+    reached = [e for e in poses if "skipped" not in e]
+    assert reached, "every bench pose out of reach"
+    hover = {**config.DEFAULT_HOVER, **policy.spec()[1].get("hover", {})}
+    assert all(e["gripper"] == hover["gripper"] for e in reached)
+    assert all(e["roll_offset_deg"] == 0 for e in reached)
+    assert {round(e["target_clearance_m"], 3) for e in poses} == {0.04, 0.05}
+    assert {e["station"] for e in poses} == {name for name, _ in grid_capture.STATIONS}
+
+
+def test_stations_with_a_fixed_board_position_are_refused(tmp_path, monkeypatch):
+    import grid_capture
+    import pytest
+    monkeypatch.setattr(config, "SESSIONS", tmp_path)
+    with pytest.raises(SystemExit):
+        grid_capture.main(["--sim", "--stations", "2", "--grid-xy", "0.17,0.0"])
+    assert not list(tmp_path.iterdir())
