@@ -1,0 +1,91 @@
+#usda 1.0
+(
+    defaultPrim = "Tile"
+    metersPerUnit = 1
+    upAxis = "Z"
+)
+
+def Xform "Tile" (
+    prepend apiSchemas = ["PhysicsRigidBodyAPI", "PhysicsMassAPI"]
+)
+{
+    float physics:mass = 0.04
+
+    def "Looks"
+    {
+        def Material "Back"
+        {
+            token outputs:surface.connect = </Tile/Looks/Back/Surface.outputs:surface>
+
+            def Shader "Surface"
+            {
+                uniform token info:id = "UsdPreviewSurface"
+                color3f inputs:diffuseColor = (0.12743768, 0.17144111, 0.045186203)
+                float inputs:roughness = 0.35
+                token outputs:surface
+            }
+        }
+
+        def Material "Face"
+        {
+            token outputs:surface.connect = </Tile/Looks/Face/Surface.outputs:surface>
+
+            def Shader "Surface"
+            {
+                uniform token info:id = "UsdPreviewSurface"
+                color3f inputs:diffuseColor = (0.8307699, 0.7912979, 0.7156935)
+                float inputs:roughness = 0.3
+                token outputs:surface
+            }
+        }
+
+        def Material "Plastic" (
+            prepend apiSchemas = ["PhysicsMaterialAPI"]
+        )
+        {
+            float physics:dynamicFriction = 0.5
+            float physics:restitution = 0
+            float physics:staticFriction = 0.5
+        }
+    }
+
+    def Cube "BackLayer" (
+        prepend apiSchemas = ["MaterialBindingAPI"]
+    )
+    {
+        float3[] extent = [(-0.5, -0.5, -0.5), (0.5, 0.5, 0.5)]
+        rel material:binding = </Tile/Looks/Back>
+        double size = 1
+        float3 xformOp:scale = (0.035, 0.026, 0.008)
+        double3 xformOp:translate = (0, 0, 0.006)
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+    }
+
+    def Cube "FaceLayer" (
+        prepend apiSchemas = ["MaterialBindingAPI"]
+    )
+    {
+        float3[] extent = [(-0.5, -0.5, -0.5), (0.5, 0.5, 0.5)]
+        rel material:binding = </Tile/Looks/Face>
+        double size = 1
+        float3 xformOp:scale = (0.035, 0.026, 0.012)
+        double3 xformOp:translate = (0, 0, -0.004)
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+    }
+
+    def Cube "Collider" (
+        prepend apiSchemas = ["PhysicsCollisionAPI", "MaterialBindingAPI"]
+    )
+    {
+        float3[] extent = [(-0.5, -0.5, -0.5), (0.5, 0.5, 0.5)]
+        rel material:binding:physics = </Tile/Looks/Plastic> (
+            bindMaterialAs = "weakerThanDescendants"
+        )
+        uniform token purpose = "guide"
+        double size = 1
+        float3 xformOp:scale = (0.035, 0.026, 0.02)
+        double3 xformOp:translate = (0, 0, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+    }
+}
+

@@ -1,0 +1,56 @@
+#usda 1.0
+(
+    defaultPrim = "Mat"
+    metersPerUnit = 1
+    upAxis = "Z"
+)
+
+def Xform "Mat"
+{
+    def Mesh "Quad" (
+        prepend apiSchemas = ["MaterialBindingAPI"]
+    )
+    {
+        float3[] extent = [(-0.040942032, -0.21874832, 0.0005), (0.41369456, 0.19506653, 0.0005)]
+        int[] faceVertexCounts = [4]
+        int[] faceVertexIndices = [0, 3, 2, 1]
+        rel material:binding = </Mat/Looks/Mat>
+        point3f[] points = [(-0.040883165, 0.19500251, 0.0005), (0.41369456, 0.19506653, 0.0005), (0.4136357, -0.21868429, 0.0005), (-0.040942032, -0.21874832, 0.0005)]
+        texCoord2f[] primvars:st = [(0, 1), (0, 0), (1, 0), (1, 1)] (
+            interpolation = "faceVarying"
+        )
+    }
+
+    def "Looks"
+    {
+        def Material "Mat"
+        {
+            token outputs:surface.connect = </Mat/Looks/Mat/Surface.outputs:surface>
+
+            def Shader "Surface"
+            {
+                uniform token info:id = "UsdPreviewSurface"
+                color3f inputs:diffuseColor.connect = </Mat/Looks/Mat/Image.outputs:rgb>
+                float inputs:roughness = 0.8
+                token outputs:surface
+            }
+
+            def Shader "ST"
+            {
+                uniform token info:id = "UsdPrimvarReader_float2"
+                token inputs:varname = "st"
+                float2 outputs:result
+            }
+
+            def Shader "Image"
+            {
+                uniform token info:id = "UsdUVTexture"
+                asset inputs:file = @./standard_mat.jpg@
+                token inputs:sourceColorSpace = "sRGB"
+                float2 inputs:st.connect = </Mat/Looks/Mat/ST.outputs:result>
+                color3f outputs:rgb
+            }
+        }
+    }
+}
+
