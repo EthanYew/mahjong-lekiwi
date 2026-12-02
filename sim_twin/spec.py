@@ -33,6 +33,7 @@ MAT_PHOTO_PX_PER_MM = 9.55      # the ruler photo is 11.44 px/mm; the plain phot
 MAT_TEXTURE_PX_PER_MM = 4.0     # the committed texture: the wrist camera sees ~5 px/mm at the hover, at 640x480
 MAT_X_RANGE_M = (-0.05, 0.40)   # stripes run along base x, so the texture repeats along x without a visible seam
 MAT_Y_CENTRE_M = -0.012         # even-hand14's centre in y; the photo spans ~422 mm across the stripes
+MAT_EXTENT_M = ((-0.15, 0.60), (-0.45, 0.45))   # the real mat covers the table: the quad's base x and y range
 
 # --- the LeKiwi body under the arm: collision only, approximate until measured ---
 LEKIWI_RADIUS_M = 0.12

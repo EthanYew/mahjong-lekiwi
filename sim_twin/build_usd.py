@@ -83,12 +83,15 @@ def build_tile(path):
 
 
 def build_mat(path, texture="standard_mat.jpg"):
-    """The mat as one textured quad on the level table, centred where spec puts it. Columns run along base x."""
+    """The mat as one textured quad on the level table. Columns run along base x.
+
+    The real mat covers the table, wider than the photo, so the quad spans spec.MAT_EXTENT_M. The texture repeats
+    along the stripes and mirrors across them past the photo's edges: the stripe sequence there is made up."""
     meta = json.loads((ASSETS / "standard_mat.json").read_text())
     length, width = meta["size_m"]
-    x0 = spec.MAT_X_RANGE_M[0]
-    corners_base = [(x0, spec.MAT_Y_CENTRE_M + width / 2), (x0 + length, spec.MAT_Y_CENTRE_M + width / 2),
-                    (x0 + length, spec.MAT_Y_CENTRE_M - width / 2), (x0, spec.MAT_Y_CENTRE_M - width / 2)]
+    tex_x0, tex_y0 = spec.MAT_X_RANGE_M[0], spec.MAT_Y_CENTRE_M - width / 2     # the texture's (0, 0) corner
+    (x0, x1), (y0, y1) = spec.MAT_EXTENT_M
+    corners_base = [(x0, y1), (x1, y1), (x1, y0), (x0, y0)]
     from mahjong import config
     points = []
     for x, y in corners_base:
@@ -106,7 +109,8 @@ def build_mat(path, texture="standard_mat.jpg"):
     mesh.CreateExtentAttr(UsdGeom.PointBased.ComputeExtent(Vt.Vec3fArray(points)))
     # Row 0 of the image is the photo's top: v = 1 at +y (sign unregistered, see make_mat.py).
     st = UsdGeom.PrimvarsAPI(mesh).CreatePrimvar("st", Sdf.ValueTypeNames.TexCoord2fArray, UsdGeom.Tokens.faceVarying)
-    st.Set([(0, 1), (0, 0), (1, 0), (1, 1)])        # per face vertex: x0+y, x0-y, x1-y, x1+y
+    uv = {(x, y): ((x - tex_x0) / length, (y - tex_y0) / width) for x, y in corners_base}
+    st.Set([uv[(x0, y1)], uv[(x0, y0)], uv[(x1, y0)], uv[(x1, y1)]])     # per face vertex, in that order
     material = UsdShade.Material.Define(stage, "/Mat/Looks/Mat")
     shader = UsdShade.Shader.Define(stage, "/Mat/Looks/Mat/Surface")
     shader.CreateIdAttr("UsdPreviewSurface")
@@ -118,6 +122,8 @@ def build_mat(path, texture="standard_mat.jpg"):
     image.CreateIdAttr("UsdUVTexture")
     image.CreateInput("file", Sdf.ValueTypeNames.Asset).Set(f"./{texture}")
     image.CreateInput("sourceColorSpace", Sdf.ValueTypeNames.Token).Set("sRGB")
+    image.CreateInput("wrapS", Sdf.ValueTypeNames.Token).Set("repeat")      # along the stripes
+    image.CreateInput("wrapT", Sdf.ValueTypeNames.Token).Set("mirror")      # across them
     image.CreateInput("st", Sdf.ValueTypeNames.Float2).ConnectToSource(reader.ConnectableAPI(), "result")
     shader.CreateInput("diffuseColor", Sdf.ValueTypeNames.Color3f).ConnectToSource(image.ConnectableAPI(), "rgb")
     material.CreateSurfaceOutput().ConnectToSource(shader.ConnectableAPI(), "surface")

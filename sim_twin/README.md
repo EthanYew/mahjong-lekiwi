@@ -30,8 +30,10 @@ python -m sim_twin.make_mat PHOTO.jpg                      # only when the photo
 ```
 
 `--backend newton` (the default) runs in that venv as it is. `--backend physx` needs the `ovphysx` extra or Isaac Sim.
-`--renderer newton` (the default) draws only flat colours, and not the mat, the tiles or the arm. `ovrtx` needs the
-tutorial's `ovrtx` extra; `rtx` needs Isaac Sim.
+`--renderer newton` (the default) draws only flat colours, and not the mat, the tiles or the arm. Use `ovrtx` for any
+picture: it's installed in that venv (2026-12-03, `uv sync --frozen --inexact --extra video --extra ovrtx --extra
+ovphysx`; list every extra already in use, so none is removed). `rtx` needs Isaac Sim. OVRTX draws only what is under
+`/World/envs/env_0`, so the whole scene lives there.
 
 ## What it copies, and from where
 
@@ -48,7 +50,14 @@ tutorial's `ovrtx` extra; `rtx` needs Isaac Sim.
   real ones are rounded. `--drop-test`: all 14 dropped from 20 mm land flat and still within 1 s (2026-12-03).
   The downloaded riichi tile (CC-BY-4.0, codeberg.org/amenoasa/mahjong_assets) is too small (21 × 28 × 16.5 mm) and
   visual only, so it isn't used.
-- **Mat:** the owner's photo at 9.55 px/mm. A second photo with a ruler is 11.44 px/mm, and the first matches it at
+- **Mat:** it covers the table, as the real one does. Past the photo's edges the texture repeats along the stripes and
+  mirrors across them, so that stretch is made up. The photo is 9.55 px/mm. A second photo with a ruler is 11.44 px/mm, and the first matches it at
   0.835× by stripe hue. Stripes run along base x. Which way round y goes, and which stripe is under which spot, is set
   in step 3 from real wrist frames.
+- **Overview (2026-12-03, `--renderer ovrtx`):** rendered from the RealSense's hand-eye pose, the 14 tiles land where
+  they do in a real `overview_before.jpg`, rows and spacing alike. Still different:
+  - the arm is the asset's yellow, not teal;
+  - the tiles look paler;
+  - no stripe phase is set;
+  - there's none of the desk around the mat.
 - **LeKiwi body:** a cylinder, radius 120 mm, behind the arm. Approximate, collision only.

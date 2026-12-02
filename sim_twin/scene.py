@@ -123,16 +123,16 @@ def scene_cfg(drop_height=0.0, pose=None, physics="newton"):
     @configclass
     class TwinSceneCfg(InteractiveSceneCfg):
         table = AssetBaseCfg(
-            prim_path="/World/Table",
+            prim_path="{ENV_REGEX_NS}/Table",
             spawn=sim_utils.CuboidCfg(
                 size=(1.2, 1.0, 0.04), collision_props=sim_utils.CollisionPropertiesCfg(),
                 physics_material=sim_utils.RigidBodyMaterialCfg(static_friction=spec.TILE_FRICTION,
                                                                 dynamic_friction=spec.TILE_FRICTION),
                 visual_material=sim_utils.PreviewSurfaceCfg(diffuse_color=(0.35, 0.3, 0.25))),
             init_state=AssetBaseCfg.InitialStateCfg(pos=(0.15, 0.0, -0.02)))
-        mat = AssetBaseCfg(prim_path="/World/Mat", spawn=sim_utils.UsdFileCfg(usd_path=str(ASSETS / "mat.usda")))
+        mat = AssetBaseCfg(prim_path="{ENV_REGEX_NS}/Mat", spawn=sim_utils.UsdFileCfg(usd_path=str(ASSETS / "mat.usda")))
         lekiwi = AssetBaseCfg(
-            prim_path="/World/LeKiwi",
+            prim_path="{ENV_REGEX_NS}/LeKiwi",
             spawn=sim_utils.CylinderCfg(
                 radius=s["lekiwi_radius_m"], height=s["base_pos"][2], axis="Z",
                 collision_props=sim_utils.CollisionPropertiesCfg(),
@@ -146,10 +146,10 @@ def scene_cfg(drop_height=0.0, pose=None, physics="newton"):
             init_state=so101.SO101_CFG.init_state.replace(
                 pos=asset_position(), rot=asset_quat_xyzw(),
                 joint_pos=dict(zip(JOINTS, clamped(lerobot_to_rad(pose or config.REST_POSE)), strict=True))))
-        ceiling = AssetBaseCfg(prim_path="/World/Ceiling",
+        ceiling = AssetBaseCfg(prim_path="{ENV_REGEX_NS}/Ceiling",
                                spawn=sim_utils.DiskLightCfg(intensity=60000.0, radius=0.3, color=(1.0, 0.95, 0.85)),
                                init_state=AssetBaseCfg.InitialStateCfg(pos=(0.3, 0.0, 1.6)))
-        dome = AssetBaseCfg(prim_path="/World/Dome", spawn=sim_utils.DomeLightCfg(intensity=500.0))
+        dome = AssetBaseCfg(prim_path="{ENV_REGEX_NS}/Dome", spawn=sim_utils.DomeLightCfg(intensity=500.0))
 
     cfg = TwinSceneCfg(num_envs=1, env_spacing=2.0)
     tile_usd = str(ASSETS / "tile_face_down.usda")
@@ -187,7 +187,7 @@ def renderer_cfg(name):
 def overview_camera_cfg(renderer="newton"):
     pos, rot = realsense_pose_world()
     w, h = config.REALSENSE_RESOLUTION
-    return CameraCfg(prim_path="/World/Overview", width=w, height=h, data_types=["rgb"],
+    return CameraCfg(prim_path="/World/envs/env_0/Overview", width=w, height=h, data_types=["rgb"],
                      spawn=sim_utils.PinholeCameraCfg.from_intrinsic_matrix(REALSENSE_K, w, h, clipping_range=(0.05, 5.0)),
                      offset=CameraCfg.OffsetCfg(pos=pos, rot=rot, convention="ros"),
                      renderer_cfg=renderer_cfg(renderer))
@@ -279,8 +279,20 @@ def fk_check(sim, scene):
     return ok
 
 
-def render_overview(sim, scene, camera, path):
+def hold_pose(scene, pose):
+    """Put the arm at a lerobot pose and keep its drives there (their targets otherwise start at zero: arm straight)."""
+    robot = scene["robot"]
+    order = [robot.joint_names.index(j) for j in JOINTS]
+    q = torch.zeros_like(_torch(robot.data.joint_pos))
+    q[0, order] = torch.tensor(clamped(lerobot_to_rad(pose)), dtype=q.dtype, device=q.device)
+    robot.write_joint_position_to_sim_index(position=q)
+    robot.write_joint_velocity_to_sim_index(velocity=torch.zeros_like(q))
+    robot.set_joint_position_target_index(target=q)
+
+
+def render_overview(sim, scene, camera, path, pose):
     dt = sim.get_physics_dt()
+    hold_pose(scene, pose)
     for _ in range(30):         # let the renderer converge and the tiles settle
         scene.write_data_to_sim()
         sim.step()
@@ -315,7 +327,7 @@ def main():
         if args_cli.drop_test:
             ok &= drop_test(sim, scene)
         if camera is not None:
-            render_overview(sim, scene, camera, args_cli.overview)
+            render_overview(sim, scene, camera, args_cli.overview, pose)
     sys.exit(0 if ok else 1)
 
 
