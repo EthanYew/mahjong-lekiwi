@@ -36,6 +36,10 @@ KINDS = {
     # not a step-in: the attempt can still be a clean success, but the collision is counted
     "collided": ("the arm bumped another tile, no one helped", FAILURE),
     "pushed_target": ("the arm pushed or turned the tile it was picking up", FAILURE),
+    # the jaws shut before they were down around the tile: in the air or on its top edge, which shoves it (key e). 2026-11-28:
+    # v16 closed 13-25mm up at S1-S4 in morning daylight and picked 1 of 7, each miss also keyed p (20261128_095939_bench).
+    # Not clean even when the tile still comes up: the close it was saved from is the one that crashes into the tile
+    "closed_early": ("the jaws closed before reaching the tile (in the air or on its top)", FAILURE),
     "helped_arm": ("held or steadied the arm or base", RESCUE),
     "caught_drop": ("caught a drop", RESCUE),
     "look": ("nothing touched, just look at this", OBSERVATION),
@@ -80,7 +84,8 @@ KINDS = {
     "fd_by_hand": ("did a step by hand that the arm couldn't (a pick, a set-down, a lost tile)", RESCUE),
     "fd_conflict": ("unattended: a read made a fifth copy of a tile, and play went on with it", OBSERVATION),
 }
-MARK_KINDS = ["touched_tile", "collided", "pushed_target", "helped_arm", "caught_drop", "look", "other"]
+MARK_KINDS = ["touched_tile", "collided", "pushed_target", "helped_arm", "caught_drop", "look", "other",
+              "closed_early"]   # added last, so the menu's older numbers stay what people type
 # Pressed during a pickup or a return (the bench's KeyMarks): what happened, said as it happens. 2026-10-30: the
 # questions at the end of a batch couldn't be answered accurately, nor told apart by attempt. Only what the arm
 # does: a person helping (touched the tile, held the arm, caught a drop) never happens on the bench, and is
@@ -88,15 +93,27 @@ MARK_KINDS = ["touched_tile", "collided", "pushed_target", "helped_arm", "caught
 # r says what the scan after it will show (a person moved tiles: putting a knocked one back for the next run),
 # so it's no intervention by itself (BY_HAND): the scan's changes become straightened / tile_reset.
 BY_HAND = "by_hand"
-KEYS = {"b": "collided", "p": "pushed_target", "r": BY_HAND, "d": "grip_low", "u": "grip_high",
+KEYS = {"b": "collided", "p": "pushed_target", "e": "closed_early", "r": BY_HAND, "d": "grip_low", "u": "grip_high",
         "s": "grip_shallow", "l": "look"}
-KEY_LABELS = {"b": "bumped another tile", "p": "pushed the tile it's picking up", "r": "I moved a tile by hand",
+KEY_LABELS = {"b": "bumped another tile", "p": "pushed the tile it's picking up", "e": "closed too early",
+              "r": "I moved a tile by hand",
               "d": "gripped low", "u": "gripped high", "s": "gripped shallow",
-              "l": "look at this"}
+              "l": "look at this", "x": "don't learn from this attempt"}
+PICKUP_ONLY_KEYS = {"e"}        # a return opens the jaws, it doesn't close them: not offered or heard then
+# RL training only (scripts/rl_train.py): x, pressed any time until the arm is back at rest, drops the attempt from what the
+# learner gets, finished or not (a nudge a person regrets). It says nothing about what the arm did, so it's no intervention
+# and not one of KEYS: rl_train keeps it apart, so it neither counts as keying the attempt nor reaches the bench's keys event
+DONT_LEARN = "dont_learn"
+TRAINING_KEYS = {"x": DONT_LEARN}
+
+
+def keys_for(phase):
+    """The KEYS a person can press during `phase` (pickup or return)."""
+    return {k: v for k, v in KEYS.items() if phase == "pickup" or k not in PICKUP_ONLY_KEYS}
 NOTE_KINDS = ["straightened", "tile_reset", "helped_arm", "discard_missed", "other", "note"]
 ABORT_REASONS = {"frozen": "frozen at the hover", "wrong_place": "heading for the wrong place",
                  "knocking": "about to knock a neighbour", "pressing": "pressing into the table",
-                 "bad_grip": "bad grip", "other": "other"}
+                 "bad_grip": "bad grip", "closing_early": "closing before it reaches the tile", "other": "other"}
 
 # A tile counts as moved beyond this. 2026-10-23: untouched tiles' detections moved 1-1.5mm scan to scan,
 # tiles put back by hand 3.2mm at most; the 7B pickup nudged 8D (rotated, visible in overview_after)
@@ -219,6 +236,10 @@ def scene_diff(before, after, ignore=(), radius_m=config.TILE_MERGE_RADIUS_M, mo
                          if j not in matched_after and t["confidence"] >= CHANGE_CONFIDENCE and not near(t["xy"])]}
 
 
+def _within(xy, points, radius_m=config.TILE_MERGE_RADIUS_M):
+    return any(math.dist(xy, p) <= radius_m for p in points)
+
+
 def changed(diff):
     return any(diff.values())
 
@@ -244,6 +265,9 @@ def _to_points(diff):
 # --- the session's interventions ---
 
 ATTEMPT_SCANS = ("after_pickup", "after_return")      # the arm handled tiles on the mat since the last scan
+# Logged on a `detections` event (detector.log_scan, record.py) for MatWatch to remember places across missed scans.
+# Only scans that logged it are read that way: replayed on older logs, a first version dropped answers people had given.
+SCAN_MEMORY = {"scan_memory": True}
 
 
 def handled_points(scan):
@@ -256,9 +280,15 @@ def handled_points(scan):
 
 class MatWatch:
     """What the scans say changed on the mat, scan by scan. derive() replays a session through it; the
-    bench feeds it live, so a person can confirm or correct a change (ask_scan) while it's in front of them."""
+    bench feeds it live, so a person can confirm or correct a change (ask_scan) while it's in front of them.
+
+    On scans with SCAN_MEMORY it also lists, in `waiting`, places where a tile is known to be though the detector
+    isn't seeing it, so that its first sighting there during an attempt isn't a knock (attempts 012 and 053 of
+    20261120_181225_bench, which the owner judged false): where another check saw a tile still in place (restore), and
+    where the arm set one down that the scan after didn't see. A place is dropped once a tile is seen or handled
+    there, and after SETTLE_SCANS scans: a tile that isn't where it's thought to be must show again."""
     def __init__(self):
-        self.previous, self.knocked_to = None, []
+        self.previous, self.knocked_to, self.waiting = None, [], []
 
     def propose(self, scan):
         """(kind, diff) the scans suggest for this `detections` event against the previous one, or None.
@@ -269,6 +299,8 @@ class MatWatch:
             return None
         if scan["label"] in ATTEMPT_SCANS:
             diff = scene_diff(self.previous["tiles"], scan["tiles"], handled_points(scan))
+            diff = without(diff, appeared=[t for t in diff["appeared"]
+                                           if any(math.dist(t["xy"], w["xy"]) <= w["radius_m"] for w in self.waiting)])
             return ("knocked", diff) if changed(diff) else None
         diff = scene_diff(self.previous["tiles"], scan["tiles"])
         if not changed(diff):
@@ -294,14 +326,28 @@ class MatWatch:
         if knocked:
             self.knocked_to += _to_points(knocked) + [t["xy"] for t in knocked["gone"]]
         self.previous = scan
+        if not scan.get("scan_memory"):
+            return
+        seen = [t["xy"] for t in scan["tiles"] if t["confidence"] >= CHANGE_CONFIDENCE]
+        over = seen + handled_points(scan)
+        self.waiting = [{**w, "scans_left": w["scans_left"] - 1} for w in self.waiting
+                        if w["scans_left"] > 1 and not _within(w["xy"], over)]
+        target = scan.get("target_xy")
+        if scan.get("label") == "after_return" and target and not _within(target, seen):
+            self._wait(target, config.TILE_MERGE_RADIUS_M)      # where in there it landed was never seen
+
+    def _wait(self, xy, radius_m):
+        self.waiting.append({"xy": list(xy), "radius_m": radius_m, "scans_left": SETTLE_SCANS})
 
     def restore(self, tile):
-        """A tile the latest scan missed that the wrist camera saw where it was (the bench's `wrist_check`): the
-        next scan is compared with it there. At confidence 0, so a tile the detector keeps missing isn't "gone"
-        again at every scan, while one it sees again still matches it."""
+        """A tile the latest scan missed that the wrist camera or a faint box saw where it was (`wrist_check` /
+        `tile_faint`): the next scan is compared with it there. At confidence 0, so a tile the detector keeps missing
+        isn't "gone" again at every scan, while one it sees again still matches it."""
         if self.previous is not None:
             restored = {"tile_name": tile["tile_name"], "xy": list(tile["xy"]), "confidence": 0.0}
             self.previous = {**self.previous, "tiles": self.previous["tiles"] + [restored]}
+            if self.previous.get("scan_memory"):
+                self._wait(restored["xy"], FAINT_SAME_M)        # unmoved, as far as a detection can tell
 
 
 def split(diff, keep):
@@ -551,6 +597,7 @@ def summary(interventions, attempts):
             "knocks": sum(i["kind"] == "knocked" for i in interventions),
             "collisions": sum(i["kind"] == "collided" for i in interventions),
             "target_pushes": sum(i["kind"] == "pushed_target" for i in interventions),
+            "early_closes": sum(i["kind"] == "closed_early" for i in interventions),
             "low_grips": sum(i["kind"] == "grip_low" for i in interventions),
             "high_grips": sum(i["kind"] == "grip_high" for i in interventions),
             "shallow_grips": sum(i["kind"] == "grip_shallow" for i in interventions),

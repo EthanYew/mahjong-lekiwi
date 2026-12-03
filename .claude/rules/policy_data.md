@@ -39,6 +39,8 @@ Recording, datasets, training and scoring a policy. Evidence in `docs/invariant_
 - **Idle frames teach waiting.** A policy has no clock; still frames all look the same, so it learns to
   wait at the hover forever (v1). Training datasets drop idle frames (`dataset.build`); new
   recordings should avoid pauses before the descent.
+- **Torch on all 24 threads made ACT's step 28.6ms of a 33ms frame**, almost all of it the wrist image's resize. On 8 it is
+  4.1ms, with the same actions to the last digit (2026-12-01). `policy.Policy` caps the threads (`policy.TORCH_THREADS`).
 - **Lighting is part of the policy's input.** v2 was recorded with the lamp behind the robot on and
   froze on the first row in a dim evening room without it — but went 9/9 in daylight with the lamp
   off (2026-10-23). What matters is enough light on the mat, not the lamp itself. Every session
@@ -56,7 +58,10 @@ Recording, datasets, training and scoring a policy. Evidence in `docs/invariant_
 - **Closing high is what a miss looks like, and only the arm shows it.** Tip under 10mm above the grasp point as the
   jaws close: 127/130 picked; 20mm or more: 3/25 (295 real attempts, `grasp_clearance_m`; `session_report.py` prints it).
   It held on the 473 attempts after it was chosen (2026-11-04 to 11-17): under 13mm 92-96% picked, 13-16mm 66%, mostly
-  face down. It explains an attempt; it doesn't rank policies (v13 closed 13mm+ 5 times to v11's 1 and picked more).
+  face down. **It is one miss type, not the only one:** in `20261123_085733_bench` (v13 vs v14, face up) all 10 misses, at S11, S13 and S14,
+  closed at 1-6mm with the jaws shut on nothing, as 40 of 46 picks closed under 10mm; the same v13 had picked 28/28 face up on 2026-11-18. Closing
+  low is normal (S12 and S14 closed at or below 0mm and picked 4/4 on 11-12 and 11-18). `session_report.py`'s misses section says
+  when height doesn't explain a miss; then look at the wrist video, not the height. It explains an attempt; it doesn't rank policies (v13 closed 13mm+ 5 times to v11's 1 and picked more).
   Teacher-forced scores don't see it: v6 and v7 tied on arm, grasp and timing error over 53 demos they never trained on,
   while the bench had them at 6/14 vs 11/14, and v10/v11/v13 tied again while the bench had them 23/25/27 of 28 clean. The
   offline gates are freezes and, against a reference, arm error and grasp point; descent lag and close timing failed
@@ -91,3 +96,7 @@ Recording, datasets, training and scoring a policy. Evidence in `docs/invariant_
   at S14 with no neighbours steered about 10mm further out, closed about 12mm high, and picked 4 of 10, so some short grips
   may be keeping clear of the next tile out. Drop short demos only where the spot keeps enough of them (the report warns),
   and bench a filtered policy with its neighbours in place. Evidence: `docs/retrospectives/2026-11-23_v13_grip_and_wrist_calibration.md`.
+- **A sideways tile looks like a bad demo to every score fitted on upright ones** (2026-11-28). The 8 sideways episodes of
+  `mahjong_facedown_daytime` (wrist roll 90-103° at the close) were all 8 of its slowest, and 7 of them looked 10-16mm
+  "short" to `--grip-reach`. Face-down backs log no angle, so `quality.tile_turn` reads it from the roll: sideways episodes
+  are marked and never flagged or proposed. Before dropping a demo on a score, check its `turn` column.

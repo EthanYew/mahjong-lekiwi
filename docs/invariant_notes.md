@@ -72,6 +72,29 @@ record incl. DAgger takeovers, bench's teach-discard) and warns of a stick off c
 (`gamepad.warn_off_centre`); collect_corrections and record show the stick readings in the wrist window while
 you drive (`gamepad.draw_input`).
 
+## A tile the detector missed and then finds is no knock (2026-11-27)
+
+`20261120_181225_bench` (face down, v14 against v13) read v13 25/28 clean. Two of its three unclean attempts were knocks only
+the scans called; the frames show neither tile moving during the attempt blamed (no shift measured by template match, under
+about 2mm), and the owner judged both false.
+
+- **012** (the tile at S6): missed at scan 34, where a faint box showed it still there, and again at 35. `MatWatch` had
+  remembered it for one scan, so at 36, 0.2mm from where it was, it "appeared".
+- **053** (the tile at S13): the return before, 052, set it about 11mm off home. Scans 160 and 161 missed it, and its first
+  sighting, at 162, was counted against 053.
+
+The fix is gated on `interventions.SCAN_MEMORY`, logged by scans from 2026-11-27. A first version without the gate, and
+applied between attempts too, was replayed over the 211 sessions that had scans: knocks went from 272 to 261, and answers
+people had given ("put tiles back") disappeared. With the gate, every older session derives as before. The two verdicts are
+`scan_verdict` events in the session.
+
+A second version put the remembered tiles back into the previous scan, with their last box, until seen again. Replayed on
+this session with the marker added, it proposed three false "turned" changes (scans 42, 47, 50) on a flickering tile, from a
+box that had been a one-off. So only places are remembered (`MatWatch.waiting`), for `SETTLE_SCANS` (3) scans: 012 and 053
+each needed 2. What that leaves uncounted, from reading the code and not seen in a session: a tile that turned in place
+while missed, and one knocked onto a waiting place whose departure no scan showed (it had been seen only faintly). Still
+counted as before: a set-down tile first seen between attempts is a `tile_reset`. Not yet run on the arm.
+
 ## The wrist camera can drop out mid-session
 
 2026-10-28: from the 3rd of 10 v3c trials every read failed, and the policy ran blind to the 16s cap, so 8
@@ -225,6 +248,24 @@ attempts), the shape found the back in 859 of 1,092 first frames at the hover (7
 check (`mahjong/back_check.py`). Its gap is "empty" photos: the arm hovers only where a tile is, so to 2026-11-18 there were 2
 (looks a person answered "gone") against 1,162 backs.
 
+## Torch on 24 threads made ACT's step most of a frame (2026-12-01)
+
+Found timing the residual wrapper (`mahjong/rl_residual.py`) with v13 on the GPU, on the simulated arm.
+- **v13's step on 24 threads:** a median of 27.0ms of the 33ms frame (p95 29.9ms).
+- **Where the time went:** building the observation took 20.6ms, the network 3.4ms, the postprocess 0.1ms. Almost all of
+  the 20.6ms is the resize of the 640x480 wrist image to 224x224 (`torchvision` `F.resize` with antialias, on the CPU).
+- **The resize alone, by thread count:** 24.0ms on 24 threads, 0.7ms on 8, 0.8ms on 4, 0.6ms on the GPU (which differs
+  from the CPU's result by 4e-6).
+- **The same actions either way:** the first 60 frames of `20261130_101646_bench/001_101649_7C` (its wrist video and
+  states), through `Policy.step` from a reset, gave identical joint commands on 24 threads and on 8 (largest difference 0),
+  at 28.6ms against 4.1ms a step.
+- **With the cap** (`policy.TORCH_THREADS`), v13 plus the correction's IK takes 5.1ms of the frame at the 95th percentile.
+  ACT used 0.23GB of the GPU.
+
+The bench has run v13 this way since it became the default, so its 30 frames a second had little slack. Nothing points to a
+missed frame on the arm (the trace's timing is counted in frames, not measured), but the headroom is now there. The learner's
+loader was slow on 24 threads too: 58-951 steps a second against 2,400 on 4 (`docs/retrospectives/2026-11-30_hil_serl.md`).
+
 ## Moved from CLAUDE.md on 2026-11-02, verbatim
 
 The bullets below were shortened in CLAUDE.md (now `.claude/rules/`), to keep what loads small.
@@ -276,6 +317,12 @@ The bullets below were shortened in CLAUDE.md (now `.claude/rules/`), to keep wh
   (r 0.24-0.30m) while the jaws grip the tile at the same depth. The settle and the tip floor both use
   FK, so neither sees it; likely link/gear flex under load or a tilted table plane. At (0.19, +0.19) both
   v3b and v3c then went 13mm deeper than the demos there and bumped a neighbour once.
+  **Joint zeros (arm check, 2026-12-03, `20261203_204604_jointcheck`):** lerobot's degrees read 0° at the middle of the
+  range swept during servo calibration, not at the arm model's zero. A marker on the gripper watched by the RealSense
+  at 28 hovers fits offsets of shoulder lift +1.8°, elbow −7.7°, wrist flex −0.1° (held out 0.95 px, against 3.70 for
+  the plain model and 1.67 for the calibration file's +2.5, −8.1, −2.7). They also explain most of how the hover
+  correction changes across the mat. They put the tip ~22 mm further out and ~11 mm **higher** than FK, so they are not
+  why far spots sit low. `mahjong/kinematics.py` is unchanged. Detail: `sim_twin/README.md`, "Wrist camera".
 
 - **The far row is at the arm's full reach, not past what the servos can hold.** Held 10s at the 1D hover
   (base r 0.287m) the shoulder and elbow loaded 8% and 13% (overload trips at 80% for 2s), the tip
@@ -355,3 +402,20 @@ The bullets below were shortened in CLAUDE.md (now `.claude/rules/`), to keep wh
   `hardware.reopen_wrist_camera` in any new script. Evidence: `docs/invariant_notes.md`. It can also fall off
   USB altogether (`/dev/wristcam` gone, 2026-10-30 `20261030_115706_bench`, 3 dropouts in 5 min first): only a
   replug brought it back, and the bench waits at "Fix that, then Enter".
+
+## The residual's exploring jerked the arm (2026-12-01)
+
+Found on the first training session of the residual policy (`20261201_153513_rl`, 18 attempts, v13 with the correction on).
+- **What the owner saw:** erratic movement on the way to the tile, the wrist jerking and rolling unpredictably.
+- **In the commands** (how much each joint's speed changed between steps, averaged over the attempts' `act_trace.npz`):
+  shoulder and elbow 0.81 degrees with the correction on against 0.15 off (`20261201_150310_rl`, `20261201_151903_rl`);
+  wrist roll 1.7 against 0.04 (95th percentile 4.9 against 0.09).
+- **The cause:** LeRobot's `select_action` samples the policy's Gaussian afresh every 0.1s, so the correction asked for
+  jumped each step; the residual's rate limit (2mm, 2.5 degrees a step) is about the size of the jumps, so the arm followed
+  them. The spread was also larger than a new run's 0.15 (in action units, 1 = the limit): 0.88 at the first checkpoint
+  after the warm-up, 0.26-0.39 by the session, 0.18 after it (median over the 29 held-out attempts).
+- **Replayed** on one held-out attempt with the weights of step 12,938: the correction asked for changed by 5.0mm and 6.7
+  degrees a step with LeRobot's sample, 0.4mm and 0.3 degrees with `SmoothNoise` (a 1s time constant, capped at 0.15, the
+  roll at half).
+- Bumps: 4 of 18 attempts with the correction on, 1 of 12 off. Too few to pin on the jerking, and one bumped attempt wasn't
+  nudged.

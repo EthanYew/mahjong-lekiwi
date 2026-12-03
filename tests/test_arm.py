@@ -230,6 +230,16 @@ def test_after_a_release_the_open_jaws_rise_straight_up_clear_of_the_tile(tile):
     assert drift < 0.003, f"the jaws moved {drift * 1000:.1f}mm sideways before clearing the tile"
 
 
+def test_lift_leaves_an_arm_near_the_shoulder_unless_asked():
+    """S4, S6 and S8 of even-hand14 are within LIFT_MIN_RADIUS_M of the pan, which is meant for the folded rest."""
+    low, _ = kinematics.hover_command(0.142, 0.039, 0.003, 0.0)
+    for asked, rises in ((False, False), (True, True)):
+        arm = Arm(SimRobot(start=low), sleep=lambda s: None)
+        before = arm.tip_clearance()[0]
+        arm.lift(near_shoulder=asked)
+        assert (arm.tip_clearance()[0] - before > 0.04) == rises
+
+
 def test_lift_never_lowers_an_arm_already_commanded_higher():
     """After a return's approach (commanded ~95mm) a sagging far-reach arm measures under LIFT_CLEARANCE_M;
     lift() re-commanded 80mm, lowering it before the swing to rest."""

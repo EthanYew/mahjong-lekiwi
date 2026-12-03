@@ -167,6 +167,10 @@ def warn_off_centre(gamepad, session, tile_name):
 DEADZONE = 0.35
 EXCLUSIVE_AXES = [("rx", "ry")]       # wrist roll / height
 TAKEOVER_KEY = 305                    # evdev BTN_EAST: the rightmost face button (A), probed on the ZhiXu pad
+# The residual policy's full takeover (scripts/rl_train.py --residual), where A nudges instead: evdev BTN_SOUTH, the bottom
+# face button (B on the Switch layout) as Linux names Nintendo-layout pads. Not probed on the ZhiXu pad yet:
+# rl_train.py --takeover-button takes another code (XLeRobot's teleop scripts' --probe prints what a press sends)
+FULL_TAKEOVER_KEY = 304
 
 # 2026-10-28: at the far row the wrist is within a few mm of XLeRobot's reach limit (l1 + l2 less its
 # margin, in the arm's plane) at the tile, WW past it. Pushing out there does nothing, and lowering at
@@ -199,13 +203,16 @@ class GamepadTeleop:
     the measured (sagged) pose re-commands the arm lower and it drops at takeover."""
 
     deadzone = None             # None: XLeRobot's (0.15)
+    takeover_key = TAKEOVER_KEY
     left_stick_max_mm_s = LEFT_STICK_MAX_MM_S
 
     def __init__(self, device=None, commit_s=0.1, locked_sticks=(), locked_buttons=(), deadzone=DEADZONE,
-                 left_stick_max_mm_s=LEFT_STICK_MAX_MM_S):
+                 left_stick_max_mm_s=LEFT_STICK_MAX_MM_S, takeover_key=TAKEOVER_KEY):
         """deadzone: of the sticks' travel (0-1), round, as XLeRobot shapes it; None keeps XLeRobot's.
-        left_stick_max_mm_s: the left stick's top speed at the jaws, 0 for none (cap_sticks)."""
+        left_stick_max_mm_s: the left stick's top speed at the jaws, 0 for none (cap_sticks). takeover_key: the evdev code
+        of the button that takes the arm (A; the residual policy's training moves it, A nudging there)."""
         self.left_stick_max_mm_s = left_stick_max_mm_s
+        self.takeover_key = takeover_key
         self.utils, self.ee = _load_xlerobot()
         self.pad = self.utils.Gamepad(self.utils.find_gamepad(device))
         self.deadzone = deadzone
@@ -231,10 +238,10 @@ class GamepadTeleop:
         self._takeover_held = self.takeover_down()
 
     def takeover_down(self):
-        return TAKEOVER_KEY in self.pad.device.active_keys()
+        return self.takeover_key in self.pad.device.active_keys()
 
     def takeover_pressed(self):
-        """A fresh press of the takeover button (the pad's rightmost face button, A on this layout). Only
+        """A fresh press of the takeover button (the pad's rightmost face button, A on this layout, unless takeover_key). Only
         that: on 2026-10-28 "any stick or key" took over at t=0 again and again, the sticks drifting past
         the deadzone or a key reading held, and A/B/X/Y aren't teleop controls, so A can't move the arm."""
         down = self.takeover_down()
@@ -283,3 +290,56 @@ class GamepadTeleop:
 
     def close(self):
         self.pad.device.close()
+
+
+def nudge_change(sticks, rate, dt):
+    """What the sticks move the residual policy's correction by in dt (m, m, m, deg), from the person's place behind the
+    arm, as teleop's sticks move the jaws: left stick up further out (+x), right to the arm's right (-y; +y is its left);
+    right stick up higher, sideways the wrist's roll (as teleop turns it). A full push moves it `rate` per second (m/s, m/s,
+    m/s, deg/s), a lighter one that fraction: the sticks are already past the deadzone and committed."""
+    import numpy as np
+    push = np.array([sticks.get("ly", 0.0), -sticks.get("lx", 0.0), sticks.get("ry", 0.0), -sticks.get("rx", 0.0)])
+    return np.clip(push, -1.0, 1.0) * np.asarray(rate, float) * dt
+
+
+class Nudger:
+    """A on the pad as the residual policy's nudge (mahjong/rl_residual.py's `nudger`): ACT keeps driving and the sticks move
+    the correction, slowly (`rate`: rl_residual.NUDGE_RATE, 10mm/s at the jaws), held where they leave it. The sticks are
+    `teleop`'s: the 0.35 deadzone, the 0.1s commit, height or roll and never both. teleop: a GamepadTeleop whose own
+    takeover button isn't A."""
+
+    def __init__(self, teleop, rate, key=TAKEOVER_KEY):
+        if teleop.takeover_key == key:
+            raise ValueError("the nudge and the full takeover need different buttons")
+        self.teleop, self.rate, self.key = teleop, rate, key
+        self.last = {}
+        self._held, self._fresh = False, True
+
+    def arm_takeover(self):
+        """As the episode starts: A already held isn't a press. The sticks start from rest."""
+        self._held = self.key in self.teleop.pad.device.active_keys()
+        self._fresh = True
+
+    def toggle_pressed(self):
+        """A fresh press of A: nudging starts, or hands the correction back."""
+        down = self.key in self.teleop.pad.device.active_keys()
+        pressed = down and not self._held
+        self._held = down
+        if pressed:
+            # a stick held before the press counts from the nudge's first frame. Not here: an A during a full takeover is
+            # asked too (and ignored), and resetting the sticks then would pause the person's drive
+            self._fresh = True
+        return pressed
+
+    def change(self, dt):
+        """What the sticks move the correction by this frame (m, m, m, deg)."""
+        sticks = self.teleop.sticks
+        if self._fresh:
+            self._fresh = False
+            sticks.reset()
+            for side, (x, y) in self.teleop.off_centre().items():
+                print(f"  {side} stick reads ({x:+.2f}, {y:+.2f}) untouched? — let go of it")
+        sticks.tick(dt)
+        values = {name: sticks.stick(name) for name in sticks.stick_names}
+        self.last = {"sticks": values, "raw": self.teleop.raw_sticks(), "buttons": []}
+        return nudge_change(values, self.rate, dt)
