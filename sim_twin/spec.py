@@ -109,14 +109,14 @@ def _yaw_world(yaw_deg_base):
 
 
 def spots(layout=LAYOUT):
-    """Each spot of the layout: id, label (if it has one), base xy, and the resting tile's centre and yaw in the world."""
+    """Each spot of the layout: id, label, base xy, and the resting tile's centre and yaw in the world."""
     data = json.loads((config.DATA / "layouts.json").read_text())[layout]
     out = []
     for spot in data["spots"]:
         x, y = spot["xy"]
         on_table = base_to_world([x, y, table_z(x, y)])
         centre = on_table + np.array([0.0, 0.0, TILE_SIZE_M[2] / 2])
-        out.append({"id": spot["id"], **({"label": spot["label"]} if spot.get("label") else {}), "base_xy": [x, y], "yaw_deg": spot["yaw_deg"],
+        out.append({"id": spot["id"], "label": spot.get("label"), "base_xy": [x, y], "yaw_deg": spot["yaw_deg"],
                     "world_pos": centre.tolist(), "world_yaw": _yaw_world(spot["yaw_deg"])})
     return out
 
