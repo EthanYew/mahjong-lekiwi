@@ -72,6 +72,40 @@ def test_a_run_that_never_sees_the_marker_stops_early(tmp_path, monkeypatch, cap
     assert "stopping" in capsys.readouterr().out
 
 
+def test_a_marker_lying_still_in_view_stops_the_run(tmp_path, monkeypatch, capsys):
+    """2026-12-03: a spare print on the desk was read at 28 of 33 poses in place of the gripper's."""
+    import joint_check as script
+    monkeypatch.setattr(config, "SESSIONS", tmp_path)
+    still = np.array([[390.0, 148], [400, 148], [400, 158], [390, 158]])
+    monkeypatch.setattr(joint_check, "detect", lambda *a, **k: still.copy())
+    out = script.main(["--sim"])
+    events = read_events(out)
+    assert len([e for e in events if e["type"] == "joint_pose"]) == script.GIVE_UP_AFTER
+    assert next(e for e in events if e["type"] == "joint_check_stopped")["reason"] == "marker_still"
+    assert not any(e["type"] == "joint_fit" for e in events)
+    assert "isn't the one on the gripper" in capsys.readouterr().out
+
+
+def test_two_copies_of_the_marker_in_view_stop_the_run(tmp_path, monkeypatch, capsys):
+    import cv2
+
+    import joint_check as script
+    monkeypatch.setattr(config, "SESSIONS", tmp_path)
+    original = joint_check.SimMarkerView.snapshot
+    spare = cv2.resize(joint_check.marker_image(), (40, 40), interpolation=cv2.INTER_AREA)
+
+    def with_a_spare(view):
+        frame = original(view)
+        frame[20:60, 20:60] = cv2.cvtColor(spare, cv2.COLOR_GRAY2BGR)
+        return frame
+
+    monkeypatch.setattr(joint_check.SimMarkerView, "snapshot", with_a_spare)
+    out = script.main(["--sim"])
+    events = read_events(out)
+    assert next(e for e in events if e["type"] == "joint_check_stopped")["reason"] == "several_markers"
+    assert "2 copies of marker 7" in capsys.readouterr().out
+
+
 def test_the_verdict_says_when_the_plain_model_does_as_well():
     models = {"plain": {"held_out_px": 1.0, "offsets_deg": [0, 0, 0]}, "free": {"held_out_px": 0.9, "offsets_deg": [0.2, 0, 0]},
               "calibration": {"held_out_px": 4.0, "offsets_deg": list(joint_check.MODELS["calibration"])}}

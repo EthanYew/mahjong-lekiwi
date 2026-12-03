@@ -6,10 +6,13 @@ poses, then a fit of which joint offsets explain what it saw. About 6 minutes on
     python scripts/joint_check.py --analyze sessions/<time>_jointcheck     # fit a saved run again, no hardware
     python scripts/joint_check.py --sim                        # simulated arm and camera
 
-Before the run: take every tile and ruler off the mat in front of the arm. Print the marker (ArUco 4X4_50, id 7) so its black
-square is about 30mm, keep the white border round it, and stick it FLAT and firm on a rigid face of the gripper that
-faces up and back, towards the RealSense, when the arm hovers (the back of the wrist camera's mount does). Not on the moving
-jaw, not over the wrist camera's lens, and it mustn't shift during the run. The RealSense must not move either.
+Before the run: take every tile and ruler off the mat in front of the arm, and every other print of the marker out of the
+RealSense's view (one on the desk was read in place of the gripper's, 2026-12-03). Print the marker (ArUco 4X4_50, id 7) so
+its black square is about 30mm, keep the white border round it, and mount it on a stiff flag fixed to the fixed jaw: with
+the jaws pointing straight down, as at a hover, the flag sticks out AWAY from the arm, about 10cm, level, marker face up.
+The RealSense looks down from behind the arm, so the jaws' own faces are edge-on or turned away from it, and a flag that
+points back toward the arm puts the marker under the wrist, which hides a corner (2026-12-03: 5 of 34 poses read). Not
+on the moving jaw, and it mustn't flex or shift during the run. The RealSense must not move either.
 
 The run: rest, then 36 hovers (3 distances x 4 across x 3 heights of 40, 90 and 140mm above the grasp point, the wrist
 roll turned -45, 0 or +45 deg), each the usual measured hover settled from above. At each the marker's corners are read
@@ -46,6 +49,7 @@ FRAMES = 5
 MIN_SEEN = 3                    # of FRAMES, for a pose to count
 GIVE_UP_AFTER = 5               # poses without one sighting before the run stops
 STILL_S = 0.7
+STILL_MARKER_PX = 8             # the first sightings this close together, across poses: a marker lying in view, not on the arm
 
 
 def parse_args(argv=None):
@@ -80,7 +84,10 @@ def look(realsense, marker_id):
     seen, frame = [], None
     for _ in range(FRAMES):
         frame = realsense.snapshot()
-        corners = joint_check.detect(frame, marker_id)
+        try:
+            corners = joint_check.detect(frame, marker_id)
+        except joint_check.SeveralMarkers as error:
+            raise joint_check.SeveralMarkers(f"{error}. Take every other print of it out of the RealSense's view.") from None
         if corners is not None:
             seen.append(corners)
     return (np.median(seen, axis=0) if len(seen) >= MIN_SEEN else None), frame, len(seen)
@@ -111,6 +118,13 @@ def capture(arm, realsense, session, poses, marker_id):
               f"(height {clearance * 1000:.0f}mm, roll {applied:+.0f}deg)")
         if corners is not None:
             samples.append({"q": measured, "corners": corners})
+            centres = np.array([s["corners"].mean(axis=0) for s in samples])
+            if len(samples) == GIVE_UP_AFTER and np.ptp(centres, axis=0).max() < STILL_MARKER_PX:
+                print(f"The marker sat at the same pixels ({centres[0][0]:.0f}, {centres[0][1]:.0f}) at {len(samples)} different "
+                      f"poses, so it isn't the one on the gripper: take any other print out of view. Stopping. "
+                      f"Look at {session.dir / name}.")
+                session.event("joint_check_stopped", reason="marker_still", pixel=centres[0].tolist())
+                return []
         elif n >= GIVE_UP_AFTER and not samples:
             print(f"No marker in any of the first {n} poses, so stopping. Look at {session.dir / name}: stick it where the "
                   "RealSense sees it at a hover, flat, with its white border.")
@@ -171,6 +185,9 @@ def main(argv=None, ask=input):
         samples = capture(arm, realsense, session, plan_poses(args.poses), args.marker_id)
     except KeyboardInterrupt:
         print("Interrupted.")
+    except joint_check.SeveralMarkers as error:
+        print(f"Stopping: {error}")
+        session.event("joint_check_stopped", reason="several_markers", detail=str(error))
     finally:
         try:
             arm.rest()

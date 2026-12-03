@@ -30,19 +30,24 @@ FOLDS = 5
 MIN_POSES = 12
 
 
+class SeveralMarkers(Exception):
+    """More than one copy of the marker in view: which is on the gripper can't be told (2026-12-03: a spare print lying on
+    the desk was read at 28 of 33 poses, 20261203_172536_jointcheck)."""
+
+
 def detect(image_bgr, marker_id=MARKER_ID):
-    """The marker's 4 corners in pixels (4 x 2: top left, top right, bottom right, bottom left of the print), or None."""
+    """The marker's 4 corners in pixels (4 x 2: top left, top right, bottom right, bottom left of the print), or None.
+    Raises SeveralMarkers if more than one copy is in view."""
     parameters = cv2.aruco.DetectorParameters()
     parameters.cornerRefinementMethod = cv2.aruco.CORNER_REFINE_SUBPIX
     parameters.cornerRefinementWinSize = 3
     detector = cv2.aruco.ArucoDetector(cv2.aruco.getPredefinedDictionary(DICTIONARY), parameters)
     corners, ids, _ = detector.detectMarkers(cv2.cvtColor(image_bgr, cv2.COLOR_BGR2GRAY))
-    if ids is None:
-        return None
-    for c, i in zip(corners, ids.flatten()):
-        if i == marker_id:
-            return c.reshape(4, 2).astype(float)
-    return None
+    found = [c.reshape(4, 2).astype(float) for c, i in zip(corners, [] if ids is None else ids.flatten()) if i == marker_id]
+    if len(found) > 1:
+        raise SeveralMarkers(f"{len(found)} copies of marker {marker_id} in view, at pixels " +
+                             ", ".join(f"({c.mean(0)[0]:.0f}, {c.mean(0)[1]:.0f})" for c in found))
+    return found[0] if found else None
 
 
 def marker_image(marker_id=MARKER_ID, side_px=300, border_px=60):
