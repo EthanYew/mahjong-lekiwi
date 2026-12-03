@@ -82,19 +82,20 @@ def test_main_reviews_with_the_mouse_and_keys(tmp_path, monkeypatch):
     make_sessions(tmp_path)
     monkeypatch.setattr(config, "SESSIONS", tmp_path)
     monkeypatch.setattr(wrist_photos, "REVIEW", tmp_path / "review.jsonl")
-    callback, keys = {}, iter([-1, ord(" ")])
+    callback, keys = {}, iter([-1, ord("2"), ord("c"), 13, ord(" ")])
     def wait_key(ms):
         key = next(keys)
-        if key == -1:              # first frame: right-click the second tile's photo, then answer 2C
+        if key == -1:              # first frame: right-click the second tile's photo, then type 2C in the window
             callback["f"](cv2.EVENT_RBUTTONDOWN, wrist_review.LABEL_W + 5,
                           wrist_review.HEADER_H + wrist_review.THUMB_H + wrist_review.GAP + 5, 0, None)
+            return 255
         return key
-    monkeypatch.setattr(cv2, "namedWindow", lambda name: None)
+    monkeypatch.setattr(cv2, "namedWindow", lambda name, flags=None: None)
     monkeypatch.setattr(cv2, "imshow", lambda name, image: None)
     monkeypatch.setattr(cv2, "destroyAllWindows", lambda: None)
     monkeypatch.setattr(cv2, "setMouseCallback", lambda name, f: callback.update(f=f))
     monkeypatch.setattr(cv2, "waitKey", wait_key)
-    wrist_review.main(["--name", "3C", "--only"], ask=lambda prompt: "2c")
+    wrist_review.main(["--name", "3C", "--only"])
     review = wrist_photos.load_review()
     assert sorted(r["verdict"] for r in review.values()) == ["ok", "ok", "ok", "wrong"]
     assert [r["name"] for r in review.values() if r["verdict"] == "wrong"] == ["2C"]
@@ -111,7 +112,7 @@ def test_a_review_ends_by_reminding_to_push_verdicts_that_arent_committed(tmp_pa
     monkeypatch.setattr(photo_review.checkout, "unpushed_files", lambda repo=None: [])
     monkeypatch.setattr(photo_review.checkout, "is_worktree", lambda repo=None: False)
     monkeypatch.setattr(photo_review, "run", lambda *args: None)         # the window, quit straight away
-    wrist_review.main([], ask=lambda prompt: "")
+    wrist_review.main([])
     assert ("python scripts/push_session_data.py" in capsys.readouterr().out) == reminded
 
 

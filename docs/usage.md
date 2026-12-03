@@ -1450,7 +1450,8 @@ python scripts/play_face_down.py --sim                    # simulated arm and ca
    Enter in the terminal if all 13 are right, or the wrong ones as `S3=5C S9=EW`. A hand with five of a tile isn't taken.
 4. **The turns.** Every other turn you're asked to push the wall's next stack onto the station (`e` in that window: the wall's
    empty, end the hand). The arm draws the top tile, then the bottom one, shows it, sets it on the drop zone, and you confirm its
-   name in the photo window (Enter, a name, or `X` for a face it didn't see). `game.py` chooses the discard: the drawn tile straight to
+   name in the photo window (Enter, a name, or `X` for a face it didn't see: the arm picks the tile off the drop zone again, shows it
+   again and sets it back, and you're asked about the new photos; after 2 more looks you name it by lifting it). `game.py` chooses the discard: the drawn tile straight to
    the container, or a hand tile to the container and the drawn tile into its slot. After each turn: Enter, a correction (`S3=5C`),
    `end` (the wall's empty), `q`, or a note of anything that went wrong (a bump, a bad landing).
 5. **The end check.** Turn the 13 over and say which the robot had wrong (`S3=5C`), or Enter if none, or `s` to skip it. A tile it
@@ -1467,7 +1468,7 @@ consecutive hands clean, 0 silent errors; clean allows up to 3 fixes by hand, wh
 
 **Every hold is saved as the reader's training photos**, filed under the name the hand used (yours, or unattended the reader's),
 and kept out of training and the counts until you review them: `base_cam_review.py --play`, where the caption says who named
-each one. Space marks a page ok, a right-click renames. `--report [SESSION]` (no arm) then scores every read against your review,
+each one. Space marks a page ok, a right-click renames (`X`: no tile visible, a hold whose tile slipped out of view). `--report [SESSION]` (no arm) then scores every read against your review,
 discards too, and lists the discards a wrong read changed. Other options: `--top-back-mm` (10, a top tile's hover nearer the
 robot), `--layout` (`even-hand13`), `--policy`, `--no-view`, `--record-desk` (a desk video, as `play.py`'s; it opens the
 RealSense even with `--no-view`), `--via-rest` (rest between every move, as `crude_run.py`'s: by default the arm goes straight from
@@ -1553,6 +1554,7 @@ python scripts/base_cam_review.py                    # review every name's photo
 python scripts/base_cam_review.py --name 3C --only   # one name
 python scripts/base_cam_review.py --all              # reviewed ones too (a photo marked wrong with no name shows under its filed name)
 python scripts/base_cam_review.py --play             # only the holds face-down play saved, which wait for this before training
+python scripts/base_cam_review.py --wrong            # only the photos marked wrong with no name, to name them
 ```
 
 Holds from `play_face_down.py` are filed under the name the hand used: yours, or, unattended, the reader's own read (the caption
@@ -1563,9 +1565,12 @@ says "reader's read"). None of them is trained on or counted until it has a verd
 played), and names the sessions from before interleaving it leaves out. Daylight is in holds: `b` bright, `d` dim, `n` none.
 `--target-holds` (6) sets what "short" counts against. The window shows one name at a time, one row per tile laid on one spot in one
 arrangement (each hold there, every pose, cropped to the pose's tile box as the reader sees it). Click a photo to mark it wrong,
-click a row's label for the whole row (a wrong tile laid is wrong in all of them), right-click to give it its right name (asked in the
-terminal), Shift+click for the whole frame. Space marks the page's unmarked photos ok and moves on; `p` back, `]` `[` change name, `q`
-quits. A verdict on a pose's photo goes for its other frames. Way up isn't reviewed (the reader learns names only).
+click a row's label for the whole row (a wrong tile laid is wrong in all of them), right-click to give it its right name (type it in the
+window and Enter; nothing typed: just wrong; `X`: no tile visible, for a hold whose tile slipped out of view, which can't be named;
+Esc: never mind), Shift+click for the whole frame. Space marks the page's unmarked photos ok and moves on; `p` back, `]` `[` change
+name, `q` quits. Past the last page, the window goes on to just the photos you marked wrong with no name, so you can mark quickly and
+name them after (`q` leaves them for `--wrong`). A hold marked no tile visible ends its hand as not verified in `status.py` (never clean,
+and it can't be voided): whether its name was right can't be told from its photos, and no rename can fix that. A verdict on a pose's photo goes for its other frames. Way up isn't reviewed (the reader learns names only).
 `--all-sessions` adds the sessions from before interleaving (nothing trains on them). Each verdict is a line in
 `data/holdup_review.jsonl` (it merges by union; push it with `python scripts/push_session_data.py`, which the window's end reminds
 you of while verdicts aren't committed), and `base_cam_train.py` and `base_cam_collect.py`'s counts read the photos
@@ -1813,7 +1818,7 @@ recordings and bench runs had no wrist views of 1-5C, 7-9C, the flowers, 1B or 5
 not at the bench), so a misdetected tile's photos can slip in under the wrong name. `wrist_review.py`
 shows each name's photos, one row per physical tile (all its views), with the bench attempts' hover
 frames packed by session. Click a photo to mark it wrong, click a row's label for the whole tile,
-right-click to give it its right name (asked in the terminal: a 2C filed as 3C becomes a 2C photo),
+right-click to give it its right name (typed in the window, Enter: a 2C filed as 3C becomes a 2C photo; `X`: no tile visible),
 Shift+click to see it at full size (several tiles are in view; the one between the jaws is the one).
 Space marks the page's unmarked photos ok and moves on; `p` back, `]` `[` change name, `q` quits.
 
@@ -1821,6 +1826,7 @@ Space marks the page's unmarked photos ok and moves on; `p` back, `]` `[` change
 python scripts/wrist_review.py                  # every name, what isn't reviewed yet
 python scripts/wrist_review.py --name 3C --only
 python scripts/wrist_review.py --all            # reviewed photos too
+python scripts/wrist_review.py --wrong          # only the photos marked wrong with no name, to name them
 ```
 
 Nothing is moved or deleted: the photos stay in their sessions (the record), and each verdict is a
