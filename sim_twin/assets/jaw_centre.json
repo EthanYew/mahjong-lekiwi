@@ -1,0 +1,15 @@
+{
+ "centre_tool_m": [
+  -0.012888353877296269,
+  -0.004748992402185584,
+  0.000551153550535137
+ ],
+ "between_poses_mm": 3.2,
+ "sim_gripper_reading_on_tile": 14.0,
+ "pincer_tip_tool_m": [
+  -0.016412,
+  0.008233,
+  0.026474
+ ],
+ "note": "where the sim's jaws hold a squeezed face-down tile, in mahjong.kinematics' tool frame (scene.py --jaw-probe)"
+}

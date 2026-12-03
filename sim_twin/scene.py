@@ -10,6 +10,8 @@ Runs in Isaac Lab's venv, from the repo root, with the assets built first (sim_t
 --overview renders the scene from the RealSense's pose (assets/T_cam_to_base.npy), to set beside a real
 overview_before.jpg. --drop-test drops every tile from 20 mm and reports how it settles (step 1's gate).
 --fk-check sets the arm to a few poses and compares Isaac's gripper link with mahjong.kinematics (the joint mapping).
+--jaw-probe and --replay are step 4 (sim_twin/replay.py writes their jobs): where the jaws hold a squeezed tile, and
+real attempts replayed along their measured joints, the tiles' moves written to replay_results.jsonl beside the jobs.
 --wrist-jobs renders the wrist camera for each job (sim_twin/wrist_sheet.py writes them: a bench attempt's joints and
 scanned tiles) to <name>_sim.png beside the jobs file. The camera is posed from the joints by sim_twin/wrist_camera.py
 each frame, not fixed to the simulated gripper, and its pinhole render is distorted to the real lens.
@@ -37,6 +39,9 @@ parser.add_argument("--renderer", default="newton", choices=["newton", "ovrtx", 
                     help="newton draws flat colours only (no mat texture); ovrtx and rtx draw textures but need the "
                          "ovrtx extra or Isaac Sim")
 parser.add_argument("--wrist-jobs", type=Path, help="render the wrist camera for each job in this JSON file")
+parser.add_argument("--jaw-probe", type=Path, help="find where the jaws hold a squeezed tile (writes assets/jaw_centre.json)")
+parser.add_argument("--replay", type=Path, help="replay the attempts in this replay_jobs.json (sim_twin/replay.py)")
+parser.add_argument("--only", help="with --replay: these attempts only (comma-separated prefixes, e.g. 003,010)")
 parser.add_argument("--pose", default="rest", choices=["rest", "raised_rest"], help="the arm's pose for --overview")
 add_launcher_args(parser)
 args_cli = parser.parse_args()
@@ -45,6 +50,7 @@ import numpy as np  # noqa: E402
 import torch  # noqa: E402
 
 import isaaclab.sim as sim_utils  # noqa: E402
+from isaaclab.actuators import ImplicitActuatorCfg  # noqa: E402
 from isaaclab.assets import AssetBaseCfg, RigidObjectCfg  # noqa: E402
 from isaaclab.scene import InteractiveSceneCfg  # noqa: E402
 from isaaclab.sensors import CameraCfg  # noqa: E402
@@ -94,6 +100,20 @@ def lerobot_to_rad(pose):
             for j in JOINTS]
 
 
+def rad_to_lerobot(rad):
+    """The inverse of lerobot_to_rad: joint radians (config.JOINTS order) as a lerobot pose dict."""
+    return {j: math.degrees(v) if j != "gripper" else (v - GRIPPER_RAD_AT_0) / GRIPPER_RAD_PER_PCT
+            for j, v in zip(JOINTS, rad, strict=True)}
+
+
+# Replays follow the measured joints, which already hold the real arm's sag, so the arm's drives are made stiff enough
+# to land on them (the asset's measured servos, stiffness ~48 Nm/rad capped at 3.35 Nm, would sag a second time). The
+# gripper keeps the asset's servo: its squeeze on a tile is what holds it.
+STIFF_ARM = ImplicitActuatorCfg(joint_names_expr=list(config.ARM_JOINTS), stiffness=400.0, damping=40.0,
+                                joint_effort_limit=50.0, joint_velocity_limit=10.0)
+GRIPPER_ASSET = ImplicitActuatorCfg(joint_names_expr=["gripper"], stiffness=None, damping=None)
+
+
 def clamped(rad, margin=0.03):
     """Joint radians (config.JOINTS order) held inside the asset's limits, less a margin."""
     out = []
@@ -122,7 +142,7 @@ def realsense_pose_world():
     return tuple(position.tolist()), xyzw(spec.quat_wxyz(rotation))
 
 
-def scene_cfg(drop_height=0.0, pose=None, physics="newton"):
+def scene_cfg(drop_height=0.0, pose=None, physics="newton", stiff_arm=False):
     s = spec.scene_spec()
 
     @configclass
@@ -150,7 +170,8 @@ def scene_cfg(drop_height=0.0, pose=None, physics="newton"):
                                                          "Physics": "physx" if physics == "physx" else "physics"}),
             init_state=so101.SO101_CFG.init_state.replace(
                 pos=asset_position(), rot=asset_quat_xyzw(),
-                joint_pos=dict(zip(JOINTS, clamped(lerobot_to_rad(pose or config.REST_POSE)), strict=True))))
+                joint_pos=dict(zip(JOINTS, clamped(lerobot_to_rad(pose or config.REST_POSE)), strict=True))),
+            **({"actuators": {"arm": STIFF_ARM, "gripper": GRIPPER_ASSET}} if stiff_arm else {}))
         ceiling = AssetBaseCfg(prim_path="{ENV_REGEX_NS}/Ceiling",
                                spawn=sim_utils.DiskLightCfg(intensity=60000.0, radius=0.3, color=(1.0, 0.95, 0.85)),
                                init_state=AssetBaseCfg.InitialStateCfg(pos=(0.3, 0.0, 1.6)))
@@ -221,7 +242,7 @@ def place_tiles(scene, tiles):
     for k, name in enumerate(names):
         if k < len(tiles):
             x, y, yaw = tiles[k]
-            pos = spec.base_to_world([x, y, config.table_z(x, y)]) + np.array([0.0, 0.0, spec.TILE_SIZE_M[2] / 2])
+            pos = spec.base_to_world([x, y, spec.table_z(x, y)]) + np.array([0.0, 0.0, spec.TILE_SIZE_M[2] / 2])
             quat = yaw_xyzw(spec._yaw_world(yaw))
         else:
             pos, quat = np.array([3.0 + 0.1 * k, 3.0, spec.TILE_SIZE_M[2] / 2]), (0.0, 0.0, 0.0, 1.0)
@@ -366,6 +387,163 @@ def hold_pose(scene, pose):
     robot.set_joint_position_target_index(target=q)
 
 
+def world_to_base(p):
+    return spec.base_rotation().T @ (np.asarray(p, float) - spec.base_position())
+
+
+def tile_states(scene):
+    """[(position in the base frame, rotation matrix in the world)] of every tile, in place_tiles' order."""
+    out = []
+    for name in sorted(n for n in scene.keys() if n.startswith("tile_")):
+        tile = scene[name]
+        pos = _torch(tile.data.root_pos_w)[0].cpu().numpy()
+        x, y, z, w = _torch(tile.data.root_quat_w)[0].cpu().numpy()
+        R = np.array([[1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)],
+                      [2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)],
+                      [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)]])
+        out.append((world_to_base(pos), R))
+    return out
+
+
+def _turned_deg(R0, R1):
+    return math.degrees(math.acos(max(-1.0, min(1.0, (np.trace(R0.T @ R1) - 1) / 2))))
+
+
+def drive(sim, scene, q_rad, steps):
+    """Hold drive targets q_rad (config.JOINTS order) for `steps` physics steps."""
+    robot = scene["robot"]
+    order = [robot.joint_names.index(j) for j in JOINTS]
+    target = _torch(robot.data.joint_pos).clone()
+    target[0, order] = torch.tensor(q_rad, dtype=target.dtype, device=target.device)
+    robot.set_joint_position_target_index(target=target)
+    dt = sim.get_physics_dt()
+    for _ in range(steps):
+        scene.write_data_to_sim()
+        sim.step(render=False)
+        scene.update(dt)
+
+
+def joints_now(scene):
+    """The sim arm's joints as a lerobot pose dict."""
+    robot = scene["robot"]
+    q = _torch(robot.data.joint_pos)[0].cpu().numpy()
+    return rad_to_lerobot([float(q[robot.joint_names.index(j)]) for j in JOINTS])
+
+
+PROBE_OPEN = 35.0       # the probe's opening, wider than any hover's so a tile fits between the jaws whatever the map
+
+
+def resting_centre(xy):
+    """Where an untouched tile laid at base (x, y) sits, its centre in the base frame (the base is pitched, so the
+    centre isn't straight above the footprint in the base's axes)."""
+    on_table = spec.base_to_world([xy[0], xy[1], spec.table_z(*xy)]) + np.array([0.0, 0.0, spec.TILE_SIZE_M[2] / 2])
+    return world_to_base(on_table)
+
+
+def jaw_probe(sim, scene, jobs_path):
+    """Where the jaws hold a squeezed tile, in the tool frame (mahjong.kinematics.forward's). At each probe job's close
+    (measured joints, jaws at their hover opening) a tile is laid at points around the fixed jaw's tip; starts that
+    touch the arm before the close are dropped, and the jaws then close on the rest. A start between the jaws ends
+    where the squeeze leaves it, whatever the start: that point is the grip point."""
+    from sim_twin import replay
+    steps_per_s = round(1 / sim.get_physics_dt())
+    found, readings = [], []
+    for job in json.loads(Path(jobs_path).read_text())["probe"]:
+        q = job["q"]
+        opened = {**q, "gripper": PROBE_OPEN}
+        tip = kinematics.pincer_tip(q)
+        hits = []
+        for dx in np.arange(-0.030, 0.031, 0.004):
+            for dy in np.arange(-0.030, 0.031, 0.004):
+                hold_pose(scene, opened)
+                laid = (tip[0] + dx, tip[1] + dy, job["yaw_deg"])
+                place_tiles(scene, [laid])
+                drive(sim, scene, clamped(lerobot_to_rad(opened)), steps_per_s // 4)
+                start = tile_states(scene)[0][0]
+                if np.linalg.norm(start - resting_centre(laid[:2])) > 0.001:
+                    continue                    # the arm touched it before the close
+                drive(sim, scene, clamped(lerobot_to_rad({**q, "gripper": 0.0})), steps_per_s)
+                end = tile_states(scene)[0][0]
+                now = joints_now(scene)
+                if now["gripper"] > 3.0 and np.linalg.norm(end[:2] - start[:2]) > 0.0005:   # stalled on it, squeezed
+                    hits.append((np.linalg.inv(replay.tool_pose(now)) @ np.r_[end, 1.0])[:3])
+                    readings.append(now["gripper"])
+        if hits:
+            hits = np.array(hits)
+            centre = np.median(hits, axis=0)
+            spread = np.median(np.linalg.norm(hits - centre, axis=1)) * 1000
+            print(f"{job['name']} {job['spot']}: {len(hits)} squeezed starts, grip point (tool frame) "
+                  f"{np.round(centre * 1000, 1)} mm, median spread {spread:.1f} mm")
+            found.append(centre)
+        else:
+            print(f"{job['name']} {job['spot']}: no start was squeezed")
+    if not found:
+        print("jaw probe: FAIL, no grip point")
+        return False
+    centre = np.median(found, axis=0)
+    spread = max(np.linalg.norm(f - centre) for f in found) * 1000
+    held = float(np.median(readings))
+    print(f"the sim's gripper reads {held:.1f} on a squeezed tile (the real one: 8-11)")
+    (ASSETS / "jaw_centre.json").write_text(json.dumps({
+        "centre_tool_m": centre.tolist(), "between_poses_mm": round(float(spread), 1),
+        "sim_gripper_reading_on_tile": round(held, 1),
+        "pincer_tip_tool_m": kinematics.PINCER_TOOL_OFFSET.tolist(),
+        "note": "where the sim's jaws hold a squeezed face-down tile, in mahjong.kinematics' tool frame "
+                "(scene.py --jaw-probe)"}, indent=1))
+    print(f"grip point {np.round(centre * 1000, 1)} mm in the tool frame (poses differ by up to {spread:.1f} mm); "
+          f"wrote {ASSETS / 'jaw_centre.json'}")
+    return True
+
+
+def replay_jobs(sim, scene, jobs_path, only=None):
+    """Each attempt along its measured joints at 30 Hz, the gripper on its real command, then held a second. Writes
+    each attempt's tile moves to replay_results.jsonl beside the jobs file."""
+    jobs = json.loads(Path(jobs_path).read_text())["replays"]
+    if only:
+        jobs = [j for j in jobs if any(j["name"].startswith(o) for o in only.split(","))]
+    per_frame = round(1 / sim.get_physics_dt() / 30)
+    out = Path(jobs_path).parent / "replay_results.jsonl"
+    with open(out, "a" if only else "w") as f:
+        for job in jobs:
+            states = job["states"]
+            first = dict(zip(JOINTS, states[0], strict=True))
+            hold_pose(scene, first)
+            place_tiles(scene, [tuple(t) for t in job["tiles"]])
+            drive(sim, scene, clamped(lerobot_to_rad(first)), 30)          # the tiles settle, the arm at the hover
+            start = tile_states(scene)[: len(job["tiles"])]
+            first_touch = [None] * len(start)
+            track = []
+            for k, (row, grip) in enumerate(zip(states, job["gripper_command"], strict=True)):
+                q = {**dict(zip(JOINTS, row, strict=True)), "gripper": grip}
+                drive(sim, scene, clamped(lerobot_to_rad(q)), per_frame)
+                now = tile_states(scene)[: len(start)]
+                for i, ((p0, _), (p1, _)) in enumerate(zip(start, now, strict=True)):
+                    if first_touch[i] is None and np.linalg.norm(p1 - p0) > 0.0005:
+                        first_touch[i] = k
+                if k % 10 == 0:
+                    sim_q = joints_now(scene)
+                    track.append(max(abs(row[JOINTS.index(j)] - sim_q[j]) for j in config.ARM_JOINTS))
+            drive(sim, scene, clamped(lerobot_to_rad(q)), 4 * 30)            # held a second at the top
+            end = tile_states(scene)[: len(start)]
+            t = job["target"]
+            neighbours = [{"index": i, "moved_mm": round(float(np.linalg.norm(end[i][0][:2] - start[i][0][:2]) * 1000), 2),
+                           "turned_deg": round(_turned_deg(start[i][1], end[i][1]), 2), "first_step": first_touch[i]}
+                          for i in range(len(start)) if i != t]
+            result = {"name": job["name"], "spot": job["spot"],
+                      "target_rise_mm": round(float((end[t][0][2] - start[t][0][2]) * 1000), 1),
+                      "target_first_step": first_touch[t], "grasp_step": job["grasp_step"],
+                      "gripper_reading_end": round(joints_now(scene)["gripper"], 1),
+                      "tracking_deg_max": round(float(max(track)), 2), "neighbours": neighbours}
+            f.write(json.dumps(result) + "\n")
+            f.flush()
+            touched = [n for n in neighbours if n["moved_mm"] >= 1.0 or n["turned_deg"] >= 1.0]
+            print(f"{job['name']} {job['spot']}: target rose {result['target_rise_mm']} mm, touched {len(touched)} "
+                  f"neighbour(s) (max {max((n['moved_mm'] for n in neighbours), default=0):.1f} mm); real "
+                  f"{'clean' if job['real']['clean'] else job['real']['kinds']}; arm within {result['tracking_deg_max']} deg")
+    print(f"wrote {out}")
+    return True
+
+
 def render_overview(sim, scene, camera, path, pose):
     dt = sim.get_physics_dt()
     hold_pose(scene, pose)
@@ -390,9 +568,12 @@ def main():
         sys.exit("build the assets first: python -m sim_twin.make_mat PHOTO; ~/IsaacLabTutorial/.venv/bin/python -m sim_twin.build_usd")
     sim_cfg = sim_utils.SimulationCfg(dt=1 / 120, device=args_cli.device, physics=physics_cfg(args_cli.backend))
     pose = config.RAISED_REST if args_cli.pose == "raised_rest" else config.REST_POSE
+    if args_cli.replay:     # the replays' arm carries the arm check's offsets, and the table is set for it (replay.py)
+        spec.set_table_plane(*json.loads(args_cli.replay.read_text())["table_plane"])
     with launch_simulation(sim_cfg, args_cli):
         sim = SimulationContext(sim_cfg)
-        cfg = scene_cfg(drop_height=0.020 if args_cli.drop_test else 0.0, pose=pose, physics=args_cli.backend)
+        cfg = scene_cfg(drop_height=0.020 if args_cli.drop_test else 0.0, pose=pose, physics=args_cli.backend,
+                        stiff_arm=bool(args_cli.replay or args_cli.jaw_probe))
         camera_cfg = overview_camera_cfg(args_cli.renderer) if args_cli.overview else None
         scene = instantiate(cfg)
         camera = instantiate(camera_cfg) if camera_cfg else None
@@ -408,6 +589,10 @@ def main():
             ok &= fk_check(sim, scene)
         if args_cli.drop_test:
             ok &= drop_test(sim, scene)
+        if args_cli.jaw_probe:
+            ok &= jaw_probe(sim, scene, args_cli.jaw_probe)
+        if args_cli.replay:
+            ok &= replay_jobs(sim, scene, args_cli.replay, args_cli.only)
         if camera is not None:
             render_overview(sim, scene, camera, args_cli.overview, pose)
         if wrist is not None:

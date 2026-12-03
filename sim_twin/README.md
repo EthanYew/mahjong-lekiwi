@@ -20,6 +20,7 @@ loop to 13-17 Hz.
 | `jaw_layer.py` | the repo's env | The real jaws cut from bench hover frames, as a layer to paste over sim wrist frames |
 | `wrist_sheet.py` | the repo's env | `jobs`: the joints and tiles of real attempts, to render; `sheet`: real, sim and 50/50 side by side |
 | `wrist_overlay.py` | the repo's env | Helpers for the above: a session's frames and its scanned tiles |
+| `replay.py` | the repo's env | Step 4: real attempts as replay jobs (joints, gripper, tiles), and the report against what really happened |
 | `assets/` | | What `make_mat.py`, `build_usd.py`, `fit_wrist_camera.py` and `jaw_layer.py` wrote |
 
 ## Running
@@ -39,6 +40,12 @@ python -m sim_twin.jaw_layer                                # only when the jaws
 python -m sim_twin.wrist_sheet jobs OUT_DIR                 # joints and tiles of the reference attempts
 ~/IsaacLabTutorial/.venv/bin/python -m sim_twin.scene --wrist-jobs OUT_DIR/jobs.json --renderer ovrtx
 python -m sim_twin.wrist_sheet sheet OUT_DIR                # OUT_DIR/sheet.jpg
+
+# replays (step 4): the jaw probe only when the gripper or the tile changes
+python -m sim_twin.replay jobs OUT_DIR --sessions ~/Projects/mahjong-lekiwi/sessions
+~/IsaacLabTutorial/.venv/bin/python -m sim_twin.scene --jaw-probe OUT_DIR/replay_jobs.json
+~/IsaacLabTutorial/.venv/bin/python -m sim_twin.scene --replay OUT_DIR/replay_jobs.json [--only 003,010]
+python -m sim_twin.replay report OUT_DIR
 ```
 
 `--backend newton` (the default) runs in that venv as it is. `--backend physx` needs the `ovphysx` extra or Isaac Sim.
@@ -188,3 +195,50 @@ bench is unchanged.
   kept in the repo.
 - Not yet: the jaws while closing (the moving jaw swings, so it needs a layer per opening), tile colour and light,
   and any number for the frame match beyond the eye's 10-30 px.
+
+## Replays (step 4, 2026-12-03)
+
+All 28 of v13's attempts in `20261129_100338_bench` (daylight, 5 bumps), replayed along their measured joints at 30 Hz,
+hover to lift. No rendering: this is the physics. Result: **the gate fails, 7 of the plan's 10 match (it needs 8)**. The
+bump half passes (4 of 5 bumps touch a neighbour in the sim); the sim also touches a neighbour in clean attempts.
+
+| | |
+|---|---|
+| All 28: outcome matches | 17 |
+| Target lifted in the sim | 26 of 28 (not: 051 at S13, 054 at S14, both clean on the arm) |
+| Real bumps the sim touches | 4 of 5 (050 at S13 not) |
+| Clean attempts the sim touches | 10 of 23, mostly 1-5 mm (13 mm at 010) |
+| Largest sim move bigger in a bump than a clean attempt | 76% of pairs (50% is chance; 5 bumps, so rough) |
+
+How it's set up (`replay.py`'s docstring has the detail):
+
+- **The real bumps were contacts, not pushes.** Every one was a person's `b`. The scans before and after saw no neighbour
+  move more than 2 mm, 4.2 mm at 050. So the plan's "neighbour moved > 5 mm" would call them all clean. The sim counts a
+  neighbour that moved 1 mm or turned 1°. Sim tiles at rest don't move at all. The threshold was set before the first run.
+- **The arm carries the arm check's offsets** (lift +1.8°, elbow −7.7°, wrist flex −0.1°). Without them, a map from the
+  RealSense to where the jaws closed has to shrink the mat 13-14% across (the jaws then hit neighbours 14-18 mm on
+  every attempt), and a rigid map misses by 13 mm. With them, a rigid map, which keeps the real 51 mm spacing, places
+  as well as a free one (4.2 mm held out; 3.6 mm in `20261118_221723`). This is a second check of the offsets, on data
+  the arm check never saw.
+- **The table is refitted for that arm.** The tip keeps, at every hover and close, the height above config's table
+  that the touch-tested arm model gives it: z0 −0.0625, slopes −0.125 and −0.014. Both reference sessions agree to 1 mm,
+  and the plane fits every hover and close within 3 mm. With the offsets and config's table, the jaws closed on top of
+  the tiles.
+- **The target lies where its own jaws closed.** That point is the grip point: `--jaw-probe` squeezes a tile at 3 poses
+  and finds where it ends in the tool frame, the same within 3.2 mm. The neighbours go at their scanned places relative
+  to it. The map alone is good to 4.2 mm, and the jaws pass neighbours with a few mm to spare. So "lifted" checks the
+  sim's grip and predicts nothing; neighbour contact is what the replay tests.
+- **The gripper is driven 5.9 points open of the real readings.** The sim's percent-to-angle map is IsaacLabTutorial's.
+  The probe's squeezed tile reads 14.0 against 8.1 held on the arm. Unshifted, the sim's jaws at the real 10.6 are
+  narrower than a tile and land on it.
+
+What the misses say: **every sim contact is on the fixed jaw's side** (the next spot toward −y), 30-80 steps before
+the close. Whether the sim touches depends on a few mm of where the target lay, which the replay knows only to about
+4 mm. Placing the target centred in the jaws' slack instead of pressed on the fixed jaw (about 2 mm the other way) made
+it worse: 6 of 10, 14 of 28. That was the third change to the setup, so the plan's kill rule stopped it there. Not
+tried: the fixed jaw's real shape against its collision boxes (they sit inside its mesh, so it isn't obviously too
+bulky), the gripper map's slope, and the other reference session.
+
+Bench-side the replay changes nothing. The arm's offsets and the refitted table are set only in the sim's replay jobs.
+`assets/jaw_centre.json` is the probe's output. Tests: `tests/test_sim_twin_replay.py` (the rigid map, the offsets, the
+table plane, the gripper drive, the verdict). The Isaac side has no fast test.

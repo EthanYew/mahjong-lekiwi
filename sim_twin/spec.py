@@ -44,9 +44,23 @@ BASE_TILT_NOTE = ("config's table plane slopes 14 mm per 100 mm of x in the base
                   "sit 10-15 mm below FK (docs/invariant_notes.md). The replays (step 4) show which.")
 
 
+# The table plane in the base frame (z0, slope x, slope y): config's, fitted to RealSense depth against the bench's arm
+# model and touch-tested. The replays drive the arm with the arm check's joint offsets and set their own
+# (sim_twin/replay.py, table_plane), so the tip keeps the height above the table the touch-tested model gave it.
+TABLE_PLANE = [config.TABLE_Z0, config.TABLE_SLOPE_X, config.TABLE_SLOPE_Y]
+
+
+def set_table_plane(z0, slope_x, slope_y):
+    TABLE_PLANE[:] = [z0, slope_x, slope_y]
+
+
+def table_z(x, y):
+    return TABLE_PLANE[0] + TABLE_PLANE[1] * x + TABLE_PLANE[2] * y
+
+
 def table_normal_base():
     """The table's up direction in the base frame (unit vector)."""
-    n = np.array([-config.TABLE_SLOPE_X, -config.TABLE_SLOPE_Y, 1.0])
+    n = np.array([-TABLE_PLANE[1], -TABLE_PLANE[2], 1.0])
     return n / np.linalg.norm(n)
 
 
@@ -66,7 +80,7 @@ def base_rotation():
 
 def base_position():
     """The base origin in the world: the table's distance below it, straight up from the world origin."""
-    height = -config.TABLE_Z0 * table_normal_base()[2]     # point-to-plane distance from the base origin
+    height = -TABLE_PLANE[0] * table_normal_base()[2]     # point-to-plane distance from the base origin
     return np.array([0.0, 0.0, height])
 
 
@@ -100,7 +114,7 @@ def spots(layout=LAYOUT):
     out = []
     for spot in data["spots"]:
         x, y = spot["xy"]
-        on_table = base_to_world([x, y, config.table_z(x, y)])
+        on_table = base_to_world([x, y, table_z(x, y)])
         centre = on_table + np.array([0.0, 0.0, TILE_SIZE_M[2] / 2])
         out.append({"id": spot["id"], "label": spot.get("label"), "base_xy": [x, y], "yaw_deg": spot["yaw_deg"],
                     "world_pos": centre.tolist(), "world_yaw": _yaw_world(spot["yaw_deg"])})
