@@ -5,10 +5,14 @@ Runs in Isaac Lab's venv, from the repo root, with the assets built first (sim_t
     ~/IsaacLabTutorial/.venv/bin/python -m sim_twin.scene --overview out/overview.png
     ~/IsaacLabTutorial/.venv/bin/python -m sim_twin.scene --drop-test
     ~/IsaacLabTutorial/.venv/bin/python -m sim_twin.scene --fk-check
+    ~/IsaacLabTutorial/.venv/bin/python -m sim_twin.scene --wrist-jobs OUT/jobs.json --renderer ovrtx
 
 --overview renders the scene from the RealSense's pose (assets/T_cam_to_base.npy), to set beside a real
 overview_before.jpg. --drop-test drops every tile from 20 mm and reports how it settles (step 1's gate).
 --fk-check sets the arm to a few poses and compares Isaac's gripper link with mahjong.kinematics (the joint mapping).
+--wrist-jobs renders the wrist camera for each job (sim_twin/wrist_sheet.py writes them: a bench attempt's joints and
+scanned tiles) to <name>_sim.png beside the jobs file. The camera is posed from the joints by sim_twin/wrist_camera.py
+each frame, not fixed to the simulated gripper, and its pinhole render is distorted to the real lens.
 
 Don't run it while the arm runs on this machine: Isaac slowed the bench's loop to 13-17 Hz on 2026-11-27.
 """
@@ -32,6 +36,7 @@ parser.add_argument("--backend", default="newton", choices=["newton", "physx"],
 parser.add_argument("--renderer", default="newton", choices=["newton", "ovrtx", "rtx"],
                     help="newton draws flat colours only (no mat texture); ovrtx and rtx draw textures but need the "
                          "ovrtx extra or Isaac Sim")
+parser.add_argument("--wrist-jobs", type=Path, help="render the wrist camera for each job in this JSON file")
 parser.add_argument("--pose", default="rest", choices=["rest", "raised_rest"], help="the arm's pose for --overview")
 add_launcher_args(parser)
 args_cli = parser.parse_args()
@@ -50,7 +55,7 @@ from isaaclab_newton.physics import MJWarpSolverCfg, NewtonCfg, NewtonCollisionP
 from isaaclab_physx.physics import PhysxCfg  # noqa: E402
 
 from mahjong import config, kinematics  # noqa: E402
-from sim_twin import spec  # noqa: E402
+from sim_twin import spec, wrist_camera  # noqa: E402
 
 ASSETS = REPO / "sim_twin" / "assets"
 JOINTS = list(config.JOINTS)
@@ -193,6 +198,73 @@ def overview_camera_cfg(renderer="newton"):
                      renderer_cfg=renderer_cfg(renderer))
 
 
+def wrist_camera_cfg(lens, renderer="newton"):
+    """A pinhole camera the size of `lens`'s render (wider than the real frame, to cover its distortion)."""
+    return CameraCfg(prim_path="/World/envs/env_0/Wrist", width=lens.width, height=lens.height, data_types=["rgb"],
+                     spawn=sim_utils.PinholeCameraCfg.from_intrinsic_matrix(lens.K_render.flatten().tolist(), lens.width,
+                                                                           lens.height, clipping_range=(0.005, 3.0)),
+                     renderer_cfg=renderer_cfg(renderer))
+
+
+def place_wrist_camera(camera, q, model):
+    """Pose the wrist camera for lerobot joints q (its OpenCV frame, from wrist_camera.pose_base, into the world)."""
+    T = wrist_camera.pose_base(q, model)
+    pos = spec.base_to_world(T[:3, 3]).tolist()
+    quat = list(xyzw(spec.quat_wxyz(spec.base_rotation() @ T[:3, :3])))
+    camera.set_world_poses(torch.tensor([pos], dtype=torch.float32), torch.tensor([quat], dtype=torch.float32),
+                           convention="ros")
+
+
+def place_tiles(scene, tiles):
+    """Tiles at base-frame (x, y, yaw_deg) on the table; the spare ones parked out of sight."""
+    names = sorted(n for n in scene.keys() if n.startswith("tile_"))
+    for k, name in enumerate(names):
+        if k < len(tiles):
+            x, y, yaw = tiles[k]
+            pos = spec.base_to_world([x, y, config.table_z(x, y)]) + np.array([0.0, 0.0, spec.TILE_SIZE_M[2] / 2])
+            quat = yaw_xyzw(spec._yaw_world(yaw))
+        else:
+            pos, quat = np.array([3.0 + 0.1 * k, 3.0, spec.TILE_SIZE_M[2] / 2]), (0.0, 0.0, 0.0, 1.0)
+        tile = scene[name]
+        dev = _torch(tile.data.root_pos_w).device
+        tile.write_root_pose_to_sim_index(root_pose=torch.tensor([[*pos, *quat]], dtype=torch.float32, device=dev))
+        tile.write_root_velocity_to_sim_index(root_velocity=torch.zeros((1, 6), dtype=torch.float32, device=dev))
+
+
+def hide_gripper():
+    """Hide the gripper and moving jaw: the wrist frames get the real jaws pasted instead (wrist_camera.paste_jaws).
+    The model's camera isn't where it really sits on the gripper, so the simulated jaws show in the wrong place."""
+    from pxr import UsdGeom
+    stage = sim_utils.get_current_stage()
+    hidden = []
+    for prim in stage.Traverse():
+        path = str(prim.GetPath())
+        if path.startswith("/World/envs/env_0/Robot/") and prim.GetName() in ("gripper", "moving_jaw_so101_v1"):
+            UsdGeom.Imageable(prim).MakeInvisible()
+            hidden.append(path)
+    print(f"hidden from view: {hidden}")
+
+
+def render_wrist_jobs(sim, scene, camera, lens, model, jobs_path):
+    """Each job's wrist frame, through the real lens with the real jaws, as <name>_sim.png beside the jobs file."""
+    from PIL import Image
+    layer = np.array(Image.open(ASSETS / "jaw_layer_hover.png"))[..., [2, 1, 0, 3]]    # PIL reads RGBA; the layer is BGRA
+    dt = sim.get_physics_dt()
+    for job in json.loads(Path(jobs_path).read_text()):
+        hold_pose(scene, job["q"])
+        place_tiles(scene, job["tiles"])
+        for _ in range(10):         # settle the drives and let the renderer converge
+            scene.write_data_to_sim()
+            sim.step()
+            scene.update(dt)
+            place_wrist_camera(camera, job["q"], model)
+            camera.update(dt)
+        rgb = _torch(camera.data.output["rgb"])[0, ..., :3].cpu().numpy().astype(np.uint8)
+        out = Path(jobs_path).parent / f"{job['name']}_sim.png"
+        Image.fromarray(lens.paste_jaws(lens.distort(rgb), layer)).save(out)
+        print(f"wrote {out}")
+
+
 def _torch(value):
     return value.torch if hasattr(value, "torch") else value
 
@@ -273,6 +345,10 @@ def fk_check(sim, scene):
     # The link's own axes may differ from the URDF frame's by a fixed rotation; what matters is that it's the same in
     # every pose (else a joint turns the wrong way or about the wrong axis).
     spread = max(math.degrees(math.acos(max(-1.0, min(1.0, (np.trace(relative[0].T @ r) - 1) / 2)))) for r in relative)
+    from scipy.spatial.transform import Rotation
+    rv = Rotation.from_matrix(relative[0]).as_rotvec()
+    print(f"Isaac's gripper link against the URDF's gripper_link: turned {math.degrees(np.linalg.norm(rv)):.1f} deg about "
+          f"{np.round(rv / max(np.linalg.norm(rv), 1e-9), 3)} (its own axes; z is the wrist roll's)")
     ok = worst < 1.0 and spread < 0.5
     print(f"fk check: worst {worst:.2f} mm, link axes vary {spread:.2f} deg between poses "
           f"({'PASS' if ok else 'FAIL'}: under 1 mm and 0.5 deg)")
@@ -320,6 +396,12 @@ def main():
         camera_cfg = overview_camera_cfg(args_cli.renderer) if args_cli.overview else None
         scene = instantiate(cfg)
         camera = instantiate(camera_cfg) if camera_cfg else None
+        model = lens = wrist = None
+        if args_cli.wrist_jobs:
+            model = wrist_camera.load()
+            lens = wrist_camera.Lens(model)
+            hide_gripper()      # before the renderer starts: OVRTX ignores a visibility change made after it has
+            wrist = instantiate(wrist_camera_cfg(lens, args_cli.renderer))
         sim.reset()
         ok = True
         if args_cli.fk_check:
@@ -328,6 +410,8 @@ def main():
             ok &= drop_test(sim, scene)
         if camera is not None:
             render_overview(sim, scene, camera, args_cli.overview, pose)
+        if wrist is not None:
+            render_wrist_jobs(sim, scene, wrist, lens, model, args_cli.wrist_jobs)
     sys.exit(0 if ok else 1)
 
 
