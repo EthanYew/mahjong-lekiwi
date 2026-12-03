@@ -106,6 +106,55 @@ def test_two_copies_of_the_marker_in_view_stop_the_run(tmp_path, monkeypatch, ca
     assert "2 copies of marker 7" in capsys.readouterr().out
 
 
+def _cut_short_after(poses_read, monkeypatch, how):
+    """A sim run whose RealSense fails (`how`) once `poses_read` poses' snapshots have been taken."""
+    import joint_check as script
+    original = joint_check.SimMarkerView.snapshot
+    calls = []
+
+    def snapshot(view):
+        calls.append(1)
+        if len(calls) > poses_read * (script.FLUSH_FRAMES + script.FRAMES):       # the flushed frames count too
+            how(original(view))
+        return original(view)
+
+    monkeypatch.setattr(joint_check.SimMarkerView, "snapshot", snapshot)
+
+
+def test_a_second_marker_late_in_the_run_keeps_the_poses_already_read(tmp_path, monkeypatch, capsys):
+    """Found in review: capture() raised before main had assigned `samples`, so 29 good poses were thrown away."""
+    import joint_check as script
+
+    def stray(frame):
+        raise joint_check.SeveralMarkers("2 copies of marker 7")
+
+    monkeypatch.setattr(config, "SESSIONS", tmp_path)
+    _cut_short_after(24, monkeypatch, stray)
+    out = script.main(["--sim"])
+    events = read_events(out)
+    seen = [e for e in events if e["type"] == "joint_pose" and e.get("corners")]
+    assert len(seen) >= joint_check.MIN_POSES
+    assert next(e for e in events if e["type"] == "joint_check_stopped")["reason"] == "several_markers"
+    assert next(e for e in events if e["type"] == "joint_check_done")["seen"] == len(seen)
+    assert any(e["type"] == "joint_fit" for e in events)            # the fit still runs on what was read
+    assert f"{len(seen)} poses read before it" in capsys.readouterr().out
+
+
+def test_ctrl_c_late_in_the_run_keeps_the_poses_already_read(tmp_path, monkeypatch, capsys):
+    import joint_check as script
+
+    def interrupt(frame):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(config, "SESSIONS", tmp_path)
+    _cut_short_after(24, monkeypatch, interrupt)
+    events = read_events(script.main(["--sim"]))
+    seen = [e for e in events if e["type"] == "joint_pose" and e.get("corners")]
+    assert len(seen) >= joint_check.MIN_POSES
+    assert next(e for e in events if e["type"] == "joint_check_done")["seen"] == len(seen)
+    assert f"Interrupted, with {len(seen)} poses read" in capsys.readouterr().out
+
+
 def test_the_verdict_says_when_the_plain_model_does_as_well():
     models = {"plain": {"held_out_px": 1.0, "offsets_deg": [0, 0, 0]}, "free": {"held_out_px": 0.9, "offsets_deg": [0.2, 0, 0]},
               "calibration": {"held_out_px": 4.0, "offsets_deg": list(joint_check.MODELS["calibration"])}}

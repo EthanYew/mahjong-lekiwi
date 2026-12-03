@@ -93,9 +93,10 @@ def look(realsense, marker_id):
     return (np.median(seen, axis=0) if len(seen) >= MIN_SEEN else None), frame, len(seen)
 
 
-def capture(arm, realsense, session, poses, marker_id):
-    """Hover at each pose and read the marker. Returns the samples that saw it."""
-    samples = []
+def capture(arm, realsense, session, poses, marker_id, samples=None):
+    """Hover at each pose and read the marker. Returns the samples that saw it. Pass `samples` to keep what was read
+    when the run is cut short (Ctrl-C, a second marker coming into view at pose 30 of 36): they are appended as read."""
+    samples = [] if samples is None else samples
     extra = config.HOVER_OFFSET_M - config.HOVER_CLEARANCE_M
     (session.dir / "realsense").mkdir(exist_ok=True)
     for n, (x, y, clearance, roll) in enumerate(poses, 1):
@@ -124,7 +125,8 @@ def capture(arm, realsense, session, poses, marker_id):
                       f"poses, so it isn't the one on the gripper: take any other print out of view. Stopping. "
                       f"Look at {session.dir / name}.")
                 session.event("joint_check_stopped", reason="marker_still", pixel=centres[0].tolist())
-                return []
+                samples.clear()         # they are a print lying in view, not the gripper's marker
+                return samples
         elif n >= GIVE_UP_AFTER and not samples:
             print(f"No marker in any of the first {n} poses, so stopping. Look at {session.dir / name}: stick it where the "
                   "RealSense sees it at a hover, flat, with its white border.")
@@ -182,11 +184,11 @@ def main(argv=None, ask=input):
             ask("Mat clear of tiles and rulers in front of the arm, marker stuck on the gripper facing the RealSense: "
                 "press Enter. ")
         arm.rest()
-        samples = capture(arm, realsense, session, plan_poses(args.poses), args.marker_id)
+        capture(arm, realsense, session, plan_poses(args.poses), args.marker_id, samples)
     except KeyboardInterrupt:
-        print("Interrupted.")
+        print(f"Interrupted, with {len(samples)} poses read.")
     except joint_check.SeveralMarkers as error:
-        print(f"Stopping: {error}")
+        print(f"Stopping: {error} ({len(samples)} poses read before it.)")
         session.event("joint_check_stopped", reason="several_markers", detail=str(error))
     finally:
         try:

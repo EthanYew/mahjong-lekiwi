@@ -81,6 +81,17 @@ def test_an_unreachable_board_is_reported_as_skipped_not_as_not_seen(tmp_path, m
     assert "3 out of reach" in printed and "Frames in" not in printed
 
 
+def test_every_station_skipped_says_so_and_not_zero_of_zero_poses(tmp_path, monkeypatch, capsys):
+    """Found in review: it printed "0 of 0 poses saw the whole board ... raise --poses"."""
+    import grid_capture
+    monkeypatch.setattr(config, "SESSIONS", tmp_path)
+    monkeypatch.setattr(grid_capture, "place_board", lambda *args: None)
+    grid_capture.main(["--sim", "--stations", "2", "--poses", "3"])
+    printed = capsys.readouterr().out
+    assert printed.count("Skipping this station.") == 2
+    assert "No station found the whole board" in printed and "0 of 0" not in printed
+
+
 def test_bench_poses_hover_as_the_default_policy_does_at_each_station(tmp_path, monkeypatch):
     import grid_capture
     from mahjong import policy

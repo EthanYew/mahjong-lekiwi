@@ -251,6 +251,9 @@ def main(argv=None, ask=input):
                 camera.release()
                 realsense.close()
                 arm.disconnect()
+    if not tried:               # every station skipped: say so, not "0 of 0 poses" with a hint to raise --poses
+        print("No station found the whole board, so no poses were tried.")
+        return session.dir
     enough = found_count >= args.min_found
     print(f"{found_count} of {tried} poses saw the whole board" + (f" ({skipped} out of reach)" if skipped else "") +
           ("." if enough else f", fewer than {args.min_found}: lay the board nearer the arm's reach, " +
