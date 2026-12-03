@@ -37,7 +37,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import cv2
 
-from mahjong import config, hardware, wrist_grid
+from mahjong import config, hardware, perception, wrist_grid
 from mahjong.camera import grab_frames
 from mahjong.session import Session
 from wrist_capture import roll_to
@@ -122,14 +122,6 @@ def locate_grid(realsense, session, args, station=None):
     return float(centre[0]), float(centre[1])
 
 
-def drop_typed_ahead():
-    """Throw away keys pressed before a prompt: on 2026-12-03 (20261203_112840_gridcal) an Enter typed during station 2's
-    poses answered station 3's prompt 5s after it appeared, before the board was moved."""
-    if sys.stdin.isatty():
-        import termios
-        termios.tcflush(sys.stdin, termios.TCIFLUSH)
-
-
 def place_board(realsense, session, args, k, stations, ask):
     """Ask for the board at station k and find it; ask again while the RealSense sees it far from that station.
     The board's centre, or None if it isn't found after STATION_TRIES."""
@@ -139,7 +131,9 @@ def place_board(realsense, session, args, k, stations, ask):
     prompt = f"Station {k + 1} of {len(stations)}: lay the board flat {station[0]}, no tiles near it, then press Enter. "
     for _ in range(STATION_TRIES):
         if not args.sim:
-            drop_typed_ahead()
+            # keys typed during the last station's poses: on 2026-12-03 (20261203_112840_gridcal) an Enter typed then
+            # answered station 3's prompt 5s after it appeared, before the board was moved
+            perception.drain_stdin()
             ask(prompt)
         centre = locate_grid(realsense, session, args, station)
         if centre is None:

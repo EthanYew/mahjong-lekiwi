@@ -528,6 +528,82 @@ def test_x_drops_an_attempt_from_what_the_learner_gets(residual, tmp_path, monke
     assert not [e for e in events if e["type"] == "keys"]
 
 
+class QueuedWindow:
+    """A wrist window whose keys wait in a queue until read, as OpenCV's do between waitKey calls."""
+    def __init__(self):
+        self.queued = []
+
+    def __call__(self, frame, text):
+        return None
+
+    def pending(self):
+        keys, self.queued = self.queued, []
+        return keys
+
+    def flush(self):
+        self.queued = []
+
+
+def run_with_window(residual, tmp_path, monkeypatch, typed, when):
+    """One residual attempt at S6, `typed` queued in the wrist window `when`: "lift" (the policy has stopped reading the
+    window, the arm still to lift and rest) or "after" (the attempt done, the arm at rest)."""
+    window = QueuedWindow()
+    real = rl_actor.ResidualPickup.__init__
+
+    def with_view(self, *args, **kwargs):
+        real(self, *args, **{**kwargs, "view": window})
+
+    monkeypatch.setattr(rl_actor.ResidualPickup, "__init__", with_view)
+    if when == "lift":
+        policy_run = rl_actor.ResidualPickup.run
+
+        def typed_on_the_way_up(self, *args, **kwargs):
+            summary = policy_run(self, *args, **kwargs)
+            window.queued += typed
+            return summary
+
+        monkeypatch.setattr(rl_actor.ResidualPickup, "run", typed_on_the_way_up)
+    else:
+        bench_pickup = rl_train.bench.Bench.pickup
+
+        def typed_after(self, *args, **kwargs):
+            success = bench_pickup(self, *args, **kwargs)
+            window.queued += typed
+            return success
+
+        monkeypatch.setattr(rl_train.bench.Bench, "pickup", typed_after)
+    argv, _ = residual
+    return run(argv + ["--spots", "S6"], tmp_path)
+
+
+def test_x_in_the_wrist_window_on_the_way_to_rest_still_drops_the_attempt(residual, tmp_path, monkeypatch):
+    """usage.md: x works until the arm is back at rest. The window is only read while the policy runs, so an x pressed in
+    it during the lift and the rest waits in its queue: it must count for this attempt, not be flushed at the next."""
+    bench, folder, events = run_with_window(residual, tmp_path, monkeypatch, ["x"], "lift")
+    episode = next(e for e in events if e["type"] == "rl_episode")
+    assert episode["reward"] is None and not episode["sent"] and Link.made[0].sent == []
+    assert any(e["type"] == "rl_dont_learn" for e in events)
+
+
+def test_a_bump_keyed_in_the_wrist_window_on_the_way_to_rest_is_logged_as_from_the_terminal(residual, tmp_path, monkeypatch):
+    bench, folder, events = run_with_window(residual, tmp_path, monkeypatch, ["b"], "lift")
+    keys = next(e for e in events if e["type"] == "keys")
+    assert keys["during"] == "pickup" and [p["kind"] for p in keys["presses"]] == ["collided"]
+
+
+def test_x_in_the_wrist_window_once_the_arm_is_at_rest_is_too_late(residual, tmp_path, monkeypatch):
+    bench, folder, events = run_with_window(residual, tmp_path, monkeypatch, ["x"], "after")
+    episode = next(e for e in events if e["type"] == "rl_episode")
+    assert episode["sent"] and not any(e["type"] == "rl_dont_learn" for e in events)
+
+
+def test_the_wrist_windows_queued_keys_are_read_and_named(monkeypatch):
+    import cv2
+    codes = iter([ord("x"), 27, 13, ord("b"), -1, ord("p")])
+    monkeypatch.setattr(cv2, "waitKey", lambda delay: next(codes))
+    assert rl_train.WristWindow().pending() == ["x", "esc", "b"]
+
+
 def test_a_residual_run_refuses_another_act(residual, tmp_path):
     argv, _ = residual
     path = Path(argv[1])

@@ -141,3 +141,18 @@ def test_a_board_seen_far_from_its_station_is_asked_for_again(monkeypatch):
     assert grid_capture.place_board(None, session, args, 1, stations, prompts.append) == stations[1][1]   # wrong, then right
     assert len(prompts) == 3 and prompts[-1].startswith("Move the board")
     assert events == ["station_off"]
+
+
+def test_each_station_prompt_drops_keys_typed_ahead_with_the_shared_helper(monkeypatch):
+    """2026-12-03: an Enter typed during station 2's poses answered station 3's prompt. The flush is
+    perception.drain_stdin, the one every other prompt uses, not a copy of it."""
+    import grid_capture
+    from mahjong import perception
+    stations = grid_capture.STATIONS[:2]
+    monkeypatch.setattr(grid_capture, "locate_grid", lambda realsense, session, args, station=None: stations[1][1])
+    order = []
+    monkeypatch.setattr(perception, "drain_stdin", lambda: order.append("drained"))
+    session = type("FakeSession", (), {"event": lambda self, kind, **fields: None})()
+    args = grid_capture.parse_args(["--stations", "2"])
+    grid_capture.place_board(None, session, args, 1, stations, lambda prompt: order.append("asked"))
+    assert order == ["drained", "asked"]
