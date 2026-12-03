@@ -72,15 +72,19 @@ class TrainingKeys(bench.KeyMarks):
             return
         super().press(char)
 
-    def late(self, char):
-        """A key from the wrist window read after the pickup's keys stopped: it was pressed while the arm lifted and went
-        to rest, when nothing reads the window. Only x counts then, as from the terminal."""
-        if (char or "").lower() in interventions.TRAINING_KEYS:
-            self.phase, was = "pickup", self.phase
-            try:
-                self.press(char)
-            finally:
-                self.phase = was
+    def window(self):
+        """The keys queued in the wrist window since it was last read (TrainingBench sets this; none without a window)."""
+        return []
+
+    def stop(self):
+        """The bench stops the keys once the arm is back at rest. The wrist window is only read while the policy runs, so
+        letters typed there during the lift and the rest are read now, before the stop, and count as from the terminal
+        (usage.md: x works until the arm is back at rest). Esc then has no attempt left to stop."""
+        if self.phase is not None:
+            for key in self.window():
+                if key != "esc":
+                    self.press(key)
+        return super().stop()
 
 
 class TrainingBench(bench.Bench):
@@ -96,6 +100,7 @@ class TrainingBench(bench.Bench):
             pickup.neighbours = self.neighbour_points
         super().__init__(args)
         self.keys = TrainingKeys(self.terminal)     # the terminal's letters reach it through self.keys, as the bench's
+        self.keys.window = self.window_pending
         # an untrained policy's grasps, and a person's after a takeover, are no samples for the hover or return models:
         # they're kept with the session (the models still aim from data/)
         self.samples_path = self.session.dir / "hover_corrections.jsonl"
@@ -109,6 +114,10 @@ class TrainingBench(bench.Bench):
             self.events["stop_recording"] = self.events["exit_early"] = True
         else:
             self.keys.press(key)
+
+    def window_pending(self):
+        """The keys the running policy's wrist window has queued, if it has a window."""
+        return getattr(getattr(self.policy, "view", None), "pending", lambda: [])()
 
     def load_policies(self, ids):
         return list(self.pickups)
@@ -136,10 +145,9 @@ class TrainingBench(bench.Bench):
         if not self.policy.check and not self.policy.link.alive():
             raise SystemExit("the learner has gone (look at its terminal): stopping. Start scripts/rl_learner.py again and "
                              "it carries on from its last save")
+        # a camera-void rerun calls this override again from inside super().pickup: the inner call learns the rerun and
+        # clears pending, so this one finds nothing to learn
         success = super().pickup(*args, **kwargs)           # scans after the lift, and asks what it must
-        # the window isn't read on the way to rest: an x pressed there meanwhile is this attempt's (the next one flushes it)
-        for key in getattr(getattr(self.policy, "view", None), "pending", lambda: [])():
-            self.keys.late(key)
         episode, self.policy.pending = self.policy.pending, None
         if episode is not None:
             self.learn(episode)
