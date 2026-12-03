@@ -45,6 +45,8 @@ parser.add_argument("--replay", type=Path, help="replay the attempts in this rep
 parser.add_argument("--only", help="with --replay: these attempts only (comma-separated prefixes, e.g. 003,010)")
 parser.add_argument("--serve", type=Path, help="serve the twin for bench.py --sim --twin, with this layout (sim_twin/twin.py)")
 parser.add_argument("--port", type=int, default=6011, help="with --serve: the local port (mahjong/isaac_twin.py's ADDRESS)")
+parser.add_argument("--mat", default="standard", choices=["standard", "plain"],
+                    help="the standard mat (stripes lined up by fit_mat.py) or plain dark ground")
 parser.add_argument("--light", type=float, default=1.0,
                     help="scale the lights by this (the wrist frames rendered at 1.0 are ~1.7x as bright as the real ones)")
 parser.add_argument("--pose", default="rest", choices=["rest", "raised_rest"], help="the arm's pose for --overview")
@@ -151,7 +153,7 @@ def realsense_pose_world():
     return tuple(position.tolist()), xyzw(spec.quat_wxyz(rotation))
 
 
-def scene_cfg(drop_height=0.0, pose=None, physics="newton", stiff_arm=False, arm=STIFF_ARM, light=1.0):
+def scene_cfg(drop_height=0.0, pose=None, physics="newton", stiff_arm=False, arm=STIFF_ARM, light=1.0, mat_kind="standard"):
     s = spec.scene_spec()
 
     @configclass
@@ -164,7 +166,8 @@ def scene_cfg(drop_height=0.0, pose=None, physics="newton", stiff_arm=False, arm
                                                                 dynamic_friction=spec.TILE_FRICTION),
                 visual_material=sim_utils.PreviewSurfaceCfg(diffuse_color=(0.35, 0.3, 0.25))),
             init_state=AssetBaseCfg.InitialStateCfg(pos=(0.15, 0.0, -0.02)))
-        mat = AssetBaseCfg(prim_path="{ENV_REGEX_NS}/Mat", spawn=sim_utils.UsdFileCfg(usd_path=str(ASSETS / "mat.usda")))
+        mat = AssetBaseCfg(prim_path="{ENV_REGEX_NS}/Mat",
+                           spawn=sim_utils.UsdFileCfg(usd_path=str(ASSETS / ("mat_plain.usda" if mat_kind == "plain" else "mat.usda"))))
         lekiwi = AssetBaseCfg(
             prim_path="{ENV_REGEX_NS}/LeKiwi",
             spawn=sim_utils.CylinderCfg(
@@ -637,8 +640,16 @@ def serve(sim, scene, camera, lens, model, layout, port):
     def to_sim(q):
         return {j: v + offsets.get(j, 0.0) + (shift if j == "gripper" else 0.0) for j, v in q.items()}
 
+    from sim_twin import servo as servo_model
+    servo_params = layout.get("servo")         # round 2: the real servos' deadband (sim_twin/servo.py)
+    tick = 1 / config.FPS
+
     def drive_target(goal):
-        """Where the stiff sim arm is driven for a command: plus the real servos' sag, so it reads as the arm does."""
+        """Where the stiff sim arm is driven for a command. With the layout's servo model: where the real arm's reading
+        would be (the model's state, advanced by `step`). Without (step 5's layouts): the command plus the real servos'
+        sag, which moved at once with every small command and sagged a second time at a measured anchor."""
+        if servo_params:
+            return replay_target(to_sim({**state["servo"].reading, "gripper": goal["gripper"]}))
         sag = isaac_twin.sag_at(goal, layout)
         return replay_target({j: v + sag.get(j, 0.0) for j, v in to_sim(goal).items()})
 
@@ -656,6 +667,7 @@ def serve(sim, scene, camera, lens, model, layout, port):
 
     def reset():
         state["goal"] = dict(config.REST_POSE)
+        state["servo"] = servo_model.Servo(servo_params or {}, state["goal"])
         state["target"] = drive_target(state["goal"])
         hold_pose(scene, to_sim(state["goal"]), replay_target)
         place_tiles(scene, [(*s["true_xy"], s["yaw_deg"]) for s in layout["spots"]])
@@ -671,9 +683,12 @@ def serve(sim, scene, camera, lens, model, layout, port):
             state["goal"] = {j: float(arg[j]) for j in JOINTS}
             return True
         if op == "step":
-            target = drive_target(state["goal"])
-            drive(sim, scene, target, max(1, round(float(arg) / dt)), state["target"])
-            state["target"] = target
+            ticks = max(1, round(float(arg) / tick)) if servo_params else 1
+            for _ in range(ticks):          # the servo model moves a 30 Hz step at a time, the physics with it
+                state["servo"].step(state["goal"])
+                target = drive_target(state["goal"])
+                drive(sim, scene, target, max(1, round(float(arg) / ticks / dt)), state["target"])
+                state["target"] = target
             if not np.isfinite(_torch(scene["robot"].data.joint_pos).cpu().numpy()).all():
                 state["diverged"] = True
             if state.get("diverged"):       # every answer after this would be NaN: stop the bench (restart the server)
@@ -750,7 +765,8 @@ def main():
         sim = SimulationContext(sim_cfg)
         cfg = scene_cfg(drop_height=0.020 if args_cli.drop_test else 0.0, pose=pose, physics=args_cli.backend,
                         stiff_arm=bool(args_cli.replay or args_cli.jaw_probe or args_cli.serve),
-                        arm=TWIN_ARM if args_cli.serve else STIFF_ARM, light=args_cli.light)
+                        arm=TWIN_ARM if args_cli.serve else STIFF_ARM, light=args_cli.light,
+                        mat_kind=args_cli.mat)
         camera_cfg = overview_camera_cfg(args_cli.renderer) if args_cli.overview else None
         scene = instantiate(cfg)
         camera = instantiate(camera_cfg) if camera_cfg else None

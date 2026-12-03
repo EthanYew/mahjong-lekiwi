@@ -72,3 +72,21 @@ def test_the_committed_mat_matches_its_metadata():
     meta = json.loads((make_mat.ASSETS / "standard_mat.json").read_text())
     assert meta["x_range_m"] == list(spec.MAT_X_RANGE_M)
     assert meta["px_per_mm"] == spec.MAT_TEXTURE_PX_PER_MM
+
+
+def test_the_stripe_fit_finds_a_known_direction_and_offset():
+    from sim_twin import fit_mat
+    rng = np.random.default_rng(1)
+    prof = rng.uniform(0, 255, (400, 3)).repeat(4, axis=0)        # stripes 4 rows wide
+    width = 0.42
+    y = rng.uniform(-0.15, 0.15, 5000)
+    real = fit_mat.colour_at(prof, fit_mat.v_of(y, width, 0.0205, True)) * 0.6 + 20 + rng.normal(0, 5, (len(y), 3))
+    scores = {(f, float(o)): fit_mat.score(y, real, prof, width, o, f) for f in (False, True) for o in fit_mat.OFFSETS_M}
+    assert max(scores, key=scores.get) == (True, 0.0205)
+
+
+def test_the_texture_mirrors_past_its_edges_and_flips_as_usd_does():
+    from sim_twin import fit_mat
+    y0 = spec.MAT_Y_CENTRE_M - 0.2
+    assert fit_mat.v_of([y0, y0 + 0.1, y0 + 0.2, y0 + 0.3], 0.2, tex_y0=y0) == pytest.approx([0.0, 0.5, 1.0, 0.5])
+    assert fit_mat.v_of([y0 - 0.05], 0.2, tex_y0=y0, flip=True) == pytest.approx([0.75])
