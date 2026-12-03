@@ -23,7 +23,7 @@ LAYOUT = "even-hand14"
 # --- the tile (face down: green back up) ---
 TILE_SIZE_M = (config.TILE_FACE_M[0], config.TILE_FACE_M[1], config.TILE_THICKNESS_M)   # x (long), y, z
 TILE_MASS_KG = 0.040            # the owner's figure, 2026-12-03
-BACK_LAYER_M = 0.008            # green back layer's thickness: an assumption from the wrist frames, not measured
+BACK_LAYER_M = 0.005            # green back layer: the real tiles show mostly ivory sides under a thin green rim (wrist frames, 2026-12-04; 8 mm read as a thick green band); not measured
 BACK_RGB = (100, 115, 60)       # sRGB, between the evening (98,110,77) and daylight (91,91,35) wrist frames
 FACE_RGB = (235, 230, 220)      # ivory face layer, seen at the tile's sides
 TILE_FRICTION = 0.5             # tile on mat and on the jaws: a starting guess, tuned by the replays (step 4)

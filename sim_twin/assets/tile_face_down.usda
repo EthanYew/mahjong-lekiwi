@@ -56,8 +56,8 @@ def Xform "Tile" (
         float3[] extent = [(-0.5, -0.5, -0.5), (0.5, 0.5, 0.5)]
         rel material:binding = </Tile/Looks/Back>
         double size = 1
-        float3 xformOp:scale = (0.035, 0.026, 0.008)
-        double3 xformOp:translate = (0, 0, 0.006)
+        float3 xformOp:scale = (0.035, 0.026, 0.005)
+        double3 xformOp:translate = (0, 0, 0.0075)
         uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
     }
 
@@ -68,8 +68,8 @@ def Xform "Tile" (
         float3[] extent = [(-0.5, -0.5, -0.5), (0.5, 0.5, 0.5)]
         rel material:binding = </Tile/Looks/Face>
         double size = 1
-        float3 xformOp:scale = (0.035, 0.026, 0.012)
-        double3 xformOp:translate = (0, 0, -0.004)
+        float3 xformOp:scale = (0.035, 0.026, 0.015)
+        double3 xformOp:translate = (0, 0, -0.0025)
         uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
     }
 

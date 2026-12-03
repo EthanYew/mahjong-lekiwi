@@ -24,7 +24,11 @@ SIZE = (640, 480)
 
 
 def load(name=MODEL, path=ASSETS / "wrist_camera.json"):
-    f = json.loads(Path(path).read_text())["fits"][name]
+    return from_fit(json.loads(Path(path).read_text())["fits"][name])
+
+
+def from_fit(f):
+    """A model from a stored fit (wrist_camera.json's, or a twin layout's `wrist_camera`)."""
     return {"K": np.array(f["K"], float), "dist": np.array(f["dist"][:2], float), "T_tool_cam": np.array(f["T_tool_cam"]),
             "joint_offsets_deg": f.get("joint_offsets_deg", {})}
 
@@ -66,13 +70,16 @@ class Lens:
         back = np.hypot(xu, yu) * (1 + k1 * r2 + k2 * r2 * r2)
         if not np.allclose(back, np.hypot(xd, yd), atol=1e-4):
             raise ValueError(f"lens k1 {k1}, k2 {k2} has no inverse over the whole frame (it folds back): refit it")
-        fx, fy = K[0, 0], K[1, 1]
-        left, right = -xu.min() * fx + margin_px, xu.max() * fx + margin_px
-        top, bottom = -yu.min() * fy + margin_px, yu.max() * fy + margin_px
-        self.width, self.height = int(np.ceil(left + right)), int(np.ceil(top + bottom))
-        self.K_render = np.array([[fx, 0, left], [0, fy, top], [0, 0, 1.0]])
-        self.map_x = xu * fx + left          # where each real-frame pixel samples the render
-        self.map_y = yu * fy + top
+        # The render: one focal length and the principal point at its centre, all a USD pinhole can be (Isaac's camera
+        # ignores an off-centre point and averages fx and fy: 21 px off vertically at 640x480, 2026-12-04). The real
+        # lens's own fx, fy and centre are in the resample.
+        f = max(K[0, 0], K[1, 1])
+        half_w = max(-xu.min(), xu.max()) * f + margin_px
+        half_h = max(-yu.min(), yu.max()) * f + margin_px
+        self.width, self.height = 2 * int(np.ceil(half_w)), 2 * int(np.ceil(half_h))
+        self.K_render = np.array([[f, 0, self.width / 2], [0, f, self.height / 2], [0, 0, 1.0]])
+        self.map_x = xu * f + self.width / 2         # where each real-frame pixel samples the render
+        self.map_y = yu * f + self.height / 2
 
     def distort(self, render):
         """The real 640x480 frame from a pinhole render (H x W x C, the render's size), bilinear."""
