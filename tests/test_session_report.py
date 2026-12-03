@@ -190,3 +190,13 @@ def test_a_spot_s_camera_remark_says_every_camera_problem_it_had(capsys):
 def test_no_recording_focus_without_spots(capsys):
     session_report.recording_focus([], [{"policy": "p", "tile": "4D", "success": False, "attempt_dir": "001"}], [])
     assert capsys.readouterr().out == ""
+
+
+def test_an_empty_close_is_arm_holds_tile_s_test_not_a_copy(monkeypatch):
+    """The misses table's 'empty' is the arm's own hold test turned round, so a change to holds_tile reaches it."""
+    from mahjong import arm
+    shut = miss()
+    assert session_report.empty_close(shut)
+    monkeypatch.setattr(arm, "holds_tile", lambda command, measured: True)
+    assert not session_report.empty_close(shut)
+    assert not session_report.empty_close(miss(command=50.0, measured=50.0))      # never commanded shut

@@ -19,7 +19,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import cv2
 import numpy as np
 
-from mahjong import bump_report, config, interventions, name_ledger, play_log, scorecard, wrist_usb
+from mahjong import arm, bump_report, config, interventions, name_ledger, play_log, scorecard, wrist_usb
 from mahjong.camera import TORN_STOP_FRAMES
 from mahjong.return_correction import landings
 from mahjong.session import conditions_text, read_events, void_reason
@@ -180,7 +180,7 @@ def empty_close(a):
     """The jaws were commanded shut and closed to the command: nothing between them (the opposite of arm.holds_tile)."""
     command, measured = a.get("gripper_command"), a.get("gripper_measured")
     return command is not None and measured is not None and not a.get("gripper_says_held") \
-        and command < config.GRIP_CLOSED_BELOW and measured - command <= config.HOLDING_MARGIN
+        and command < config.GRIP_CLOSED_BELOW and not arm.holds_tile(command, measured)
 
 
 def perturbation_report(attempts):
