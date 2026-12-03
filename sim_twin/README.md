@@ -21,6 +21,9 @@ loop to 13-17 Hz.
 | `wrist_sheet.py` | the repo's env | `jobs`: the joints and tiles of real attempts, to render; `sheet`: real, sim and 50/50 side by side |
 | `wrist_overlay.py` | the repo's env | Helpers for the above: a session's frames and its scanned tiles |
 | `replay.py` | the repo's env | Step 4: real attempts as replay jobs (joints, gripper, tiles), and the report against what really happened |
+| `fit_bench_camera.py` | the repo's env | Step 5: the wrist camera refitted to the bench's own frame-0 tile tops, in the sim's frame |
+| `twin.py` | the repo's env | Step 5: `layout` (what the server needs from a reference session), `report` (a twin session against the real ones) |
+| `../mahjong/isaac_twin.py` | the repo's env | Step 5: the bench's arm, wrist camera, mat and policy wrapper, as a client of `scene.py --serve` |
 | `assets/` | | What `make_mat.py`, `build_usd.py`, `fit_wrist_camera.py` and `jaw_layer.py` wrote |
 
 ## Running
@@ -46,6 +49,13 @@ python -m sim_twin.replay jobs OUT_DIR --sessions ~/Projects/mahjong-lekiwi/sess
 ~/IsaacLabTutorial/.venv/bin/python -m sim_twin.scene --jaw-probe OUT_DIR/replay_jobs.json
 ~/IsaacLabTutorial/.venv/bin/python -m sim_twin.scene --replay OUT_DIR/replay_jobs.json [--only 003,010]
 python -m sim_twin.replay report OUT_DIR
+
+# closed loop (step 5): the real bench and v13 against the twin; Isaac in one terminal, the bench in another
+python -m sim_twin.fit_bench_camera --sessions ~/Projects/mahjong-lekiwi/sessions [--write]   # only when the camera changes
+python -m sim_twin.twin layout day.json --session 20261129_100338_bench --sessions ~/Projects/mahjong-lekiwi/sessions
+~/IsaacLabTutorial/.venv/bin/python -m sim_twin.scene --serve day.json --renderer ovrtx --light 0.3
+python scripts/bench.py --sim --twin day.json --face-down --layout even-hand14 --policy pickup_mat_cl_v13 --trials 2 --unattended
+python -m sim_twin.twin report sessions/<the new>_bench --sessions ~/Projects/mahjong-lekiwi/sessions
 ```
 
 `--backend newton` (the default) runs in that venv as it is. `--backend physx` needs the `ovphysx` extra or Isaac Sim.
@@ -260,3 +270,65 @@ floor and clearances use; in the sim gripper it sits about 5 mm above the lowest
 Bench-side the replay changes nothing. The arm's offsets and the refitted table are set only in the sim's replay jobs.
 `assets/jaw_centre.json` is the probe's output. Tests: `tests/test_sim_twin_replay.py` (the rigid map, the offsets, the
 table plane, the gripper drive, the verdict). The Isaac side has no fast test.
+
+## Closed loop (step 5, 2026-12-04)
+
+`bench.py --sim --twin LAYOUT --face-down` runs the real bench against the twin: the real hover, the real hover
+correction, the real `Policy.run` of `pickup_mat_cl_v13` and the real squeeze and lift. Only the arm, the wrist camera
+and the mat's detections come from Isaac, over a local socket (`mahjong/isaac_twin.py` is the client, `scene.py --serve`
+the server: two processes because Isaac Lab and lerobot have their own torch). Every attempt also writes
+`twin_truth.json`: the target (the tile nearest the jaws at the hover), how high it was lifted, and which neighbours
+moved more than 5 mm or turned more than 5°. Clean is held, lifted, no neighbour moved.
+
+**Result: the gate fails, and the kill rule stopped it after 4 iterations.** The twin doesn't close where v13 closes on
+the arm. Across spots its close heights run against the real ones (Spearman −0.5 to −0.7; the gate is +0.7, and real
+against real is +0.84 to +0.89), and it picks 4-5 tiles of about 20 where the arm picks 28 of 28.
+
+| Run (`sessions/`, main checkout) | Change | Attempts | Clean (95% range) | Spearman vs 11-18 / 11-29 | Offset vs 11-18 / 11-29 |
+|---|---|---|---|---|---|
+| `20261204_000004_bench` | first run | 20 | 1 (5%, 1-24%) | −0.53 / −0.50 | +6.0 / +4.6 mm |
+| `20261204_001806_bench` | 1: camera refitted to bench frames | 19 | 4 (21%, 9-43%) | −0.71 / −0.51 | +4.0 / +4.7 mm |
+| `20261204_002949_bench` | 2: sag per spot | 8 (the physics diverged) | 1 | (5 spots) | |
+| `20261204_003458_bench` | 3: arm torque capped at the servos' | 22 | 4 (18%, 7-39%) | −0.68 / −0.57 | +3.4 / +3.5 mm |
+| `20261204_004731_bench` | 4: lights dimmed to the real exposure, 5 mm back layer | 21 | 3 (14%, 5-35%) | −0.57 / −0.49 | +4.9 / +3.9 mm |
+
+Real clean: 27 of 28 (82-99%) in `20261118_221723_bench`, 23 of 28 (64-92%) in `20261129_100338_bench`; no twin run
+overlaps either. Every twin session is under 28 attempts because a tile pushed or tipped by one attempt leaves its spot
+empty for the next. Each folder holds the layout it ran with (`twin_layout.json`) and its `twin_report.json`.
+
+**Where it goes wrong: v13 closes high on the near row.** At S6, S8, S11 and S10/S12 the twin closes 13-24 mm above the
+grasp point, against 3-11 mm on the arm, and runs out its 16 s cap (17 of 21 stops in run 4) instead of closing. Far
+spots (S1-S3) close low-ish, also against the real pattern. What was ruled out:
+
+- **The hover.** The twin's hover joints are within about 1.5° of the real ones at the same spot, and its tip within
+  about 2 mm, so v13 starts where it started on the arm. The tiles are reported where the RealSense would have seen them
+  (the layout's `realsense_to_sim`, inverted), and the real hover correction does the rest; it reproduces the 11-29
+  hovers.
+- **The arm being held up.** On the near row the arm reads its usual lag behind the command, not a stall.
+- **The sag.** The real servos read past their command (median 0.85° lift, 2.9° elbow a policy step later, but ~0 at
+  S6 and S8). The server drives to command plus the layout's per-spot sag (`sag_by_spot`, nearest 3 spots blended).
+  Without any sag v13 overreached 50 mm; with it the hovers match. It didn't change the near row.
+
+What's left is what v13 sees. Frames at the real frame-0 joints now line up with the real ones (tile-top error 11.6 px
+median, 187 tops over 65 frames), and their brightness matches (median V 130-141 against 107-157). The likely gaps,
+untested: the jaws don't close in the render (no closing-jaw layer), the LeKiwi base is missing from the bottom of the
+near frames, and the tile's sides and the mat's texture differ in ways the brightness match doesn't catch.
+
+Fixes made on the way, which hold whatever the gate says:
+
+- **Isaac's pinhole camera ignores an off-centre principal point and averages fx and fy.** `wrist_camera.Lens` now
+  renders with one focal length and a centred principal point, then distorts to the real lens; the render's K matches.
+  **Step 3's sheets were made before this fix** and are off by the principal point's offset (about 10-20 px).
+- **The wrist camera refitted to bench frames** (`fit_bench_camera.py`, model `bench_frames_2026_12_04`): the green
+  tile tops in frame 0 of the reference sessions, the arm check's offsets, the sim's frame. The board fit with offsets
+  missed tiles by half a tile. Mount about (−54.6, 50.8, −11.5) mm in the tool frame.
+- **The arm's torque is capped at the servos' 3.35 Nm** (`TWIN_ARM`). At 50 Nm the arm shoved tiles 6-42 mm where a
+  servo stalls, and pressing a held tile into the mat sent the physics to NaN; the server now stops on a NaN.
+- **`--light 0.3`**: at 1.0 the wrist frames were about 1.7× too bright.
+- **The tile's back layer is 5 mm**, as measured, not 8.
+
+Not done: the evening layout (`20261118_221723_bench`'s) closed loop, so the light stretch is untested. The plan's
+frame-0 check is in every attempt's folder (`wrist_0000.jpg` and `act_trace.npz`, as on the arm).
+
+Tests: `tests/test_isaac_twin.py` runs `bench.py --twin` end to end against a fake server (no Isaac), with a scripted
+policy, and checks the ground truth, the sag, `seen_at`, Spearman and Wilson. The Isaac side has no fast test.
