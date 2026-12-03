@@ -1,0 +1,131 @@
+"""What the simulated twin copies from the real bench, in one place: tile size and mass, where the arm's base sits
+relative to the table, and where each spot's tile goes.
+
+Both sides import it: the repo's own env (tests, the mat texture) and Isaac Lab's venv (the scene). So it needs only
+numpy and `mahjong.config`, which is stdlib-only, and reads data/layouts.json itself rather than through
+mahjong.layout (which needs cv2).
+
+Frames:
+- base: the arm's base frame, as in mahjong.kinematics and config.table_z. Spots are given in it.
+- world: the sim's frame. The table is level at z = 0 and gravity is -z. The base sits where the measured table plane
+  says it does (config.TABLE_Z0 and slopes, fitted to RealSense depth and touch-tested 2026-10-20). So the base is
+  pitched about 8 degrees relative to the table, as that fit says. See BASE_TILT_NOTE.
+"""
+import json
+import math
+
+import numpy as np
+
+from mahjong import config
+
+LAYOUT = "even-hand14"
+
+# --- the tile (face down: green back up) ---
+TILE_SIZE_M = (config.TILE_FACE_M[0], config.TILE_FACE_M[1], config.TILE_THICKNESS_M)   # x (long), y, z
+TILE_MASS_KG = 0.040            # the owner's figure, 2026-12-03
+BACK_LAYER_M = 0.005            # green back layer: the real tiles show mostly ivory sides under a thin green rim (wrist frames, 2026-12-04; 8 mm read as a thick green band); not measured
+BACK_RGB = (100, 115, 60)       # sRGB, between the evening (98,110,77) and daylight (91,91,35) wrist frames
+FACE_RGB = (235, 230, 220)      # ivory face layer, seen at the tile's sides
+TILE_FRICTION = 0.5             # tile on mat and on the jaws: a starting guess, tuned by the replays (step 4)
+
+# --- the mat (the owner's straight-down photo, 2026-12-03; scaled by a second photo with a ruler) ---
+MAT_PHOTO_PX_PER_MM = 9.55      # the ruler photo is 11.44 px/mm; the plain photo matches it at 0.835x by stripe hue
+MAT_TEXTURE_PX_PER_MM = 4.0     # the committed texture: the wrist camera sees ~5 px/mm at the hover, at 640x480
+MAT_X_RANGE_M = (-0.05, 0.40)   # stripes run along base x, so the texture repeats along x without a visible seam
+MAT_Y_CENTRE_M = -0.012         # even-hand14's centre in y; the photo spans ~422 mm across the stripes
+MAT_EXTENT_M = ((-0.15, 0.60), (-0.45, 0.45))   # the real mat covers the table: the quad's base x and y range
+
+# --- the LeKiwi body under the arm: collision only, approximate until measured ---
+LEKIWI_RADIUS_M = 0.12
+LEKIWI_CENTRE_XY = (-0.09, 0.0)
+
+BASE_TILT_NOTE = ("config's table plane slopes 14 mm per 100 mm of x in the base frame. The twin takes that as the "
+                  "base's real pitch on the plate. Part of it may be arm sag in the touch test, not tilt: far spots "
+                  "sit 10-15 mm below FK (docs/invariant_notes.md). The replays (step 4) show which.")
+
+
+# The table plane in the base frame (z0, slope x, slope y): config's, fitted to RealSense depth against the bench's arm
+# model and touch-tested. The replays drive the arm with the arm check's joint offsets and set their own
+# (sim_twin/replay.py, table_plane), so the tip keeps the height above the table the touch-tested model gave it.
+TABLE_PLANE = [config.TABLE_Z0, config.TABLE_SLOPE_X, config.TABLE_SLOPE_Y]
+
+
+def set_table_plane(z0, slope_x, slope_y):
+    TABLE_PLANE[:] = [z0, slope_x, slope_y]
+
+
+def table_z(x, y):
+    return TABLE_PLANE[0] + TABLE_PLANE[1] * x + TABLE_PLANE[2] * y
+
+
+def table_normal_base():
+    """The table's up direction in the base frame (unit vector)."""
+    n = np.array([-TABLE_PLANE[1], -TABLE_PLANE[2], 1.0])
+    return n / np.linalg.norm(n)
+
+
+def _rotation_between(a, b):
+    """The smallest rotation taking unit vector a to unit vector b (Rodrigues)."""
+    v, c = np.cross(a, b), float(np.dot(a, b))
+    if np.linalg.norm(v) < 1e-12:
+        return np.eye(3)
+    vx = np.array([[0, -v[2], v[1]], [v[2], 0, -v[0]], [-v[1], v[0], 0]])
+    return np.eye(3) + vx + vx @ vx / (1 + c)
+
+
+def base_rotation():
+    """Rotation matrix taking base-frame vectors to the world: the table's normal becomes world +z."""
+    return _rotation_between(table_normal_base(), np.array([0.0, 0.0, 1.0]))
+
+
+def base_position():
+    """The base origin in the world: the table's distance below it, straight up from the world origin."""
+    height = -TABLE_PLANE[0] * table_normal_base()[2]     # point-to-plane distance from the base origin
+    return np.array([0.0, 0.0, height])
+
+
+def base_to_world(p):
+    return base_rotation() @ np.asarray(p, float) + base_position()
+
+
+def quat_wxyz(R):
+    """Unit quaternion (w, x, y, z) of a rotation matrix."""
+    w = math.sqrt(max(0.0, 1 + R[0, 0] + R[1, 1] + R[2, 2])) / 2
+    x = math.copysign(math.sqrt(max(0.0, 1 + R[0, 0] - R[1, 1] - R[2, 2])) / 2, R[2, 1] - R[1, 2])
+    y = math.copysign(math.sqrt(max(0.0, 1 - R[0, 0] + R[1, 1] - R[2, 2])) / 2, R[0, 2] - R[2, 0])
+    z = math.copysign(math.sqrt(max(0.0, 1 - R[0, 0] - R[1, 1] + R[2, 2])) / 2, R[1, 0] - R[0, 1])
+    return (w, x, y, z)
+
+
+def base_pose_world():
+    """(position, quaternion wxyz) of the arm's base in the world."""
+    return tuple(base_position().tolist()), quat_wxyz(base_rotation())
+
+
+def _yaw_world(yaw_deg_base):
+    """World yaw of a tile laid at yaw_deg in the base frame: its long axis projected onto the level table."""
+    axis = base_rotation() @ np.array([math.cos(math.radians(yaw_deg_base)), math.sin(math.radians(yaw_deg_base)), 0.0])
+    return math.atan2(axis[1], axis[0])
+
+
+def spots(layout=LAYOUT):
+    """Each spot of the layout: id, label, base xy, and the resting tile's centre and yaw in the world."""
+    data = json.loads((config.DATA / "layouts.json").read_text())[layout]
+    out = []
+    for spot in data["spots"]:
+        x, y = spot["xy"]
+        on_table = base_to_world([x, y, table_z(x, y)])
+        centre = on_table + np.array([0.0, 0.0, TILE_SIZE_M[2] / 2])
+        out.append({"id": spot["id"], "label": spot.get("label"), "base_xy": [x, y], "yaw_deg": spot["yaw_deg"],
+                    "world_pos": centre.tolist(), "world_yaw": _yaw_world(spot["yaw_deg"])})
+    return out
+
+
+def scene_spec(layout=LAYOUT):
+    """Everything the Isaac side needs, as plain JSON-able values."""
+    pos, quat = base_pose_world()
+    return {"layout": layout, "base_pos": pos, "base_quat_wxyz": quat, "spots": spots(layout),
+            "tile_size_m": TILE_SIZE_M, "tile_mass_kg": TILE_MASS_KG, "back_layer_m": BACK_LAYER_M,
+            "back_rgb": BACK_RGB, "face_rgb": FACE_RGB, "tile_friction": TILE_FRICTION,
+            "mat_x_range_m": MAT_X_RANGE_M, "mat_y_centre_m": MAT_Y_CENTRE_M,
+            "lekiwi_radius_m": LEKIWI_RADIUS_M, "lekiwi_centre_xy": LEKIWI_CENTRE_XY}

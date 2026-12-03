@@ -79,3 +79,65 @@ def test_an_unreachable_board_is_reported_as_skipped_not_as_not_seen(tmp_path, m
     assert all(e.get("skipped") for e in read_events(out) if e["type"] == "grid_pose")
     printed = capsys.readouterr().out
     assert "3 out of reach" in printed and "Frames in" not in printed
+
+
+def test_every_station_skipped_says_so_and_not_zero_of_zero_poses(tmp_path, monkeypatch, capsys):
+    """Found in review: it printed "0 of 0 poses saw the whole board ... raise --poses"."""
+    import grid_capture
+    monkeypatch.setattr(config, "SESSIONS", tmp_path)
+    monkeypatch.setattr(grid_capture, "place_board", lambda *args: None)
+    grid_capture.main(["--sim", "--stations", "2", "--poses", "3"])
+    printed = capsys.readouterr().out
+    assert printed.count("Skipping this station.") == 2
+    assert "No station found the whole board" in printed and "0 of 0" not in printed
+
+
+def test_bench_poses_hover_as_the_default_policy_does_at_each_station(tmp_path, monkeypatch):
+    import grid_capture
+    from mahjong import policy
+    monkeypatch.setattr(config, "SESSIONS", tmp_path)
+    out = grid_capture.main(["--sim", "--bench-poses", "--stations", "3", "--poses", "4", "--frames", "1"])
+    events = read_events(out)
+    located = [e for e in events if e["type"] == "grid_located"]
+    assert [tuple(e["centre_xy"]) for e in located] == [xy for _, xy in grid_capture.STATIONS]
+    poses = [e for e in events if e["type"] == "grid_pose"]
+    assert [e["n"] for e in poses] == list(range(1, 13))                   # numbered on across stations: no file overwritten
+    reached = [e for e in poses if "skipped" not in e]
+    assert reached, "every bench pose out of reach"
+    hover = {**config.DEFAULT_HOVER, **policy.spec()[1].get("hover", {})}
+    assert all(e["gripper"] == hover["gripper"] for e in reached)
+    assert all(e["roll_offset_deg"] == 0 for e in reached)
+    assert {round(e["target_clearance_m"], 3) for e in poses} == {0.04, 0.05}
+    assert {e["station"] for e in poses} == {name for name, _ in grid_capture.STATIONS}
+
+
+def test_stations_with_a_fixed_board_position_are_refused(tmp_path, monkeypatch):
+    import grid_capture
+    import pytest
+    monkeypatch.setattr(config, "SESSIONS", tmp_path)
+    with pytest.raises(SystemExit):
+        grid_capture.main(["--sim", "--stations", "2", "--grid-xy", "0.17,0.0"])
+    assert not list(tmp_path.iterdir())
+
+
+def test_bench_poses_hover_beyond_the_board_where_the_wrist_camera_looks(tmp_path, monkeypatch):
+    import grid_capture
+    monkeypatch.setattr(config, "SESSIONS", tmp_path)
+    out = grid_capture.main(["--sim", "--bench-poses", "--poses", "6", "--frames", "1"])
+    first = next(e for e in read_events(out) if e["type"] == "grid_pose")      # the first pose is the disc's centre
+    assert first["hover_xy"] == [grid_capture.SIM_GRID_XY[0] + grid_capture.BENCH_LEAD_M, grid_capture.SIM_GRID_XY[1]]
+
+
+def test_a_board_seen_far_from_its_station_is_asked_for_again(monkeypatch):
+    """2026-12-03: the RealSense saw the board at station 1's place after the person had moved it to station 2's."""
+    import grid_capture
+    stations = grid_capture.STATIONS[:2]
+    seen = iter([stations[1][1], (0.174, 0.115), stations[1][1]])
+    monkeypatch.setattr(grid_capture, "locate_grid", lambda realsense, session, args, station=None: next(seen))
+    events, prompts = [], []
+    session = type("FakeSession", (), {"event": lambda self, kind, **fields: events.append(kind)})()
+    args = grid_capture.parse_args(["--stations", "2"])
+    assert grid_capture.place_board(None, session, args, 1, stations, prompts.append) == stations[1][1]   # right first time
+    assert grid_capture.place_board(None, session, args, 1, stations, prompts.append) == stations[1][1]   # wrong, then right
+    assert len(prompts) == 3 and prompts[-1].startswith("Move the board")
+    assert events == ["station_off"]

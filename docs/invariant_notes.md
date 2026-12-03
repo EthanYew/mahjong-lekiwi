@@ -317,6 +317,12 @@ The bullets below were shortened in CLAUDE.md (now `.claude/rules/`), to keep wh
   (r 0.24-0.30m) while the jaws grip the tile at the same depth. The settle and the tip floor both use
   FK, so neither sees it; likely link/gear flex under load or a tilted table plane. At (0.19, +0.19) both
   v3b and v3c then went 13mm deeper than the demos there and bumped a neighbour once.
+  **Joint zeros (arm check, 2026-12-03, `20261203_204604_jointcheck`):** lerobot's degrees read 0° at the middle of the
+  range swept during servo calibration, not at the arm model's zero. A marker on the gripper watched by the RealSense
+  at 28 hovers fits offsets of shoulder lift +1.8°, elbow −7.7°, wrist flex −0.1° (held out 0.95 px, against 3.70 for
+  the plain model and 1.67 for the calibration file's +2.5, −8.1, −2.7). They also explain most of how the hover
+  correction changes across the mat. They put the tip ~22 mm further out and ~11 mm **higher** than FK, so they are not
+  why far spots sit low. `mahjong/kinematics.py` is unchanged. Detail: `sim_twin/README.md`, "Wrist camera".
 
 - **The far row is at the arm's full reach, not past what the servos can hold.** Held 10s at the 1D hover
   (base r 0.287m) the shoulder and elbow loaded 8% and 13% (overload trips at 80% for 2s), the tip

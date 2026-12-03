@@ -75,7 +75,8 @@ What must stay true of anything that moves the arm. Each cost a debugging round 
   is only reachable by rolling ~+150° the other way, jaws flipped and the wrist image upside down from
   every other demo (golden set T1, 2026-10-26). Expect any policy to fail it; don't place training tiles so.
 - **Computed heights drift with reach: far spots are ~10-15mm lower than the FK says.** The settle and the tip floor
-  both use FK, so neither sees it; likely flex under load or a tilted table plane. Evidence: `docs/invariant_notes.md`.
+  both use FK, so neither sees it; likely flex under load or a tilted table plane. The joint zeros are off too (elbow ~−8°, arm check 2026-12-03),
+  but that puts the tip higher, so it doesn't explain this. FK is left as it is. Evidence: `docs/invariant_notes.md`.
 - **The far row is at the arm's full reach, not past what the servos can hold.** Pushing past the gamepad's reach
   limit does nothing, and lowering slides the gripper back along the reach circle, which looks like a sag.
   `gamepad.warn_if_at_reach` says so after the hover. Tilt the jaws forward (L/R), or keep tiles inside base r ~0.27m

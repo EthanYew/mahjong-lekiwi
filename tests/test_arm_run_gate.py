@@ -89,6 +89,7 @@ def test_a_run_of_an_arm_script_asks(command):
     f"yes '' | timeout 200 {PY} scripts/play.py --sim --layout even-hand13 2>&1 | tail -7",
     f"{PY} scripts/setup_check.py --sim --save-reference --reference /tmp/ref < /dev/null 2>&1 | tail -4",
     f"{PY} scripts/wrist_capture.py --sim",
+    f"{PY} scripts/bench.py --sim --twin /tmp/twin_layout.json --face-down --layout even-hand14 --trials 2 --unattended",
     # Help, for scripts with or without --sim.
     f"{PY} scripts/record.py --help > /dev/null",
     f"{PY} scripts/collect_corrections.py -h",
