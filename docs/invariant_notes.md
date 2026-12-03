@@ -317,6 +317,13 @@ The bullets below were shortened in CLAUDE.md (now `.claude/rules/`), to keep wh
   (r 0.24-0.30m) while the jaws grip the tile at the same depth. The settle and the tip floor both use
   FK, so neither sees it; likely link/gear flex under load or a tilted table plane. At (0.19, +0.19) both
   v3b and v3c then went 13mm deeper than the demos there and bumped a neighbour once.
+  A third candidate (2026-12-03, unconfirmed on the arm): lerobot's degrees read 0° at the middle of the range swept
+  during servo calibration, not at the arm model's zero. On `ethan_lekiwi_arm.json` that middle is off the homing pose
+  by shoulder lift +2.5°, elbow −8.1°, wrist flex −2.7° (the tabletop arm's were all 0). Adding them cut a wrist-camera
+  checkerboard fit at bench poses from 45.5 to 12.4 px (the opposite sign: 71 px), and the fitted model puts the tip
+  ~27 mm further out and ~11 mm lower than FK at hovers, like October's "wrist reads tiles ~30 mm further out" after
+  the LeKiwi re-mount. The 11-23 board runs don't fit the same model, so it isn't settled. Detail and the arm check
+  that would settle it: `sim_twin/README.md`, "Wrist camera".
 
 - **The far row is at the arm's full reach, not past what the servos can hold.** Held 10s at the 1D hover
   (base r 0.287m) the shoulder and elbow loaded 8% and 13% (overload trips at 80% for 2s), the tip

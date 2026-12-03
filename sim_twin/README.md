@@ -14,8 +14,13 @@ loop to 13-17 Hz.
 | `spec.py` | either | The numbers the twin copies: tile size and mass, the base's pose over the table, each spot's tile |
 | `make_mat.py` | the repo's env | The mat texture, from the owner's straight-down photo |
 | `build_usd.py` | Isaac Lab's venv | The tile and mat as USD files, with their physics |
-| `scene.py` | Isaac Lab's venv | The scene, with three checks: `--fk-check`, `--drop-test`, `--overview` |
-| `assets/` | | What `make_mat.py` and `build_usd.py` wrote |
+| `scene.py` | Isaac Lab's venv | The scene, with checks `--fk-check`, `--drop-test`, `--overview`, and `--wrist-jobs` (wrist frames at logged joints) |
+| `fit_wrist_camera.py` | the repo's env | The wrist camera's model (joint offsets, lens, mount) from checkerboard runs at bench poses |
+| `wrist_camera.py` | either | That model in use: the camera's pose for given joints, and the lens (distort a pinhole render, paste the jaws) |
+| `jaw_layer.py` | the repo's env | The real jaws cut from bench hover frames, as a layer to paste over sim wrist frames |
+| `wrist_sheet.py` | the repo's env | `jobs`: the joints and tiles of real attempts, to render; `sheet`: real, sim and 50/50 side by side |
+| `wrist_overlay.py` | the repo's env | Helpers for the above: a session's frames and its scanned tiles |
+| `assets/` | | What `make_mat.py`, `build_usd.py`, `fit_wrist_camera.py` and `jaw_layer.py` wrote |
 
 ## Running
 
@@ -27,6 +32,13 @@ python -m sim_twin.make_mat PHOTO.jpg                      # only when the photo
 ~/IsaacLabTutorial/.venv/bin/python -m sim_twin.scene --fk-check
 ~/IsaacLabTutorial/.venv/bin/python -m sim_twin.scene --drop-test
 ~/IsaacLabTutorial/.venv/bin/python -m sim_twin.scene --overview out.png --renderer ovrtx
+
+# the wrist camera (bench sessions are in the main checkout's sessions/: pass --sessions from a worktree)
+python -m sim_twin.fit_wrist_camera [--write]               # refit from the gridcal sessions it names
+python -m sim_twin.jaw_layer                                # only when the jaws or the camera change
+python -m sim_twin.wrist_sheet jobs OUT_DIR                 # joints and tiles of the reference attempts
+~/IsaacLabTutorial/.venv/bin/python -m sim_twin.scene --wrist-jobs OUT_DIR/jobs.json --renderer ovrtx
+python -m sim_twin.wrist_sheet sheet OUT_DIR                # OUT_DIR/sheet.jpg
 ```
 
 `--backend newton` (the default) runs in that venv as it is. `--backend physx` needs the `ovphysx` extra or Isaac Sim.
@@ -61,3 +73,79 @@ ovphysx`; list every extra already in use, so none is removed). `rtx` needs Isaa
   - no stripe phase is set;
   - there's none of the desk around the mat.
 - **LeKiwi body:** a cylinder, radius 120 mm, behind the arm. Approximate, collision only.
+
+## Wrist camera (step 3, 2026-12-03)
+
+The wrist frames are v13's input, so the sim's wrist camera has to see the mat, the tiles and the jaws where the real
+one does. Where it stands: **tiles land within about 10-30 px of the real frame's at 640 × 480** (15 attempts from
+`20261118_221723_bench` and `20261129_100338_bench`, at each attempt's logged first-frame joints). The real jaws are
+pasted on. The look is still rough: the sim tiles are paler and square-edged, and the light is flat.
+
+### How the camera is placed
+
+`fit_wrist_camera.py` fits one model to checkerboard frames taken at the bench's own hover poses
+(`scripts/grid_capture.py --bench-poses --stations 3`: `20261203_110954_gridcal` and `20261203_112840_gridcal`, 64
+frames with the whole board in view, 5 board placements). The RealSense measures the board's pose in each placement;
+the model has to project its corners onto the wrist frame. It fits:
+
+- **joint offsets** added to lerobot's readings before forward kinematics (FK: the computed pose from the joints): the
+  servo calibration's offsets (below), plus a small extra per joint held near 0 by a 3° prior;
+- **the lens**: fx, fy, cx, cy and one radial term k1 (a second term folds the image back on itself past the board's
+  reach, and Isaac then tried to allocate a 2 TB camera);
+- **the mount**: the camera's pose on the gripper.
+
+| Model | Corner error (median) |
+|---|---|
+| Plain joints | 45.5 px |
+| + the servo calibration's offsets | 12.4 px |
+| + extra offsets [2.7, 4.8, 0.8, −4.1]° (used) | **4.5 px** (90th percentile 6.7) |
+
+Holding out each board placement in turn (fit without it, score on it): 5.7, 5.8, 6.1, 5.8 and 9.7 px. The model is
+stored as `bench_2026_12_03` in `assets/wrist_camera.json`: joint offsets [2.65, 7.27, −7.35, −6.85]° on pan, shoulder
+lift, elbow and wrist flex; fx 331, fy 325, k1 −0.018; mount (−59.9, −2.8, 9.3) mm.
+
+In the scene (`--wrist-jobs`), the camera is posed every frame from the joints through this model, not fixed to the
+simulated gripper. Isaac renders a pinhole image a little larger than the frame; `wrist_camera.Lens` bends it into the
+real lens's 640 × 480. The simulated gripper is hidden from that camera, and `jaw_layer.py`'s real jaws are pasted over
+the frame. Why: the model places the camera right for the board, but it puts the simulated jaws large and coming in from
+the top of the frame. The real jaws sit at the same pixels in every frame from 11-18 to 12-03 (the camera rides the
+gripper body), so a fixed layer is exact for the hover's opening. A constraint that pinned the fixed jaw's tip to its
+pixels made the board fit fail (fx fell to 181), so it's off (`JAW_TIP_WEIGHT = 0`).
+
+### What it found about the arm (unconfirmed on the arm)
+
+**lerobot's joint zero is not the arm model's zero.** In degrees mode lerobot reads 0° at the middle of the range swept
+when the servos were calibrated (`motors_bus.py`, `(val − (min+max)/2) · 360/4095`). On this arm's calibration
+(`ethan_lekiwi_arm.json`, 2026-10-20) that middle is off the homing pose by shoulder lift +2.5°, elbow −8.1°, wrist flex
+−2.7°, pan −0.1°. The tabletop arm, where the FK and the RealSense transform were checked, had all four at 0. Adding
+these offsets cut the board fit from 45.5 to 12.4 px; adding them with the opposite sign made it worse (71 px). The
+fitted extras push the same way on lift.
+
+What this would mean: at the 11-18 session's hovers the model puts the pincer tip about 27 mm further out, 7 mm to the
+side and 11 mm lower than FK says. That fits two old observations: far spots sit 10-15 mm below FK
+(`docs/invariant_notes.md`), and October's "the wrist camera reads tiles ~30 mm further out" after the LeKiwi re-mount
+(`~/Projects/MahjongBot/lekiwi_return_experiments_2026-10.md` §5). Hover corrections stay small anyway because the
+RealSense transform was fitted against the same FK, which absorbs most of the error on average.
+
+This is a camera model at bench poses, not a measurement of the arm. Treat the tip shift as a lead:
+
+- **The 11-23 board runs don't fit with it.** `20261123_*_gridcal` (higher poses, rolled wrist, gripper open to 90)
+  and 12-03's fit no single model together (31-35 px). Unexplained.
+- **Ruled out** as the cause of the pose-dependent error, each by refitting: the RealSense having moved between runs;
+  the camera having moved on the gripper; the camera riding the moving jaw (it doesn't: the fixed jaw's tip doesn't
+  move in the frame as the gripper opens); the board's square size (the RealSense measures 8.0-8.45 mm, printed 8);
+  a scale error on wrist roll; gravity flex as three stiffness terms (no gain on held-out placements).
+
+**Next on the arm (owner's decision):** a ~15 min check with the RealSense watching the jaw tip (or the tip touching
+printed points) across pan −45..+45° at two heights. If it confirms the offsets, putting them in `mahjong/kinematics.py`
+moves every hover and means refitting the RealSense transform and the table plane. The hover and return corrections
+would be set aside. That is a `needs-owner` change after Saturday. The sim twin uses the fitted model either way.
+
+### What's tested
+
+- Offline, in `tests/test_sim_twin_wrist.py`: the lens model against OpenCV's `projectPoints`, the distort resample,
+  the fold-back guard, `pose_base` against FK and the mount, the jaw paste, and the board-fit similarity.
+- By eye: the contact sheets (real | sim | 50/50) for 15 attempts. They're re-made with the commands above and not
+  kept in the repo.
+- Not yet: the jaws while closing (the moving jaw swings, so it needs a layer per opening), tile colour and light,
+  and any number for the frame match beyond the eye's 10-30 px.
