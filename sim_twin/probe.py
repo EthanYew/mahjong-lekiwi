@@ -39,7 +39,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from mahjong import config, kinematics  # noqa: E402
-from sim_twin import replay, wrist_camera  # noqa: E402
+from sim_twin import replay, servo, wrist_camera  # noqa: E402
 
 ASSETS = Path(__file__).resolve().parent / "assets"
 SESSIONS = Path.home() / "Projects/mahjong-lekiwi/sessions"
@@ -261,8 +261,24 @@ class FrameWarp:
         return out
 
 
-def arm_step(arm, state, commands, k, sag):
-    """The next reading from simple arm models (`follow`: the twin's; `lag6`: the arm's late start)."""
+def servo_step(state, command, params):
+    """The next reading from the fitted servo deadband (sim_twin/servo.py), joints in config.JOINTS order; the gripper
+    reads its command. Its lean stands in for the sag."""
+    out = np.asarray(command, float).copy()
+    for i, j in enumerate(config.JOINTS):
+        p = params.get(j)
+        if p is None:
+            continue
+        e = command[i] + p["lean"] - state[i]
+        out[i] = state[i] + (p["rate"] * (e - np.sign(e) * p["band"]) if abs(e) > p["band"] else 0.0)
+    return out
+
+
+def arm_step(arm, state, commands, k, sag, servo_params=None):
+    """The next reading from simple arm models (`follow`: the twin's in step 5; `lag6`: the arm's late start;
+    `servo`: the deadband fitted to the arm's traces, the twin's from round 2)."""
+    if arm == "servo":
+        return servo_step(state, commands[k], servo_params if servo_params is not None else servo.load())
     if arm == "follow":
         return state + FOLLOW * (commands[k] + sag - state)
     if arm == "lag6":
@@ -272,6 +288,7 @@ def arm_step(arm, state, commands, k, sag):
 
 def closed_loop(policy, warp, state0, anchor, arm, sag, steps=60):
     """Readings minus anchor (steps x joints) as the policy steers the arm model and sees the warped frame."""
+    params = servo.load() if arm == "servo" else None
     policy.reset()
     state, anchor = np.asarray(state0, float).copy(), np.asarray(anchor, float)
     frame, commands, out = warp.frame0, [], []
@@ -279,12 +296,12 @@ def closed_loop(policy, warp, state0, anchor, arm, sag, steps=60):
         delta = policy.step(frame, (state - anchor).astype(np.float32))
         commands.append(anchor + np.asarray(delta, float))
         out.append(state - anchor)
-        state = arm_step(arm, state, commands, k, sag)
+        state = arm_step(arm, state, commands, k, sag, params)
         frame = warp.at(dict(zip(config.JOINTS, state, strict=True)))
     return np.array(out)
 
 
-def loop_test(policy, sessions_dir, steps=60, real=REAL[0], twin=TWIN[-1], arms=("follow", "lag6")):
+def loop_test(policy, sessions_dir, steps=60, real=REAL[0], twin=TWIN[-1], arms=("follow", "lag6", "servo")):
     """{(frame source, variant, arm): [readings minus anchor per spot]} for real and twin frame 0s at their shared spots."""
     layout = json.loads((sessions_dir / twin / "twin_layout.json").read_text())
     model = wrist_camera.from_fit(layout["wrist_camera"])

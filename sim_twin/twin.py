@@ -14,8 +14,9 @@ The layout, from the reference session (the same reasoning as step 4's replays, 
   applies the real hover correction, so it hovers where the real one did; the wrist camera's model, fitted with tiles
   where the RealSense saw them (step 3), is carried into the sim by it too;
 - the table plane, the arm check's joint offsets and the gripper's shift, as the replays use them;
-- the servos' sag (`sag_by_spot`): what the lift and elbow read past their command on each spot's descent, which the
-  stiff sim arm doesn't do (`sag_deg`, one number for the session, is kept for reference).
+- the servos' response (`servo`, sim_twin/servo.py): a deadband per joint fitted to the real traces, so the twin's
+  readings stay still under small commands and settle short of them as the arm's do. Step 5's layouts had instead the
+  sag (`sag_by_spot`, `sag_deg`), added to every command; it stays in the layout for reference and for those layouts.
 
 The report is the plan's step-5 measure: per spot, the median close height (`grasp_clearance_m`, the pincer tip above
 the grasp point when the jaws were commanded shut) against each reference session's v13 attempts. Spearman's rank
@@ -38,7 +39,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from mahjong import config  # noqa: E402
-from sim_twin import replay, spec, wrist_camera  # noqa: E402
+from sim_twin import replay, servo, spec, wrist_camera  # noqa: E402
 
 REFERENCES = ["20261118_221723_bench", "20261129_100338_bench"]
 SPEARMAN_GATE = 0.7
@@ -81,6 +82,8 @@ def layout(sessions, out, session=replay.SESSION, policy=replay.POLICY, camera=T
               "sag_deg": sag(rows), "sag_by_spot": sag_by_spot(rows),
               "map_fit_mm": {"median": round(float(np.median(fit_mm)), 1), "p90": round(float(np.percentile(fit_mm, 90)), 1)},
               "spots": spots}
+    if servo.SERVO_JSON.exists():       # the real servos' deadband: the twin's readings answer as the arm's do
+        result["servo"] = servo.load()
     fits = json.loads((wrist_camera.ASSETS / "wrist_camera.json").read_text())["fits"]
     if camera and CAMERA in fits:       # fitted in the sim's frame; without it the server carries the older model over
         result["wrist_camera"] = {**fits[CAMERA], "name": CAMERA}

@@ -1,0 +1,74 @@
+{
+ "params": {
+  "shoulder_pan": {
+   "band": 0.8,
+   "lean": 0.0,
+   "rate": 0.15
+  },
+  "shoulder_lift": {
+   "band": 2.6,
+   "lean": 3.0,
+   "rate": 1.0
+  },
+  "elbow_flex": {
+   "band": 1.8,
+   "lean": 1.5,
+   "rate": 0.3
+  },
+  "wrist_flex": {
+   "band": 0.7,
+   "lean": 0.0,
+   "rate": 0.3
+  },
+  "wrist_roll": {
+   "band": 0.9,
+   "lean": 0.0,
+   "rate": 1.0
+  }
+ },
+ "check": {
+  "shoulder_pan": {
+   "fit_error_deg": 0.071,
+   "servo": 0.089,
+   "follow": 0.512,
+   "lag6": 0.48,
+   "first_move_real": 121.0,
+   "first_move_servo": 86.0
+  },
+  "shoulder_lift": {
+   "fit_error_deg": 0.286,
+   "servo": 0.344,
+   "follow": 1.78,
+   "lag6": 1.548,
+   "first_move_real": 67.5,
+   "first_move_servo": 66.5
+  },
+  "elbow_flex": {
+   "fit_error_deg": 0.256,
+   "servo": 0.242,
+   "follow": 1.355,
+   "lag6": 1.088,
+   "first_move_real": 53.0,
+   "first_move_servo": 51.0
+  },
+  "wrist_flex": {
+   "fit_error_deg": 0.138,
+   "servo": 0.171,
+   "follow": 0.662,
+   "lag6": 0.886,
+   "first_move_real": 37.5,
+   "first_move_servo": 37.0
+  },
+  "wrist_roll": {
+   "fit_error_deg": 0.158,
+   "servo": 0.191,
+   "follow": 0.605,
+   "lag6": 0.553,
+   "first_move_real": 109.0,
+   "first_move_servo": 111.0
+  }
+ },
+ "fit_on": "20261129_100338_bench",
+ "check_on": "20261118_221723_bench",
+ "note": "sim_twin/servo.py fit: the real arm's readings for its commands"
+}
