@@ -198,17 +198,24 @@ bench is unchanged.
 
 ## Replays (step 4, 2026-12-03)
 
-All 28 of v13's attempts in `20261129_100338_bench` (daylight, 5 bumps), replayed along their measured joints at 30 Hz,
-hover to lift. No rendering: this is the physics. Result: **the gate fails, 7 of the plan's 10 match (it needs 8)**. The
-bump half passes (4 of 5 bumps touch a neighbour in the sim); the sim also touches a neighbour in clean attempts.
+v13's attempts replayed along their measured joints at 30 Hz, hover to lift: 28 in `20261129_100338_bench` (daylight,
+5 bumps; the plan's gate is on 10 of them) and 28 in `20261118_221723_bench` (evening, no bumps, 1 not clean), which no
+setting was tuned on. No rendering: this is the physics. One session takes under a minute. Result after two rounds:
+**the gate still fails, 6 of the plan's 10 match (it needs 8)**. The sim separates the two sessions but can't call
+single attempts.
 
-| | |
-|---|---|
-| All 28: outcome matches | 17 |
-| Target lifted in the sim | 26 of 28 (not: 051 at S13, 054 at S14, both clean on the arm) |
-| Real bumps the sim touches | 4 of 5 (050 at S13 not) |
-| Clean attempts the sim touches | 10 of 23, mostly 1-5 mm (13 mm at 010) |
-| Largest sim move bigger in a bump than a clean attempt | 76% of pairs (50% is chance; 5 bumps, so rough) |
+| | daylight, after round 1 | daylight, now | evening, round 1's setup | evening, now |
+|---|---|---|---|---|
+| Outcome matches (of 28) | 17 | 19 | 21 | 23 |
+| The plan's gate (of 10, needs 8) | 7 | 6 | | |
+| Real bumps the sim touches | 4 of 5 | 3 of 5 | | |
+| Other attempts the sim touches | 10 of 23 | 7 of 23 | 4 of 28 | 4 of 28 |
+| Target lifted | 26 | 27 | 25 | 25 |
+| Arm furthest off its recorded joints | 3.2° | 0.9° | 3.2° | 1.9° |
+
+Of the sim's largest neighbour moves, a real bump's is bigger than a clean attempt's in 68% of pairs (50% is chance; it
+was 76% after round 1; 5 bumps, so both are rough). Not touched now: 034 at S9 (the sim only grazed it before) and 050
+at S13.
 
 How it's set up (`replay.py`'s docstring has the detail):
 
@@ -224,20 +231,31 @@ How it's set up (`replay.py`'s docstring has the detail):
   that the touch-tested arm model gives it: z0 −0.0625, slopes −0.125 and −0.014. Both reference sessions agree to 1 mm,
   and the plane fits every hover and close within 3 mm. With the offsets and config's table, the jaws closed on top of
   the tiles.
-- **The target lies where its own jaws closed.** That point is the grip point: `--jaw-probe` squeezes a tile at 3 poses
-  and finds where it ends in the tool frame, the same within 3.2 mm. The neighbours go at their scanned places relative
-  to it. The map alone is good to 4.2 mm, and the jaws pass neighbours with a few mm to spare. So "lifted" checks the
-  sim's grip and predicts nothing; neighbour contact is what the replay tests.
-- **The gripper is driven 5.9 points open of the real readings.** The sim's percent-to-angle map is IsaacLabTutorial's.
-  The probe's squeezed tile reads 14.0 against 8.1 held on the arm. Unshifted, the sim's jaws at the real 10.6 are
-  narrower than a tile and land on it.
+- **The target lies where its own jaws closed, half the jaws' slack back.** `--jaw-probe` squeezes a tile at 3 poses
+  and finds where it ends in the tool frame (the grip point, the same within 3.2 mm): pressed on the fixed jaw. Before
+  the close it lay in the middle of the slack, toward the moving jaw (about 2 mm). The neighbours go at their scanned
+  places relative to it. The map alone is good to about 4 mm, and the jaws pass neighbours with a few mm to spare. So
+  "lifted" checks the sim's grip and predicts nothing; neighbour contact is what the replay tests.
+- **The gripper is driven open of the real readings** (5.9 points in daylight, 4.3 in the evening: the held reading
+  differs by session). The sim's travel per point matches the arm's calibrated range (127.5°); where 0% sits doesn't:
+  the probe's squeezed tile reads 14.0. Unshifted, the sim's jaws at the real close opening are narrower than a tile.
+  The jaws' collision boxes are within about 1.5 mm of their meshes.
 
-What the misses say: **every sim contact is on the fixed jaw's side** (the next spot toward −y), 30-80 steps before
-the close. Whether the sim touches depends on a few mm of where the target lay, which the replay knows only to about
-4 mm. Placing the target centred in the jaws' slack instead of pressed on the fixed jaw (about 2 mm the other way) made
-it worse: 6 of 10, 14 of 28. That was the third change to the setup, so the plan's kill rule stopped it there. Not
-tried: the fixed jaw's real shape against its collision boxes (they sit inside its mesh, so it isn't obviously too
-bulky), the gripper map's slope, and the other reference session.
+**Round 2's three changes**, each a fault found in round 1:
+
+1. The drives had no velocity target, so the sim arm trailed the recorded motion by about 0.1 s (1.4-3°).
+2. The wrist runs a little past the asset's joint limit; the limits are widened for replays.
+3. Round 1 had the jaws' sides backwards. **`kinematics.pincer_tip`, documented as the fixed jaw's tip, lies on the
+   moving jaw's side**: on the sim gripper it falls inside the moving jaw at 20% open, 29 mm off the wrist roll's axis,
+   and real wrist frames show the still jaw toward base +y, the other side. So round 1's "every contact is on the fixed
+   jaw's side" was wrong (it was the moving jaw's), and its centring change had moved the tile into the fixed jaw.
+
+Changes 1 and 2 moved no outcome in daylight. Change 3 fixed 3 clean attempts' false contacts, stopped the sim arm
+being held off its path by the target, and lost one bump (S9). Replays stop here: what's left turns on a few mm of
+where each tile lay.
+
+**For the bench, unchecked on the arm:** if `pincer_tip` isn't the fixed jaw's tip, its height is still what the tip
+floor and clearances use; in the sim gripper it sits about 5 mm above the lowest jaw tips. Nothing was changed.
 
 Bench-side the replay changes nothing. The arm's offsets and the refitted table are set only in the sim's replay jobs.
 `assets/jaw_centre.json` is the probe's output. Tests: `tests/test_sim_twin_replay.py` (the rigid map, the offsets, the

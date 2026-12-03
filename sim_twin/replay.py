@@ -15,11 +15,12 @@ The arm: the measured joints plus the arm check's offsets (ARM_OFFSETS_DEG), so 
 not the bench's arm model.
 
 Where the tiles go: the target where its own jaws closed (the grip point, assets/jaw_centre.json from `--jaw-probe`:
-where the sim's jaws hold a squeezed tile, in the tool frame, at the measured joints of the close). The others at their
-places relative to it in the RealSense's scan before the attempt, turned into the sim arm's frame by a rigid map from
-detection to where the jaws closed, fitted on the session's other attempts. The map alone would place a tile within
-4.2 mm (median, held out); the jaws pass neighbours with a few mm to spare, so it can't place the target. That makes
-"lifted" a check of the sim's grip, not a prediction: the question a replay answers is neighbour contact.
+where the sim's jaws hold a squeezed tile, in the tool frame, at the measured joints of the close), half the jaws'
+slack back toward the moving jaw (centring_shift). The others at their places relative to it in the RealSense's scan
+before the attempt, turned into the sim arm's frame by a rigid map from detection to where the jaws closed, fitted on
+the session's other attempts. The map alone would place a tile within about 4 mm (median, held out); the jaws pass
+neighbours with a few mm to spare, so it can't place the target. That makes "lifted" a check of the sim's grip, not a
+prediction: the question a replay answers is neighbour contact.
 
 Scored per attempt, against the real one:
 - held and lifted: the target ended at least 30 mm above where it lay;
@@ -48,6 +49,9 @@ GATE_ATTEMPTS = ["003", "006", "026", "034", "050", "010", "022", "030", "038", 
 # map from detection to where the jaws closed shrinks the mat 13-14% across, and a rigid one misses by 13 mm; with them a
 # rigid map (which keeps the real 51 mm spacing) does as well as the free one, 4.2 and 3.6 mm (2026-12-03).
 ARM_OFFSETS_DEG = {"shoulder_lift": 1.84, "elbow_flex": -7.66, "wrist_flex": -0.13}
+# The jaw tips' gap per gripper point, measured on the sim gripper's mesh between 0 and 20% (2026-12-03). Its travel
+# per point matches the arm's calibrated range (127.5 degrees: 0.02225 rad a point, ethan_lekiwi_arm.json).
+JAW_MM_PER_PCT = 1.5
 TOUCH_MM, TOUCH_DEG = 1.0, 1.0
 LIFTED_MM = 30.0
 PROBE_ATTEMPTS = ["011", "030", "047"]  # clean picks near, middle and far, to see whether the grip point is one point
@@ -144,13 +148,15 @@ def jobs(sessions, out, session=SESSION, policy=POLICY):
         target = int(np.argmin([np.hypot(x - e["detection_xy"][0], y - e["detection_xy"][1]) for x, y in scan]))
         # The target where its own jaws closed; the rest at their places relative to it, as the scan saw them (the
         # RealSense's spacing is good to ~1 mm, the map to 4 mm, and the jaws pass neighbours with a few mm to spare)
-        placed = closed[i] + (np.array(scan) - np.array(scan[target])) @ R.T
+        lay = closed[i] + centring_shift(r, e["grasp_step"], centre, real_held)
+        placed = lay + (np.array(scan) - np.array(scan[target])) @ R.T
         off_centre = closed[i] - (R @ det[i] + t)
         turn = np.degrees(np.arctan2(R[1, 0], R[0, 0]))       # tiles laid square in the RealSense's frame
         tiles = [[float(x), float(y), float(nearest_yaw(s, layout) + turn)] for (x, y), s in zip(placed, scan, strict=True)]
         real = outcomes[e["attempt_dir"]]
         jobs_out["replays"].append({
-            "name": e["attempt_dir"], "spot": e["spot"], "gate": e["attempt_dir"][:3] in GATE_ATTEMPTS,
+            "name": e["attempt_dir"], "spot": e["spot"],
+            "gate": session == SESSION and e["attempt_dir"][:3] in GATE_ATTEMPTS,
             "states": [[_q(row)[j] for j in config.JOINTS] for row in r["state"]],
             "gripper_command": gripper_drive(r, e["grasp_step"], shift),
             "grasp_step": e["grasp_step"],
@@ -165,6 +171,19 @@ def jobs(sessions, out, session=SESSION, policy=POLICY):
           f"without each attempt, held out {jobs_out['placement_error_mm']['median']} mm median, "
           f"{jobs_out['placement_error_mm']['p90']} mm 90th percentile (over {len(rows)} attempts)")
     return jobs_out
+
+
+def centring_shift(row, grasp_step, centre, held_reading):
+    """Base xy, m, from the squeezed tile (pressed on the fixed jaw) to where it lay: the middle of the jaws' slack at
+    the opening they closed from, toward the moving jaw (no `p`, pushed its own, was pressed, so they came down around
+    it). The moving jaw is on kinematics.pincer_tip's side of the grip point, whatever that function's name says: on
+    the sim gripper it lands inside the moving jaw, and real wrist frames have the still jaw toward base +y, away from
+    it (2026-12-03). The slack is the points over a held tile's reading times the jaw tip's travel per point."""
+    q = _q(row["state"][grasp_step])
+    toward_moving = kinematics.pincer_tip(q)[:2] - grip_point(q, centre)[:2]
+    toward_moving /= np.linalg.norm(toward_moving)
+    slack_mm = max(0.0, float(row["state"][grasp_step][5]) - held_reading) * JAW_MM_PER_PCT
+    return toward_moving * slack_mm / 2 / 1000
 
 
 def gripper_drive(row, grasp_step, shift):
@@ -227,10 +246,13 @@ def report(out):
     bumps = [r for r in gate if r["bumped"]]
     print(f"\nAll: outcome matches on {sum(r['matches'] for r in rows)} of {len(rows)}; "
           f"lifted in sim {sum(r['lifted'] for r in rows)} of {len(rows)}.")
-    print(f"Gate (the plan's ten): {sum(r['matches'] for r in gate)} of {len(gate)} match (needs 8), "
-          f"bumps {sum(r['matches'] for r in bumps)} of {len(bumps)} (needs 4).")
-    passed = sum(r["matches"] for r in gate) >= 8 and sum(r["matches"] for r in bumps) >= 4
-    print("Gate: " + ("PASS" if passed else "FAIL"))
+    if gate:                    # the plan's gate is set on one session's attempts (SESSION)
+        passed = sum(r["matches"] for r in gate) >= 8 and sum(r["matches"] for r in bumps) >= 4
+        print(f"Gate (the plan's ten): {sum(r['matches'] for r in gate)} of {len(gate)} match (needs 8), "
+              f"bumps {sum(r['matches'] for r in bumps)} of {len(bumps)} (needs 4).\nGate: {'PASS' if passed else 'FAIL'}")
+    untouched = [r for r in rows if not r["bumped"]]
+    print(f"Contact: real bumps touched {sum(bool(r['touched']) for r in rows if r['bumped'])} of "
+          f"{sum(r['bumped'] for r in rows)}; others touched {sum(bool(r['touched']) for r in untouched)} of {len(untouched)}.")
     # Threshold-free: does the sim shove neighbours further in the attempts a person called bumps?
     bumped = [r["moved"] for r in rows if r["bumped"]]
     clean = [r["moved"] for r in rows if not r["bumped"]]

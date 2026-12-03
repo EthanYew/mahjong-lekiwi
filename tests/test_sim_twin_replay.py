@@ -42,6 +42,17 @@ def test_without_offsets_the_table_plane_is_configs():
     assert worst < 1e-6
 
 
+def test_the_target_lay_half_the_slack_back_toward_the_moving_jaw():
+    """The moving jaw is toward base -y from the grip point at a square hover (real wrist frames, 2026-12-03)."""
+    q = kinematics.hover_command(0.2, 0.0, 0.04, 20.0)[0]
+    centre = [-0.0129, -0.0047, 0.0006]                      # assets/jaw_centre.json, 2026-12-03
+    row = {"state": np.array([[q[j] if j != "gripper" else 12.1 for j in config.JOINTS]])}
+    shift = replay.centring_shift(row, 0, centre, held_reading=8.1)
+    assert np.linalg.norm(shift) * 1000 == pytest.approx(4.0 * replay.JAW_MM_PER_PCT / 2)
+    assert shift[1] < 0 and abs(shift[0]) < abs(shift[1])
+    assert np.allclose(replay.centring_shift(row, 0, centre, held_reading=15.0), 0.0)     # no slack, no shift
+
+
 def test_the_gripper_follows_the_measured_opening_then_the_command_shifted():
     row = {"state": np.array([[0, 0, 0, 0, 0, v] for v in (20.0, 15.0, 11.0, 9.0)]),
            "action": np.array([[0, 0, 0, 0, 0, v] for v in (18.0, 14.0, 0.0, 0.0)])}

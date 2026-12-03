@@ -376,12 +376,30 @@ def fk_check(sim, scene):
     return ok
 
 
-def hold_pose(scene, pose):
+def replay_target(pose):
+    """A replay's drive targets: the arm joints as recorded (their limits are widened for replays, widen_arm_limits),
+    the gripper inside the asset's."""
+    rad = lerobot_to_rad(pose)
+    return [*rad[:-1], clamped(rad)[-1]]
+
+
+def widen_arm_limits(scene, by_deg=15.0):
+    """The real arm goes a little past the asset's joint limits (wrist flex by 1.4 degrees at S13, 2026-11-29), which
+    held the replayed arm off its recorded pose by 3 degrees."""
+    robot = scene["robot"]
+    limits = _torch(robot.data.joint_pos_limits).clone()
+    arm = [robot.joint_names.index(j) for j in config.ARM_JOINTS]
+    limits[0, arm, 0] -= math.radians(by_deg)
+    limits[0, arm, 1] += math.radians(by_deg)
+    robot.write_joint_position_limit_to_sim_index(limits=limits)
+
+
+def hold_pose(scene, pose, to_rad=None):
     """Put the arm at a lerobot pose and keep its drives there (their targets otherwise start at zero: arm straight)."""
     robot = scene["robot"]
     order = [robot.joint_names.index(j) for j in JOINTS]
     q = torch.zeros_like(_torch(robot.data.joint_pos))
-    q[0, order] = torch.tensor(clamped(lerobot_to_rad(pose)), dtype=q.dtype, device=q.device)
+    q[0, order] = torch.tensor((to_rad or (lambda p: clamped(lerobot_to_rad(p))))(pose), dtype=q.dtype, device=q.device)
     robot.write_joint_position_to_sim_index(position=q)
     robot.write_joint_velocity_to_sim_index(velocity=torch.zeros_like(q))
     robot.set_joint_position_target_index(target=q)
@@ -409,15 +427,26 @@ def _turned_deg(R0, R1):
     return math.degrees(math.acos(max(-1.0, min(1.0, (np.trace(R0.T @ R1) - 1) / 2))))
 
 
-def drive(sim, scene, q_rad, steps):
-    """Hold drive targets q_rad (config.JOINTS order) for `steps` physics steps."""
+def drive(sim, scene, q_rad, steps, previous=None):
+    """Drive to targets q_rad (config.JOINTS order) for `steps` physics steps. With `previous` (the last targets), the
+    arm's targets move there evenly over the steps with their velocity as a target too: with position alone the damping
+    makes a moving arm trail its target by ~0.1 s, 1.4-3 degrees on the recorded motion (2026-12-03)."""
     robot = scene["robot"]
     order = [robot.joint_names.index(j) for j in JOINTS]
-    target = _torch(robot.data.joint_pos).clone()
-    target[0, order] = torch.tensor(q_rad, dtype=target.dtype, device=target.device)
-    robot.set_joint_position_target_index(target=target)
     dt = sim.get_physics_dt()
-    for _ in range(steps):
+    target = _torch(robot.data.joint_pos).clone()
+    end = np.asarray(q_rad, float)
+    begin = end if previous is None else np.asarray(previous, float)
+    velocity = torch.zeros_like(target)
+    rate = (end - begin) / (steps * dt)
+    rate[JOINTS.index("gripper")] = 0.0                # the gripper keeps the asset's servo as it is
+    velocity[0, order] = torch.tensor(rate, dtype=target.dtype, device=target.device)
+    robot.set_joint_velocity_target_index(target=velocity)
+    for k in range(steps):
+        now = begin + (end - begin) * (k + 1) / steps
+        now[JOINTS.index("gripper")] = end[JOINTS.index("gripper")]
+        target[0, order] = torch.tensor(now, dtype=target.dtype, device=target.device)
+        robot.set_joint_position_target_index(target=target)
         scene.write_data_to_sim()
         sim.step(render=False)
         scene.update(dt)
@@ -503,27 +532,31 @@ def replay_jobs(sim, scene, jobs_path, only=None):
         jobs = [j for j in jobs if any(j["name"].startswith(o) for o in only.split(","))]
     per_frame = round(1 / sim.get_physics_dt() / 30)
     out = Path(jobs_path).parent / "replay_results.jsonl"
+    widen_arm_limits(scene)
     with open(out, "a" if only else "w") as f:
         for job in jobs:
             states = job["states"]
             first = dict(zip(JOINTS, states[0], strict=True))
-            hold_pose(scene, first)
+            hold_pose(scene, first, replay_target)
             place_tiles(scene, [tuple(t) for t in job["tiles"]])
-            drive(sim, scene, clamped(lerobot_to_rad(first)), 30)          # the tiles settle, the arm at the hover
+            drive(sim, scene, replay_target(first), 30)                    # the tiles settle, the arm at the hover
             start = tile_states(scene)[: len(job["tiles"])]
             first_touch = [None] * len(start)
-            track = []
+            worst = (0.0, None, None)                                       # degrees off the recorded pose, joint, step
+            previous = replay_target(first)
             for k, (row, grip) in enumerate(zip(states, job["gripper_command"], strict=True)):
                 q = {**dict(zip(JOINTS, row, strict=True)), "gripper": grip}
-                drive(sim, scene, clamped(lerobot_to_rad(q)), per_frame)
+                target = replay_target(q)
+                drive(sim, scene, target, per_frame, previous)
+                previous = target
                 now = tile_states(scene)[: len(start)]
                 for i, ((p0, _), (p1, _)) in enumerate(zip(start, now, strict=True)):
                     if first_touch[i] is None and np.linalg.norm(p1 - p0) > 0.0005:
                         first_touch[i] = k
-                if k % 10 == 0:
-                    sim_q = joints_now(scene)
-                    track.append(max(abs(row[JOINTS.index(j)] - sim_q[j]) for j in config.ARM_JOINTS))
-            drive(sim, scene, clamped(lerobot_to_rad(q)), 4 * 30)            # held a second at the top
+                sim_q = joints_now(scene)
+                worst = max(worst, *((abs(row[JOINTS.index(j)] - sim_q[j]), j, k) for j in config.ARM_JOINTS),
+                            key=lambda w: w[0])
+            drive(sim, scene, replay_target(q), 4 * 30)                    # held a second at the top
             end = tile_states(scene)[: len(start)]
             t = job["target"]
             neighbours = [{"index": i, "moved_mm": round(float(np.linalg.norm(end[i][0][:2] - start[i][0][:2]) * 1000), 2),
@@ -533,7 +566,8 @@ def replay_jobs(sim, scene, jobs_path, only=None):
                       "target_rise_mm": round(float((end[t][0][2] - start[t][0][2]) * 1000), 1),
                       "target_first_step": first_touch[t], "grasp_step": job["grasp_step"],
                       "gripper_reading_end": round(joints_now(scene)["gripper"], 1),
-                      "tracking_deg_max": round(float(max(track)), 2), "neighbours": neighbours}
+                      "tracking_deg_max": round(float(worst[0]), 2), "tracking_worst": [worst[1], worst[2]],
+                      "neighbours": neighbours}
             f.write(json.dumps(result) + "\n")
             f.flush()
             touched = [n for n in neighbours if n["moved_mm"] >= 1.0 or n["turned_deg"] >= 1.0]
