@@ -16,6 +16,7 @@ Type a number or a name. While the arm picks up or returns a tile, say what you 
 key (no Enter; the keys are printed as each pickup and return starts):
 
     b  the arm bumped another tile    p  the arm pushed the tile it's picking up
+    e  the jaws closed too early (in the air, or on the tile's top)
     r  I moved a tile by hand (put a knocked one back for the next run)    l  look at this
     d  gripped low on the tile    u  gripped high on the tile    (precarious: it may slip; pickup or return)
 
@@ -53,6 +54,8 @@ its wrist view is blocked, so the look waits for the next scan (which may see th
     python scripts/bench.py --trials 5 --tile 8D    # batch, then quit
     python scripts/bench.py --sim --trials 3        # no hardware
     python scripts/bench.py --trials 15 --tile 4D --hover-perturb-mm 0,6x,-6x,6y,-6y
+    python scripts/bench.py --trials 2 --tiles 2D,6B,1D,3D    # these tiles in turn, 2 rounds each
+    python scripts/bench.py --layout eval_new --trials 2 --spots S2,S5   # only these spots (--start-spot S3: S3 to the end)
     python scripts/bench.py --policy pickup_mat_cl,pickup_mat_cl_v2n --layout eval_new --trials 2   # 2 x spots x 2
 
 Returns aim at the tile's home, not where the jaws closed: returning to each grasp point walked tiles
@@ -72,6 +75,8 @@ daylight) doesn't favour one. Each attempt starts from its own policy's hover (d
 --layout NAME (taught with scripts/layout.py) walks the layout's spots: --trials rounds at each spot,
 picking the tile detected nearest the spot; a spot it can't attempt is skipped, not the walk.
 session_report.py prints success per spot and policy side by side.
+--spots S1,S3 visits only those spots (in that order); --start-spot S3 starts there and goes on to the last spot.
+--tiles 2D,6B,1D picks each of those tiles in turn (--trials rounds each), without a layout.
 
 --face-down (with --layout) picks tiles lying GREEN side up, and you're asked once to lay a tile on each spot. With detector
 weights that have the back class (config.BACK), a back is found and checked like any tile: each pickup aims at the back the
@@ -136,11 +141,11 @@ class KeyMarks:
         self.phase, self.presses, self.t0 = phase, [], time.time()
         if self.terminal:
             self.terminal.start()
-        keys = "  ".join(f"{k} {label}" for k, label in interventions.KEY_LABELS.items())
+        keys = "  ".join(f"{k} {interventions.KEY_LABELS[k]}" for k in interventions.keys_for(phase))
         print(f"  keys: {keys}" + ("  |  → mark  Esc stop" if phase == "pickup" else ""))
 
     def press(self, char):
-        kind = interventions.KEYS.get((char or "").lower())
+        kind = interventions.keys_for(self.phase).get((char or "").lower())
         if self.phase is None or kind is None:
             return
         self.presses.append({"key": char.lower(), "kind": kind, "t_s": round(time.time() - self.t0, 2)})
@@ -184,24 +189,34 @@ class Bench:
         unknown = [c for c in args.carry or [] if c not in {s["id"] for s in self.spots}]
         if unknown:
             raise SystemExit(f"--carry: {args.layout} has no spot {', '.join(unknown)}")
+        self.pick_spots()       # before connecting anything, so a mistyped spot fails fast
         if args.sim:
             from mahjong import sim
             # face down: a simulated tile green side up on each spot, as a person lays them (boxed as backs, or by older
             # weights not at all: sim.SEES_BACKS)
             tiles = [(config.BACK, *s["xy"]) for s in self.spots] if args.face_down else sim.SIM_TILES
-            devices = sim.connect(tiles=tiles, wrist_view=True)
+            if args.twin:       # the Isaac Lab twin's arm, camera and mat, and the real policy (mahjong/isaac_twin.py)
+                from mahjong import isaac_twin
+                devices = isaac_twin.connect(args.twin)
+                offsets = isaac_twin.load_layout(args.twin)["arm_offsets_deg"]
+                self.policies = [isaac_twin.TwinPolicy(p, devices["client"], offsets) for p in self.load_policies(ids)]
+            else:
+                devices = sim.connect(tiles=tiles, wrist_view=True)
             self.arm, self.camera, self.realsense = devices["arm"], devices["wrist_camera"], devices["realsense"]
-            self.policies = [sim.SimPolicy(mat=self.realsense, policy_id=i or "sim") for i in ids]
+            if not args.twin:       # after the devices: SimPolicy reads the simulated mat
+                self.policies = self.sim_policies(ids)
             self.takeover = takeover.make(args.dagger_dataset, None)     # nothing to hand over in the sim
             self.sees_backs = self.face_down_detector()       # before the session folder: it may refuse to start
             self.weights_name = detector.weights_id()          # once: it hashes the weights file
             self.backs_checked = detector.backs_checked(weights_name=self.weights_name)
             self.session = Session(self.SESSION_KIND, ask_setup=False, policy=args.policy or "sim", sim=True,
                                    detector=self.weights_name)
+            if args.twin:       # which reference session the twin's tiles, table and offsets came from
+                self.session.event("twin", layout=str(args.twin), **{k: v for k, v in json.loads(args.twin.read_text()).items()
+                                                                       if k != "spots"})
         else:
             from mahjong import hardware
-            from mahjong.policy import Policy
-            self.policies = [Policy(i) for i in ids]       # before connecting, so a mistyped id fails fast
+            self.policies = self.load_policies(ids)       # before connecting, so a mistyped id fails fast
             # hardware first: nothing (not even the session folder) is created until it's all there
             if args.dagger_dataset:         # one dataset, one hover: before connecting, so it fails fast
                 takeover.same_hover([self.hover_of(p) for p in self.policies])
@@ -251,7 +266,8 @@ class Bench:
         # The sim's tiles are where they're detected (SimPerception.arm_offset is None), so the real arm's correction, fitted on
         # the RealSense-to-arm gap (up to ~31mm), would hover between two sim tiles: SimPolicy then took the neighbour, and play's
         # sim hands set tiles down on top of others (found by mahjong/motion_watch.py, 2026-11-13). None in the sim.
-        self.correction = HoverCorrection([]) if args.sim else HoverCorrection.load()
+        # The twin's mat is the RealSense's view of a real session's tiles, so its hovers take the real correction
+        self.correction = HoverCorrection([]) if args.sim and not args.twin else HoverCorrection.load()
         # a simulated grasp says nothing about the real hover: keep its samples in the session folder
         self.samples_path = self.session.dir / "hover_corrections.jsonl" if args.sim else config.HOVER_CORRECTIONS
         # simulated returns land exactly where they're set down: the real return model doesn't apply
@@ -281,6 +297,16 @@ class Bench:
                                           "position, and nothing can see where a return lands")
 
     # --- pieces ---
+
+    def load_policies(self, ids):
+        """What drives the attempts, by id. A script that runs something else under the bench overrides this and
+        sim_policies (scripts/rl_train.py)."""
+        from mahjong.policy import Policy
+        return [Policy(i) for i in ids]
+
+    def sim_policies(self, ids):
+        from mahjong import sim
+        return [sim.SimPolicy(mat=self.realsense, policy_id=i or "sim") for i in ids]
 
     def face_down_detector(self):
         """--face-down: whether the detector sees backs. Weights with the back class find each tile and its landing as any
@@ -571,7 +597,7 @@ class Bench:
         name, (x, y) = tile["tile_name"], tile["xy"]
         print(f"  {name} not seen at ({x:.3f}, {y:+.3f}): looking with the wrist camera")
         # the sim's tiles are where they're detected: the real arm's correction would look ~50mm off them
-        hx, hy = (x, y) if self.args.sim else self.correction.apply(x, y, log=lambda *a: None)
+        hx, hy = (x, y) if self.args.sim and not self.args.twin else self.correction.apply(x, y, log=lambda *a: None)
         template = self.views.template((x, y))
         back = self.args.face_down or perception.is_back(tile)    # face down: a back, whatever a scan named it
         reader = self.back_reader if back else None
@@ -1075,33 +1101,61 @@ class Bench:
                 print(f"  No back seen on {', '.join(unseen)}: "
                       + ("it'll be skipped." if self.args.unattended else "squared up when it's reached, or skipped."))
 
+    @property
+    def trial_spots(self):
+        return self.pick_spots()
+
+    def pick_spots(self):
+        """The layout's spots the trials visit: --spots in the order given, --start-spot to the last one, else all."""
+        args = self.args
+        if not self.spots:
+            return self.spots
+        by_id = {s["id"].upper(): s for s in self.spots}
+        def known(ids, flag):
+            missing = [i for i in ids if i.upper() not in by_id]
+            if missing:
+                raise SystemExit(f"{flag}: {args.layout} has no spot {', '.join(missing)} (it has {', '.join(s['id'] for s in self.spots)})")
+        if args.spots:
+            known(args.spots, "--spots")
+            if len({i.upper() for i in args.spots}) != len(args.spots):
+                raise SystemExit("--spots: a spot is listed twice")
+            return [by_id[i.upper()] for i in args.spots]
+        if args.start_spot:
+            known([args.start_spot], "--start-spot")
+            first = [s["id"].upper() for s in self.spots].index(args.start_spot.upper())
+            return self.spots[first:]
+        return self.spots
+
     def trials(self, n=None, tile_name=None):
         """n rounds on one tile, or at every spot of the layout. A round is one attempt per policy, from
         the same hover offset, in alternating order (a b, b a, ...)."""
         if n is None:
             drain_stdin()
             n = int(input(f"How many rounds{' per spot' if self.spots else ''}? ").strip() or 0)
-            if not self.spots:
+            if not self.spots and not self.args.tiles:
                 tile_name = input("Which tile (name)? ").strip() or None
         if self.args.carry:
             return self.carry(n)
-        self.name_the_mat()
+        self.name_the_mat(self.trial_spots)
         offsets = self.args.hover_perturb_mm or [(0.0, 0.0)]
-        plan = [(spot, i, policy) for spot in (self.spots or [None]) for i in range(n)
+        # what each stretch of rounds aims at: (spot, tile name, label for the report). --tiles: one stretch per tile
+        # (labelled with the tile); a layout: one per spot; else the one tile (label None)
+        targets = ([(None, t, t) for t in self.args.tiles] if self.args.tiles
+                   else [(s, tile_name, s["id"]) for s in self.trial_spots] if self.spots else [(None, tile_name, None)])
+        plan = [(target, i, policy) for target in targets for i in range(n)
                 for policy in (self.policies if i % 2 == 0 else self.policies[::-1])]
-        done, skipped = [], set()       # done: (spot id, policy id, success)
+        done, skipped = [], set()       # done: (label, policy id, success)
         self.batch = True
         try:
-            for spot, i, policy in plan:
-                where = spot["id"] if spot else None
+            for (spot, aim, where), i, policy in plan:
                 if where in skipped:
                     continue
                 self.policy = policy
-                print(f"\n=== {f'spot {where}, ' if spot else ''}round {i + 1}/{n}"
+                print(f"\n=== {f'spot {where}, ' if spot else f'{where}, ' if where else ''}round {i + 1}/{n}"
                       f"{f', {policy.id}' if len(self.policies) > 1 else ''} ===")
-                success = self.pickup(tile_name, ask=False, perturb=offsets[i % len(offsets)], spot=spot)
-                if success is None and spot is not None:
-                    print(f"Couldn't attempt at spot {where} — on to the next spot.")
+                success = self.pickup(aim, ask=False, perturb=offsets[i % len(offsets)], spot=spot)
+                if success is None and where is not None:
+                    print(f"Couldn't attempt {f'at spot {where}' if spot else where} — on to the next {'spot' if spot else 'tile'}.")
                     skipped.add(where)
                     continue
                 if success is None:
@@ -1115,9 +1169,11 @@ class Bench:
                     break
         finally:        # even when interrupted: what you marked is still worth a word
             self.policy = self.policies[0]
-            self.session.event("trials_done", tile=tile_name, policy=self.policy.id, results=[d[2] for d in done],
-                               policies=[d[1] for d in done], spots=[d[0] for d in done],
-                               layout=self.args.layout, skipped_spots=sorted(skipped))
+            self.session.event("trials_done", tile=tile_name, tiles=self.args.tiles, policy=self.policy.id,
+                               results=[d[2] for d in done], policies=[d[1] for d in done],
+                               spots=[d[0] if self.spots else None for d in done],
+                               layout=self.args.layout, skipped_spots=sorted(skipped) if self.spots else [],
+                               skipped_tiles=[] if self.spots else sorted(skipped))
             print()
             for where in dict.fromkeys(d[0] for d in done):
                 for policy in self.policies:
@@ -1126,7 +1182,7 @@ class Bench:
                         print(f"{where or tile_name or 'trials'}{f' {policy.id}' if len(self.policies) > 1 else ''}: "
                               f"{sum(got)}/{len(got)} picked up")
             if skipped:
-                print(f"skipped spots: {', '.join(sorted(skipped))}")
+                print(f"skipped {'spots' if self.spots else 'tiles'}: {', '.join(sorted(skipped))}")
             self.batch = False
             self.review_queued()
             self.check_scans()
@@ -1241,6 +1297,15 @@ def parse_policies(text):
     return ids
 
 
+def parse_names(text):
+    """'2d, 6B' -> ['2D', '6B']: a comma-separated list of tile names or spot ids (spot ids match case-insensitively in
+    Bench.pick_spots)."""
+    names = [n.strip() for n in text.split(",") if n.strip()]
+    if not names:
+        raise argparse.ArgumentTypeError("needs at least one name")
+    return names
+
+
 COMMANDS = ["hover", "pickup", "return", "discard", "teach-discard", "trials", "rest", "note", "setup", "quit"]
 
 
@@ -1255,8 +1320,17 @@ def parse_args(argv=None):
                    help="with --trials and --tile or --layout: run with no one watching. Nothing is asked once the trials "
                         "start; neighbours the scans see move are self-reported, for scripts/bump_report.py to verify")
     p.add_argument("--tile", default=None, help="tile name for --trials")
+    p.add_argument("--tiles", type=lambda text: [n.upper() for n in parse_names(text)], default=None, metavar="A,B,...",
+                   help="with --trials and no --layout: these tiles in turn, --trials rounds on each (tiles to pick by name)")
+    p.add_argument("--spots", type=parse_names, default=None, metavar="S1,S3,...",
+                   help="with --layout: trials visit only these spots, in the order given (default: every spot)")
+    p.add_argument("--start-spot", default=None, metavar="SPOT",
+                   help="with --layout: trials start at this spot and go on to the layout's last one (default: its first)")
     p.add_argument("--layout", default=None, help="trials walk this layout's spots (scripts/layout.py)")
     p.add_argument("--sim", action="store_true", help="simulated arm, camera, perception and policy")
+    p.add_argument("--twin", type=Path, default=None, metavar="LAYOUT",
+                   help="with --sim --face-down: the Isaac Lab twin (sim_twin/scene.py --serve LAYOUT, running) instead of "
+                        "the simple sim, with the real policy; LAYOUT from sim_twin/twin.py layout")
     p.add_argument("--device", default=None, help="gamepad evdev path (teach-discard, --dagger-dataset)")
     takeover.add_argument(p)
     p.add_argument("--hover-perturb-mm", type=parse_offsets, default=None,
@@ -1277,13 +1351,29 @@ def parse_args(argv=None):
                         "at the back the scan finds and returns are checked, so --unattended works; with older weights, at each "
                         "spot's saved position, unseen, and someone watching")
     args = p.parse_args(argv)
-    if args.face_down and (not args.layout or args.tile):
+    if args.tile and args.tiles:
+        p.error("--tile and --tiles both name tiles: use --tiles A,B for several")
+    if (args.spots or args.start_spot) and not args.layout:
+        p.error("--spots and --start-spot choose among a layout's spots: they need --layout")
+    if args.spots and args.start_spot:
+        p.error("--spots and --start-spot both choose spots: use one (--spots lists them all)")
+    if args.tiles and (args.layout or args.spots or args.start_spot):
+        p.error("--tiles picks tiles by name, without a layout: with --layout, choose spots with --spots or --start-spot")
+    if args.tiles and len(set(args.tiles)) != len(args.tiles):
+        p.error("--tiles: a tile is listed twice (use --trials for more rounds on it)")
+    bad = [t for t in args.tiles or [] if t not in detector.TILE_NAMES]
+    if bad:
+        p.error(f"--tiles: not a tile name: {', '.join(bad)}")
+    if args.twin and not (args.sim and args.face_down):
+        p.error("--twin needs --sim and --face-down: the twin is a simulated run of the face-down bench")
+    if args.face_down and (not args.layout or args.tile or args.tiles):
         p.error("--face-down needs --layout (each tile has a spot, its home) and no --tile: every back has the same name")
     if args.hover_lower_mm is not None and not -15 <= args.hover_lower_mm <= 10:
         p.error("--hover-lower-mm is from -15 (higher) to 10 (lower): the settle only goes 10mm under the hover's offset")
-    if args.unattended and not (args.trials and (args.tile or args.layout)):
-        p.error("--unattended needs --trials and --tile or --layout: at the menu, or asked which tile, it would wait for you")
+    if args.unattended and not (args.trials and (args.tile or args.tiles or args.layout)):
+        p.error("--unattended needs --trials and --tile, --tiles or --layout: at the menu, or asked which tile, it would wait for you")
     if args.carry and (len(args.carry) != 2 or len(set(args.carry)) != 2 or not args.layout or args.unattended
+                       or args.spots or args.start_spot
                        or "," in (args.policy or "") or args.hover_perturb_mm):
         p.error("--carry takes FROM,TO, two spots of --layout, with one policy, no --hover-perturb-mm, and someone watching")
     return args

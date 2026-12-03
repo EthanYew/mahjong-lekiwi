@@ -28,6 +28,7 @@ class SimRobot:
         """on_release(tool xy, measured tip clearance m): called when the jaws open on a held tile. mat: the SimPerception whose
         tiles the watchdog checks the jaws against (taken from on_release when that's a mat's release)."""
         self.command = dict(start or config.REST_POSE)
+        self.connected = True
         self.mat = mat if mat is not None else getattr(on_release, "__self__", None) if isinstance(
             getattr(on_release, "__self__", None), SimPerception) else None
         self.violations = []    # (kind, detail, command index) from mahjong.motion_watch.check
@@ -35,6 +36,7 @@ class SimRobot:
             SimRobot.live.append(self)
         self.holding = holding
         self.on_release = on_release
+        self.grasps = False         # jaws shut low over a tile of `mat` take it (SimPolicy sets holding itself)
         self._measured_offset = None
         self.sent = []          # every command sent, in order
         self.clearances = []    # measured pincer-tip clearance (mm above the grasp point) after each
@@ -50,7 +52,14 @@ class SimRobot:
         previous = self._measured_offset or {j: lo for j, (lo, _) in band.items()}
         self._measured_offset = {j: min(max(previous[j], lo), hi) for j, (lo, hi) in band.items()}
 
+    def _require_connected(self):
+        """The real bus refuses reads and writes once disconnected, so this does too: with a sim that still answered, face-down
+        play asked its end check through a question that rests the arm, after closing it, and only the arm found out."""
+        if not self.connected:
+            raise ConnectionError("SimRobot is disconnected")
+
     def _read(self, register):
+        self._require_connected()
         if register == "Goal_Position":
             return dict(self.command)
         if self._measured_offset is None:
@@ -63,6 +72,7 @@ class SimRobot:
         return measured
 
     def send_action(self, action):
+        self._require_connected()
         previous_command = dict(self.command)
         previous_measured = self._read("Present_Position")
         for key, value in action.items():
@@ -75,11 +85,21 @@ class SimRobot:
             if self.on_release:
                 self.on_release([float(v) for v in kinematics.tool_point(self.command)[:2]],
                                 self.measured_clearance_mm() / 1000)
+        if self.grasps and not self.holding and self.mat is not None \
+                and previous_command["gripper"] >= GRIP_ON_TILE > self.command["gripper"]:
+            self._grasp()
         self.sent.append(dict(self.command))
         self.clearances.append(self.measured_clearance_mm())
         if SimRobot.watching:
             self._watch(previous_command)
         return action
+
+    def _grasp(self):
+        """The jaws came shut: with the tool point over a tile and the tip below its top, they hold it."""
+        tile = self.mat.nearest(*kinematics.tool_point(self.command)[:2], within_m=GRASP_CLOSE_M)
+        if tile is not None and self.measured_clearance_mm() / 1000 < config.TILE_THICKNESS_M - config.GRASP_POINT_ABOVE_TABLE_M:
+            self.mat.grasp(tile)
+            self.holding = True
 
     def _watch(self, previous):
         tiles, target = [], None
@@ -96,10 +116,10 @@ class SimRobot:
         return {f"{j}.pos": v for j, v in self._read("Present_Position").items()}
 
     def connect(self, calibrate=False):
-        pass
+        self.connected = True
 
     def disconnect(self):
-        pass
+        self.connected = False
 
     def measured_clearance_mm(self):
         tip = kinematics.pincer_tip(self._read("Present_Position"))
@@ -111,6 +131,7 @@ class SimRobot:
 SIM_TILES = [("9D", 0.140, 0.200), ("3B", 0.151, 0.018), ("8D", 0.160, -0.165)]
 LANDS_ON_MAT_BELOW_M = 0.03     # a tile let go lower than this lands where the jaws opened; higher, it's off the mat
 GRASP_REACH_M = 0.06            # SimPolicy closes on the nearest tile this close to its hover
+GRASP_CLOSE_M = 0.015           # SimRobot.grasps: how far off a tile's centre shutting jaws still take it
 
 
 class SimPerception:

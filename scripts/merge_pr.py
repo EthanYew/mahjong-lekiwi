@@ -203,7 +203,7 @@ def pull_blockers(ref, touched, repo=None):
                  or checkout.git("diff", "--name-only", "--", path, repo=repo))]
     if both:
         problems.append(f"uncommitted changes to files this PR also changes: {', '.join(both)}"
-                        "\n  Commit and push them first: python scripts/save_samples.py (for samples), or git add <files> && "
+                        "\n  Commit and push them first: python scripts/push_session_data.py (for samples), or git add <files> && "
                         "git commit -m '<why>' && git pull --rebase --autostash origin main && git push origin main")
     return problems
 
@@ -489,6 +489,8 @@ def auto(number=None, repo=None):
         if "merged" in results.values() and not ready and checkout.unreviewed_merges():
             print(f"\n{len(checkout.unreviewed_merges())} merged PR(s) since the last review, none ready: starting it in the background")
             start_review()
+        elif "merged" in results.values() and checkout.review_log_lost():
+            print(f"\n{checkout.LOST_LOG_HINT}")
     return results
 
 
@@ -521,6 +523,8 @@ def offer_review(ask=input):
     """The review belongs at the end of a batch, not after each merge: asks only once no PR is waiting, and says so otherwise."""
     merges = checkout.unreviewed_merges()
     if not merges:
+        if checkout.review_log_lost():          # [] here can't mean "all reviewed": no review would know where to start
+            print(f"\n{checkout.LOST_LOG_HINT}")
         return
     waiting = json.loads(gh("pr", "list", "--json", "number,isDraft"))
     if [pr for pr in waiting if not pr["isDraft"]] or waiting:

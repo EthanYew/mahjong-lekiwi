@@ -223,7 +223,7 @@ def interventions_report(events, trials, unit):
                 + (f", one per {s['attempts_per_rescue']:.1f}" if s["attempts_per_rescue"] else ""))
         print(f"  rescues: {s['rescues']} in {len(trials)} {unit}s ({rate}); resets {s['resets']}, "
               f"overrides {s['overrides']}, knocked {s['knocks']}, collided {s['collisions']}, "
-              f"pushed the target {s['target_pushes']}, gripped low {s['low_grips']}, high {s['high_grips']}, "
+              f"pushed the target {s['target_pushes']}, closed early {s['early_closes']}, gripped low {s['low_grips']}, high {s['high_grips']}, "
               f"shallow {s['shallow_grips']}, "
               f"observations {s['observations']}")
         if unit == "attempt":
@@ -234,7 +234,7 @@ def interventions_report(events, trials, unit):
 
 
 # What a person's keys (or the scans) said about an attempt that points at the policy, in the order the table shows them
-REMARKS = {"pushed_target": "pushed", "collided": "bumped", "knocked": "knocked", "grip_low": "low", "grip_high": "high",
+REMARKS = {"pushed_target": "pushed", "closed_early": "early", "collided": "bumped", "knocked": "knocked", "grip_low": "low", "grip_high": "high",
            "grip_shallow": "shallow", "aborted": "Esc", "touched_tile": "helped", "takeover": "takeover"}
 KEYED = set(interventions.KEYS.values()) & set(REMARKS)     # always a column: a dash says no one pressed it
 
@@ -326,7 +326,9 @@ def all_sessions():
     hands = [(folder, events, play_log.hand(events)) for folder, events in hands]
     hands = [(folder, events, h) for folder, events, h in hands if h["end"]]
     if hands:
-        grades = Counter(h["end"].get("grade") or "-" for _, _, h in hands)
+        from mahjong import hand_tally      # here: it reads the base camera's code, which a bench report doesn't need
+        lower = {folder: hand_tally.lowered(folder, h["end"].get("grade")) for folder, _, h in hands}
+        grades = Counter("voided" if void_reason(folder) else lower[folder] or h["end"].get("grade") or "-" for folder, _, h in hands)
         print(f"\n{'hand':<24} {'result':<6} {'turns':>5} {'grade':<12} {'asks':>4} {'rescues':>7} {'win':<12}  setup   "
               f"({len(hands)} hands: " + ", ".join(f"{n} {g}" for g, n in grades.most_common()) + ")")
         review = {}             # the review store, loaded once for every face-down hand
@@ -334,8 +336,10 @@ def all_sessions():
             start = next((e for e in events if e["type"] == "session_start"), {})
             end, asks, rescues = h["end"], *hand_asks_rescues(events, h["end"])
             check = play_log.verdict(h, fd_reads(folder, h, review))
-            print(f"{folder.name:<24} {end['result']:<6} {end['turns']:>5} {end.get('grade') or '-':<12} {asks:>4} "
-                  f"{rescues:>7} {check['status'] if check else '-':<12}  {setup_text(start)}")
+            print(f"{folder.name:<24} {end['result']:<6} {end['turns']:>5} {lower[folder] or end.get('grade') or '-':<12} {asks:>4} "
+                  f"{rescues:>7} {check['status'] if check else '-':<12}  {setup_text(start)}"
+                  + ("  VOIDED" if void_reason(folder) else "") + ("  ON THE OWNER'S WORD" if end.get("end_check_on_word") else "")
+                  + ("  HELPED IN A VOIDED SESSION" if lower[folder] else ""))
 
 
 def hand_asks_rescues(events, end):
@@ -449,10 +453,11 @@ def main():
         if sheet:
             print(f"\ncontact sheet: {sheet}")
     for t in (e for e in events if e["type"] == "trials_done"):
-        on = f"layout {t['layout']}" if t.get("layout") else t["tile"]
+        on = f"layout {t['layout']}" if t.get("layout") else ", ".join(t["tiles"]) if t.get("tiles") else t["tile"]
         policies = sorted(set(t.get("policies") or [t["policy"]]))
         print(f"trials on {on}: {sum(t['results'])}/{len(t['results'])} ({', '.join(policies)})"
-              + (f", skipped spots {', '.join(t['skipped_spots'])}" if t.get("skipped_spots") else ""))
+              + (f", skipped spots {', '.join(t['skipped_spots'])}" if t.get("skipped_spots") else "")
+              + (f", skipped tiles {', '.join(t['skipped_tiles'])}" if t.get("skipped_tiles") else ""))
     for kind in ("return", "return_skipped", "discard", "episode_saved", "correction_recorded"):
         n = sum(e["type"] == kind for e in events)
         if n:
@@ -482,9 +487,14 @@ def play_report(events, found, folder=None):
         print(f"  hand {' '.join(names)}{won}; discards {' '.join(end['discards']) or '-'}")
         if winning and end["result"] == "win" and h["win"] and h["win"].get("before"):
             print(f"  winning hand: {play_log.melds_line(h['win']['before'] + [winning])}")
-        check = play_log.verdict(h, fd_reads(folder, h) if folder else None)
-        for line in check["lines"] if check else []:
+        reads = fd_reads(folder, h) if folder else None
+        check = play_log.verdict(h, reads)
+        for line in check["lines"] if check else filter(None, [play_log.word_line(h, reads)]):
             print(f"  {line}")
+        if folder:
+            from mahjong import hand_tally
+            if lower := hand_tally.lowered(folder, end.get("grade")):
+                print(f"  Counted as {lower}, not {end['grade']}: {hand_tally.CARRIED}")
     asked = Counter(i["kind"] for i in found if i["class"] == interventions.ASK)
     if asked:
         print("  asked: " + ", ".join(f"{kind} {n}" for kind, n in asked.most_common()))

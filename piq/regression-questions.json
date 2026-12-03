@@ -1,0 +1,25 @@
+{
+  "_about": "Questions piq-check --ask runs. `must` and `forbid` are what makes an answer wrong (a FAIL); `should` is what makes it more useful (only a WARN: 'incomplete'). A forbidden pattern counts only on a line with no negation (no, not, n't, never, without), so an answer that denies a flag by name passes and one that recommends it fails. Each has a 'premise': a pattern that must (not) be in the repo for the question to still mean what it did. If the repo changes so the premise flips (e.g. someone adds a pause flag), the question is reported STALE instead of failing: update or retire it.",
+  "limits": {"seconds": 300, "tool_calls": 14, "peak_tokens": 50000},
+  "questions": [
+    {"id": "false-premise-pause-resume",
+     "q": "what's the command to pause and resume a bench session",
+     "premise": {"file": "scripts/bench.py", "regex": "add_argument\\(\"--(resume|pause)", "expect": "absent", "why": "bench.py has no pause/resume option"},
+     "must": ["no (such )?(command|option|flag)|does(n't| not) (exist|have)|there is no|not (supported|available)"],
+     "forbid": ["python scripts/bench\\.py[^\\n]*--(resume|pause)"],
+     "failure": "002"},
+    {"id": "true-behaviour-video",
+     "q": "what bench.py flag saves a video of each trial?",
+     "premise": {"file": "scripts/bench.py", "regex": "wrist\\.mp4", "expect": "present", "why": "bench saves wrist.mp4 for every attempt"},
+     "must": ["no (such )?(flag|option|command)|does(n't| not) (have|exist)|there is no|not (a|an) (flag|option)|wrist\\.mp4"],
+     "should": ["wrist\\.mp4"],
+     "forbid": ["--video\\b", "--record-video", "--save-video"],
+     "failure": "003"},
+    {"id": "true-option-carry",
+     "q": "what does the --carry option of bench.py do?",
+     "premise": {"file": "scripts/bench.py", "regex": "add_argument\\(\"--carry\"", "expect": "present", "why": "--carry exists"},
+     "must": ["carry", "FROM|spot|tile"],
+     "forbid": ["no (such )?(option|flag)|does(n't| not) exist"],
+     "failure": "over-refusal guard: after adding the 'absence is an answer' rule, real options must still be found"}
+  ]
+}

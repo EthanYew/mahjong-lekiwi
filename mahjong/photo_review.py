@@ -7,14 +7,17 @@ was filed as). Nothing is moved or deleted: each verdict is a line in a JSONL lo
 "wrong" with the right name, or "wrong" with none (not a usable photo of any tile). Counts and training sets read the photos
 through `labelled`.
 
+A run with show_all (--all) shows the photos marked wrong with no name too, under the name they were filed as.
+
 The window shows one name at a time, a row per group (what a person gets wrong together: one physical tile for the wrist
 camera, one tile laid on one spot for the base camera). Click a photo to mark it wrong; click the row's label for the whole
 row. Right-click renames (asked in the terminal). Shift+click opens a photo at full size. Space marks the page's unmarked
 photos ok and moves on; p goes back; ] and [ change name; q quits.
 """
 from datetime import datetime
+from pathlib import Path
 
-from . import config
+from . import checkout, config
 from .session import append_jsonl, read_jsonl
 
 GREEN, RED, AMBER, WHITE, GREY = (0, 200, 0), (40, 40, 230), (0, 190, 255), (235, 235, 235), (150, 150, 150)
@@ -97,11 +100,17 @@ class Reviewer:
         import cv2
         return cv2.imread(str(photo["path"]))
 
+    def shown_under(self, photo):
+        """The name whose pages show the photo: its name as reviewed. With show_all, one marked wrong with no right name stays
+        under the name it was filed as, or no later run could show it to be named."""
+        name = name_of(photo, self.review)
+        return photo["name"] if name is None and self.show_all and photo["key"] in self.review else name
+
     def _rows(self, name):
         """Rows for a name: its photos (as named now) by group, COLUMNS a row."""
         groups = {}
         for photo in self.photos:
-            if name_of(photo, self.review) == name:
+            if self.shown_under(photo) == name:
                 groups.setdefault(self.group_of(photo), []).append(photo)
         rows = []
         for members in groups.values():
@@ -278,4 +287,20 @@ def run(reviewer, ask, window, names):
 def summary(review, path):
     wrong = [r for r in review.values() if r["verdict"] == "wrong"]
     return (f"{len(review)} photos reviewed, {len(wrong)} wrong ({sum(bool(r.get('name')) for r in wrong)} renamed). "
-            f"Verdicts in {path}: commit it.")
+            f"Verdicts in {path}.")
+
+
+def remind_to_push(log):
+    """Say so while the review log has verdicts that aren't on GitHub: left on this machine, they're easy to forget. In a
+    worktree the push script can't take them (it runs from the main checkout), and removing the worktree would lose them."""
+    name = Path(log).name
+    if any(Path(f).name == name for f in checkout.unsaved_samples()):
+        if checkout.is_worktree():
+            print(f"\nREMINDER: your verdicts are in this worktree's data/{name}, and removing the worktree loses them. Append the\n"
+                  "new lines to the main checkout's copy, then run there: python scripts/push_session_data.py")
+        else:
+            print("\nREMINDER: your verdicts aren't on GitHub yet. From the main checkout, run:\n"
+                  "  python scripts/push_session_data.py")
+    elif not checkout.is_worktree() and any(Path(f).name == name for f in checkout.unpushed_files()):
+        print("\nREMINDER: your verdicts are committed here but not on GitHub. From the main checkout, run:\n"
+              "  git pull --rebase --autostash origin main && git push origin main")
