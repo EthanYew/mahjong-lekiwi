@@ -55,7 +55,7 @@ def test_no_slope_without_offsets_both_ways():
     assert session_report.perturbation_slopes(plain) == {}
 
 
-def test_close_height_is_given_per_policy_and_spot_and_says_which_closed_lower(capsys):
+def test_close_height_is_given_per_policy_and_spot(capsys):
     def attempt(policy, spot, mm, success=True):
         return {"policy": policy, "spot": spot, "tile": "4D", "success": success, "grasp_clearance_m": mm / 1000}
     session_report.close_height_report([attempt("a", "S1", 22, False), attempt("a", "S2", 12), attempt("b", "S1", 8),
@@ -66,7 +66,45 @@ def test_close_height_is_given_per_policy_and_spot_and_says_which_closed_lower(c
     row = next(line for line in lines if line.strip().startswith("b ")).split()
     assert row == ["b", "2/3", "8.5", "8.5", "-", "2", "0", "0"]         # one attempt never closed
     assert next(line for line in lines if line.strip().startswith("S1 ")).split() == ["S1", "22.0x", "8.0"]
-    assert any("b closed lower than a at 2 of 2 spots" in line for line in lines)
+    assert not any("closed lower than" in line for line in lines)      # it read as a cause and ranked policies
+
+
+def miss(policy="a", success=False, mm=3, command=0.0, measured=0.4):
+    return {"policy": policy, "spot": "S1", "tile": "4D", "success": success, "grasp_clearance_m": mm / 1000,
+            "gripper_command": command, "gripper_measured": measured, "gripper_says_held": success,
+            "stop_reason": "done" if success else "cap"}
+
+
+def test_misses_that_closed_low_on_nothing_say_close_height_does_not_explain_them(capsys):
+    # one closed on nothing just above zero, as v14's first S11 miss in 20261123_085733_bench (command 4.3, read 4.6)
+    session_report.miss_mode_report([miss(success=True, mm=6, measured=9.5)] * 3 + [miss()] * 2 + [miss(command=4.3, measured=4.6)])
+    lines = capsys.readouterr().out.splitlines()
+    assert next(line for line in lines if line.strip().startswith("a ")).split() == ["a", "3", "3", "3", "3", "0", "0"]
+    assert any("a: close height does NOT explain" in line and "3 of 3 misses" in line for line in lines)
+
+
+def test_a_session_with_no_misses_prints_no_miss_section(capsys):
+    session_report.miss_mode_report([{"policy": "a", "success": True}])
+    assert capsys.readouterr().out == ""
+
+
+def test_misses_that_closed_high_get_no_denial(capsys):
+    session_report.miss_mode_report([miss(mm=22, measured=3.0)] * 3)
+    assert "does NOT" not in capsys.readouterr().out
+
+
+def test_no_denial_when_picks_closed_higher_than_the_misses(capsys):
+    # low closes are the only difference between misses and picks here: height does explain them
+    session_report.miss_mode_report([miss(success=True, mm=12, measured=9.5)] * 20 + [miss()] * 3)
+    assert "does NOT" not in capsys.readouterr().out
+
+
+def test_the_denial_is_per_policy(capsys):
+    # a's low empty misses don't speak for b's high close
+    session_report.miss_mode_report([miss(success=True, mm=6, measured=9.5)] * 3 + [miss()] * 4
+                                    + [miss("b", success=True, mm=6, measured=9.5)] * 3 + [miss("b", mm=22)])
+    out = capsys.readouterr().out
+    assert "a: close height does NOT" in out and "b: close height" not in out
 
 
 def test_no_close_height_section_for_sessions_from_before_it_was_logged(capsys):
