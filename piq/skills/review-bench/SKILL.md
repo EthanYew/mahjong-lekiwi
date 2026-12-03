@@ -13,13 +13,16 @@ The session, and what the user said about it, come after `/skill:review-bench`.
    `!~/miniforge3/envs/lerobot/bin/python scripts/session_report.py [folder]`
    (no folder means the latest; run from the main checkout, because `sessions/` is per-checkout). Wait for it.
 2. **Lead with the scorecard:** clean attempts and their 95% range, then picked. A session pairing two policies has a verdict.
-3. **Look at the failures.** The report names a contact sheet (an image). Read it only if you can see images, and say
+3. **Read `misses` before the close-height table.** Close height explains a miss only when it closed high. If `misses` says
+   height does NOT explain a policy's misses, say so once and name the next thing to look at (the wrist video). Don't try to
+   reconcile the close-height table with the rules: one pass, then move on.
+4. **Look at the failures.** The report names a contact sheet (an image). Read it only if you can see images, and say
    what is clearly visible, not what you guess. Group attempts tagged KNOCK, HIT or RESCUE by cause and spot, and name
    the attempt folders. Never read `events.jsonl` whole; use `grep` on the one attempt folder.
-4. **Compare only within paired sessions.** `session_report.py --all` shows a change in setup (light, surface, layout);
+5. **Compare only within paired sessions.** `session_report.py --all` shows a change in setup (light, surface, layout);
    it is not for ranking policies. If you need it, ask the user to run it with `!`.
-5. **Check what the user said against the logs.** If they differ, or a press looks wrong, say so; a person can misremember a batch.
-6. **Unconfirmed rules.** `grep -rn "Unconfirmed" .claude/rules/`. List each line this session settled, with its evidence,
+6. **Check what the user said against the logs.** If they differ, or a press looks wrong, say so; a person can misremember a batch.
+7. **Unconfirmed rules.** `grep -rn "Unconfirmed" .claude/rules/`. List each line this session settled, with its evidence,
    and propose the wording change. Most sessions settle none: say so in one line.
 
 Rules for this skill: say what the logs show, never what the hardware "probably" did; if the report is missing a number,

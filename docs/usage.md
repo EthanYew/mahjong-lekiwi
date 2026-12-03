@@ -506,9 +506,9 @@ and a ship / revert / extend verdict when the session paired two policies: `docs
 Bench sessions also get close height: how high the tip was as the jaws closed, per policy and spot. Under 10mm
 picked 127/130 and 20mm or more 3/25 (`docs/retrospectives/2026-11-03_eval_validity.md`); since then, under 13mm 92-96%
 and 13-16mm 66%, hence the 13mm+ column (`docs/retrospectives/2026-11-17_scorecard_refresh.md`). It explains a run; it
-doesn't decide one or rank policies. Below it, **misses** says how each ended: jaws shut on nothing (under 1mm, no hold),
-ran to the 16s cap, closed under 10mm or 13mm+, never closed. When most misses closed low it says close height doesn't
-explain them (`20261123_085733_bench`: 10 of 10 misses closed at 1-5mm on nothing). A session named in `data/void_sessions.json` says VOIDED at the top and in `--all`,
+doesn't decide one or rank policies. Above it, **misses** says how each ended: jaws shut on nothing (commanded shut and closed to the command, no hold),
+ran to the 16s cap, closed under 10mm or 13mm+, never closed. When most of a policy's misses and picks both closed low it says close height doesn't
+explain them (`20261123_085733_bench`: 10 of 10 misses closed at 1-6mm on nothing, as did 40 of 46 picks under 10mm). A session named in `data/void_sessions.json` says VOIDED at the top and in `--all`,
 and counts for nothing in `status.py` or the checks.
 
 A played hand (face up or face down) stopped partway by something that isn't the robot's doing (a power cut, a script's crash,

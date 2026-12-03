@@ -26,7 +26,6 @@ from mahjong.session import conditions_text, read_events, void_reason
 
 THUMB = (240, 180)
 CLOSE_LOW_MM, CLOSE_HIGH_MM = 10.0, 20.0     # close_height_report's bands
-EMPTY_CLOSE_MM = 1.0     # jaws shut below this with no hold: they closed on nothing
 CLOSE_RISK_MM = 13.0     # where picks fall off since 2026-11-04: 92-96% under it, 66% at 13-16mm (scorecard refresh, 2026-11-17)
 
 
@@ -148,30 +147,40 @@ def close_height_report(attempts):
 
 def miss_mode_report(attempts):
     """How the misses ended, beside the close height. Close height explains a miss only when it closed high
-    (policy_data.md); in 20261123_085733_bench all 10 misses closed at 1-5mm with the jaws shut on nothing
-    (gripper_measured under 1mm, no hold), and a 'closed lower than' line read as a cause when it wasn't one.
-    So this says which kind of miss it was, and says outright when close height doesn't separate misses from picks."""
+    (policy_data.md); in 20261123_085733_bench all 10 misses closed at 1-6mm with the jaws shut on nothing, as 40 of
+    46 picks closed under 10mm, and a 'closed lower than' line read as a cause when it wasn't one. So this says which
+    kind of miss it was, and, per policy, says outright when close height doesn't separate its misses from its picks."""
     misses = [a for a in attempts if not a.get("success")]
     if not misses:
         return
-    shut = lambda a: a.get("gripper_measured") is not None and a["gripper_measured"] < EMPTY_CLOSE_MM and not a.get("gripper_says_held")
     height = lambda a: a["grasp_clearance_m"] * 1000 if a.get("grasp_clearance_m") is not None else None
-    print("\nmisses: how they ended (empty = jaws shut to under 1mm with nothing held; capped = ran to the 16s cap)")
+    low = lambda group: [a for a in group if height(a) is not None and height(a) < CLOSE_LOW_MM]
+    print("\nmisses: how they ended (empty = jaws commanded shut and closed to the command: nothing between them, "
+          "arm.holds_tile's test; capped = ran to the 16s cap)")
     print(f"  {'policy':<20} {'missed':>7} {'empty':>6} {'capped':>7} {f'<{CLOSE_LOW_MM:.0f}mm':>6} {f'{CLOSE_RISK_MM:.0f}mm+':>6} {'no close':>9}")
+    verdicts = []
     for p in sorted({a["policy"] for a in attempts}):
         mine = [a for a in misses if a["policy"] == p]
         if not mine:
             continue
         hs = [height(a) for a in mine]
-        print(f"  {p:<20} {len(mine):>7} {sum(map(shut, mine)):>6} {sum(a.get('stop_reason') == 'cap' for a in mine):>7} "
-              f"{sum(h is not None and h < CLOSE_LOW_MM for h in hs):>6} "
-              f"{sum(h is not None and h >= CLOSE_RISK_MM for h in hs):>6} {sum(h is None for h in hs):>9}")
-    low_misses = [a for a in misses if height(a) is not None and height(a) < CLOSE_LOW_MM]
-    picks = [a for a in attempts if a.get("success") and height(a) is not None]
-    if len(misses) >= 3 and len(low_misses) >= 0.7 * len(misses):
-        low_picks = sum(height(a) < CLOSE_LOW_MM for a in picks)
-        print(f"  close height does NOT explain these: {len(low_misses)} of {len(misses)} misses closed under {CLOSE_LOW_MM:.0f}mm, "
-              f"as did {low_picks} of {len(picks)} picks. Look at where the jaws were sideways (wrist video), not at height.")
+        print(f"  {p:<20} {len(mine):>7} {sum(map(empty_close, mine)):>6} {sum(a.get('stop_reason') == 'cap' for a in mine):>7} "
+              f"{len(low(mine)):>6} {sum(h is not None and h >= CLOSE_RISK_MM for h in hs):>6} {sum(h is None for h in hs):>9}")
+        picks = [a for a in attempts if a["policy"] == p and a.get("success") and height(a) is not None]
+        # height separates misses from picks unless both mostly closed low
+        if len(mine) >= 3 and picks and len(low(mine)) >= 0.7 * len(mine) and len(low(picks)) >= 0.7 * len(picks):
+            verdicts.append(f"  {p}: close height does NOT explain these: {len(low(mine))} of {len(mine)} misses closed under "
+                            f"{CLOSE_LOW_MM:.0f}mm, as did {len(low(picks))} of {len(picks)} picks. Look at where the jaws were "
+                            "sideways (wrist video), not at height.")
+    for line in verdicts:
+        print(line)
+
+
+def empty_close(a):
+    """The jaws were commanded shut and closed to the command: nothing between them (the opposite of arm.holds_tile)."""
+    command, measured = a.get("gripper_command"), a.get("gripper_measured")
+    return command is not None and measured is not None and not a.get("gripper_says_held") \
+        and command < config.GRIP_CLOSED_BELOW and measured - command <= config.HOLDING_MARGIN
 
 
 def perturbation_report(attempts):
@@ -430,8 +439,8 @@ def main():
             print(f"  {unchecked} attempt(s) logged before torn wrist frames were checked (2026-11-13): a miss among them may be "
                   "the camera's; watch their wrist.mp4")
         success_map(attempts)
-        close_height_report(attempts)
         miss_mode_report(attempts)
+        close_height_report(attempts)
         perturbation_report(attempts)
     episodes = [e for e in events if e["type"] == "episode_saved"]
     dagger = [e for e in episodes if e.get("policy")]
