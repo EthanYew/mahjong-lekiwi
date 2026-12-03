@@ -12,6 +12,7 @@ overview_before.jpg. --drop-test drops every tile from 20 mm and reports how it 
 --fk-check sets the arm to a few poses and compares Isaac's gripper link with mahjong.kinematics (the joint mapping).
 --jaw-probe and --replay are step 4 (sim_twin/replay.py writes their jobs): where the jaws hold a squeezed tile, and
 real attempts replayed along their measured joints, the tiles' moves written to replay_results.jsonl beside the jobs.
+--serve is step 5: the twin for `bench.py --sim --twin LAYOUT` (mahjong/isaac_twin.py is the other end), until Ctrl-C.
 --wrist-jobs renders the wrist camera for each job (sim_twin/wrist_sheet.py writes them: a bench attempt's joints and
 scanned tiles) to <name>_sim.png beside the jobs file. The camera is posed from the joints by sim_twin/wrist_camera.py
 each frame, not fixed to the simulated gripper, and its pinhole render is distorted to the real lens.
@@ -42,6 +43,10 @@ parser.add_argument("--wrist-jobs", type=Path, help="render the wrist camera for
 parser.add_argument("--jaw-probe", type=Path, help="find where the jaws hold a squeezed tile (writes assets/jaw_centre.json)")
 parser.add_argument("--replay", type=Path, help="replay the attempts in this replay_jobs.json (sim_twin/replay.py)")
 parser.add_argument("--only", help="with --replay: these attempts only (comma-separated prefixes, e.g. 003,010)")
+parser.add_argument("--serve", type=Path, help="serve the twin for bench.py --sim --twin, with this layout (sim_twin/twin.py)")
+parser.add_argument("--port", type=int, default=6011, help="with --serve: the local port (mahjong/isaac_twin.py's ADDRESS)")
+parser.add_argument("--light", type=float, default=1.0,
+                    help="scale the lights by this (the wrist frames rendered at 1.0 are ~1.7x as bright as the real ones)")
 parser.add_argument("--pose", default="rest", choices=["rest", "raised_rest"], help="the arm's pose for --overview")
 add_launcher_args(parser)
 args_cli = parser.parse_args()
@@ -112,6 +117,10 @@ def rad_to_lerobot(rad):
 STIFF_ARM = ImplicitActuatorCfg(joint_names_expr=list(config.ARM_JOINTS), stiffness=400.0, damping=40.0,
                                 joint_effort_limit=50.0, joint_velocity_limit=10.0)
 GRIPPER_ASSET = ImplicitActuatorCfg(joint_names_expr=["gripper"], stiffness=None, damping=None)
+# The twin (--serve): as stiff, but no stronger than the real servos (the asset's measured cap). At 50 Nm the arm shoved
+# tiles it met 6-42 mm where a real servo stalls, and pressing a held tile into the mat made the physics diverge (all NaN,
+# 2026-12-04). Gravity needs ~1 Nm, so it still tracks to a fraction of a degree.
+TWIN_ARM = STIFF_ARM.replace(joint_effort_limit=3.35)
 
 
 def clamped(rad, margin=0.03):
@@ -142,7 +151,7 @@ def realsense_pose_world():
     return tuple(position.tolist()), xyzw(spec.quat_wxyz(rotation))
 
 
-def scene_cfg(drop_height=0.0, pose=None, physics="newton", stiff_arm=False):
+def scene_cfg(drop_height=0.0, pose=None, physics="newton", stiff_arm=False, arm=STIFF_ARM, light=1.0):
     s = spec.scene_spec()
 
     @configclass
@@ -171,11 +180,11 @@ def scene_cfg(drop_height=0.0, pose=None, physics="newton", stiff_arm=False):
             init_state=so101.SO101_CFG.init_state.replace(
                 pos=asset_position(), rot=asset_quat_xyzw(),
                 joint_pos=dict(zip(JOINTS, clamped(lerobot_to_rad(pose or config.REST_POSE)), strict=True))),
-            **({"actuators": {"arm": STIFF_ARM, "gripper": GRIPPER_ASSET}} if stiff_arm else {}))
+            **({"actuators": {"arm": arm, "gripper": GRIPPER_ASSET}} if stiff_arm else {}))
         ceiling = AssetBaseCfg(prim_path="{ENV_REGEX_NS}/Ceiling",
-                               spawn=sim_utils.DiskLightCfg(intensity=60000.0, radius=0.3, color=(1.0, 0.95, 0.85)),
+                               spawn=sim_utils.DiskLightCfg(intensity=60000.0 * light, radius=0.3, color=(1.0, 0.95, 0.85)),
                                init_state=AssetBaseCfg.InitialStateCfg(pos=(0.3, 0.0, 1.6)))
-        dome = AssetBaseCfg(prim_path="{ENV_REGEX_NS}/Dome", spawn=sim_utils.DomeLightCfg(intensity=500.0))
+        dome = AssetBaseCfg(prim_path="{ENV_REGEX_NS}/Dome", spawn=sim_utils.DomeLightCfg(intensity=500.0 * light))
 
     cfg = TwinSceneCfg(num_envs=1, env_spacing=2.0)
     tile_usd = str(ASSETS / "tile_face_down.usda")
@@ -227,9 +236,12 @@ def wrist_camera_cfg(lens, renderer="newton"):
                      renderer_cfg=renderer_cfg(renderer))
 
 
-def place_wrist_camera(camera, q, model):
-    """Pose the wrist camera for lerobot joints q (its OpenCV frame, from wrist_camera.pose_base, into the world)."""
+def place_wrist_camera(camera, q, model, frame=None):
+    """Pose the wrist camera for lerobot joints q (its OpenCV frame, from wrist_camera.pose_base, into the world).
+    frame: a 4x4 from the frame the model was fitted in (the RealSense's tiles) to the scene's, if they differ."""
     T = wrist_camera.pose_base(q, model)
+    if frame is not None:
+        T = frame @ T
     pos = spec.base_to_world(T[:3, 3]).tolist()
     quat = list(xyzw(spec.quat_wxyz(spec.base_rotation() @ T[:3, :3])))
     camera.set_world_poses(torch.tensor([pos], dtype=torch.float32), torch.tensor([quat], dtype=torch.float32),
@@ -578,6 +590,118 @@ def replay_jobs(sim, scene, jobs_path, only=None):
     return True
 
 
+def tile_report(scene, layout):
+    """Every tile in layout order: base xy, yaw (degrees, near enough for flat tiles) and how far its centre is above
+    where it sat at rest on its spot, along the base's z (a tile in the jaws is well above)."""
+    out = []
+    for (p, R), s in zip(tile_states(scene), layout["spots"]):
+        Rb = spec.base_rotation().T @ R
+        rest = resting_centre(s["true_xy"])
+        out.append({"xy": [float(p[0]), float(p[1])], "yaw_deg": math.degrees(math.atan2(Rb[1, 0], Rb[0, 0])),
+                    "above_rest_m": float(p[2] - rest[2] - (p[0] - rest[0]) * spec.TABLE_PLANE[1]
+                                          - (p[1] - rest[1]) * spec.TABLE_PLANE[2])})
+    return out
+
+
+def wrist_frame(sim, camera, lens, model, layer, q, frame=None):
+    """The wrist camera's 640x480 BGR frame for lerobot readings q, rendered where the scene is now."""
+    dt = sim.get_physics_dt()
+    place_wrist_camera(camera, q, model, frame)
+    sim.render()
+    camera.update(dt)
+    rgb = _torch(camera.data.output["rgb"])[0, ..., :3].cpu().numpy().astype(np.uint8)
+    return np.ascontiguousarray(lens.paste_jaws(lens.distort(rgb), layer)[..., ::-1])
+
+
+def serve(sim, scene, camera, lens, model, layout, port):
+    """The twin for mahjong/isaac_twin.py: requests (op, arg) on a local socket, one client at a time, until Ctrl-C.
+    The client speaks lerobot degrees as the real bus does: the arm check's offsets and the gripper's shift are added to
+    every command and taken off every reading here, so the sim arm is the arm as measured and the bench sees its readings."""
+    from multiprocessing.connection import Listener
+
+    from PIL import Image
+
+    from mahjong import isaac_twin
+    offsets, shift = layout["arm_offsets_deg"], layout["gripper_shift_pct"]
+    layer = np.array(Image.open(ASSETS / "jaw_layer_hover.png"))[..., [2, 1, 0, 3]]
+    dt = sim.get_physics_dt()
+
+    def to_sim(q):
+        return {j: v + offsets.get(j, 0.0) + (shift if j == "gripper" else 0.0) for j, v in q.items()}
+
+    def drive_target(goal):
+        """Where the stiff sim arm is driven for a command: plus the real servos' sag, so it reads as the arm does."""
+        sag = isaac_twin.sag_at(goal, layout)
+        return replay_target({j: v + sag.get(j, 0.0) for j, v in to_sim(goal).items()})
+
+    def readings():
+        q = joints_now(scene)
+        return {j: v - offsets.get(j, 0.0) - (shift if j == "gripper" else 0.0) for j, v in q.items()}
+
+    widen_arm_limits(scene)
+    state = {}
+    frame = None            # the layout's own camera is fitted in the sim's frame (twin.py)
+    if "wrist_camera" not in layout:    # wrist_camera.json's, fitted with tiles where the RealSense saw them: carried over
+        m = layout["realsense_to_sim"]
+        frame = np.eye(4)
+        frame[:2, :2], frame[:2, 3], frame[2, 3] = m["R"], m["t"], m["dz"]
+
+    def reset():
+        state["goal"] = dict(config.REST_POSE)
+        state["target"] = drive_target(state["goal"])
+        hold_pose(scene, to_sim(state["goal"]), replay_target)
+        place_tiles(scene, [(*s["true_xy"], s["yaw_deg"]) for s in layout["spots"]])
+        drive(sim, scene, state["target"], 60)              # half a second: the tiles settle
+
+    def handle(op, arg):
+        if op == "reset":
+            reset()
+            return True
+        if op == "read":
+            return {"goal": dict(state["goal"]), "present": readings()}
+        if op == "send":
+            state["goal"] = {j: float(arg[j]) for j in JOINTS}
+            return True
+        if op == "step":
+            target = drive_target(state["goal"])
+            drive(sim, scene, target, max(1, round(float(arg) / dt)), state["target"])
+            state["target"] = target
+            if not np.isfinite(_torch(scene["robot"].data.joint_pos).cpu().numpy()).all():
+                state["diverged"] = True
+            if state.get("diverged"):       # every answer after this would be NaN: stop the bench (restart the server)
+                raise RuntimeError("the physics diverged (NaN): restart the server; this run's later attempts are void")
+            return True
+        if op == "render":
+            return wrist_frame(sim, camera, lens, model, layer, readings(), frame)
+        if op == "tiles":
+            return tile_report(scene, layout)
+        if op == "camera":          # for checks: the renderer's own intrinsics and pose against the lens model's
+            return {"K_isaac": _torch(camera.data.intrinsic_matrices)[0].cpu().numpy().tolist(),
+                    "K_render": lens.K_render.tolist(), "size": [lens.width, lens.height],
+                    "pos_w": _torch(camera.data.pos_w)[0].cpu().numpy().tolist(),
+                    "quat_w_ros": _torch(camera.data.quat_w_ros)[0].cpu().numpy().tolist()}
+        raise ValueError(f"unknown request {op!r}")
+
+    reset()
+    with Listener(("127.0.0.1", port), authkey=isaac_twin.AUTHKEY) as listener:
+        print(f"twin serving on 127.0.0.1:{port} ({layout['session']}'s layout, {len(layout['spots'])} tiles); Ctrl-C stops it",
+              flush=True)
+        while True:
+            conn = listener.accept()
+            print("bench connected", flush=True)
+            with conn:
+                while True:
+                    try:
+                        op, arg = conn.recv()
+                    except EOFError:
+                        print("bench disconnected", flush=True)
+                        break
+                    try:
+                        conn.send(handle(op, arg))
+                    except Exception as error:      # the bench sees it; the server keeps serving
+                        conn.send({"error": f"{type(error).__name__}: {error}"})
+
+
 def render_overview(sim, scene, camera, path, pose):
     dt = sim.get_physics_dt()
     hold_pose(scene, pose)
@@ -604,16 +728,20 @@ def main():
     pose = config.RAISED_REST if args_cli.pose == "raised_rest" else config.REST_POSE
     if args_cli.replay:     # the replays' arm carries the arm check's offsets, and the table is set for it (replay.py)
         spec.set_table_plane(*json.loads(args_cli.replay.read_text())["table_plane"])
+    layout = json.loads(args_cli.serve.read_text()) if args_cli.serve else None
+    if layout:              # likewise the twin's (twin.py)
+        spec.set_table_plane(*layout["table_plane"])
     with launch_simulation(sim_cfg, args_cli):
         sim = SimulationContext(sim_cfg)
         cfg = scene_cfg(drop_height=0.020 if args_cli.drop_test else 0.0, pose=pose, physics=args_cli.backend,
-                        stiff_arm=bool(args_cli.replay or args_cli.jaw_probe))
+                        stiff_arm=bool(args_cli.replay or args_cli.jaw_probe or args_cli.serve),
+                        arm=TWIN_ARM if args_cli.serve else STIFF_ARM, light=args_cli.light)
         camera_cfg = overview_camera_cfg(args_cli.renderer) if args_cli.overview else None
         scene = instantiate(cfg)
         camera = instantiate(camera_cfg) if camera_cfg else None
         model = lens = wrist = None
-        if args_cli.wrist_jobs:
-            model = wrist_camera.load()
+        if args_cli.wrist_jobs or args_cli.serve:
+            model = wrist_camera.from_fit(layout["wrist_camera"]) if layout and "wrist_camera" in layout else wrist_camera.load()
             lens = wrist_camera.Lens(model)
             hide_gripper()      # before the renderer starts: OVRTX ignores a visibility change made after it has
             wrist = instantiate(wrist_camera_cfg(lens, args_cli.renderer))
@@ -629,7 +757,9 @@ def main():
             ok &= replay_jobs(sim, scene, args_cli.replay, args_cli.only)
         if camera is not None:
             render_overview(sim, scene, camera, args_cli.overview, pose)
-        if wrist is not None:
+        if args_cli.serve:
+            serve(sim, scene, wrist, lens, model, layout, args_cli.port)
+        elif wrist is not None:
             render_wrist_jobs(sim, scene, wrist, lens, model, args_cli.wrist_jobs)
     sys.exit(0 if ok else 1)
 
