@@ -72,6 +72,16 @@ class TrainingKeys(bench.KeyMarks):
             return
         super().press(char)
 
+    def late(self, char):
+        """A key from the wrist window read after the pickup's keys stopped: it was pressed while the arm lifted and went
+        to rest, when nothing reads the window. Only x counts then, as from the terminal."""
+        if (char or "").lower() in interventions.TRAINING_KEYS:
+            self.phase, was = "pickup", self.phase
+            try:
+                self.press(char)
+            finally:
+                self.phase = was
+
 
 class TrainingBench(bench.Bench):
     SESSION_KIND = "rl"                 # counted by nothing that reads *_bench sessions
@@ -127,6 +137,9 @@ class TrainingBench(bench.Bench):
             raise SystemExit("the learner has gone (look at its terminal): stopping. Start scripts/rl_learner.py again and "
                              "it carries on from its last save")
         success = super().pickup(*args, **kwargs)           # scans after the lift, and asks what it must
+        # the window isn't read on the way to rest: an x pressed there meanwhile is this attempt's (the next one flushes it)
+        for key in getattr(getattr(self.policy, "view", None), "pending", lambda: [])():
+            self.keys.late(key)
         episode, self.policy.pending = self.policy.pending, None
         if episode is not None:
             self.learn(episode)
@@ -286,6 +299,17 @@ class WristWindow:
             cv2.putText(frame, line, (10, 25 + 25 * n), cv2.FONT_HERSHEY_SIMPLEX, 0.7 if n == 0 else 0.55, (0, 0, 255), 2)
         cv2.imshow(self.NAME, frame)
         return key_name(cv2.waitKey(1))
+
+    def pending(self):
+        """The keys pressed in the window since it was last read, named as key_name names them."""
+        import cv2
+        keys = []
+        for _ in range(50):
+            code = cv2.waitKey(1)
+            if code < 0:
+                break
+            keys.append(key_name(code))
+        return [k for k in keys if k]
 
     def flush(self):
         """Keys pressed in the window between attempts (nothing reads them then): dropped, not counted in the next."""

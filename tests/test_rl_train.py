@@ -528,6 +528,45 @@ def test_x_drops_an_attempt_from_what_the_learner_gets(residual, tmp_path, monke
     assert not [e for e in events if e["type"] == "keys"]
 
 
+def test_x_in_the_wrist_window_on_the_way_to_rest_still_drops_the_attempt(residual, tmp_path, monkeypatch):
+    """usage.md: x works until the arm is back at rest. The window is only read while the policy runs, so an x pressed in
+    it during the lift and the rest waits in its queue: it must count for this attempt, not be flushed at the next."""
+    class Window:
+        def __init__(self):
+            self.queued = []
+
+        def __call__(self, frame, text):
+            return None
+
+        def pending(self):
+            keys, self.queued = self.queued, []
+            return keys
+
+        def flush(self):
+            self.queued = []
+
+    window = Window()
+    real = rl_actor.ResidualPickup.__init__
+
+    def with_view(self, *args, **kwargs):
+        real(self, *args, **{**kwargs, "view": window})
+
+    monkeypatch.setattr(rl_actor.ResidualPickup, "__init__", with_view)
+    rest = rl_train.bench.Bench.pickup
+
+    def pressed_on_the_way_to_rest(self, *args, **kwargs):
+        success = rest(self, *args, **kwargs)
+        window.queued.append("x")               # typed into the window after the policy stopped reading it
+        return success
+
+    monkeypatch.setattr(rl_train.bench.Bench, "pickup", pressed_on_the_way_to_rest)
+    argv, _ = residual
+    bench, folder, events = run(argv + ["--spots", "S6"], tmp_path)
+    episode = next(e for e in events if e["type"] == "rl_episode")
+    assert episode["reward"] is None and not episode["sent"] and Link.made[0].sent == []
+    assert any(e["type"] == "rl_dont_learn" for e in events)
+
+
 def test_a_residual_run_refuses_another_act(residual, tmp_path):
     argv, _ = residual
     path = Path(argv[1])
