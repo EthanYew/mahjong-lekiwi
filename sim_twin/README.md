@@ -112,7 +112,7 @@ the top of the frame. The real jaws sit at the same pixels in every frame from 1
 gripper body), so a fixed layer is exact for the hover's opening. A constraint that pinned the fixed jaw's tip to its
 pixels made the board fit fail (fx fell to 181), so it's off (`JAW_TIP_WEIGHT = 0`).
 
-### What it found about the arm (unconfirmed on the arm)
+### What it found about the arm
 
 **lerobot's joint zero is not the arm model's zero.** In degrees mode lerobot reads 0° at the middle of the range swept
 when the servos were calibrated (`motors_bus.py`, `(val − (min+max)/2) · 360/4095`). On this arm's calibration
@@ -122,12 +122,12 @@ these offsets cut the board fit from 45.5 to 12.4 px; adding them with the oppos
 fitted extras push the same way on lift.
 
 What this would mean: at the 11-18 session's hovers the model puts the pincer tip about 27 mm further out, 7 mm to the
-side and 11 mm lower than FK says. That fits two old observations: far spots sit 10-15 mm below FK
-(`docs/invariant_notes.md`), and October's "the wrist camera reads tiles ~30 mm further out" after the LeKiwi re-mount
-(`~/Projects/MahjongBot/lekiwi_return_experiments_2026-10.md` §5). Hover corrections stay small anyway because the
-RealSense transform was fitted against the same FK, which absorbs most of the error on average.
+side and 11 mm lower than FK says. "Further out" fits October's "the wrist camera reads tiles ~30 mm further out" after
+the LeKiwi re-mount (`~/Projects/MahjongBot/lekiwi_return_experiments_2026-10.md` §5). The arm check below measured the
+arm itself: it supports the outward shift but puts the tip higher, not lower, so the offsets don't explain why far
+spots sit 10-15 mm below FK (`docs/invariant_notes.md`).
 
-This is a camera model at bench poses, not a measurement of the arm. Treat the tip shift as a lead:
+This is a camera model at bench poses, not a measurement of the arm:
 
 - **The 11-23 board runs don't fit with it.** `20261123_*_gridcal` (higher poses, rolled wrist, gripper open to 90)
   and 12-03's fit no single model together (31-35 px). Unexplained.
@@ -136,14 +136,49 @@ This is a camera model at bench poses, not a measurement of the arm. Treat the t
   move in the frame as the gripper opens); the board's square size (the RealSense measures 8.0-8.45 mm, printed 8);
   a scale error on wrist roll; gravity flex as three stiffness terms (no gain on held-out placements).
 
-**The arm check (`scripts/joint_check.py`, built 2026-12-03, not yet run):** a printed marker on the gripper, watched
-by the RealSense at 36 hovers, with the marker's place and the RealSense's pose left free, so it doesn't rest on the
-stored hand-eye transform. It compares the plain arm model with offsets on shoulder lift, elbow and wrist flex (pan and
-roll can't be seen this way). In `--sim`, with the calibration's offsets built in, it recovers them within 0.5°; those
-alone put the tip ~29 mm further out and ~9 mm **higher** than FK at its poses, so the "11 mm lower" above comes from
-the wrist fit's extra offsets, and the check tells the two apart. If it confirms offsets, putting them in `mahjong/kinematics.py`
-moves every hover and means refitting the RealSense transform and the table plane. The hover and return corrections
-would be set aside. That is a `needs-owner` change after Saturday. The sim twin uses the fitted model either way.
+**The arm check (`scripts/joint_check.py`):** a printed marker on the gripper, watched by the RealSense at 36 hovers,
+with the marker's place and the RealSense's pose left free, so it doesn't rest on the stored hand-eye transform. It
+compares the plain arm model with offsets on shoulder lift, elbow and wrist flex (pan and roll can't be seen this way).
+In `--sim`, with the calibration's offsets built in, it recovers them within 0.5°.
+
+**Run on the arm 2026-12-03 (`20261203_204604_jointcheck`, 30 mm marker on a stick on the fixed jaw, 28 of 34 reachable
+poses seen):**
+
+| Model | lift, elbow, wrist flex | held-out error |
+|---|---|---|
+| Plain arm model | 0, 0, 0 | 3.70 px (about 5 mm) |
+| Servo calibration's offsets | +2.5, −8.1, −2.7° | 1.67 px |
+| Wrist camera fit's | +7.3, −7.3, −6.9° | 2.11 px |
+| Fitted to this run | +1.8, −7.7, −0.1° | **0.95 px** (about 1.3 mm) |
+
+- The elbow is the firm part: −8.1° from the calibration file, −7.7° fitted here, −7.35° from the wrist camera.
+- Dropping any quarter of the poses moves the fitted angles by under 1°. Fits on one height, distance or side alone
+  differ by several degrees (lift, elbow and wrist flex trade off, and left against right differ by more than their
+  standard errors), though the all-pose offsets explain each subset nearly as well. Don't quote single angles to better
+  than a few degrees. A term for the stick drooping under gravity changed nothing.
+- The fitted offsets put the pincer tip a median x +22, y +3, z +11 mm from FK at these poses.
+
+**Checked against data the fit never saw (the hover corrections).** Every correction is large: the tip, by FK, has to
+go a median 40 mm in x and 15 mm in y past the RealSense's detection to be over the tile. (An earlier note here and the
+plan said "a few mm": wrong.) Each model was given one fixed sideways aim point on the gripper (2 numbers, since a
+person doesn't aim the fixed jaw's tip at the tile) and scored on corrections held out of that fit:
+
+| Corrections | plain | calibration's offsets | fitted offsets | the affine map (6 numbers, no arm model) |
+|---|---|---|---|---|
+| 27 by gamepad | 15.7 mm | 6.5 mm | 6.2 mm | 4.7 mm |
+| 99 from demos | 12.7 mm | 8.2 mm | 7.4 mm | 6.7 mm |
+
+With offsets the aim point comes out about 27 mm sideways of the fixed jaw's tip, plausibly the middle of the open
+jaws (not checked). So the offsets explain most of how the correction changes across the mat. The demo rows rest on
+joints rebuilt from the grasp point, not recorded ones. Scripts: `checks/` in the session folder.
+
+**The wrist camera's boards don't fully agree.** With lens and mount refitted and these offsets held, the board error is
+14.0 px (8.3 px with pan also moved +3°), against 12.4 px for the calibration's and 4.5 px for the wrist fit. The sim
+twin keeps the wrist fit.
+
+Putting offsets in `mahjong/kinematics.py` moves every hover and means refitting the RealSense transform and the table
+plane; the hover and return corrections would be set aside. That is a `needs-owner` change after Saturday, and the
+bench is unchanged.
 
 ### What's tested
 
