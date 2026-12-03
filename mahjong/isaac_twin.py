@@ -165,7 +165,7 @@ class TwinPolicy:
 
 
 def judge_truth(before, after, hover_xy=None):
-    """{target, lifted_mm, own_moved_mm, neighbours [{index, moved_mm, turned_deg}], bumped (any moved past MOVED_M or
+    """{target, target_xy (the sim's frame, before), lifted_mm, own_moved_mm, neighbours [{index, moved_mm, turned_deg}], bumped (any moved past MOVED_M or
     turned past TURNED_DEG)} from two `tiles` replies. The target is the tile nearest the jaws at the hover (hover_xy, the
     sim's frame), or without it the one that rose most."""
     rise = [a["above_rest_m"] - b["above_rest_m"] for b, a in zip(before, after, strict=True)]
@@ -178,7 +178,7 @@ def judge_truth(before, after, hover_xy=None):
         turned = abs((a["yaw_deg"] - b["yaw_deg"] + 180) % 360 - 180)
         neighbours.append({"index": i, "moved_mm": round(math.dist(a["xy"], b["xy"]) * 1000, 2), "turned_deg": round(turned, 2)})
     bumped = [n["index"] for n in neighbours if n["moved_mm"] > MOVED_M * 1000 or n["turned_deg"] > TURNED_DEG]
-    return {"target": target, "lifted_mm": round(rise[target] * 1000, 1),
+    return {"target": target, "target_xy": [float(v) for v in before[target]["xy"]], "lifted_mm": round(rise[target] * 1000, 1),
             "own_moved_mm": round(math.dist(before[target]["xy"], after[target]["xy"]) * 1000, 2),
             "neighbours": neighbours, "bumped": bumped}
 
