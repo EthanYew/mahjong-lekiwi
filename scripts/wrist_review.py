@@ -68,7 +68,7 @@ def main(argv=None):
     reviewer = Reviewer(all_photos, wrist_photos.load_review(), names, show_all=args.all, wrong_only=args.wrong)
     if not reviewer.names:
         print(f"Nothing to review in {config.SESSIONS}" + (" marked wrong with no name" if args.wrong else
-                                                           "" if args.all else " (--all shows reviewed photos too)"))
+                                                           "" if args.all else " (--all shows reviewed photos too; --wrong, those marked wrong with no name)"))
         photo_review.remind_to_push(wrist_photos.REVIEW)
         return
     print(f"{len(all_photos)} photos; reviewing {', '.join(reviewer.names)}")

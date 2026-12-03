@@ -141,7 +141,7 @@ def main(argv=None):
     reviewer = Reviewer(photos, base_cam.load_review(), names, show_all=args.all, wrong_only=args.wrong)
     if not reviewer.names:
         print(f"Nothing to review in {config.SESSIONS}" + (" marked wrong with no name" if args.wrong else
-                                                           "" if args.all else " (--all shows reviewed photos too)"))
+                                                           "" if args.all else " (--all shows reviewed photos too; --wrong, those marked wrong with no name)"))
         photo_review.remind_to_push(base_cam.REVIEW)
         return
     print(f"{len(photos)} photos (one per pose of each hold) in {len(folders)} session(s); reviewing {', '.join(reviewer.names)}")

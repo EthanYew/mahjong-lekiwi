@@ -376,8 +376,18 @@ def test_after_two_more_looks_a_hidden_face_is_named_by_a_person_and_its_guess_i
     monkeypatch.setattr(base_cam, "read_held", lambda *a: {"name": "5C", "confidence": 0.9, "votes": {"5C": 0.9}})
     folder, _ = run(script, ["--turns", "1"], [*LIGHT, "", "", "x", "x", "x", "2C", ""])
     (read,) = events_of(folder, "crude_read")
-    assert read["name"] == "2C" and read["face_hidden"] is True and read["guess"] is None
+    assert read["name"] == "2C" and read["face_hidden"] is True and read["guess"] is None and read["regrips"] == crude_run.REGRIPS
     assert len(events_of(folder, "crude_regrip")) == crude_run.REGRIPS
+
+
+def test_x_with_no_photos_left_asks_for_the_name_and_sends_the_arm_nowhere(monkeypatch, tmp_path):
+    # after the last regrip, X drops the faceless photos; another X has nothing to look at again
+    script = script_in(monkeypatch, tmp_path)
+    monkeypatch.setattr(base_cam, "load_reader", lambda: FakeReader())
+    monkeypatch.setattr(base_cam, "read_held", lambda *a: {"name": "5C", "confidence": 0.9, "votes": {"5C": 0.9}})
+    folder, _ = run(script, ["--turns", "1"], [*LIGHT, "", "", "x", "x", "x", "x", "2C", ""])
+    (read,) = events_of(folder, "crude_read")
+    assert read["name"] == "2C" and len(events_of(folder, "crude_regrip")) == crude_run.REGRIPS
 
 
 def test_enter_accepts_the_readers_guess_and_it_is_scored(monkeypatch, tmp_path):

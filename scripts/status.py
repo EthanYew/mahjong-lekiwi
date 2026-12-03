@@ -192,7 +192,8 @@ def void_play(arg, why, sessions_dir=None):
                          "(python scripts/base_cam_review.py --play --wrong)")
     if unnamed:         # no name can come from its photos, and voiding mustn't hide a wrong one (play.md)
         raise SystemExit(f"{folder.name} has {len(unnamed)} hold(s) whose photos show no tile: whether the hand had their names "
-                         "right can't be checked, so it isn't voided")
+                         "right can't be checked, so it isn't voided. It stays in the tally as not verified (a hand that "
+                         "counts, never as clean), so it no longer waits for review.")
     void(folder.name, why.strip())
     return folder.name
 
