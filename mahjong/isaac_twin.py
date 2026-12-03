@@ -30,6 +30,9 @@ AUTHKEY = b"mahjong-twin"
 TICK_S = 1 / config.FPS
 HELD_ABOVE_M = 0.015        # a tile this far above its resting height is in the jaws: no scan sees it on the mat
 MOVED_M, TURNED_DEG = 0.005, 5.0        # a neighbour moved further than this was bumped (step 5's "clean")
+ROSE_M = 0.003          # a neighbour that rose further than this was bumped too: lifted on the jaws, or tipped
+FLAT_M = 0.002          # a tile further than this above or below its rest isn't lying flat
+REST_WITHIN_DEG = 3.0
 
 
 class TwinClient:
@@ -122,7 +125,10 @@ class TwinPerception(SimPerception):
     module's note), from the sim's true tile poses at each scan."""
 
     def __init__(self, client, layout):
-        self.client = client
+        self.client, self.layout = client, layout
+        self.robot = None           # connect() sets it: tiles are put back only between pickups
+        self.restored = []          # [(scan number, tile indices put back)]
+        self.scans = 0
         m = layout["realsense_to_sim"]
         self.R, self.t = np.array(m["R"], float), np.array(m["t"], float)
         super().__init__([(config.BACK, *self.seen_at(s["true_xy"])) for s in layout["spots"]], sees_backs=True)
@@ -132,7 +138,17 @@ class TwinPerception(SimPerception):
         return [float(v) for v in self.R.T @ (np.asarray(sim_xy, float) - self.t)]
 
     def detect_tiles(self, n_frames=None):
+        """A scan. With the arm at rest and its jaws empty (the scan before a pickup), tiles knocked off their spots
+        are put back first, as a person tends the real bench between attempts: the bench reads them as put back."""
+        self.scans += 1
         rest = self.client.call("tiles")
+        in_jaws = any(t["above_rest_m"] >= HELD_ABOVE_M for t in rest)     # the bench scans at rest with one held too
+        if self.robot is not None and not self.robot.holding and not in_jaws and at_rest(self.robot.command):
+            off = off_their_spots(rest, self.layout)
+            if off:
+                self.client.call("restore", off)
+                self.restored.append((self.scans, off))
+                rest = self.client.call("tiles")
         self.tiles = [{"tile_name": config.BACK, "xy": self.seen_at(t["xy"]), "yaw_deg": t["yaw_deg"]}
                       for t in rest if t["above_rest_m"] < HELD_ABOVE_M]
         return super().detect_tiles(n_frames)
@@ -165,8 +181,8 @@ class TwinPolicy:
 
 
 def judge_truth(before, after, hover_xy=None):
-    """{target, target_xy (the sim's frame, before), lifted_mm, own_moved_mm, neighbours [{index, moved_mm, turned_deg}], bumped (any moved past MOVED_M or
-    turned past TURNED_DEG)} from two `tiles` replies. The target is the tile nearest the jaws at the hover (hover_xy, the
+    """{target, target_xy (the sim's frame, before), lifted_mm, own_moved_mm, neighbours [{index, moved_mm, turned_deg,
+    rose_mm}], bumped (any moved past MOVED_M, turned past TURNED_DEG or rose past ROSE_M)} from two `tiles` replies. The target is the tile nearest the jaws at the hover (hover_xy, the
     sim's frame), or without it the one that rose most."""
     rise = [a["above_rest_m"] - b["above_rest_m"] for b, a in zip(before, after, strict=True)]
     target = int(np.argmax(rise)) if hover_xy is None else \
@@ -176,11 +192,32 @@ def judge_truth(before, after, hover_xy=None):
         if i == target:
             continue
         turned = abs((a["yaw_deg"] - b["yaw_deg"] + 180) % 360 - 180)
-        neighbours.append({"index": i, "moved_mm": round(math.dist(a["xy"], b["xy"]) * 1000, 2), "turned_deg": round(turned, 2)})
-    bumped = [n["index"] for n in neighbours if n["moved_mm"] > MOVED_M * 1000 or n["turned_deg"] > TURNED_DEG]
+        neighbours.append({"index": i, "moved_mm": round(math.dist(a["xy"], b["xy"]) * 1000, 2), "turned_deg": round(turned, 2),
+                           "rose_mm": round(rise[i] * 1000, 2)})
+    bumped = [n["index"] for n in neighbours
+              if n["moved_mm"] > MOVED_M * 1000 or n["turned_deg"] > TURNED_DEG or n["rose_mm"] > ROSE_M * 1000]
     return {"target": target, "target_xy": [float(v) for v in before[target]["xy"]], "lifted_mm": round(rise[target] * 1000, 1),
             "own_moved_mm": round(math.dist(before[target]["xy"], after[target]["xy"]) * 1000, 2),
             "neighbours": neighbours, "bumped": bumped}
+
+
+def off_their_spots(tiles, layout):
+    """Indices of the tiles a person would put back before the next pickup, from a `tiles` reply: moved past MOVED_M or
+    turned past TURNED_DEG from their spot in the layout, or not lying flat (tipped, or on another). The bench sets a
+    picked tile down itself, but one dropped or knocked stayed where it fell in step 5's runs, and later attempts at its
+    spot hovered over the wrong place or were skipped."""
+    out = []
+    for i, (t, s) in enumerate(zip(tiles, layout["spots"], strict=True)):
+        turned = abs((t["yaw_deg"] - s["yaw_deg"] + 90) % 180 - 90)    # a face-down tile looks the same turned 180
+        if math.dist(t["xy"], s["true_xy"]) > MOVED_M or turned > TURNED_DEG or abs(t["above_rest_m"]) > FLAT_M:
+            out.append(i)
+    return out
+
+
+def at_rest(command, within_deg=REST_WITHIN_DEG):
+    """Whether a command is at rest or raised rest: where the bench scans the mat before a pickup."""
+    return any(max(abs(command[j] - pose[j]) for j in config.ARM_JOINTS) <= within_deg
+               for pose in (config.REST_POSE, config.RAISED_REST))
 
 
 def sag_at(q, layout, nearest=3):
@@ -207,5 +244,6 @@ def connect(layout_path, client=None):
     client.call("reset")
     mat = TwinPerception(client, layout)
     robot = IsaacRobot(client, mat=mat)
+    mat.robot = robot
     return {"arm": Arm(robot, sleep=robot.advance), "wrist_camera": IsaacWristCamera(client), "realsense": mat,
             "client": client}

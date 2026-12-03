@@ -24,7 +24,7 @@ class FakeTwin:
 
     def __init__(self, tiles_xy):
         self.start = [list(xy) for xy in tiles_xy]
-        self.requests = []
+        self.requests, self.restored = [], []
         self.reset()
 
     def reset(self):
@@ -68,6 +68,12 @@ class FakeTwin:
             self.reply = np.zeros((480, 640, 3), np.uint8)
         elif op == "tiles":
             self.reply = [dict(t) for t in self.tiles]
+        elif op == "restore":
+            assert self.held is None and isaac_twin.at_rest(self.goal)
+            for i in arg:
+                self.tiles[i] = {"xy": list(self.start[i]), "yaw_deg": 0.0, "above_rest_m": 0.0}
+            self.restored.append(list(arg))
+            self.reply = True
         else:
             self.reply = {"error": f"unknown request {op!r}"}
 
@@ -124,6 +130,40 @@ def test_the_bench_runs_on_the_twin_and_logs_its_ground_truth(tmp_path, monkeypa
         truth = json.loads((b.session.dir / a["attempt_dir"] / "twin_truth.json").read_text())
         assert truth["target"] == index and truth["lifted_mm"] > 30 and truth["bumped"] == []
     assert {"reset", "step", "tiles"} <= set(fake.requests)
+
+
+def test_a_tile_knocked_off_its_spot_is_put_back_at_rest_before_the_next_pickup(tmp_path, monkeypatch):
+    b, fake = twin_bench(tmp_path, monkeypatch, ["--trials", "1", "--unattended"])
+    try:
+        b.arm.rest()
+        fake.tiles[1].update(xy=[SPOTS[1]["xy"][0], SPOTS[1]["xy"][1] + 0.02])    # knocked 20 mm
+        b.trials(1)
+    finally:
+        b.close()
+    assert fake.restored and 1 in fake.restored[0]
+    attempts = [e for e in read_events(b.session.dir) if e["type"] == "attempt"]
+    assert [a["spot"] for a in attempts] == ["L", "R"] and all(a["success"] for a in attempts)
+
+
+def test_a_person_puts_back_tiles_moved_turned_or_not_flat_but_not_one_turned_half_round():
+    layout = {"spots": [{"true_xy": [0.2, 0.0], "yaw_deg": 10.0}] * 5}
+    tiles = [{"xy": [0.2, 0.004], "yaw_deg": 14.0, "above_rest_m": 0.001},      # within every limit
+             {"xy": [0.2, 0.006], "yaw_deg": 10.0, "above_rest_m": 0.0},        # moved 6 mm
+             {"xy": [0.2, 0.0], "yaw_deg": 16.0, "above_rest_m": 0.0},          # turned 6 degrees
+             {"xy": [0.2, 0.0], "yaw_deg": 10.0, "above_rest_m": 0.003},        # tipped
+             {"xy": [0.2, 0.0], "yaw_deg": -170.0, "above_rest_m": 0.0}]        # half round: a back looks the same
+    assert isaac_twin.off_their_spots(tiles, layout) == [1, 2, 3]
+    assert isaac_twin.at_rest(config.REST_POSE) and isaac_twin.at_rest({**config.RAISED_REST, "gripper": 50.0})
+    assert not isaac_twin.at_rest({**config.REST_POSE, "shoulder_pan": config.REST_POSE["shoulder_pan"] + 5})
+
+
+def test_a_neighbour_that_rose_counts_as_bumped():
+    before = [{"xy": [0.2, 0.0], "yaw_deg": 0.0, "above_rest_m": 0.0}, {"xy": [0.2, 0.05], "yaw_deg": 0.0, "above_rest_m": 0.0}]
+    after = [dict(before[0]), {**before[1], "above_rest_m": 0.004}]
+    truth = isaac_twin.judge_truth(before, after, hover_xy=[0.2, 0.0])
+    assert truth["neighbours"][0]["rose_mm"] == 4.0 and truth["bumped"] == [1]
+    after[1]["above_rest_m"] = 0.002
+    assert isaac_twin.judge_truth(before, after, hover_xy=[0.2, 0.0])["bumped"] == []
 
 
 def test_twin_needs_sim_and_face_down(tmp_path):

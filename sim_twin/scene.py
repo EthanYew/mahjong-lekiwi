@@ -248,20 +248,28 @@ def place_wrist_camera(camera, q, model, frame=None):
                            convention="ros")
 
 
+def tile_names(scene):
+    return sorted(n for n in scene.keys() if n.startswith("tile_"))
+
+
+def place_tile(scene, name, laid=None, k=0):
+    """One tile at base-frame laid = (x, y, yaw_deg) on the table, still; None parks it out of sight."""
+    if laid is not None:
+        x, y, yaw = laid
+        pos = spec.base_to_world([x, y, spec.table_z(x, y)]) + np.array([0.0, 0.0, spec.TILE_SIZE_M[2] / 2])
+        quat = yaw_xyzw(spec._yaw_world(yaw))
+    else:
+        pos, quat = np.array([3.0 + 0.1 * k, 3.0, spec.TILE_SIZE_M[2] / 2]), (0.0, 0.0, 0.0, 1.0)
+    tile = scene[name]
+    dev = _torch(tile.data.root_pos_w).device
+    tile.write_root_pose_to_sim_index(root_pose=torch.tensor([[*pos, *quat]], dtype=torch.float32, device=dev))
+    tile.write_root_velocity_to_sim_index(root_velocity=torch.zeros((1, 6), dtype=torch.float32, device=dev))
+
+
 def place_tiles(scene, tiles):
     """Tiles at base-frame (x, y, yaw_deg) on the table; the spare ones parked out of sight."""
-    names = sorted(n for n in scene.keys() if n.startswith("tile_"))
-    for k, name in enumerate(names):
-        if k < len(tiles):
-            x, y, yaw = tiles[k]
-            pos = spec.base_to_world([x, y, spec.table_z(x, y)]) + np.array([0.0, 0.0, spec.TILE_SIZE_M[2] / 2])
-            quat = yaw_xyzw(spec._yaw_world(yaw))
-        else:
-            pos, quat = np.array([3.0 + 0.1 * k, 3.0, spec.TILE_SIZE_M[2] / 2]), (0.0, 0.0, 0.0, 1.0)
-        tile = scene[name]
-        dev = _torch(tile.data.root_pos_w).device
-        tile.write_root_pose_to_sim_index(root_pose=torch.tensor([[*pos, *quat]], dtype=torch.float32, device=dev))
-        tile.write_root_velocity_to_sim_index(root_velocity=torch.zeros((1, 6), dtype=torch.float32, device=dev))
+    for k, name in enumerate(tile_names(scene)):
+        place_tile(scene, name, tiles[k] if k < len(tiles) else None, k)
 
 
 def hide_gripper():
@@ -675,6 +683,13 @@ def serve(sim, scene, camera, lens, model, layout, port):
             return wrist_frame(sim, camera, lens, model, layer, readings(), frame)
         if op == "tiles":
             return tile_report(scene, layout)
+        if op == "restore":         # these tiles back on their spots, still; the arm stays as it is (at rest)
+            names = tile_names(scene)
+            for i in arg:
+                s = layout["spots"][i]
+                place_tile(scene, names[i], (*s["true_xy"], s["yaw_deg"]))
+            drive(sim, scene, state["target"], 30)          # a quarter second: they settle
+            return True
         if op == "camera":          # for checks: the renderer's own intrinsics and pose against the lens model's
             return {"K_isaac": _torch(camera.data.intrinsic_matrices)[0].cpu().numpy().tolist(),
                     "K_render": lens.K_render.tolist(), "size": [lens.width, lens.height],
