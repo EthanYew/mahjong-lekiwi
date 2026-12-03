@@ -23,6 +23,7 @@ loop to 13-17 Hz.
 | `replay.py` | the repo's env | Step 4: real attempts as replay jobs (joints, gripper, tiles), and the report against what really happened |
 | `fit_bench_camera.py` | the repo's env | Step 5: the wrist camera refitted to the bench's own frame-0 tile tops, in the sim's frame |
 | `twin.py` | the repo's env | Step 5: `layout` (what the server needs from a reference session), `report` (a twin session against the real ones) |
+| `probe.py` | the repo's env (GPU) | Step 5's diagnosis: `mat` (what v13 plans from real and twin frame 0s, mats swapped), `loop` (a closed loop without Isaac: frame 0 warped as a simple arm moves) |
 | `../mahjong/isaac_twin.py` | the repo's env | Step 5: the bench's arm, wrist camera, mat and policy wrapper, as a client of `scene.py --serve` |
 | `assets/` | | What `make_mat.py`, `build_usd.py`, `fit_wrist_camera.py` and `jaw_layer.py` wrote |
 
@@ -56,6 +57,10 @@ python -m sim_twin.twin layout day.json --session 20261129_100338_bench --sessio
 ~/IsaacLabTutorial/.venv/bin/python -m sim_twin.scene --serve day.json --renderer ovrtx --light 0.3
 python scripts/bench.py --sim --twin day.json --face-down --layout even-hand14 --policy pickup_mat_cl_v13 --trials 2 --unattended
 python -m sim_twin.twin report sessions/<the new>_bench --sessions ~/Projects/mahjong-lekiwi/sessions
+
+# why v13 drifts in the twin, without Isaac (GPU, no arm session running): docs/sim_twin_step5_findings.md
+python -m sim_twin.probe mat --sessions ~/Projects/mahjong-lekiwi/sessions [--out DIR]
+python -m sim_twin.probe loop --sessions ~/Projects/mahjong-lekiwi/sessions
 ```
 
 `--backend newton` (the default) runs in that venv as it is. `--backend physx` needs the `ovphysx` extra or Isaac Sim.
@@ -296,23 +301,42 @@ Real clean: 27 of 28 (82-99%) in `20261118_221723_bench`, 23 of 28 (64-92%) in `
 overlaps either. Every twin session is under 28 attempts because a tile pushed or tipped by one attempt leaves its spot
 empty for the next. Each folder holds the layout it ran with (`twin_layout.json`) and its `twin_report.json`.
 
-**Where it goes wrong: v13 closes high on the near row.** At S6, S8, S11 and S10/S12 the twin closes 13-24 mm above the
-grasp point, against 3-11 mm on the arm, and runs out its 16 s cap (17 of 21 stops in run 4) instead of closing. Far
-spots (S1-S3) close low-ish, also against the real pattern. What was ruled out:
+**Where it really goes wrong (corrected 2026-12-04, `docs/sim_twin_step5_findings.md`): v13 turns sideways from its
+first step, closes beside the tile and drops it.** The first reading of these runs said v13 "closes 13-24 mm high on the
+near row" and blamed what v13 sees. The traces say otherwise:
 
-- **The hover.** The twin's hover joints are within about 1.5° of the real ones at the same spot, and its tip within
-  about 2 mm, so v13 starts where it started on the arm. The tiles are reported where the RealSense would have seen them
-  (the layout's `realsense_to_sim`, inverted), and the real hover correction does the rest; it reproduces the 11-29
-  hovers.
-- **The arm being held up.** On the near row the arm reads its usual lag behind the command, not a stall.
-- **The sag.** The real servos read past their command (median 0.85° lift, 2.9° elbow a policy step later, but ~0 at
-  S6 and S8). The server drives to command plus the layout's per-spot sag (`sag_by_spot`, nearest 3 spots blended).
-  Without any sag v13 overreached 50 mm; with it the hovers match. It didn't change the near row.
+- **v13 descends and closes much as on the arm** (22-35 mm down, against 30-40). The gripper then reads ~8%, a tile in
+  the jaws, but the target isn't lifted and has slid 15-50 mm: it was pinched at its edge and dropped. v13 opens and
+  tries again until the 16 s cap. The high "close heights" are mostly these regrasps.
+- **The jaws close 10-12 mm to the side of the tile** (base +y; the arm: 1 mm), with a 10-13 mm spread in x (the arm:
+  3.6). At frame 0 the two agree, so the hover is right.
+- **v13 turns the pan from its first step:** −1.9° by step 10 and −3.1° by step 30 in the last run, against −0.1 to
+  −0.3° on the arm. Roll drifts too (−1.7° by step 30). It's the same in the run before any of the four changes, which is
+  why none of them moved the score.
 
-What's left is what v13 sees. Frames at the real frame-0 joints now line up with the real ones (tile-top error 11.6 px
-median, 187 tops over 65 frames), and their brightness matches (median V 130-141 against 107-157). The likely gaps,
-untested: the jaws don't close in the render (no closing-jaw layer), the LeKiwi base is missing from the bottom of the
-near frames, and the tile's sides and the mat's texture differ in ways the brightness match doesn't catch.
+`sim_twin/probe.py` (no Isaac) found three causes that add up:
+
+1. **The twin's arm moves at once.** On the arm, the readings don't move for the first ~7 steps after v13's first small
+   commands. In the twin they follow at once: pan −1.6°, elbow +2.0° by step 7. The server also adds the sag on top of an
+   anchor that is a measured pose, which already holds it. v13 sees itself already turning and turns further. Modelling
+   the real lag halves the drift.
+2. **The mat.** Real tiles on the twin's mat drift twice as far (−2.0° against −1.2° at 2 s); on plain black they don't
+   drift. The stripes have no phase set, so they don't line up with the real ones.
+3. **The tiles: the largest part, not yet explained.** Twin tiles drift on the real mat (−2.5°) and on plain black
+   (−2.3°). It isn't their colour, nor their place (v13 hardly responds to where the tiles are at frame 0). Likely their
+   shape and look: square edges with dark outlines, flat side walls. Tiles knocked over by earlier attempts also stay
+   in later frames.
+
+Ruled out:
+- **The camera's place:** the model predicts how the real tile moves along real descents within ~10-20%.
+- **The readings' constant offsets:** they add 0.1-0.5° of pan.
+
+Next, before another Isaac run, each checked with `probe loop` first:
+1. the server's readings start late, with no double sag;
+2. bevelled, glossier tiles;
+3. stripes lined up per spot, or plain ground;
+4. the tiles reset between attempts;
+5. jaw centre minus tile at the close in `twin.py report`.
 
 Fixes made on the way, which hold whatever the gate says:
 
@@ -330,5 +354,5 @@ Fixes made on the way, which hold whatever the gate says:
 Not done: the evening layout (`20261118_221723_bench`'s) closed loop, so the light stretch is untested. The plan's
 frame-0 check is in every attempt's folder (`wrist_0000.jpg` and `act_trace.npz`, as on the arm).
 
-Tests: `tests/test_isaac_twin.py` runs `bench.py --twin` end to end against a fake server (no Isaac), with a scripted
+Tests: `tests/test_sim_twin_probe.py` checks the probe (image swaps, warp, arm models) with a fake policy. `tests/test_isaac_twin.py` runs `bench.py --twin` end to end against a fake server (no Isaac), with a scripted
 policy, and checks the ground truth, the sag, `seen_at`, Spearman and Wilson. The Isaac side has no fast test.
