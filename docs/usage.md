@@ -575,7 +575,7 @@ python scripts/play.py --sim                           # no hardware: a fixed ha
 Before the first hand:
 1. **The hand slots**: `even-hand13`, 13 spots in two rows (13 in one row don't fit the reach), part of the standard
    setup (`data/standard_setup.json`).
-2. **The test layout** `even-hand14`: the same 13 slots plus one spot where the drawn tile will go (S7, NW at
+2. **The test layout** `even-hand14`: the same 13 slots plus one spot where the drawn tile will go (S7, at
    (0.192, −0.012), the middle of the far row, where picks are most reliable). Check it with `bench.py --layout even-hand14 --trials 2`, a tile on
    every spot: pickups and returns at every slot *and* at the drop zone.
 3. **The drop zone**: lay ArUco marker 3 (DICT_6X6_250, as in MahjongBot) flat on the mat, uncovered, on
