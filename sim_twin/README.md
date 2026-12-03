@@ -136,8 +136,12 @@ This is a camera model at bench poses, not a measurement of the arm. Treat the t
   move in the frame as the gripper opens); the board's square size (the RealSense measures 8.0-8.45 mm, printed 8);
   a scale error on wrist roll; gravity flex as three stiffness terms (no gain on held-out placements).
 
-**Next on the arm (owner's decision):** a ~15 min check with the RealSense watching the jaw tip (or the tip touching
-printed points) across pan −45..+45° at two heights. If it confirms the offsets, putting them in `mahjong/kinematics.py`
+**The arm check (`scripts/joint_check.py`, built 2026-12-03, not yet run):** a printed marker on the gripper, watched
+by the RealSense at 36 hovers, with the marker's place and the RealSense's pose left free, so it doesn't rest on the
+stored hand-eye transform. It compares the plain arm model with offsets on shoulder lift, elbow and wrist flex (pan and
+roll can't be seen this way). In `--sim`, with the calibration's offsets built in, it recovers them within 0.5°; those
+alone put the tip ~29 mm further out and ~9 mm **higher** than FK at its poses, so the "11 mm lower" above comes from
+the wrist fit's extra offsets, and the check tells the two apart. If it confirms offsets, putting them in `mahjong/kinematics.py`
 moves every hover and means refitting the RealSense transform and the table plane. The hover and return corrections
 would be set aside. That is a `needs-owner` change after Saturday. The sim twin uses the fitted model either way.
 

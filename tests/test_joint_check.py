@@ -1,0 +1,88 @@
+"""joint_check.py: a marker on the gripper watched by the RealSense, and the fit of the joint offsets. Simulated."""
+import sys
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+
+from mahjong import config, joint_check, sim
+from mahjong.session import read_events
+
+
+def test_the_drawn_marker_is_found_where_it_was_drawn():
+    arm = sim.connect(tiles=[])["arm"]
+    arm.hover(0.2, 0.0, 0.09, 0.08, 30.0, log=lambda *_: None)
+    view = joint_check.SimMarkerView(arm)
+    truth = joint_check.project(arm.measured(), view.offsets, view.T_tool_marker, view.T_true, view.intrinsics, view.side_m)
+    found = joint_check.detect(view.snapshot())
+    assert found is not None and np.linalg.norm(found - truth, axis=1).max() < 1.0
+    assert joint_check.detect(view.snapshot(), marker_id=3) is None
+
+
+def test_the_poses_cover_the_reach_the_heights_and_the_rolls():
+    import joint_check as script
+    poses = script.plan_poses(36)
+    assert len(set(poses)) == 36
+    for height in script.CLEARANCES_M:
+        for x in script.XS_M:
+            assert len({r for px, _, c, r in poses if c == height and px == x}) == 3
+    assert min(c for _, _, c, _ in poses) >= config.HOVER_CLEARANCE_M
+    assert len(script.plan_poses(20)) == 20 and len(set(script.plan_poses(20))) == 20
+
+
+@pytest.mark.slow
+def test_a_sim_run_recovers_the_offsets_built_into_the_sim_and_ends_at_rest(tmp_path, monkeypatch, capsys):
+    _sim_run(tmp_path, monkeypatch, capsys)
+
+
+def test_a_short_sim_run_recovers_the_offsets(tmp_path, monkeypatch, capsys):
+    """The end-to-end run, with the folds cut so the fast tests can afford the fit."""
+    monkeypatch.setattr(joint_check, "FOLDS", 2)
+    _sim_run(tmp_path, monkeypatch, capsys, "--poses", "20")
+
+
+def _sim_run(tmp_path, monkeypatch, capsys, *extra):
+    import joint_check as script
+    monkeypatch.setattr(config, "SESSIONS", tmp_path)
+    out = script.main(["--sim", *extra])
+    events = read_events(out)
+    seen = [e for e in events if e["type"] == "joint_pose" and e.get("corners")]
+    assert len(seen) >= joint_check.MIN_POSES
+    fit = next(e for e in events if e["type"] == "joint_fit")
+    free = fit["models"]["free"]
+    for value, truth, sd in zip(free["offsets_deg"], joint_check.MODELS["calibration"], free["offsets_sd_deg"]):
+        assert abs(value - truth) <= max(1.5, 2.5 * sd)
+    assert fit["models"]["plain"]["held_out_px"] > 1.5 * fit["models"]["free"]["held_out_px"]
+    assert "servo calibration's explain" in fit["verdict"]
+    assert next(e for e in events if e["type"] == "joint_check_done")["seen"] == len(seen)
+    capsys.readouterr()
+    again = script.main(["--analyze", str(out)])
+    assert again["models"]["free"]["offsets_deg"] == pytest.approx(fit["models"]["free"]["offsets_deg"], abs=0.05)
+
+
+def test_a_run_that_never_sees_the_marker_stops_early(tmp_path, monkeypatch, capsys):
+    import joint_check as script
+    monkeypatch.setattr(config, "SESSIONS", tmp_path)
+    monkeypatch.setattr(joint_check, "detect", lambda *a, **k: None)
+    out = script.main(["--sim"])
+    poses = [e for e in read_events(out) if e["type"] == "joint_pose" and "skipped" not in e]
+    assert len(poses) == script.GIVE_UP_AFTER
+    assert "stopping" in capsys.readouterr().out
+
+
+def test_the_verdict_says_when_the_plain_model_does_as_well():
+    models = {"plain": {"held_out_px": 1.0, "offsets_deg": [0, 0, 0]}, "free": {"held_out_px": 0.9, "offsets_deg": [0.2, 0, 0]},
+              "calibration": {"held_out_px": 4.0, "offsets_deg": list(joint_check.MODELS["calibration"])}}
+    assert "NOT supported" in joint_check.judge(models)
+
+
+def test_bad_arguments_stop_before_anything_connects(tmp_path):
+    import joint_check as script
+    with pytest.raises(SystemExit, match="--marker-mm"):
+        script.main([])
+    with pytest.raises(SystemExit, match="15-80"):
+        script.main(["--marker-mm", "300"])
+    script.main(["--make-marker", str(tmp_path / "m.png")])
+    assert (tmp_path / "m.png").stat().st_size > 0
