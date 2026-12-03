@@ -16,7 +16,7 @@ come out short of variety. The jaws never touch anything: no height may be under
 much of the board the camera sees; the calibration doesn't depend on them.
 
 --bench-poses hovers the way the bench does before ACT takes over: the default policy's hover (its height above the
-clearance and its gripper opening) at 40mm and 50mm, no added roll, over a wider disc (60mm) so the board falls in view
+clearance and its gripper opening) at 40mm and 50mm, no added roll, over a 35mm disc centred 45mm beyond the board (the wrist camera looks ahead of the jaws), so the board falls in view
 from that low. The 2026-11-23 run's poses (60-120mm up, rolled, gripper 90) put bench tiles 20-30 degrees off in the
 wrist frames (sim_twin/README.md), so the camera is measured here at the poses the sim twin must match. --stations N
 repeats the run with the board moved along the tile rows (S1's end, the middle, S13's end), since the hover's wrist roll
@@ -47,7 +47,13 @@ SIM_GRID_XY = (0.17, -0.14)
 MIN_CLEARANCE_M = config.HOVER_CLEARANCE_M      # no hover lower than the policies' own
 ROLL_STEPS = 3                  # rolls cycled: -roll, 0, +roll (coprime with the usual 4 heights, so all 12 pairs appear)
 BENCH_CLEARANCES_M = (0.040, 0.050)
-BENCH_JITTER_M = 0.06
+BENCH_JITTER_M = 0.035
+# At 40-50mm the whole board was only in view with the hover 25-60mm beyond it in x (2026-12-03, 20261203_110954_gridcal:
+# 9 of 72): the camera looks ahead of the jaws, which hide the frame's bottom. So the disc is centred this far beyond the board.
+BENCH_LEAD_M = 0.045
+FLUSH_FRAMES = 15               # RealSense frames dropped before a look, so a board moved meanwhile is seen where it is now
+STATION_TOLERANCE_M = 0.06      # the board found further than this from its station: the person is asked again
+STATION_TRIES = 3
 # Where the board goes at each station (said to the person) and, in --sim, its centre (base frame): even-hand14's rows.
 STATIONS = (("at S1's end of the tile rows, where S1-S4 go", (0.167, 0.105)),
             ("in the middle of the rows, where S5-S9 go", (0.167, -0.012)),
@@ -64,7 +70,7 @@ def parse_args(argv=None):
     p.add_argument("--grid-xy", default=None, metavar="X,Y", help="the board's centre in the base frame, m (default: found by the RealSense)")
     p.add_argument("--min-found", type=int, default=15, help="poses that must see the board for the run to be enough (default 15)")
     p.add_argument("--bench-poses", action="store_true",
-                   help="hover as the bench does: the default policy's hover at 40 and 50mm, no roll, a 60mm disc "
+                   help="hover as the bench does: the default policy's hover at 40 and 50mm, no roll, a 35mm disc 45mm beyond the board "
                         "(replaces --clearances-mm, --roll-deg and --jitter-mm)")
     p.add_argument("--stations", type=int, default=1, choices=range(1, len(STATIONS) + 1),
                    help="board positions along the tile rows, a person moving the board between them (default 1)")
@@ -101,14 +107,43 @@ def locate_grid(realsense, session, args, station=None):
         centre = station[1] if station else SIM_GRID_XY
         session.event("grid_located", source="sim", centre_xy=list(centre), station=where)
         return centre
-    found = wrist_grid.locate_on_mat(realsense.snapshot(), realsense.intrinsics, realsense.T_cam_to_base)
+    for _ in range(FLUSH_FRAMES):       # frames queued while nothing read them: the board where it was before it was moved
+        image = realsense.snapshot()
+    n = sum(1 for _ in session.dir.glob("realsense_*.jpg")) + 1
+    cv2.imwrite(str(session.dir / f"realsense_{n}.jpg"), image)
+    found = wrist_grid.locate_on_mat(image, realsense.intrinsics, realsense.T_cam_to_base)
     if found is None:
         return None
     pixels, points = found
     centre = points[:, :2].mean(axis=0)
     session.event("grid_located", source="realsense", centre_xy=[float(v) for v in centre], pixels=pixels.tolist(), station=where,
-                  corners_base_xyz=points.tolist(), square_m=wrist_grid.SQUARE_M, grid_corners=list(wrist_grid.GRID_CORNERS))
+                  corners_base_xyz=points.tolist(), square_m=wrist_grid.SQUARE_M, grid_corners=list(wrist_grid.GRID_CORNERS),
+                  file=f"realsense_{n}.jpg")
     return float(centre[0]), float(centre[1])
+
+
+def place_board(realsense, session, args, k, stations, ask):
+    """Ask for the board at station k and find it; ask again while the RealSense sees it far from that station.
+    The board's centre, or None if it isn't found after STATION_TRIES."""
+    station = stations[k]
+    if not station:
+        return locate_grid(realsense, session, args)
+    prompt = f"Station {k + 1} of {len(stations)}: lay the board flat {station[0]}, no tiles near it, then press Enter. "
+    for _ in range(STATION_TRIES):
+        if not args.sim:
+            ask(prompt)
+        centre = locate_grid(realsense, session, args, station)
+        if centre is None:
+            prompt = "The RealSense can't see the whole board: lay it flat, clear of the arm and the rulers' shadows, then press Enter. "
+            continue
+        off = math.hypot(centre[0] - station[1][0], centre[1] - station[1][1])
+        if off <= STATION_TOLERANCE_M:
+            return centre
+        print(f"The RealSense sees the board at ({centre[0] * 1000:.0f}, {centre[1] * 1000:.0f}) mm, {off * 1000:.0f}mm from "
+              f"station {k + 1}'s place.")
+        session.event("station_off", station=station[0], centre_xy=list(centre), off_m=off)
+        prompt = f"Move the board {station[0]} (about {station[1][0] * 1000:.0f}, {station[1][1] * 1000:.0f} mm), then press Enter. "
+    return None
 
 
 def capture_pose(arm, camera, session, folder, n, pose, centre, n_frames, hover=None, station=None):
@@ -179,18 +214,19 @@ def main(argv=None, ask=input):
     try:
         for k, station in enumerate(stations):
             arm.rest()          # the RealSense must see the board with the arm out of the way
-            if station and not args.sim:
-                ask(f"Station {k + 1} of {len(stations)}: lay the board flat {station[0]}, no tiles near it, then press Enter. ")
-            centre = locate_grid(realsense, session, args, station)
+            centre = place_board(realsense, session, args, k, stations, ask)
             if centre is None:
-                print("The RealSense can't see the whole board. Lay it flat in view, clear of the arm, or give --grid-xy.")
+                print("The RealSense can't see the whole board. Lay it flat in view, clear of the arm, or give --grid-xy." +
+                      (" Skipping this station." if station else ""))
                 if station:
                     continue
                 return session.dir
             print(f"Board centre ({centre[0] * 1000:.0f}, {centre[1] * 1000:.0f}) mm; {args.poses} poses.")
+            # the wrist camera looks ahead of the jaws: bench poses hover beyond the board so it's in the middle of the view
+            aim = (centre[0] + BENCH_LEAD_M, centre[1]) if args.bench_poses else centre
             for pose in plan_poses(args.poses, args.jitter_mm / 1000, clearances, args.roll_deg):
                 tried += 1
-                found, camera = capture_pose(arm, camera, session, session.dir, tried, pose, centre, args.frames, hover,
+                found, camera = capture_pose(arm, camera, session, session.dir, tried, pose, aim, args.frames, hover,
                                              station[0] if station else None)
                 found_count += bool(found)
                 skipped += found is None

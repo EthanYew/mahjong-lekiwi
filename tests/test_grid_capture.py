@@ -107,3 +107,26 @@ def test_stations_with_a_fixed_board_position_are_refused(tmp_path, monkeypatch)
     with pytest.raises(SystemExit):
         grid_capture.main(["--sim", "--stations", "2", "--grid-xy", "0.17,0.0"])
     assert not list(tmp_path.iterdir())
+
+
+def test_bench_poses_hover_beyond_the_board_where_the_wrist_camera_looks(tmp_path, monkeypatch):
+    import grid_capture
+    monkeypatch.setattr(config, "SESSIONS", tmp_path)
+    out = grid_capture.main(["--sim", "--bench-poses", "--poses", "6", "--frames", "1"])
+    first = next(e for e in read_events(out) if e["type"] == "grid_pose")      # the first pose is the disc's centre
+    assert first["hover_xy"] == [grid_capture.SIM_GRID_XY[0] + grid_capture.BENCH_LEAD_M, grid_capture.SIM_GRID_XY[1]]
+
+
+def test_a_board_seen_far_from_its_station_is_asked_for_again(monkeypatch):
+    """2026-12-03: the RealSense saw the board at station 1's place after the person had moved it to station 2's."""
+    import grid_capture
+    stations = grid_capture.STATIONS[:2]
+    seen = iter([stations[1][1], (0.174, 0.115), stations[1][1]])
+    monkeypatch.setattr(grid_capture, "locate_grid", lambda realsense, session, args, station=None: next(seen))
+    events, prompts = [], []
+    session = type("FakeSession", (), {"event": lambda self, kind, **fields: events.append(kind)})()
+    args = grid_capture.parse_args(["--stations", "2"])
+    assert grid_capture.place_board(None, session, args, 1, stations, prompts.append) == stations[1][1]   # right first time
+    assert grid_capture.place_board(None, session, args, 1, stations, prompts.append) == stations[1][1]   # wrong, then right
+    assert len(prompts) == 3 and prompts[-1].startswith("Move the board")
+    assert events == ["station_off"]
