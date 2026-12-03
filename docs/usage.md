@@ -1569,8 +1569,8 @@ click a row's label for the whole row (a wrong tile laid is wrong in all of them
 window and Enter; nothing typed: just wrong; `X`: no tile visible, for a hold whose tile slipped out of view, which can't be named;
 Esc: never mind), Shift+click for the whole frame. Space marks the page's unmarked photos ok and moves on; `p` back, `]` `[` change
 name, `q` quits. Past the last page, the window goes on to just the photos you marked wrong with no name, so you can mark quickly and
-name them after (`q` leaves them for `--wrong`). A hold marked no tile visible still holds up its hand in `status.py`: whether its
-name was right can't be told from its photos. A verdict on a pose's photo goes for its other frames. Way up isn't reviewed (the reader learns names only).
+name them after (`q` leaves them for `--wrong`). A hold marked no tile visible ends its hand as not verified in `status.py` (never clean,
+and it can't be voided): whether its name was right can't be told from its photos, and no rename can fix that. A verdict on a pose's photo goes for its other frames. Way up isn't reviewed (the reader learns names only).
 `--all-sessions` adds the sessions from before interleaving (nothing trains on them). Each verdict is a line in
 `data/holdup_review.jsonl` (it merges by union; push it with `python scripts/push_session_data.py`, which the window's end reminds
 you of while verdicts aren't committed), and `base_cam_train.py` and `base_cam_collect.py`'s counts read the photos

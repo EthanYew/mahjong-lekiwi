@@ -56,6 +56,8 @@ Face-down tiles: drawing from the wall station, the base camera's reader, the cr
 - **The photo review asks nothing in the terminal.** A right-click rename asked there, and the window looked frozen while it waited;
   with OpenCV's Qt build a right-click also opened Qt's own menu, which held the window until closed (2026-11-26). So the name is typed
   in the window (`photo_review.Reviewer.type_key`) and it opens with `WINDOW_GUI_NORMAL`. `X` there is no tile visible (`NO_TILE`): such
-  a hold can't be named, and it still holds its hand up in the tally, since whether its name was right is unknown.
+  a hold can't be named, so its hand is not verified (`hand_tally.blind`): never clean, since whether its name was right is unknown,
+  and not waiting, since no review can ever settle it.
 - **`X` at an attended draw has the arm pick the tile off the drop zone again** and show it again (`crude_run.REGRIPS`, 2), and the
-  hold saved is the new look's: a faceless hold teaches the reader nothing. Unconfirmed on the arm.
+  hold saved is the new look's: a faceless hold teaches the reader nothing. After the last regrip, `X` drops the photos and the
+  person names the tile by looking; no hold is saved. Unconfirmed on the arm.
