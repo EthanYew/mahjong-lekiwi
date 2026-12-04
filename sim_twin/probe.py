@@ -2,6 +2,8 @@
 
     python -m sim_twin.probe mat  [--sessions DIR] [--out DIR]     # frame 0 only: the chunk v13 plans
     python -m sim_twin.probe loop [--sessions DIR] [--steps 60]    # a closed loop: frame 0 warped as the arm moves
+    python -m sim_twin.probe jobs --out DIR                         # the twin's frame 0s to render again (Isaac)
+    python -m sim_twin.probe loop --twin-frames DIR                 # the loop on them
 
 Why: in step 5's closed-loop runs v13 turned the pan negative from its first step at every spot (−2.5° by 1 s, against
 ~0 on the arm), closed 10-12 mm sideways of the tile, pinched its edge and dropped it. Four scene fixes didn't touch it.
@@ -39,7 +41,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from mahjong import config, kinematics  # noqa: E402
-from sim_twin import replay, wrist_camera  # noqa: E402
+from sim_twin import replay, servo, wrist_camera  # noqa: E402
 
 ASSETS = Path(__file__).resolve().parent / "assets"
 SESSIONS = Path.home() / "Projects/mahjong-lekiwi/sessions"
@@ -54,8 +56,9 @@ GROW = (13, 41)             # a tile top's mask grown this much (w, h px) takes 
 PLANE_ABOVE_TABLE_M = 0.010     # the warp's one plane: between the mat and the tile tops (20 mm)
 FOLLOW = 0.3                # of the way to the target per step, in the arm models
 LAG_STEPS = 6
-LOOP_SHOW = (10, 20, 30, 45, 59)
+LOOP_SHOW = (10, 20, 30, 45, 59, 90, 120, 149)    # those within the run's steps
 PAN, ROLL = config.JOINTS.index("shoulder_pan"), config.JOINTS.index("wrist_roll")
+LIFT, ELBOW = config.JOINTS.index("shoulder_lift"), config.JOINTS.index("elbow_flex")
 
 
 # --- frames ---
@@ -261,8 +264,24 @@ class FrameWarp:
         return out
 
 
-def arm_step(arm, state, commands, k, sag):
-    """The next reading from simple arm models (`follow`: the twin's; `lag6`: the arm's late start)."""
+def servo_step(state, command, params):
+    """The next reading from the fitted servo deadband (sim_twin/servo.py), joints in config.JOINTS order; the gripper
+    reads its command. Its lean stands in for the sag."""
+    out = np.asarray(command, float).copy()
+    for i, j in enumerate(config.JOINTS):
+        p = params.get(j)
+        if p is None:
+            continue
+        e = command[i] + p["lean"] - state[i]
+        out[i] = state[i] + (p["rate"] * (e - np.sign(e) * p["band"]) if abs(e) > p["band"] else 0.0)
+    return out
+
+
+def arm_step(arm, state, commands, k, sag, servo_params=None):
+    """The next reading from simple arm models (`follow`: the twin's in step 5; `lag6`: the arm's late start;
+    `servo`: the deadband fitted to the arm's traces, the twin's from round 2)."""
+    if arm == "servo":
+        return servo_step(state, commands[k], servo_params if servo_params is not None else servo.load())
     if arm == "follow":
         return state + FOLLOW * (commands[k] + sag - state)
     if arm == "lag6":
@@ -272,6 +291,7 @@ def arm_step(arm, state, commands, k, sag):
 
 def closed_loop(policy, warp, state0, anchor, arm, sag, steps=60):
     """Readings minus anchor (steps x joints) as the policy steers the arm model and sees the warped frame."""
+    params = servo.load() if arm == "servo" else None
     policy.reset()
     state, anchor = np.asarray(state0, float).copy(), np.asarray(anchor, float)
     frame, commands, out = warp.frame0, [], []
@@ -279,13 +299,41 @@ def closed_loop(policy, warp, state0, anchor, arm, sag, steps=60):
         delta = policy.step(frame, (state - anchor).astype(np.float32))
         commands.append(anchor + np.asarray(delta, float))
         out.append(state - anchor)
-        state = arm_step(arm, state, commands, k, sag)
+        state = arm_step(arm, state, commands, k, sag, params)
         frame = warp.at(dict(zip(config.JOINTS, state, strict=True)))
     return np.array(out)
 
 
-def loop_test(policy, sessions_dir, steps=60, real=REAL[0], twin=TWIN[-1], arms=("follow", "lag6")):
-    """{(frame source, variant, arm): [readings minus anchor per spot]} for real and twin frame 0s at their shared spots."""
+def render_jobs(sessions_dir, out_dir, twin=TWIN[-1]):
+    """Wrist jobs for scene.py --wrist-jobs --layout: each spot's frame 0 in `twin` (its first attempt's starting
+    readings), with every tile on its spot in the session's layout. Rendered again after a change to the scene, they
+    stand in for the twin's frame 0s in `loop --twin-frames` (scene.py writes <spot>_sim.png beside the jobs)."""
+    layout = json.loads((sessions_dir / twin / "twin_layout.json").read_text())
+    tiles = [[*s["true_xy"], s["yaw_deg"]] for s in layout["spots"]]
+    jobs = []
+    for spot, d in sorted(first_by_spot(sessions_dir / twin).items(), key=lambda kv: int(kv[0][1:])):
+        state = np.load(d / "act_trace.npz")["state"][0]
+        jobs.append({"name": spot, "q": {j: float(v) for j, v in zip(config.JOINTS, state, strict=True)}, "tiles": tiles})
+    out_dir.mkdir(parents=True, exist_ok=True)
+    (out_dir / "jobs.json").write_text(json.dumps(jobs, indent=1) + "\n")
+    (out_dir / "twin_layout.json").write_text(json.dumps(layout, indent=1) + "\n")
+    return jobs
+
+
+def twin_frame(spot, attempt_dir, twin_frames=None):
+    """The twin's frame 0 at a spot: as rendered again into twin_frames (render_jobs), else as the session logged it."""
+    if twin_frames is not None:
+        f = cv2.imread(str(Path(twin_frames) / f"{spot}_sim.png"))
+        if f is None:
+            raise FileNotFoundError(f"no {spot}_sim.png in {twin_frames}: render the jobs first")
+        return f
+    return first_frame(attempt_dir)
+
+
+def loop_test(policy, sessions_dir, steps=60, real=REAL[0], twin=TWIN[-1], arms=("follow", "lag6", "servo"),
+              twin_frames=None):
+    """{(frame source, variant, arm): [readings minus anchor per spot]} for real and twin frame 0s at their shared spots.
+    twin_frames: a folder of the twin's frame 0s rendered again (render_jobs), in place of the logged ones."""
     layout = json.loads((sessions_dir / twin / "twin_layout.json").read_text())
     model = wrist_camera.from_fit(layout["wrist_camera"])
     sag = np.array([layout.get("sag_deg", {}).get(j, 0.0) for j in config.JOINTS])
@@ -293,7 +341,7 @@ def loop_test(policy, sessions_dir, steps=60, real=REAL[0], twin=TWIN[-1], arms=
     r_by, t_by = first_by_spot(sessions_dir / real), first_by_spot(sessions_dir / twin)
     results = {}
     for spot in sorted(set(r_by) & set(t_by), key=lambda s: int(s[1:])):
-        fr, ft = first_frame(r_by[spot]), first_frame(t_by[spot])
+        fr, ft = first_frame(r_by[spot]), twin_frame(spot, t_by[spot], twin_frames)
         mr, mt = tile_mask(fr) | jaws, tile_mask(ft) | jaws
         variants = {("real", "as is"): (fr, r_by[spot]), ("real", "twin mat"): (other_mat(fr, mr, ft, mt), r_by[spot]),
                     ("real", "black"): (plain(fr, mr, PLAIN["black"]), r_by[spot]),
@@ -315,17 +363,29 @@ def loop_report(results, show=LOOP_SHOW):
         m = np.median(np.stack(runs), 0)
         at = [k for k in show if k < len(m)]
         rows.append({"arm": arm, "frame": source, "variant": name, "spots": len(runs), "steps": at,
-                     "pan": m[at, PAN].round(2).tolist(), "roll": m[at, ROLL].round(2).tolist()})
+                     "pan": m[at, PAN].round(2).tolist(), "roll": m[at, ROLL].round(2).tolist(),
+                     "lift": m[at, LIFT].round(2).tolist(), "elbow": m[at, ELBOW].round(2).tolist()})
     return rows
 
 
 def main():
     p = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    p.add_argument("test", choices=["mat", "loop"])
+    p.add_argument("test", choices=["mat", "loop", "jobs"])
     p.add_argument("--sessions", type=Path, default=SESSIONS, help="the main checkout's sessions/ (default %(default)s)")
-    p.add_argument("--out", type=Path, help="with mat: write probe.json and example sheets here")
+    p.add_argument("--out", type=Path, help="with mat: write probe.json and example sheets here; with jobs: the jobs")
     p.add_argument("--steps", type=int, default=60, help="with loop: policy steps (default %(default)s, 2 s)")
+    p.add_argument("--twin-frames", type=Path, help="with loop: the twin's frame 0s rendered again here (jobs, then "
+                   "scene.py --wrist-jobs DIR/jobs.json --layout DIR/twin_layout.json)")
+    p.add_argument("--arms", default="follow,lag6,servo", help="with loop: the arm models (default %(default)s)")
     args = p.parse_args()
+    if args.test == "jobs":
+        if not args.out:
+            p.error("jobs needs --out DIR")
+        jobs = render_jobs(args.sessions, args.out)
+        print(f"{len(jobs)} jobs in {args.out / 'jobs.json'}; render them with\n  ~/IsaacLabTutorial/.venv/bin/python -m "
+              f"sim_twin.scene --wrist-jobs {args.out / 'jobs.json'} --layout {args.out / 'twin_layout.json'} "
+              f"--renderer ovrtx --light 0.3")
+        return
     from mahjong.policy import Policy
     policy = Policy(POLICY)
     if args.test == "mat":
@@ -341,10 +401,12 @@ def main():
         if args.out:
             (args.out / "probe.json").write_text(json.dumps({"results": results, "report": rows}, indent=1) + "\n")
     else:
-        rows = loop_report(loop_test(policy, args.sessions, args.steps))
+        rows = loop_report(loop_test(policy, args.sessions, args.steps, arms=tuple(args.arms.split(",")),
+                                     twin_frames=args.twin_frames))
         print(f"Readings minus anchor, median over spots, at steps {rows[0]['steps'] if rows else []}")
         for r in rows:
-            print(f"{r['arm']:6} {r['frame']} frame 0, {r['variant']:8} ({r['spots']} spots): pan {r['pan']}  roll {r['roll']}")
+            print(f"{r['arm']:6} {r['frame']} frame 0, {r['variant']:8} ({r['spots']} spots): pan {r['pan']}  roll {r['roll']}  "
+                  f"lift {r['lift']}  elbow {r['elbow']}")
 
 
 if __name__ == "__main__":

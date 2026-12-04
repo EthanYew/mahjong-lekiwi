@@ -14,8 +14,9 @@ The layout, from the reference session (the same reasoning as step 4's replays, 
   applies the real hover correction, so it hovers where the real one did; the wrist camera's model, fitted with tiles
   where the RealSense saw them (step 3), is carried into the sim by it too;
 - the table plane, the arm check's joint offsets and the gripper's shift, as the replays use them;
-- the servos' sag (`sag_by_spot`): what the lift and elbow read past their command on each spot's descent, which the
-  stiff sim arm doesn't do (`sag_deg`, one number for the session, is kept for reference).
+- the servos' response (`servo`, sim_twin/servo.py): a deadband per joint fitted to the real traces, so the twin's
+  readings stay still under small commands and settle short of them as the arm's do. Step 5's layouts had instead the
+  sag (`sag_by_spot`, `sag_deg`), added to every command; it stays in the layout for reference and for those layouts.
 
 The report is the plan's step-5 measure: per spot, the median close height (`grasp_clearance_m`, the pincer tip above
 the grasp point when the jaws were commanded shut) against each reference session's v13 attempts. Spearman's rank
@@ -23,6 +24,10 @@ correlation (gate 0.7; real against real is 0.84-0.89), the constant offset betw
 after it. And the sim's clean rate (held and lifted, no neighbour moved over 5 mm or turned over 5 degrees by the sim's
 ground truth) with its 95% range beside the real ones. Step 4 found the sim's neighbour contact unreliable attempt by
 attempt, so read its bump count as rough.
+
+Beside the gate, the report gives where the jaws' centre was at each attempt's first close, minus its tile (x and y in
+the sim's frame, for the twin and both references). The close height mixes in regrasps after a dropped tile; this says
+whether the jaws were over the tile (step 5's runs: +10-12 mm in y, the arm +1-2; docs/sim_twin_step5_findings.md).
 """
 import argparse
 import json
@@ -34,7 +39,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from mahjong import config  # noqa: E402
-from sim_twin import replay, spec, wrist_camera  # noqa: E402
+from sim_twin import replay, servo, spec, wrist_camera  # noqa: E402
 
 REFERENCES = ["20261118_221723_bench", "20261129_100338_bench"]
 SPEARMAN_GATE = 0.7
@@ -77,6 +82,8 @@ def layout(sessions, out, session=replay.SESSION, policy=replay.POLICY, camera=T
               "sag_deg": sag(rows), "sag_by_spot": sag_by_spot(rows),
               "map_fit_mm": {"median": round(float(np.median(fit_mm)), 1), "p90": round(float(np.percentile(fit_mm, 90)), 1)},
               "spots": spots}
+    if servo.SERVO_JSON.exists():       # the real servos' deadband: the twin's readings answer as the arm's do
+        result["servo"] = servo.load()
     fits = json.loads((wrist_camera.ASSETS / "wrist_camera.json").read_text())["fits"]
     if camera and CAMERA in fits:       # fitted in the sim's frame; without it the server carries the older model over
         result["wrist_camera"] = {**fits[CAMERA], "name": CAMERA}
@@ -187,6 +194,60 @@ def real_attempts(sessions, session, policy=replay.POLICY):
             for e in events if e["type"] == "attempt" and e.get("policy") == policy]
 
 
+def _trace_q_at(session_dir, attempt, step):
+    trace = np.load(session_dir / attempt["attempt_dir"] / "act_trace.npz")
+    return replay._q(trace["state"][min(step, len(trace["state"]) - 1)])
+
+
+def close_offsets(session_dir, attempts, tile_xy, centre=None):
+    """{spot: [(dx, dy) mm]}: where the jaws' centre was at each attempt's first close, minus its tile, in the sim's
+    frame (the arm check's offsets on the readings, the jaw probe's centre). The close height mixes in the regrasps
+    after a dropped tile; this says whether the jaws were over the tile at all (step 5's twin: +10-12 mm in y).
+    tile_xy(attempt) gives the tile's place, or None to leave the attempt out."""
+    centre = json.loads(replay.JAW_CENTRE.read_text())["centre_tool_m"] if centre is None else centre
+    out = {}
+    for a in attempts:
+        if a.get("grasp_step") is None or not a.get("spot"):
+            continue
+        tile = tile_xy(a)
+        if tile is None:
+            continue
+        jaws = replay.grip_point(_trace_q_at(session_dir, a, a["grasp_step"]), centre)[:2]
+        out.setdefault(a["spot"], []).append(tuple(float(v) for v in (jaws - np.asarray(tile, float)) * 1000))
+    return out
+
+
+def twin_tile_xy(layout_dict):
+    """A twin attempt's target before it: twin_truth's target_xy, or (older sessions) its spot in the layout."""
+    def at(a):
+        t = a.get("truth")
+        if t is None:
+            return None
+        if "target_xy" in t:
+            return t["target_xy"]
+        return layout_dict["spots"][t["target"]]["true_xy"]
+    return at
+
+
+def real_tile_xy(layout_dict):
+    """A real attempt's tile: its detection carried into the sim's frame by the layout's map."""
+    m = layout_dict["realsense_to_sim"]
+    R, t = np.array(m["R"], float), np.array(m["t"], float)
+    return lambda a: None if a.get("detection_xy") is None else R @ np.asarray(a["detection_xy"], float) + t
+
+
+def summarise_offsets(by_spot):
+    """{n, x and y: median and spread (std) over every attempt, by_spot: {spot: [dx, dy] medians}}."""
+    every = np.array([v for vs in by_spot.values() for v in vs]).reshape(-1, 2)
+    if not len(every):
+        return {"n": 0}
+    return {"n": len(every), "x_median_mm": round(float(np.median(every[:, 0])), 1),
+            "x_spread_mm": round(float(every[:, 0].std()), 1), "y_median_mm": round(float(np.median(every[:, 1])), 1),
+            "y_spread_mm": round(float(every[:, 1].std()), 1),
+            "by_spot": {s: [round(float(np.median([v[0] for v in vs])), 1), round(float(np.median([v[1] for v in vs])), 1)]
+                        for s, vs in sorted(by_spot.items(), key=lambda kv: int(kv[0][1:]))}}
+
+
 def report(session_dir, sessions, references=REFERENCES):
     sim = twin_attempts(session_dir)
     if not sim:
@@ -222,6 +283,18 @@ def report(session_dir, sessions, references=REFERENCES):
               f"gate {SPEARMAN_GATE}); the twin closes {c['offset_mm']:+.1f} mm from it (median), then within "
               f"{c['mean_abs_after_mm']:.1f} mm on average; real clean {rk}/{rn} (95% {rlo:.0%}-{rhi:.0%}), "
               f"{'overlapping' if overlap else 'NOT overlapping'} the twin's")
+    layout_path = session_dir / "twin_layout.json"
+    if layout_path.exists():
+        lay = json.loads(layout_path.read_text())
+        jaw = {"twin": summarise_offsets(close_offsets(session_dir, sim, twin_tile_xy(lay)))}
+        for r in references:
+            jaw[r] = summarise_offsets(close_offsets(sessions / r, reals[r], real_tile_xy(lay)))
+        results["jaws_minus_tile_at_close"] = jaw
+        print("\nJaws' centre minus the tile at each attempt's first close (mm, sim frame; a diagnostic, not the gate):")
+        for name, s in jaw.items():
+            if s["n"]:
+                print(f"  {name[:22]:22} x {s['x_median_mm']:+5.1f} (spread {s['x_spread_mm']:.1f})  "
+                      f"y {s['y_median_mm']:+5.1f} (spread {s['y_spread_mm']:.1f})  over {s['n']} closes")
     (session_dir / "twin_report.json").write_text(json.dumps(results, indent=1) + "\n")
     print(f"\nwrote {session_dir / 'twin_report.json'}")
     return results

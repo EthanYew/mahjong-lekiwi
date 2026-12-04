@@ -199,7 +199,8 @@ class Bench:
                 from mahjong import isaac_twin
                 devices = isaac_twin.connect(args.twin)
                 offsets = isaac_twin.load_layout(args.twin)["arm_offsets_deg"]
-                self.policies = [isaac_twin.TwinPolicy(p, devices["client"], offsets) for p in self.load_policies(ids)]
+                self.policies = [isaac_twin.TwinPolicy(p, devices["client"], offsets, mat=devices["realsense"])
+                                 for p in self.load_policies(ids)]
             else:
                 devices = sim.connect(tiles=tiles, wrist_view=True)
             self.arm, self.camera, self.realsense = devices["arm"], devices["wrist_camera"], devices["realsense"]
@@ -687,6 +688,8 @@ class Bench:
         while True:
             if not self.arm.is_at_rest():
                 self.arm.rest()
+            if self.args.twin:
+                self.realsense.before_pickup()      # the twin tends its mat, as a person does the real one
             tiles = self.scan("choose", confirmed=confirmed)
             if not self.defer:
                 self.check_scans()          # before the arm moves, while what happened is in front of you
