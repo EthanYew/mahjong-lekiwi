@@ -4,6 +4,7 @@
     python scripts/base_cam_review.py                  # review every name's photos not yet reviewed
     python scripts/base_cam_review.py --name 3C --only # one name
     python scripts/base_cam_review.py --all            # reviewed ones too, marked-wrong-with-no-name ones among them
+    python scripts/base_cam_review.py --wrong          # only the photos marked wrong with no name: to name them
     python scripts/base_cam_review.py --play           # the holds face-down play saved: nothing trains on them until reviewed
 
 Holds from play (play_face_down.py) are filed under the name a person confirmed or, unattended, the reader's read (the
@@ -20,9 +21,11 @@ never collected is listed first. Flowers are collected but never played: listed 
 
 The window: one name at a time, one row per tile laid on one spot in one arrangement (every hold of it there, each pose's
 photo cropped to its tile box, as the reader sees it): laying the wrong tile makes the whole row wrong. Click a photo to mark
-it wrong; click the row's label for the whole row. Right-click renames (asked in the terminal): a 3D filed as 3B becomes a 3D
-photo, not a lost one. Shift+click shows the whole frame. Space marks the page's unmarked photos ok and moves on; p goes
-back; ] and [ change name; q quits. A verdict on a pose's photo goes for its other frames too. Way up (upright / turned) isn't
+it wrong; click the row's label for the whole row. Right-click renames: a 3D filed as 3B becomes a 3D photo, not a lost one.
+Type the name in the window and Enter (nothing typed: just wrong; X: no tile visible, a hold whose tile slipped out of view;
+Esc: never mind). Shift+click shows the whole frame. Space marks the page's unmarked photos ok and moves on; p goes back; ] and
+[ change name; q quits. Past the last page with photos marked wrong and no name, the window goes on to just those, to name
+them (q leaves them for --wrong). A verdict on a pose's photo goes for its other frames too. Way up (upright / turned) isn't
 reviewed: the reader learns names only.
 
 Nothing is moved or deleted: each verdict is a line in data/holdup_review.jsonl (push it with push_session_data.py, which the
@@ -52,6 +55,8 @@ def parse_args(argv=None):
     p.add_argument("--all", action="store_true", help="show reviewed photos too (default: rows with any unreviewed)")
     p.add_argument("--all-sessions", action="store_true",
                    help="review the sessions from before interleaving too (they aren't counted or trained on)")
+    p.add_argument("--wrong", action="store_true",
+                   help="only the photos marked wrong with no name (bar ones marked no tile visible), to name them")
     p.add_argument("--play", action="store_true",
                    help="only the holds from face-down play (play_face_down.py): nothing trains on them until they're reviewed here")
     return p.parse_args(argv)
@@ -62,9 +67,9 @@ class Reviewer(photo_review.Reviewer):
     COLUMNS, ROWS = 8, 5
     THUMB_W = THUMB_H = 150
 
-    def __init__(self, all_photos, review, names, show_all=False, log=None, boxes=None):
+    def __init__(self, all_photos, review, names, show_all=False, log=None, boxes=None, wrong_only=False):
         self.boxes = base_cam.tile_boxes() if boxes is None else boxes
-        super().__init__(all_photos, review, names, log or base_cam.REVIEW, show_all)
+        super().__init__(all_photos, review, names, log or base_cam.REVIEW, show_all, wrong_only)
 
     def caption(self, row):
         first = row[0]
@@ -121,28 +126,27 @@ def count_lines(counts, target, counted, left_out):
     return lines
 
 
-def main(argv=None, ask=None):
+def main(argv=None):
     args = parse_args(argv)
     counted, left_out = base_cam_collect.counted_sessions(config.SESSIONS)
     if args.counts:
         counts = base_cam_collect.tile_counts(config.SESSIONS)
         print("\n".join(count_lines(counts, args.target_holds, counted, left_out)))
         return counts
-    from wrist_capture import ask_pumping
-    ask = ask_pumping(ask or input)
     folders = counted + (left_out if args.all_sessions else [])
     if args.play:
         folders = [f for f in folders if f.name.endswith(f"_{base_cam_collect.PLAY_KIND}")]
     photos = base_cam.review_photos(folders)
     names = photo_review.name_order(detector.TILE_NAMES, args.name, args.only)
-    reviewer = Reviewer(photos, base_cam.load_review(), names, show_all=args.all)
+    reviewer = Reviewer(photos, base_cam.load_review(), names, show_all=args.all, wrong_only=args.wrong)
     if not reviewer.names:
-        print(f"Nothing to review in {config.SESSIONS}" + ("" if args.all else " (--all shows reviewed photos too)"))
+        print(f"Nothing to review in {config.SESSIONS}" + (" marked wrong with no name" if args.wrong else
+                                                           "" if args.all else " (--all shows reviewed photos too; --wrong, those marked wrong with no name)"))
         photo_review.remind_to_push(base_cam.REVIEW)
         return
     print(f"{len(photos)} photos (one per pose of each hold) in {len(folders)} session(s); reviewing {', '.join(reviewer.names)}")
     try:
-        photo_review.run(reviewer, ask, WINDOW, detector.TILE_NAMES)
+        photo_review.run(reviewer, WINDOW, detector.TILE_NAMES)
         print(photo_review.summary(base_cam.load_review(), base_cam.REVIEW))
     finally:
         photo_review.remind_to_push(base_cam.REVIEW)

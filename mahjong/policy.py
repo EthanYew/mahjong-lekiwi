@@ -34,6 +34,19 @@ IMAGE_SIZE = (224, 224)
 # attempts of 2026-10-23 this stops at ~9-11s, not 20s.
 LIFTED_M = 0.060
 HOLD_CONFIRM_S = 1.5
+# Torch's CPU threads while a policy runs. On this laptop's 24 the wrist image's resize alone took 24ms of each 33ms frame;
+# on 8 it takes 0.7ms, and v13's step fell from 28.6ms to 4.1ms with the same actions to the last digit (60 frames of
+# 20261130_101646_bench/001, 2026-12-01). The learner's loader was slow on 24 threads too (2026-11-30 retro).
+# The setting is the process's: whatever else runs torch on the CPU in it gets 8 too, which measured faster wherever it
+# was timed here (the resize; the learner's loader, 2,400 steps a second on 4 against 58-951 on 24)
+TORCH_THREADS = 8
+
+
+def limit_threads(most=TORCH_THREADS):
+    """Bring torch's CPU threads down to `most` (never up): see TORCH_THREADS."""
+    if torch.get_num_threads() > most:
+        torch.set_num_threads(most)
+    return torch.get_num_threads()
 
 
 def registry():
@@ -80,6 +93,7 @@ class Policy:
         from lerobot.policies.act.modeling_act import ACTPolicy, ACTTemporalEnsembler
         from lerobot.policies.factory import make_pre_post_processors
 
+        limit_threads()
         if source is not None:
             self.id, self.spec = str(source), {"repo": str(source), "hover": hover or dict(config.DEFAULT_HOVER)}
         else:

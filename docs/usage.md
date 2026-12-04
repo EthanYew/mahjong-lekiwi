@@ -45,7 +45,8 @@ What it happened in:
 | `record.py` | the episode being recorded is discarded; saved ones are kept |
 | `collect_corrections.py` | that tile's line-up isn't recorded |
 | `wall_test.py` | the whole try, held or not: voided, a held tile goes in the container, you lay the station again |
-| `crude_run.py`, `play_face_down.py`, `base_cam_collect.py` | a pickup that ended empty-handed runs again; one holding the tile carries on (the log marks it `arm_lost`) |
+| `crude_run.py`, `play_face_down.py`, `base_cam_collect.py` | a pickup that ended empty-handed runs again; one holding the tile carries on (the log marks it `arm_lost`); a drawn tile still held when the script stops is set on the drop zone before the motors go off |
+| `joint_check.py` | that pose's reading (`skipped: arm_lost`); the poses before and after count |
 
 Each time you're asked is logged as a rescue (`arm_silent`), so a played hand with one grades "rescued", not clean.
 An unattended run waits at the prompt. If the arm can't be taken to rest as a script closes, you're asked to **hold it,
@@ -84,6 +85,7 @@ moving the arm. `setup_check.py` grades and saves nothing if the arm didn't clos
 | See how the arm sagged / drifted while lining up corrections | `python scripts/handoff_report.py` |
 | See how well returns land tiles back where they were | `python -m mahjong.return_correction` |
 | Compare all bench sessions | `python scripts/session_report.py --all` |
+| See where each held tile sat between the jaws (low / fine / high, face down) | `python scripts/grip_report.py sessions/<folder>` (no folder: the band against your blind marks) |
 | Check the hand's slots and the drop zone on the bench before playing | `python scripts/bench.py --layout even-hand14 --trials 2` (a tile on every spot), then `--carry S7,S1` added (a tile on S7, S1 empty) |
 | Check a new policy iteration against the default (`docs/scorecard.md`) | `python scripts/bench.py --policy BASELINE,CANDIDATE --layout even-hand14 --trials 1`, then `session_report.py` |
 | Check a policy is ready for scored hands | `python scripts/bench.py --policy ID --layout even-hand14 --trials 2`, then `session_report.py` (add `--face-down` for the face-down setup: counted on its own, `docs/scorecard.md`) |
@@ -95,7 +97,14 @@ moving the arm. `setup_check.py` grades and saves nothing if the arm didn't clos
 | Record demonstrations | `python scripts/record.py --dataset Yewy/<new_name>` |
 | Find the hesitant / jerky demos and leave them out of training | `python scripts/quality_report.py --dataset Yewy/<name>` (then `--drop 8,39 --reason "..."`) |
 | See every episode left out of training after review, and why | `python scripts/quality_report.py` |
+| Check how demos convert into the reinforcement-learning actions | `python scripts/rl_data_report.py --recipe pickup_mat_cl_v13` |
+| Train the residual policy on the arm: ACT picks, RL corrects it by a few mm; A nudges (learner running; moves the arm) | `python scripts/rl_train.py --config outputs/rl/mahjong_rl_residual_prior_v1.json --residual --rounds 3` |
+| Run the reinforcement learner: trains on the arm's attempts, saves and resumes (no arm) | `python scripts/rl_learner.py --config outputs/rl/mahjong_rl_prior_v4.json` |
+| Train the reinforcement-learning pickup on the arm (learner running; moves the arm) | `python scripts/rl_train.py --config outputs/rl/mahjong_rl_prior_v4.json --rounds 3` |
+| Build the reinforcement learner's starting data and config (no arm, nothing uploaded) | `python scripts/rl_prior.py --name Yewy/mahjong_rl_prior_v4` |
+| Build the residual learner's starting data from ACT's own bench attempts (no arm, nothing uploaded) | `python scripts/rl_residual_prior.py --name Yewy/mahjong_rl_residual_prior_v1` |
 | Find the demos that gripped short of the tile's middle ("gripped low") | `python scripts/quality_report.py --grip-reach --recipe pickup_mat_cl_v13` |
+| Find the demos of tiles turned on purpose (sideways), and where to watch each one | `python scripts/quality_report.py --turned --recipe pickup_mat_cl_v16` |
 | Add hover-correction samples from demos or older bench sessions | `python scripts/hover_samples.py --dataset Yewy/<name>` / `--sessions` |
 | Add return-correction samples from older bench sessions | `python scripts/return_samples.py` |
 | Train a policy | `python scripts/make_policy.py --source <the default's source> --add <each dataset it added> --add Yewy/<new> <its options> --version <next> --dry-run` (then drop `--dry-run`; it stops if one of the default's datasets is missing) |
@@ -121,7 +130,8 @@ moving the arm. `setup_check.py` grades and saves nothing if the arm didn't clos
 | Check the base camera photos of each tile name (mark wrong ones, rename misfiled ones) | `python scripts/base_cam_review.py` |
 | Teach the base camera's reader more tiles (the arm holds each up; then train, score and install) | `python scripts/base_cam_collect.py`, then `python scripts/base_cam_train.py --test-session <newest>_holdup`, then `--save-reader` |
 | Drive the arm by gamepad watching the wrist and base cameras, and save poses that hold a tile up to the base camera | `python scripts/teleop_view.py` |
-| Photograph a checkerboard on the mat from the wrist camera at spread-out poses, to check the wrist camera's calibration | `python scripts/grid_capture.py` (arm) |
+| Photograph a checkerboard on the mat from the wrist camera at spread-out poses, to check the wrist camera's calibration (`--bench-poses --stations 3`: at the bench's own hover, for the sim twin) | `python scripts/grid_capture.py` (arm) |
+| Check the arm's joint zeros: a printed marker on the gripper, watched by the RealSense at 36 hovers, then a fit (about 6 min; changes nothing) | `python scripts/joint_check.py --marker-mm 30` (arm) |
 | Check the saved base-camera poses with nothing in the jaws, before collecting | `python scripts/base_cam_collect.py --empty` |
 | Try a whole face-down turn: draw, show, read, you check, discard (crude, to find where it breaks) | `python scripts/crude_run.py --hand <13 names> --turns 6` |
 | Play a face-down hand: the arm reads its own hand, then draws from the wall until a win or the wall runs out | `python scripts/play_face_down.py` (`--unattended`: no names asked, only the wall) ([below](#face-down-play-scriptsplay_face_downpy)) |
@@ -135,7 +145,9 @@ Registered policies live in `data/policies.json` (default: `pickup_mat_cl_v13`, 
 against v11, `status.py` has the evidence; before it `pickup_mat_cl_v11` (2026-11-16), before that `pickup_mat_cl_v10` (2026-11-12, for the face-down turn), and before that `pickup_mat_cl_v8`, 37 standard-mat demos + other surfaces + black-top
 jittered demos, no DAgger, `--trim-narrowing`, hover 20.6%;
 also `pickup_mat_cl_v9` (v8's data + 80 DAgger corrections of v8 on wall picks at station F, 16 of them with the green hand in view; trained 2026-11-10, private on the Hub, not benched yet),
-`pickup_mat_cl_v11` (v10's data + 39 DAgger corrections of v10 face down at station L2 and even-hand14 spots; 88075 frames, 120000 steps; trained 2026-11-12, private on the Hub; face down it led v10 25/28 to 23/28 clean in `20261116_213816_bench`),
+`pickup_mat_cl_v11` (v10's data + 39 DAgger corrections of v10 face down at station L2 and even-hand14 spots; 88075 frames, 120000 steps; trained 2026-11-12, private on the Hub; face down it led v10 25/28 to 23/28 clean in `20261116_213816_bench`),<!-- new policies are added below this line (mahjong/recipe.py) -->
+`pickup_mat_cl_v17` (data: `mahjong_surfaces_standard_mat_v1` + `Yewy/mahjong_surfaces_mat_v1` + `Yewy/mahjong_mat_pickup_jitter_v3` + `Yewy/mahjong_wall_dagger_v8` + `Yewy/mahjong_facedown_dagger_v9` + `Yewy/mahjong_facedown_dagger_v10` + `Yewy/mahjong_facedown_dagger_v11` + `Yewy/mahjong_facedown_dagger_v13` + `Yewy/mahjong_facedown_dagger_v14` + `Yewy/mahjong_facedown_daytime` + `Yewy/mahjong_facedown_dagger_v16`; 128163 frames; 175000 steps; listed 2026-11-29),
+`pickup_mat_cl_v16` (v15's data + 56 face-down demos driven by hand in bright daylight, ceiling and lamp off, `Yewy/mahjong_facedown_daytime`, 8 of them on sideways tiles, with 44 near-row face-down corrections dropped; 122009 frames, 166000 steps; registered 2026-11-28, not the default; benched face down on even-hand14: 28/28 picked in two full runs and 25/28 in a third, but 1/7 against v13's 7/7 at S1-S4 in morning daylight with the lights off, `20261128_095939_bench`; ROADMAP.md has the detail),
 `pickup_mat_cl_v15` (v14's data + 48 face-down DAgger episodes on v14, `Yewy/mahjong_facedown_dagger_v14`, 30 with a takeover, some picking turned tiles; 116732 frames, 159000 steps; trained 2026-11-27, public on the Hub; registered, not benched),
 `pickup_mat_cl_v14` (v13's data + 73 face-down DAgger corrections of v13 at the near row, the corners and recoveries from shallow/low grips, `Yewy/mahjong_facedown_dagger_v13`, 58 with a takeover; 109185 frames, 149000 steps; trained 2026-11-20, public on the Hub; not the default; benched against v13: face down 28/28 clean to 27/28 in `20261120_181225_bench`, after the owner judged two scan-called knocks on v13 false; face up behind in the morning round, 13/28 to 16/28, and level or ahead in three partial evening sessions; ROADMAP.md has the detail),
 `pickup_mat_cl_v13` (v11's data + 44 DAgger corrections of v11 face down, `Yewy/mahjong_facedown_dagger_v11`, 32 with a takeover; 97446 frames, 133000 steps; trained 2026-11-17, private on the Hub; face down it led v11 27/28 to 25/28 clean in `20261117_093921_bench`),
@@ -303,6 +315,7 @@ python scripts/bench.py                                   # interactive menu, de
 python scripts/bench.py --policy pickup_mat_cl_v1         # interactive, another policy
 python scripts/bench.py --trials 5 --tile 8D              # 5 pickup→return trials on 8D, then quit
 python scripts/bench.py --sim --trials 3 --tile 8D        # same, all simulated (no hardware)
+python scripts/bench.py --sim --twin LAYOUT.json --face-down --layout even-hand14 --trials 2 --unattended   # against the Isaac sim twin
 python scripts/bench.py --trials 15 --tile 4D --hover-perturb-mm 0,6x,-6x,6y,-6y
 python scripts/bench.py --policy pickup_mat_cl,pickup_mat_cl_v2n --layout eval_new --trials 2   # paired: 2 rounds x 6 spots x 2 policies = 24 pickups
 python scripts/bench.py --trials 2 --tiles 2D,6B,1D,3D    # several tiles in turn (no layout), 2 rounds on each
@@ -323,6 +336,7 @@ python scripts/bench.py --layout even-hand14 --trials 2 --dagger-dataset Yewy/ma
 | `--trials N` | run N rounds of pickup/return trials, then quit. A round is one attempt per policy, at every spot with `--layout`: pickups = N × policies × spots. Without `--tile` or `--layout`, it asks which tile. Every return aims the tile at its home (see below), so it doesn't walk off |
 | `--tile NAME` | tile for `--trials`, e.g. `8D` |
 | `--sim` | simulated arm, cameras, detection and policy |
+| `--twin LAYOUT` | with `--sim --face-down`: run against the Isaac sim twin instead of the plain sim (`sim_twin/README.md`, "Closed loop"). The real policy, hover correction and bench code run; the arm, wrist camera and tile positions come from the twin's server (`sim_twin.scene` serving LAYOUT; the command is in `sim_twin/README.md`), which must already be running in Isaac Lab's venv. Each attempt also writes `twin_truth.json` (lifted, neighbours moved). Make LAYOUT with `python -m sim_twin.twin layout`, score the session with `python -m sim_twin.twin report`. Sim sessions never count. Don't run Isaac while the arm runs |
 | `--hover-perturb-mm LIST` | shift the hover on purpose, cycling through e.g. `0,6x,-6x,6y,-6y` (mm). A policy that steers follows the tile; one that replays a memorised move follows the offset. `session_report.py` prints which. |
 | `--hover-gripper PCT` | gripper opening at the hover for every policy, instead of the one its episodes started at (`data/policies.json`; v6 26.7). The policy moves the gripper as changes from there, so its narrowing on the way down shifts by the same amount. Logged per attempt; `session_report.py` flags the session. Far outside the training opening is untested territory for the policy |
 | `--hover-lower-mm MM` | hover this many mm lower than the policy's own, up to 10 (negative = higher, to -15): the hover's offset and the clearance the settle aims for move together. For a spot where the policy closes high. On 2026-11-05 v8 at S8 closed 24.5mm up, and with 4 lower 21-23mm: the close moves about 0.6mm per mm of hover, so it cannot reach the 10mm that picks (127 of 130) inside the arm's 10mm limit. Read `grasp_clearance_m` in `session_report.py`. An experiment: the attempts save no hover samples, the session is flagged in `session_report.py` and is no counted result. The policy was trained from its own hover, so a lower start is a different image |
@@ -372,6 +386,7 @@ prompt or the menu don't count.
 |---|---|---|
 | `b` | the arm bumped another tile | a collision (failure; the success stays clean), and a neighbour that moved is a knock without asking |
 | `p` | the arm pushed or turned the tile it's picking up | a failure |
+| `e` | the jaws closed too early: in the air, or on the tile's top edge (often shoving it, so press `p` too if it moved). Pickups only: a return isn't listening for it | a failure: the attempt isn't clean even if the tile still comes up. The report's "where to record more" table has an `early` column, and its close-height table shows how high each close was |
 | `d` | gripped low on the tile (near its bottom) | precarious, it may slip: counted ("gripped low") but the attempt stands; works during the return too, while you watch it carried |
 | `u` | gripped high on the tile (near its top) | the same, "gripped high" |
 | `s` | gripped shallow: held, but only by the jaw tips (the tile didn't go deep enough between the jaws) | the same, "gripped shallow": it may drop, but the attempt stands |
@@ -485,6 +500,27 @@ the votes alone. Older sessions have only reviewed photos, and their votes are r
 say less than a played hand will. `status.py` prints the worst tiles and `session_report.py` the session's. Run it from
 the main checkout. What's collected and why: `docs/name_data.md`.
 
+## Grip position: `scripts/grip_report.py`
+
+```
+python scripts/grip_report.py                                   # the band against your blind marks
+python scripts/grip_report.py sessions/20261129_100338_bench    # every pickup of a bench session
+```
+
+Measures, from the last wrist frame of each pickup, where the held tile sat between the jaws (`mahjong/held_tile.py`):
+**low** (toward the robot), **fine** or **high**, by spot and policy. No arm and no cameras; the first run downloads a 39MB
+segmentation model to `assets/mobile_sam.pt` and a GPU makes it quick. Run it from the main checkout, where the sessions are.
+
+The rows called fine are in `data/grip_reward.json`, set on three blind marking sheets (`data/grip_labels.jsonl`) with one
+rule: where a blind low or high on a bench pickup isn't what you keyed at the bench, the bench wins. On those marks, 10 of 30
+low or high grips fall inside the band (242-285; 9 of them demo frames, which have no bench keys) and 15 of 117 other grips
+fall outside it. Against the blind marks alone it would let 48 of 75 through.
+Below the table it prints the reward reinforcement learning would have given those pickups (`mahjong/rl_reward.py`): 1 only
+for a held, fine grip with nothing disturbed. Bumps come mostly from your `b` and `p` keys: the scans miss light touches.
+
+**Face down only** (face up has no band yet), and it says nothing about shallow grips. A camera or jaw that moves shifts the
+numbers: if a whole session reads low or high, check that before believing it.
+
 ## Reading results: `scripts/session_report.py`
 
 ```
@@ -499,7 +535,9 @@ and a ship / revert / extend verdict when the session paired two policies: `docs
 Bench sessions also get close height: how high the tip was as the jaws closed, per policy and spot. Under 10mm
 picked 127/130 and 20mm or more 3/25 (`docs/retrospectives/2026-11-03_eval_validity.md`); since then, under 13mm 92-96%
 and 13-16mm 66%, hence the 13mm+ column (`docs/retrospectives/2026-11-17_scorecard_refresh.md`). It explains a run; it
-doesn't decide one or rank policies. A session named in `data/void_sessions.json` says VOIDED at the top and in `--all`,
+doesn't decide one or rank policies. Above it, **misses** says how each ended: jaws shut on nothing (commanded shut and closed to the command, no hold),
+ran to the 16s cap, closed under 10mm or 13mm+, never closed. When most of a policy's misses and picks both closed low it says close height doesn't
+explain them (`20261123_085733_bench`: 10 of 10 misses closed at 1-6mm on nothing, as did 40 of 46 picks under 10mm). A session named in `data/void_sessions.json` says VOIDED at the top and in `--all`,
 and counts for nothing in `status.py` or the checks.
 
 A played hand (face up or face down) stopped partway by something that isn't the robot's doing (a power cut, a script's crash,
@@ -566,7 +604,7 @@ python scripts/play.py --sim                           # no hardware: a fixed ha
 Before the first hand:
 1. **The hand slots**: `even-hand13`, 13 spots in two rows (13 in one row don't fit the reach), part of the standard
    setup (`data/standard_setup.json`).
-2. **The test layout** `even-hand14`: the same 13 slots plus one spot where the drawn tile will go (S7, NW at
+2. **The test layout** `even-hand14`: the same 13 slots plus one spot where the drawn tile will go (S7, at
    (0.192, −0.012), the middle of the far row, where picks are most reliable). Check it with `bench.py --layout even-hand14 --trials 2`, a tile on
    every spot: pickups and returns at every slot *and* at the drop zone.
 3. **The drop zone**: lay ArUco marker 3 (DICT_6X6_250, as in MahjongBot) flat on the mat, uncovered, on
@@ -767,7 +805,17 @@ python scripts/quality_report.py --dataset Yewy/mahjong_mat_eval_v1 --against Ye
 python scripts/quality_report.py --dataset Yewy/mahjong_mat_pickup_jitter_v3 --drop 8,39 --reason "searching"
 python scripts/quality_report.py --dataset mahjong_surfaces_standard_mat_eval_v1 --clean Yewy/mahjong_surfaces_standard_mat_eval_v1_clean
 python scripts/quality_report.py --grip-reach --recipe pickup_mat_cl_v13 --calibration   # demos that gripped short
+python scripts/quality_report.py --turned --recipe pickup_mat_cl_v16      # tiles turned on purpose, and where each video starts
 ```
+
+**Tiles turned on purpose are marked, from the wrist roll at the close** (face-down backs have no detected angle):
+`sideways` when it rolled 60° or more, `turned` from 20° to 60°. A quarter turn takes longer and closes elsewhere, so
+a sideways episode is never flagged in the ranking (it's listed apart), is left out of the median the scores are measured
+against, has its own line in the phases, and isn't judged by `--grip-reach` (its basis reads `sideways`). A `turned`
+one is only marked: the 20-60° rolls in the older sets go both ways and haven't been checked by eye. Training is
+unchanged: they stay in the mix. `--turned` lists them per dataset, and `--phases` gives every episode's video file and
+start time. The files are under the dataset's folder in `~/.cache/huggingface/lerobot/`, with several episodes back to back
+in each. To watch one episode with its joint plots: `lerobot-dataset-viz --repo-id REPO --episode-index N`.
 
 `--drop EPS` leaves reviewed episodes out of training without deleting them: they're listed in
 `data/dropped_episodes.json` (with `--reason`), marked `x` in the table, and `make_policy.py` skips them.
@@ -805,6 +853,269 @@ Options: `--worst N` (rows shown, default 15), `--flag SCORE` (threshold, defaul
 `--phases`, `--against REPO`, `--drop EPS --reason TEXT`, `--fix-gripper EPS --reason TEXT`, `--clean REPO`,
 `--grip-reach`, `--recipe POLICY`, `--calibration`, `--sessions DIR`.
 
+## Demos as reinforcement-learning actions: `scripts/rl_data_report.py`
+
+```
+python scripts/rl_data_report.py --recipe pickup_mat_cl_v13              # every dataset that policy trained on
+python scripts/rl_data_report.py --dataset Yewy/mahjong_facedown_dagger_v11
+```
+
+The HIL-SERL policy being built (`docs/code_map.md`, `mahjong/rl_actions.py`) acts in steps of the jaw tip (x, y, z), the
+wrist's roll and the jaw opening at 10 Hz, holding the wrist's pitch. This says how well recorded demos convert: how many steps
+are cut to the step limit, how far a replay ends from the demo, and how far the replayed jaws are from the demo's as they
+close, with the wrist held or freed. It reads the local datasets only: no arm, nothing written. On v13's data (2026-11-30, 350
+episodes): 0.5% of steps cut, and as the jaws close, x/y/z alone is within 3mm and 5° on 56% of episodes, with roll added
+(what the policy uses) on 96%.
+
+## The reinforcement learner's starting data: `scripts/rl_prior.py`
+
+```
+python scripts/rl_prior.py --name Yewy/mahjong_rl_prior_v4 --dry-run     # what would be kept
+python scripts/rl_prior.py --name Yewy/mahjong_rl_prior_v4               # write it, and the learner's config
+```
+
+Keeps the face-down demos (of `--recipe`, v17's by default, which holds every face-down recording, or one `--dataset`) whose
+grip the held-tile measure calls fine and whose close the new actions can reproduce (a tile lying sideways can't be), converts
+them into what the RL environment sees and does, and gives each a reward of 1 at its end. Writes a local dataset under
+`--name` (never appended to, never uploaded), `<name>_heldout` beside it, and `outputs/rl/<name>.json`, the config for the
+learner (`--device` for its device).
+
+- **Idle steps are left out**, by the rule the ACT datasets use (nothing moves within a quarter of a second either side):
+  still steps teach waiting. Before 2026-12, 69% of the steps barely moved, and the policy warmed on them hovered on the arm.
+- **One demo in ten is held out** (always the same ones), for the learner's check: demos the policy never trains on.
+- **The image model is LeRobot's pretrained ResNet-10** (`lerobot/resnet10`), not one trained from scratch on these demos.
+  It needs `transformers` in LeRobot's pinned range (`pip install 'transformers>=5.4.0,<5.6.0'` in the lerobot
+  environment; installed on this machine 2026-11-30). It runs code from the model's page, so it's pinned to the revision
+  whose code was read, checked by hash before it runs (`mahjong/rl_prior.py`). `--no-pretrained` trains one from scratch.
+
+Built 2026-11-30 (`mahjong_rl_prior_v4`): 235 demos, 9516 steps (16,682 before the idle steps went), 33 held out; at the
+priority spots S1 12, S2 15, S3 12, S6 8, S8 15, S10 10.
+
+## The residual learner's starting data: `scripts/rl_residual_prior.py`
+
+For RL that corrects ACT instead of replacing it (`mahjong/rl_residual.py`). Run it from the main checkout: it reads `sessions/`.
+
+```
+python scripts/rl_residual_prior.py --name Yewy/mahjong_rl_residual_prior_v1 --dry-run     # the report only
+python scripts/rl_residual_prior.py --name Yewy/mahjong_rl_residual_prior_v1               # write it, and the config
+```
+
+Takes the base policy's own bench attempts (`--policy`, the registry's default if left out): face down, at the problem spots
+(`--spots`, S1, S2, S3, S6, S8, S10 by default), from every `sessions/*_bench` (or `--sessions` named). Each becomes the steps
+the residual environment would have recorded with the correction at zero: what it saw, ACT's command at each step, and the
+**graded** reward at the end: 1 for a grip in the band, falling to 0 over 20 pixels of far edge outside it, and 0 for a miss, a
+bump or a push (`rl_reward.graded`).
+
+- **It teaches the critics, not the corrections.** Every action in it is "no correction", so it shows which of ACT's
+  situations end well, not which corrections help. Those come from the arm and from nudges.
+- **Left out:** attempts someone took over, attempts hovered off on purpose (`--hover-perturb-mm`), attempts from before the bench logged the hover's sag (the commanded hover isn't
+  in the trace without it), and anything the reward can't judge.
+- **One in ten is held out**, for the learner's check.
+- **The report** gives each spot's attempts and rewards, and how often the residual's guards would have cut ACT's own
+  commands with the correction at zero (a check that the wrapper leaves ACT alone).
+
+Writes a local dataset under `--name`, `<name>_heldout` beside it, `outputs/rl/<name>.json` (the learner's config: 18 numbers of
+state, 4 corrections) and `outputs/rl/<name>.base.json` (the ACT policy the corrections are learned on; a run refuses another).
+
+Dry run, 2026-12-01, v13: 83 attempts (78 + 5 held out), 5,761 steps. Mean reward S1 0.28 (17 attempts), S2 0.61 (15),
+S3 0.97 (16), S6 0.70 (12), S8 0.59 (11), S10 0.71 (12). The guards would have cut none of ACT's 18,292 commands. Left out:
+3 started off the hover on purpose, 1 not judged.
+
+## Training on the arm: `scripts/rl_train.py`
+
+Two processes, both from the main checkout: the learner (`rl_learner.py`: holds the replay buffers and trains; no arm),
+and `rl_train.py` (drives the arm and sends it every attempt). Both need `grpcio` (`pip install 'lerobot[grpcio-dep]'` in the
+lerobot environment; installed on this machine 2026-11-30). Build the starting data first (above): its config names the
+dataset and where the learner writes.
+
+```
+# terminal 1: the learner. Leave it running; wait for "ready" (a new run learns the demos first, about 6 minutes)
+python scripts/rl_learner.py --config outputs/rl/mahjong_rl_prior_v4.json
+# terminal 2: the arm
+python scripts/rl_train.py --config outputs/rl/mahjong_rl_prior_v4.json --rounds 2 --check    # a check-in
+python scripts/rl_train.py --config outputs/rl/mahjong_rl_prior_v4.json --rounds 3
+python scripts/rl_train.py --config outputs/rl/sim.json --sim       # no hardware; a copy of the config (below), with its own learner
+```
+
+**To finish:** let `rl_train.py` end (or Ctrl-C it), then Ctrl-C the learner and wait: it saves before it quits.
+**To carry on another day:** the same two commands. Nothing needs deleting.
+
+**Never run `--sim` on the config you train with:** the learner learns the made-up attempts. Copy the config (say to
+`outputs/rl/sim.json`), change its `output_dir` (to end in `sim`), and give that copy to both commands.
+
+Two check-ins have run on the arm. `20261130_164824_rl`, before the warm-up: the untrained policy moved erratically, A did
+nothing in a check-in then, and it knocked a neighbour at S1. `20261130_205331_rl`, warmed on the v3 data: calmer, but it
+never came down (47mm above the table at its lowest) and rose in 4 of 5 attempts; both picks were the person's. Lay a tile green side up on every spot of the layout (`even-hand14`). It starts
+like a bench (setup questions, then the session folder, `sessions/<time>_rl`), and each round picks at S1, S6, S2, S8, S3
+and S10 in turn.
+
+| You do | When |
+|---|---|
+| `b` | the arm bumped another tile. **The scans miss light touches, so the learner only hears of a bump through this key** |
+| `p` | it pushed or turned the tile it was picking up |
+| A on the gamepad | take the arm; A again hands it back. Shut the jaws fully (trigger to 0) to end the attempt. L / R (tilt) are off |
+| Esc | stop the attempt: the arm lifts straight up, and it isn't learned from |
+| Ctrl-C | stop the session: the arm lifts straight up and goes to rest; the learner keeps what it was sent |
+
+An attempt ends once the jaws have been shut for half a second, or after 16s (30s if you took over). Jaws that stopped
+nearly shut on a tile are closed the rest of the way, the arm lifts straight up, goes to rest, scans, scores the attempt
+(1 only for a held tile gripped inside `data/grip_reward.json`'s range, with no neighbour within 85mm moved or turned and
+no `b` or `p` pressed), sends it, and puts the tile back. **It is still learning:** keep a hand on Esc and A, and
+expect to take over often at first. What the script holds it to: no joint further than 4.5° a step, the jaws
+3mm above the table, not low over a neighbouring tile, and straight up only once the jaws are narrower than 12. It can
+still push the tile it is picking up, and the guard doesn't see the moving jaw.
+
+| Option | |
+|---|---|
+| `--config PATH` | the learner's config, the same file the learner runs (required) |
+| `--rounds N` | times round the spots (default 1) |
+| `--spots S1,S6,...` | the spots, in order (default S1,S6,S2,S8,S3,S10) |
+| `--layout NAME` | the layout the tiles lie on (default even-hand14) |
+| `--check` | a check-in: nothing sent to the learner. A still takes over (logged as a rescue) |
+| `--sim` | simulated arm, cameras and perception |
+| `--device cpu` | where the arm side runs the policy (default: the config's, cuda) |
+| `--gamepad PATH` | the gamepad's evdev path |
+| `--no-view` | no wrist camera window |
+| `--residual` | the residual policy (below): ACT picks, the RL policy corrects it. Needs the config's `<name>.base.json` |
+| `--correction off` | with `--residual`: ACT alone, in the same wrapper (the guards included) |
+| `--compare` | with `--residual`: the eval. At each spot, one attempt with the correction off and one with it on, the order swapping each round; nothing sent |
+| `--takeover-button CODE` | with `--residual`: the evdev code of the full takeover's button (default 304, the bottom face button) |
+| `--force-check` | with `--residual --check` or `--compare`: go on though the offline check of the weights failed |
+
+**A window shows the wrist camera** through each attempt, saying who drives (`--no-view`: none). Keys pressed while it
+has focus (`b`, `p`, `x`, Esc) count as in the terminal.
+
+### The residual policy: `--residual`
+
+ACT (the policy the starting data was built from, named in `<config name>.base.json`) picks up exactly as on the bench, and
+the RL policy only adds a **correction**: a shift of where ACT is aiming, at most 8mm sideways or along, 5mm in height and
+10° of wrist roll (`mahjong/rl_residual.py`). A new run starts with the correction at zero, so at first it *is* ACT. Build
+the starting data and config with `scripts/rl_residual_prior.py` (above), start the learner on that config, then:
+
+```
+python scripts/rl_train.py --config outputs/rl/mahjong_rl_residual_prior_v1.json --residual --rounds 2 --correction off  # the wrapper check
+python scripts/rl_train.py --config outputs/rl/mahjong_rl_residual_prior_v1.json --residual --rounds 2 --check          # a check-in
+python scripts/rl_train.py --config outputs/rl/mahjong_rl_residual_prior_v1.json --residual --rounds 3                  # training
+python scripts/rl_train.py --config outputs/rl/mahjong_rl_residual_prior_v1.json --residual --rounds 4 --compare        # the eval
+```
+
+| You do | What happens |
+|---|---|
+| A | **nudge**: ACT keeps driving, and the sticks move the correction instead of the policy. A again hands the correction back, from where you left it |
+| left stick, while nudging | up: further out from the base; sideways: the arm's left or right |
+| right stick, while nudging | up / down: higher / lower; sideways: the wrist's roll (one or the other, never both) |
+| the bottom face button (B) | **full takeover**: you drive, as on the bench. Shut the jaws to end, or press it again to end the attempt there. A rescue |
+| `x` | don't learn from this attempt. Works until the arm is back at rest, so you can watch the lift first |
+| `b`, `p`, Esc, Ctrl-C | as above |
+
+- **Nudges are slow on purpose**: a full push moves the correction 10mm a second, a tap about 1mm. Nothing happens inside the
+  0.35 deadzone, and a stick resting off centre is called out when you press A. Let go and the correction stays where it
+  is: push, let go, look, push again.
+- **The wrist window shows the correction in numbers**, for example `out +3.0mm  right +0.0mm  up -1.0mm  roll +0deg  (38% of
+  the limit)`, and who has it (`ACT + the policy's correction`, `ACT + YOUR nudge`, `YOU drive`).
+- **A bad nudge needn't be thrown away**: the policy learns from the score, not by copying you, so a nudge that ends in a low
+  or high grip teaches "not that". Press `x` only for an attempt that says nothing (you were testing the stick, say).
+- **Once the jaws narrow on a tile the correction freezes**, and every guard above still applies on top of it.
+- **While training it explores gently**: the policy's correction wanders by about 1mm (one sigma; the wrist roll about
+  0.7 degrees), drifting over about a second and starting each attempt at the policy's own correction. Until 2026-12-01 it
+  re-rolled every 0.1s and the arm jerked; if it jerks now, that's a fault to report, not something to steer around.
+- **A check-in (`--check`) and `--compare` use the policy's most likely correction**, without the exploring noise. Before
+  the arm moves they run the learner's offline check (`mahjong/rl_residual_check.py`) on the very weights they'll drive
+  with, and refuse if it fails; those weights then stay fixed for the session, whatever the learner sends meanwhile. If the
+  check couldn't run (no held-out attempts, or starting data built before the check by halves existed), rebuild the
+  starting data.
+- **A run is tied to one ACT**: if that policy's weights change, `rl_train.py` refuses the run, and a new base policy
+  needs a new run.
+- **Scored on a sliding scale**, as its starting data: 1 for a grip in the band, less the further its far edge is outside
+  it, 0 past 20 pixels, and 0 for a miss, a bump or a push (`rl_reward.graded`).
+- **Each step the guards cut costs the policy a little** (0.01, against an attempt's reward of up to 1), so it learns to stay
+  clear of them. Your steps cost nothing.
+- `--compare` is the eval, not a bench result: its session is a `*_rl` one, never counted. Score it from each attempt's
+  `rl_episode` events (`rl_correction` says which arm) and the held-tile grip, plus a blind mark sheet.
+- **The takeover button is unconfirmed**: 304 is the bottom face button as Linux names it, not yet pressed on this pad. If B
+  does nothing, find its code with XLeRobot's teleop scripts (their probe option prints each press) and pass `--takeover-button`.
+
+Not yet run on the arm.
+
+It needs detector weights with the `back` class, and stops before the next pickup if the learner has gone. The hover and
+return samples of these pickups stay in the session folder: they don't feed the correction models.
+
+## The reinforcement learner: `scripts/rl_learner.py`
+
+LeRobot's learner, with what it lacks for this: use this script, not `python -m lerobot.rl.learner`, which starts the
+policy from random when resumed and doesn't save when stopped (`mahjong/rl_learner.py` has the list).
+
+- **A new run learns the demos before it's ready** (`--warmup`, 5000 updates, about 5 minutes on this GPU with the
+  pretrained image model): the arm gets no weights until then. LeRobot's learner trains only on steps from the arm, so
+  without it the first attempts are random (a spread of 1.08 around its own guess, where an action is -1 to 1); after it,
+  0.15, what SAC's own randomness target asks for. `mahjong/rl_warmup.py`.
+- **Then it's checked on the held-out demos, and the arm gets nothing unless it passes.** Each held-out demo is replayed
+  with the policy driving its own position from the demo's first step: it must come down to the demo's closing depth in
+  time on 80% of them, and head the demo's way (a mean cosine of 0.7 where the demo moves). Those marks were set on the two
+  policies whose arm behaviour is known: the one that hovered on the arm reached the depth on 28%, and an untrained one
+  headed the demos' way at 0.49 and 0.32 (two draws of its random weights; it reached the depth on 88% and 12%, so that
+  score is noisy near the mark). A score per step on the demos' own frames had passed both, so it isn't used. Failing, it saves and stops (exit code 2); `--skip-check` sends it anyway. Passing says it heads down the way the
+  demos did, not that it picks up a tile: the check-in says that. On the v4 data (2026-11-30) it failed: 44% and 0.78
+  after 5000 updates, and worse after 20000 (32%, 0.75), so a longer warm-up isn't the way through. Held out: 25 demos, so
+  each is 4 points.
+- Then it trains once it has 100 steps from the arm (10 seconds of attempts), and goes on training while the arm is idle.
+  `rl_train.py` can start, stop and start again against it, a check-in included.
+- A config that doesn't set them gets two of LeRobot's own recommendations: a starting temperature (what SAC pays for
+  randomness) of 0.01, not 1.0, and weights sent every 2 seconds, not 4. New configs from `rl_prior.py` set them.
+- It saves the policy and both buffers when you Ctrl-C it or close its terminal (what it prints then goes to
+  `outputs/rl/<name>.after-terminal-closed.log`), and every 20 minutes while training. A save took a minute on
+  the starting data alone and grows with what the arm sends; training waits meanwhile. A second Ctrl-C only says it's
+  still saving; a third quits without saving.
+- Started again, it resumes from the last save that finished and says what it read back ("the saved policy came back",
+  "carrying on from ... training updates and ... arm steps"). It stops with an error rather than carry on with anything
+  missing.
+- **Nothing is deleted.** A run that stopped before its first save is moved to `outputs/rl/<name>.unsaved-<time>` and a
+  new one starts; one replaced with `--fresh` goes to `<name>.replaced-<time>`. Remove those yourself when you like.
+- A resumed run goes by the config it began with: it refuses one that has changed since.
+- A resumed run trains on the buffers it saved. New starting data (a rebuilt dataset) is only read by a new run: build it
+  under a new name, or `--fresh` for the same one.
+- **It runs under a memory limit of its own** (`--memory-gb`, 20 by default, less if there isn't that much free with 3GB
+  left for everything else): past it, only the learner stops. On 2026-11-30 the learner and another program filled this
+  machine's memory and Ubuntu logged you out to free it. It refuses to start without room, naming the biggest programs,
+  and saves and stops itself at 90% of its limit. It holds about 0.2MB a step: 5.2GB with the starting data loaded (13.6GB
+  before it loaded a step at a time), and up to about 11GB with the arm's 30,000 steps.
+- It keeps the arm's newest 30,000 steps (about 400 attempts), and the demos plus the steps you drove up to 100,000.
+- `outputs/` and the datasets are local to this machine.
+
+**A correction policy's run** (a config with 4 actions, from `rl_residual_prior.py`: RL correcting ACT's aim,
+`mahjong/rl_residual.py`) differs in these ways (`mahjong/rl_residual_check.py`):
+- A new run starts at no correction (plain ACT) and refuses to start otherwise. Its warm-up trains the critics alone (SAC's
+  guess of how well a situation ends), on ACT's own past attempts; the policy isn't touched, since all those attempts
+  show is no correction. It prints the critics' loss before and after.
+- **The leash**: the actor's loss gets 1.0 times the correction's squared size (1 = at the limit), so a correction grows
+  only where the rewards pay for it. 1.0 is the plan's proposal, not tuned.
+- A step a person drove past the correction's limit (a full takeover) isn't learned from: it prints how many it left out.
+- **The check**, as it starts and every 10 minutes while it trains, on the held-out attempts. It passes when both hold:
+  - size: the median correction is at most 3mm, and at most 10% of steps are at the limit on any axis;
+  - direction: in the half second before ACT's jaws narrow, the correction along x points toward the tile's middle in
+    more attempts than away, in each half that has corrections (S1-S3: forward; S6, S8, S10: back toward the robot).
+    With no corrections anywhere it says "no corrections yet" and passes on size.
+  It prints one line ("check on ... held-out attempts: ... PASSED / FAILED") and writes the newest to
+  `outputs/rl/<name>/residual_check.json`, which a check-in on the arm reads. Failing as it starts, the arm gets nothing
+  (exit code 2; `--skip-check` sends it anyway); failing later, training goes on and the check-in is refused. No held-out
+  attempts, held-out data that doesn't name its spots (built before they were kept: rebuild it), or a check that breaks
+  counts as a fail.
+  The starting data holds out 1 attempt in 3 for it (owner, 2026-12-01; 1 in 10 left one attempt at S6-S10). Calibrated
+  on v13's 29 held-out attempts (16 at S1-S3, 13 at S6-S10; built locally, not uploaded): it fails random weights in three
+  draws (median 4.0-7.7mm), LeRobot's own untrained policy in three (2.7-3.1mm, on direction) and a constant +3mm
+  everywhere (all 13 wrong at S6-S10), and passes the zero start and a 2mm correction toward the middle.
+  Teacher-forced on attempts ACT drove with no correction, it says the corrections are small and point the right way, not
+  that they pick up a tile: the check-in says that.
+
+| Option | |
+|---|---|
+| `--config PATH` | the config `rl_prior.py` wrote, the file `rl_train.py` takes too (required) |
+| `--fresh` | start over, moving the saved run aside |
+| `--save-minutes M` | minutes between saves while it trains (default 20) |
+| `--warmup N` | a new run's updates on the demos before it's ready (default 5000; 0: none, the policy starts untrained) |
+| `--memory-gb G` | the memory limit it runs under (default 20) |
+| `--skip-check` | send the arm a policy that failed its check |
+
 ## Training a policy: `scripts/make_policy.py`
 
 One command from recorded dataset to registered policy: quality summary → build the training dataset
@@ -835,6 +1146,7 @@ registered since 2026-11-17: older notes never recorded it). `--leave-out REPO` 
 | `--steps N` | training steps (default ~131 passes over the data) |
 | `--private` | upload as private (default is public under `Yewy/`) |
 | `--skip-build`, `--skip-upload`, `--skip-train` | resume a run partway through |
+| `--no-usage-line` | don't add the new policy to this file's policy list (registering adds its line otherwise; `train_remote.py` passes this to the training machine) |
 
 **What the names mean.** There are three kinds of repo under `Yewy/`, and only the first is yours to name:
 
@@ -873,7 +1185,7 @@ python scripts/train_remote.py --source <the default's source> --add Yewy/<each 
 # Check whether a detached run has finished
 python scripts/train_remote.py --status --version vN
 
-# Sync results back (data/policies.json + data/offline_eval/), then power both machines off
+# Sync results back (data/policies.json, data/offline_eval/ and this file's policy list), then power both machines off
 python scripts/train_remote.py --sync --version vN --shutdown-train --shutdown-local
 ```
 
@@ -887,8 +1199,11 @@ synced: use it there only when the sync can wait until it's switched on again.
 The same `make_policy.py` options apply: `--source`, `--version`, `--add`, `--leave-out`, `--trim-narrowing`,
 `--augment`, `--replace-mat`, `--steps`, `--private`, `--default`, `--policy-id`.
 
-After `--sync`, this file still needs a manual line for the new policy (the fast tests will say if it's
-missing). The sync step prints the suggested line.
+`--sync` adds the new policy's line to this file's policy list (its datasets, frames and steps from its registry
+entry, and the day it was listed), so the fast tests pass with it; `make_policy.py` does the same for a run on this machine, and the
+remote run is told not to (`--no-usage-line`). Add what it was recorded for, and later what the bench showed, by hand.
+Run the sync from a worktree and merge it through a PR: in the main checkout the uncommitted files stop `merge_pr.py`
+and can stop the next pull, and the sync says how to clear them.
 
 `data/train_machine.example.json` documents the config keys (`ssh`, `wsl_distro`, `wsl_home`,
 `windows_home`, `repo`, `lerobot`). Keep `data/train_machine.json` out of commits — it holds the
@@ -1121,7 +1436,9 @@ shoulder. Keys in the window: `s` saves the commanded pose as the next `--name` 
 quits. Options: `--go POSE`, `--name PREFIX`, `--device PATH` (gamepad), `--sim`. `data/camera_poses.json` starts with the two
 poses placed by hand on 2026-11-05 (`manual_1`, `manual_2`: measured, not commanded).
 
-`grid_capture.py` (moves the arm: asks a person to run it): checks the wrist camera's calibration against the RealSense. Lay the 10x7-square checkerboard (about 8mm squares, 9x6 inner corners) flat on the mat with no tiles near it, and leave it and the RealSense alone. The RealSense finds the board and computes where its corners lie on the mat; the arm then hovers over it at `--poses` (default 24) positions spread over a `--jitter-mm` disc, with heights from `--clearances-mm` (default 60,80,100,120) and a wrist roll cycled through -`--roll-deg`, 0, +`--roll-deg`, and saves the wrist frame when the whole board is in it. Each pose's commanded and measured joints go in a `grid_pose` event; `grid_located` holds the RealSense's pixels and the corners' base-frame positions. Saved to `sessions/<time>_gridcal/frames/` (the board whole) and `frames_partial/` (it wasn't). It says if fewer than `--min-found` (15) saw the whole board. Other options: `--frames`, `--grid-xy X,Y` (the board's centre; skips the RealSense look), `--sim`. It's a check, not a recalibration: nothing reads its output yet.
+`joint_check.py` (moves the arm: asks a person to run it): tests whether the arm model's joint zeros are off, as the sim twin's wrist camera fit suggests (`sim_twin/README.md`, "Wrist camera"). First, `python scripts/joint_check.py --make-marker marker.png` writes an ArUco marker (4X4_50, id 7; no hardware): print it with the black square about 30mm, keep the white border, and measure the square with a ruler. Mount it on a stiff flag fixed to the fixed jaw (not the moving one): with the jaws pointing straight down, as at a hover, the flag sticks out away from the arm, about 10cm, level, marker face up. The RealSense looks down from behind the arm, so the jaws' own faces are edge-on or turned away from it, and a flag pointing back toward the arm puts the marker under the wrist, which hides a corner (2026-12-03: 5 of 34 poses read). It must not flex or shift during the run. Take tiles and rulers off the mat in front of the arm, every other print of the marker out of the RealSense's view, and don't move the RealSense. Then `python scripts/joint_check.py --marker-mm N` (N: what the ruler says) rests the arm, asks for Enter, and hovers at 36 poses (3 distances, 4 across, 40, 90 and 140mm above the grasp point, wrist roll -45, 0 or +45 degrees), reading the marker at each. It stops if the first 5 never see it, if it sees two copies of the marker, or if its first 5 sightings sit at the same pixels (a print lying in view, not the gripper's), and ends at rest. A run cut short later (Ctrl-C, or a second marker coming into view) still fits the poses it had read, if there are 12. It then fits (about a minute) the marker's place, the RealSense's pose and the marker's size against four arm models: as it is, with the servo calibration's offsets on shoulder lift, elbow and wrist flex, with the wrist camera fit's, and with fitted ones, each also scored on poses held out of the fit, and prints a one-line verdict. Pan and roll offsets can't be seen this way. It changes nothing on the arm or in the bench. Saved to `sessions/<time>_jointcheck/` (frames in `realsense/`, `joint_pose` and `joint_fit` events). Other options: `--analyze SESSION` (fit a saved run again, no hardware), `--poses` (up to 36), `--marker-id`, `--sim`.
+
+`grid_capture.py` (moves the arm: asks a person to run it): checks the wrist camera's calibration against the RealSense. Lay the 10x7-square checkerboard (about 8mm squares, 9x6 inner corners) flat on the mat with no tiles near it, and leave it and the RealSense alone. The RealSense finds the board and computes where its corners lie on the mat; the arm then hovers over it at `--poses` (default 24) positions spread over a `--jitter-mm` disc, with heights from `--clearances-mm` (default 60,80,100,120) and a wrist roll cycled through -`--roll-deg`, 0, +`--roll-deg`, and saves the wrist frame when the whole board is in it. Each pose's commanded and measured joints go in a `grid_pose` event; `grid_located` holds the RealSense's pixels and the corners' base-frame positions. Saved to `sessions/<time>_gridcal/frames/` (the board whole) and `frames_partial/` (it wasn't). It says if fewer than `--min-found` (15) saw the whole board. `--bench-poses` hovers the way the bench does before the policy takes over: the default policy's hover height and gripper opening, at 40 and 50mm, no added roll, over a 35mm disc centred 45mm beyond the board, since the wrist camera looks ahead of the jaws (it replaces `--clearances-mm`, `--roll-deg` and `--jitter-mm`). It measures the wrist camera where the sim twin needs it: the 2026-11-23 calibration came from higher, rolled poses and doesn't fit bench frames. `--stations N` (1-3) repeats the run with the board moved along the tile rows: S1's end, the middle, S13's end. Between stations the arm rests, it asks the person to move the board and press Enter, and the RealSense finds it again (its view saved as `realsense_N.jpg`); if it sees the board more than 60mm from that station it asks again, up to 3 times, then skips the station; each event says its station. For the sim twin: `python scripts/grid_capture.py --bench-poses --stations 3` (72 poses, about 15 minutes; don't run Isaac on this machine meanwhile). Other options: `--frames`, `--grid-xy X,Y` (the board's centre; skips the RealSense look; not with `--stations`), `--sim`. It's a check, not a recalibration: nothing reads its output yet (the sim twin will fit its wrist camera from a `--bench-poses` run).
 
 `crude_run.py` (moves the arm: asks a person to run it; `docs/face_down_plan.md`, test 8): the whole face-down turn, crude on purpose, for a list of where it breaks. Lay 13 tiles green side up on the hand's slots and name them with `--hand`, in the layout's order.
 
@@ -1132,10 +1449,10 @@ python scripts/crude_run.py --hand ... --turns 6 --stacked --top-back-mm 10     
 python scripts/crude_run.py --hand ... --sim                                                # simulated arm and cameras
 ```
 
-A turn: the arm draws from the station, holds the tile up at each saved `base_view_*` pose, and sets it on the drop zone. A window shows the photos and the reader's guess: Enter accepts it, or type the name, and `X` says the face wasn't visible. `game.py` chooses the discard, and the arm plays it. Whatever fails is written down
+A turn: the arm draws from the station and holds the tile up at each saved `base_view_*` pose. It keeps the tile in the jaws while a window shows the photos and the reader's guess: Enter accepts it, or type the name, and `X` says the face wasn't visible. `game.py` chooses the discard: a drawn tile that's thrown goes straight from the jaws to the container; one that's kept is set on the drop zone while its slot's tile goes to the container, then put in that slot. A win's tile is set on the drop zone. Where the photos can't name the tile for you (`X`, no frames, `--no-view`, or an unattended read with no name), it's set on the drop zone first, for you to look at. Whatever fails is written down
 (`crude_break`, printed as "Noted for the list") and you do that step by hand, in the outline the window shows; each turn ends by asking if anything else went wrong. If the jaws read too low for the held check but not as low as empty (the held reading fell from 9.5 to 3.0 over 2026-11-09), it asks whether there's a tile in them, and carries on if so.
 `--dagger-dataset REPO`: A on the gamepad takes over a draw or a pick going wrong, and your recovery is saved ([Taking over mid-pickup](#taking-over-mid-pickup---dagger-dataset)). `--leave-empty S7` is for a slot with no tile on the mat: still named in `--hand`, never chosen as a discard. A tile on S7 sits right behind station F and threw the draw off.
-**The arm goes straight from one move to the next** (the pick, the base camera's poses, the set-down, the container). It goes to rest only before it asks you something, before the RealSense window, after a miss, and at the end: in the sim that's 2 trips to rest a turn instead of 5, ~16s less moving. The swings to and from the base camera still pass the raised rest, to clear the LeKiwi base, without folding down to rest. `--via-rest` goes back to rest between every move, as before. Other options: `--station ID` (default `F`), `--layout NAME` (default `even-hand13`), `--policy ID`. The reader only knows the tiles it trained on (`--save-reader`, saved to `assets/holdup_reader.pt`); without it you name every tile. Results: `sessions/<time>_crude/`, with `crude_summary.json`. It needs a discard pose and a taught drop zone.
+**The arm goes straight from one move to the next** (the pick, the base camera's poses, the set-down, the container). It goes to rest only before it asks you something, before the RealSense window, after a miss, and at the end: in the sim that's 2 trips to rest a turn. The swings to and from the base camera go straight too: the poses are in front of the LeKiwi base, and the old way past the raised rest turned the arm back toward the base's side. A sim turn (no photo window: on the arm the window rests first, holding the tile) that throws the drawn tile moves for ~27s (was ~50s); one that keeps it, ~59s (was ~66s). `--via-rest` goes back to rest between every move, as before. Other options: `--station ID` (default `F`), `--layout NAME` (default `even-hand13`), `--policy ID`. The reader only knows the tiles it trained on (`--save-reader`, saved to `assets/holdup_reader.pt`); without it you name every tile. Results: `sessions/<time>_crude/`, with `crude_summary.json`. It needs a discard pose and a taught drop zone.
 
 ### Face-down play: `scripts/play_face_down.py`
 
@@ -1161,9 +1478,12 @@ python scripts/play_face_down.py --sim                    # simulated arm and ca
 3. **You check the hand once.** A window shows each slot's photo with the name and the reader's confidence, low ones outlined red.
    Enter in the terminal if all 13 are right, or the wrong ones as `S3=5C S9=EW`. A hand with five of a tile isn't taken.
 4. **The turns.** Every other turn you're asked to push the wall's next stack onto the station (`e` in that window: the wall's
-   empty, end the hand). The arm draws the top tile, then the bottom one, shows it, sets it on the drop zone, and you confirm its
-   name in the photo window (Enter, a name, or `X` for a face it didn't see). `game.py` chooses the discard: the drawn tile straight to
-   the container, or a hand tile to the container and the drawn tile into its slot. After each turn: Enter, a correction (`S3=5C`),
+   empty, end the hand). The arm draws the top tile, then the bottom one, shows it, and you confirm its name in the photo window
+   with the tile still in the jaws (Enter, a name, or `X` for a face it didn't see: the arm sets it on the drop zone, picks it up
+   again, shows it again and sets it back, and you're asked about the new photos; after 2 more looks you name it by lifting it).
+   `game.py` chooses the discard: the drawn tile straight from the jaws to the container, or set on the drop zone while a hand
+   tile goes to the container, then into its slot. If the photos can't name it for you (or with `--no-view`), it's set on the
+   drop zone first, for you to look at. After each turn: Enter, a correction (`S3=5C`),
    `end` (the wall's empty), `q`, or a note of anything that went wrong (a bump, a bad landing).
 5. **The end check.** Turn the 13 over and say which the robot had wrong (`S3=5C`), or Enter if none, or `s` to skip it. A tile it
    had wrong without anyone noticing is a silent error. After a win, the tile it won on is on the drop zone: say it as `ZONE=5C`
@@ -1179,7 +1499,7 @@ consecutive hands clean, 0 silent errors; clean allows up to 3 fixes by hand, wh
 
 **Every hold is saved as the reader's training photos**, filed under the name the hand used (yours, or unattended the reader's),
 and kept out of training and the counts until you review them: `base_cam_review.py --play`, where the caption says who named
-each one. Space marks a page ok, a right-click renames. `--report [SESSION]` (no arm) then scores every read against your review,
+each one. Space marks a page ok, a right-click renames (`X`: no tile visible, a hold whose tile slipped out of view). `--report [SESSION]` (no arm) then scores every read against your review,
 discards too, and lists the discards a wrong read changed. Other options: `--top-back-mm` (10, a top tile's hover nearer the
 robot), `--layout` (`even-hand13`), `--policy`, `--no-view`, `--record-desk` (a desk video, as `play.py`'s; it opens the
 RealSense even with `--no-view`), `--via-rest` (rest between every move, as `crude_run.py`'s: by default the arm goes straight from
@@ -1265,6 +1585,7 @@ python scripts/base_cam_review.py                    # review every name's photo
 python scripts/base_cam_review.py --name 3C --only   # one name
 python scripts/base_cam_review.py --all              # reviewed ones too (a photo marked wrong with no name shows under its filed name)
 python scripts/base_cam_review.py --play             # only the holds face-down play saved, which wait for this before training
+python scripts/base_cam_review.py --wrong            # only the photos marked wrong with no name, to name them
 ```
 
 Holds from `play_face_down.py` are filed under the name the hand used: yours, or, unattended, the reader's own read (the caption
@@ -1275,9 +1596,12 @@ says "reader's read"). None of them is trained on or counted until it has a verd
 played), and names the sessions from before interleaving it leaves out. Daylight is in holds: `b` bright, `d` dim, `n` none.
 `--target-holds` (6) sets what "short" counts against. The window shows one name at a time, one row per tile laid on one spot in one
 arrangement (each hold there, every pose, cropped to the pose's tile box as the reader sees it). Click a photo to mark it wrong,
-click a row's label for the whole row (a wrong tile laid is wrong in all of them), right-click to give it its right name (asked in the
-terminal), Shift+click for the whole frame. Space marks the page's unmarked photos ok and moves on; `p` back, `]` `[` change name, `q`
-quits. A verdict on a pose's photo goes for its other frames. Way up isn't reviewed (the reader learns names only).
+click a row's label for the whole row (a wrong tile laid is wrong in all of them), right-click to give it its right name (type it in the
+window and Enter; nothing typed: just wrong; `X`: no tile visible, for a hold whose tile slipped out of view, which can't be named;
+Esc: never mind), Shift+click for the whole frame. Space marks the page's unmarked photos ok and moves on; `p` back, `]` `[` change
+name, `q` quits. Past the last page, the window goes on to just the photos you marked wrong with no name, so you can mark quickly and
+name them after (`q` leaves them for `--wrong`). A hold marked no tile visible ends its hand as not verified in `status.py` (never clean,
+and it can't be voided): whether its name was right can't be told from its photos, and no rename can fix that. A verdict on a pose's photo goes for its other frames. Way up isn't reviewed (the reader learns names only).
 `--all-sessions` adds the sessions from before interleaving (nothing trains on them). Each verdict is a line in
 `data/holdup_review.jsonl` (it merges by union; push it with `python scripts/push_session_data.py`, which the window's end reminds
 you of while verdicts aren't committed), and `base_cam_train.py` and `base_cam_collect.py`'s counts read the photos
@@ -1525,7 +1849,7 @@ recordings and bench runs had no wrist views of 1-5C, 7-9C, the flowers, 1B or 5
 not at the bench), so a misdetected tile's photos can slip in under the wrong name. `wrist_review.py`
 shows each name's photos, one row per physical tile (all its views), with the bench attempts' hover
 frames packed by session. Click a photo to mark it wrong, click a row's label for the whole tile,
-right-click to give it its right name (asked in the terminal: a 2C filed as 3C becomes a 2C photo),
+right-click to give it its right name (typed in the window, Enter: a 2C filed as 3C becomes a 2C photo; `X`: no tile visible),
 Shift+click to see it at full size (several tiles are in view; the one between the jaws is the one).
 Space marks the page's unmarked photos ok and moves on; `p` back, `]` `[` change name, `q` quits.
 
@@ -1533,6 +1857,7 @@ Space marks the page's unmarked photos ok and moves on; `p` back, `]` `[` change
 python scripts/wrist_review.py                  # every name, what isn't reviewed yet
 python scripts/wrist_review.py --name 3C --only
 python scripts/wrist_review.py --all            # reviewed photos too
+python scripts/wrist_review.py --wrong          # only the photos marked wrong with no name, to name them
 ```
 
 Nothing is moved or deleted: the photos stay in their sessions (the record), and each verdict is a

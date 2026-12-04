@@ -188,3 +188,24 @@ def test_carried_help_keeps_the_owners_word_in_the_tally(monkeypatch, tmp_path):
     why = hand_tally.tally(tmp_path, review={})[1]["why"]
     assert "owner's word: crashed" in why and hand_tally.CARRIED in why
 
+
+
+def test_a_hold_whose_photos_show_no_tile_ends_the_hand_not_verified_instead_of_waiting_forever(monkeypatch):
+    # no rename can ever name it (--wrong skips it), so WAITING would hold every later hand for good
+    verified(monkeypatch)
+    blind = {**read(truth=None), "no_tile": True}
+    got = judge(hand(), [read(), blind])
+    assert got["status"] == hand_tally.NOT_VERIFIED and "1 hold(s) marked as showing no tile" in got["why"]
+    assert judge(hand(), [read(truth=None), blind])["status"] == hand_tally.WAITING      # a nameable one still waits
+    assert judge(hand(), [read(filed="5C", truth="6C"), blind])["status"] == hand_tally.SILENT    # a known wrong one still counts
+
+
+def test_a_voided_hand_with_a_hold_showing_no_tile_is_not_verified(tmp_path, monkeypatch):
+    (tmp_path / "20261126_100000_play_fd").mkdir()
+    (tmp_path / "20261126_100000_play_fd" / "events.jsonl").write_text(
+        "".join(json.dumps(e) + "\n" for e in [{"type": "session_start"}, {**TURN[0], "slots": ["S1"], "hand": {"S1": "5C"}, "discards": []}, {"type": "hand_end", **END_OK, "slots": ["S1"], "hand": ["5C"]}]))
+    monkeypatch.setattr(hand_tally, "void_reason", lambda f: "power cut")
+    monkeypatch.setattr(face_down_play, "scored_reads", lambda folder, review=None: [{**read(truth=None), "no_tile": True}])
+    verified(monkeypatch)
+    got = hand_tally.tally(tmp_path, review={})[0]
+    assert got["status"] == hand_tally.NOT_VERIFIED and got["why"].startswith("voided, but 1 hold(s) marked as showing no tile")

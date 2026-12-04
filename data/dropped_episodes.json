@@ -126,5 +126,8 @@
     "64": "near-row wrist pre-tilted (S8): wrist_flex -9.9 deg from the hover at the takeover, -9.9 at the descent (cut: -7 at the takeover or -8 at the descent); the v13 correction round took over after the policy tilted, teaching overshoot (gripped high) at S6/S8/S10; 20261127_112000_bench analysis",
     "65": "near-row wrist pre-tilted (S10): wrist_flex -10.4 deg from the hover at the takeover, -10.4 at the descent (cut: -7 at the takeover or -8 at the descent); the v13 correction round took over after the policy tilted, teaching overshoot (gripped high) at S6/S8/S10; 20261127_112000_bench analysis",
     "66": "near-row wrist pre-tilted (S10): wrist_flex -11.5 deg from the hover at the takeover, -11.5 at the descent (cut: -7 at the takeover or -8 at the descent); the v13 correction round took over after the policy tilted, teaching overshoot (gripped high) at S6/S8/S10; 20261127_112000_bench analysis"
+  },
+  "Yewy/mahjong_facedown_daytime": {
+    "56": "owner, 2026-11-30: the grip looked worse in the wrist camera than it seemed from outside"
   }
 }

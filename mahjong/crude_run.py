@@ -2,6 +2,8 @@
 discard or keep. Its job is a list of where it breaks, so nothing here tries to be robust: a step that fails is written down and a person does it.
 scripts/crude_run.py runs this on the arm.
 """
+import time
+
 import cv2
 import numpy as np
 
@@ -9,7 +11,8 @@ from . import base_cam, base_cam_collect, camera, config, face_down_rig, game, l
 from .perception import drain_stdin
 
 SHALLOW_MIN_READING = 2.0   # jaws shut on nothing read 0.6-0.9. A held tile's reading fell from 9.5 to 3.0 over 2026-11-09, under holds_tile's margin (not a shallow grip, as first thought)
-FLOW = ("Each turn: you feed the wall, the arm draws a tile, shows it to the base camera and sets it on the drop zone, you confirm its name, then the arm plays the discard.\n"
+FLOW = ("Each turn: you feed the wall, the arm draws a tile and shows it to the base camera, you confirm its name with the tile still in the jaws,\n"
+        "then the arm throws it straight into the container, or sets it on the drop zone to take a hand tile's place.\n"
         "A line starting 'Noted' goes on the end-of-run list. It doesn't stop anything: the next prompt says what to do.")
 VIA_REST_HELP = ("go to rest between every move, as before. Default: straight from one move to the next (pick, the base camera's "
                  "poses, set down, container), resting only before a question, the RealSense window, after a miss, and at the end")
@@ -87,7 +90,7 @@ def summary(turns_done, breaks, reads, shallow=0):
     scored = [r for r in reads if r["guess"] is not None]
     return {"turns_done": turns_done, "breaks": len(breaks), "breaks_per_step": per_step, "by_hand": sum(bool(b["by_hand"]) for b in breaks), "shallow_grips": shallow,
             "reads": len(reads), "reader_guesses": len(scored), "reader_right": sum(r["guess"] == r["name"] for r in scored),
-            "faces_not_visible": sum(bool(r["face_hidden"]) for r in reads)}
+            "faces_not_visible": sum(bool(r["face_hidden"] or r.get("regrips")) for r in reads)}
 
 
 def summary_lines(result, breaks):
@@ -100,6 +103,10 @@ def summary_lines(result, breaks):
 # --- the run itself (scripts/crude_run.py; scripts/play_face_down.py builds on it) ---
 
 WINDOW = "what the base camera saw"
+HELD_WAIT_S = 20.0      # the photo window with the drawn tile still gripped: past this with nothing typed, it's set on the zone.
+                        # The gripper stalls on a held tile (motion.md), so a person's open-ended wait isn't spent holding. Unconfirmed on the arm
+TIMED_OUT = object()    # type_in_window gave up waiting
+REGRIPS = 2     # X (face not visible): the arm picks the tile up again and shows it again, this many times before a person names it
 
 
 def photos_with_guess(frames, guess, typed):
@@ -111,15 +118,18 @@ def photos_with_guess(frames, guess, typed):
     return row
 
 
-def type_in_window(frames, guess, show=None, wait_key=None):
-    """What a person types over the photos (kept in the window: nothing else would pump it). "" = Enter, None = Esc."""
+def type_in_window(frames, guess, show=None, wait_key=None, give_up_s=None, clock=time.monotonic):
+    """What a person types over the photos (kept in the window: nothing else would pump it). "" = Enter, None = Esc,
+    TIMED_OUT after give_up_s with nothing typed yet."""
     show = show or (lambda image: cv2.imshow(WINDOW, image))
     wait_key = wait_key or (lambda: cv2.waitKey(50) & 0xFF)
-    typed = ""
+    typed, start = "", clock()
     while True:
         show(photos_with_guess(frames, guess, typed))
         key = wait_key()
         if key == 255:          # no key this time round
+            if give_up_s is not None and not typed and clock() - start > give_up_s:
+                return TIMED_OUT
             continue
         if key in (13, 10):
             return typed
@@ -144,6 +154,7 @@ class Run:
         self.spot_of = {s["id"]: s for s in layout.load(args.layout)["spots"]}
         self.turn_no, self.breaks, self.reads, self.discards, self.done = 0, [], [], [], 0
         self.winning = None         # the drawn tile that completed the hand
+        self.in_jaws = None         # (the draw's pick, its layer) while the drawn tile is still held: until play_it sets it down or throws it
 
     def resting(self, ask):
         """`ask`, with the arm at rest first. With the rig's `direct` the arm goes from move to move without resting, so a
@@ -255,15 +266,18 @@ class Run:
         return frames, from_pose
 
     def more_looks(self, frames, from_pose):
-        """A second hold at the poses, before the tile is set down: none here (a person reads every tile); play_face_down's
+        """A second hold at the poses, while the tile is still held: none here (a person reads every tile); play_face_down's
         unattended mode takes one when the reader isn't sure."""
         return frames, from_pose
 
     def draw(self, plan):
-        """Draw, show and set on the zone. Returns the photos and which pose each is from. None if a person quit."""
+        """Draw and show. The tile stays in the jaws (`in_jaws`) while it's read and its discard chosen, so a drawn tile that's
+        thrown goes from the base camera to the container without being set down and picked up again (play_it). A step a
+        person did leaves it on the drop zone instead. Returns the photos and which pose each is from. None if a person quit."""
         layer = plan["layer"]
         raise_m = wall_test.HOVER_RAISE_M[layer]
         back_m = self.args.top_back_mm / 1000 if layer == "top" else 0.0
+        self.in_jaws = None
         pick = self.pick("draw", self.station, f"t{self.turn_no}_draw_{layer}", raise_m, back_m)
         if pick is None:
             return ([], []) if self.by_hand("draw", "the wall's tile wasn't drawn", spot=self.zone_spot, where="the drop zone") else None
@@ -272,13 +286,65 @@ class Run:
             self.rig.arm.rest()
         if not self.jaws_have_tile():
             return (frames, from_pose) if self.by_hand("show", "the tile came out of the jaws", spot=self.zone_spot, where="the drop zone") else None
-        if not self.set_down("set_on_zone", pick, self.station, self.zone_spot, layer):
-            return (frames, from_pose) if self.by_hand("set_on_zone", "not set down", spot=self.zone_spot, where="the drop zone") else None
+        self.in_jaws = (pick, layer)
         return frames, from_pose
+
+    def onto_zone(self):
+        """The drawn tile, still in the jaws from its draw, set on the drop zone (a tile kept, or the one a win is on). Nothing
+        to do if it's there already. False if a person quit."""
+        if self.in_jaws is None:
+            return True
+        (pick, layer), self.in_jaws = self.in_jaws, None
+        if not self.jaws_have_tile():
+            return self.by_hand("set_on_zone", "the drawn tile came out of the jaws", spot=self.zone_spot, where="the drop zone")
+        if not self.set_down("set_on_zone", pick, self.station, self.zone_spot, layer):
+            return self.by_hand("set_on_zone", "not set down", spot=self.zone_spot, where="the drop zone")
+        return True
+
+    def put_down_held(self):
+        """Before the rig closes (a quit or a stop at the read): a drawn tile still gripped goes on the drop zone, asking
+        nothing, since closing turns the torque off and the jaws would let it fall by the base. Says so if it couldn't."""
+        if self.in_jaws is None:
+            return
+        (pick, layer), self.in_jaws = self.in_jaws, None
+        try:
+            if self.jaws_have_tile() and self.set_down("set_on_zone_at_stop", pick, self.station, self.zone_spot, layer):
+                print("The drawn tile was still in the jaws: it's on the drop zone now.")
+                return
+        except (Exception, KeyboardInterrupt) as exc:      # shutting down: a second Ctrl-C included, the rig must still close
+            print(f"Setting the held tile down stopped: {exc!r}")
+        print("WARNING: the drawn tile may still be in the jaws or near the drop zone. Check before the next run.")
+
+    def onto_zone_to_look(self):
+        """onto_zone for a person who has to look at the tile, said first: they're about to reach for it. False if they quit."""
+        if self.in_jaws is not None:
+            print("The arm is setting the drawn tile on the drop zone for you to look at: wait until it stops.")
+        return self.onto_zone()
 
     def read(self, frames, from_pose):
         """The robot's guess, logged first, then a person's word. Returns the name, or None if they quit."""
-        return self.confirm(frames, self.guess(frames, from_pose))
+        got = self.confirm(frames, self.guess(frames, from_pose), from_pose, self.zone_spot)
+        return got and got[0]
+
+    def regrip(self, spot, tries):
+        """X said the face wasn't visible (a tile held badly, out of view): pick the tile up again from `spot`, where it lies
+        face down, show it again and set it back. Returns (frames, poses): none if it couldn't be picked (a person then names it
+        by looking). None if a person quit."""
+        print(f"  Picking it up again from {spot['id']} for another look ({tries} of {REGRIPS}).")
+        self.rig.session.event("crude_regrip", turn=self.turn_no, spot=spot["id"], tries=tries)
+        pick = self.pick("regrip", spot, f"t{self.turn_no}_regrip{tries}")
+        if pick is None:
+            return [], []
+        frames, from_pose = self.show_held(pick, "regrip_show")
+        if not self.rig.direct:
+            self.rig.arm.rest()
+        if not self.jaws_have_tile():
+            done = self.by_hand("regrip_show", "the tile came out of the jaws", spot=spot, where=spot["id"])
+        elif not self.set_down("regrip_return", pick, spot, spot):
+            done = self.by_hand("regrip_return", "not set back", spot=spot, where=spot["id"])
+        else:
+            done = True
+        return (frames, from_pose) if done else None
 
     def guess(self, frames, from_pose, **fields):
         """The reader's name for the held tile's photos (base_cam.read_held), logged as `crude_guess`; None without a reader."""
@@ -286,16 +352,28 @@ class Run:
         self.rig.session.event("crude_guess", turn=self.turn_no, guess=guess, **fields)
         return guess
 
-    def confirm(self, frames, guess):
-        """A person's word on the reader's guess: Enter accepts, a name replaces it, X says the face was hidden. The name, or None if they quit."""
-        hidden = False
+    def confirm(self, frames, guess, from_pose=None, spot=None):
+        """A person's word on the reader's guess: Enter accepts, a name replaces it, X says the face was hidden. The drawn tile is
+        still in the jaws; where the photos can't name it for them (none, --no-view) a person has to look at it, so it's set on
+        the drop zone first. With `spot` (the drop zone), X sets it there and has the arm pick it up again and show it again
+        (`regrip`, up to REGRIPS times, setting it back each time), and the new photos are read and asked about; after that, or
+        without `spot`, the faceless photos are dropped (they'd teach the reader nothing) and a person names the tile by looking.
+        Returns (name, frames, poses, guess) of the hold the name went with (no frames: none worth keeping), or None if they quit."""
+        if (not frames or self.args.no_view) and not self.onto_zone_to_look():
+            return None
+        hidden, regrips = False, 0
         while True:
-            if frames and self.rig.realsense is not None:      # a real run: the photos, in a window. The tile itself is lying face down by now
+            if frames and self.rig.realsense is not None:      # a real run: the photos, in a window. The tile is still in the jaws, unless a person has to look at it
                 self.rig.arm.rest()             # a question, as self.ask's are
-                typed = type_in_window(frames, guess)
+                typed = type_in_window(frames, guess, give_up_s=HELD_WAIT_S if self.in_jaws is not None else None)
                 face_down_rig.close_windows()
                 if typed is None:
                     return None
+                if typed is TIMED_OUT:      # not held through an open-ended wait: on the zone, then the same photos again
+                    print("  Setting the tile on the drop zone while you decide.")
+                    if not self.onto_zone():
+                        return None
+                    continue
             else:
                 if not frames:
                     question = "The camera never saw this tile. Look at it, type its name, then Enter (q = quit): "
@@ -306,28 +384,50 @@ class Run:
                 typed = self.ask(question).strip().upper()
                 if typed == "Q":
                     return None
+            if typed == "X" and not frames:     # no photos to say that about: there's nothing to look at again
+                print("  There are no photos of it: type the tile's name.")
+                continue
             if typed == "X":
                 hidden = True
                 self.broke("read", "the tile's face wasn't visible to the base camera")
                 guess = None        # a guess at a hidden face says nothing about the reader
+                if spot is None or regrips >= REGRIPS:
+                    frames, from_pose = [], []      # no more looks: a person names it by looking, and these aren't kept
+                    if not self.onto_zone_to_look():
+                        return None
+                    continue
+                if not self.onto_zone():        # the regrip picks it off the zone: the arm's own move, no one reaches in
+                    return None
+                regrips += 1
+                got = self.regrip(spot, regrips)
+                if got is None:
+                    return None
+                frames, from_pose = got
+                guess = self.guess(frames, from_pose, regrip=regrips) if frames else None
+                hidden = not frames      # a fresh look: face_hidden is of the photos kept; `regrips` says X came first
                 continue
             name = typed or (guess["name"] if guess else "")
             if game.is_playable(name):
                 break
             print(f"  '{name}' isn't a tile name (for example 5C, 3D, 9B, EW, RD)." if name else "  There's no guess to accept here: type the tile's name.")
-        row = {"turn": self.turn_no, "guess": guess["name"] if guess else None, "name": name, "face_hidden": hidden, "guess_confidence": guess["confidence"] if guess else None}
+        row = {"turn": self.turn_no, "guess": guess["name"] if guess else None, "name": name, "face_hidden": hidden, "guess_confidence": guess["confidence"] if guess else None,
+               **({"regrips": regrips} if regrips else {})}
         self.reads.append(row)
         self.rig.session.event("crude_read", **row)
-        return name
+        return name, frames, from_pose, guess
 
     def play_it(self, name):
-        """game.py's choice, then the arm's moves. Returns "win", "ok" or "quit"."""
+        """game.py's choice, then the arm's moves. A drawn tile still in the jaws (draw) and thrown goes straight to the
+        container; one kept, or won on, is set on the drop zone first. Returns "win", "ok" or "quit"."""
         hand13 = [self.hand[s] for s in self.slots]
         read = self.read_of(name)
         if game.is_win(hand13 + [name]):
             print(f"Drew {name}: the hand is complete. Win!")
             self.winning = name
             play_log.won(self.rig.session, self.turn_no, name, read)
+            self.record_win()       # before the arm moves again: a stop in the set-down mustn't lose the win
+            if not self.onto_zone():        # the end check looks at it there: a person quit putting it there, so stop here;
+                return "quit"               # the hand is still won (self.winning: the scripts keep it)
             return "win"
         _, candidates = game.choose_discard(hand13, name, self.discards)
         best = choose_allowed(candidates, self.slots, self.empty)
@@ -335,6 +435,17 @@ class Run:
         slot = self.slots[best["index"]] if from_hand else None
         print(f"Drew {name}; discard {best['tile_name']}" + (f" from {slot}" if from_hand else " (the drawn tile)") + f". {best.get('shanten_after', '?')} away after it.")
         play_log.discard_chosen(self.rig.session, self.turn_no, name, best, slot, read)
+        if not from_hand and self.in_jaws is not None:     # from the base camera to the container: never set on the zone
+            self.in_jaws = None
+            if self.jaws_have_tile():
+                self.to_container("discard", name)
+            elif not self.by_hand("discard", f"the drawn {name} came out of the jaws", "Find it and put it in the discard container yourself"):
+                return "quit"
+            self.discards.append(best["tile_name"])
+            play_log.turn_done(self.rig.session, self.turn_no, best["tile_name"], slot, self.slots, self.hand, self.discards)
+            return "ok"
+        if not self.onto_zone():        # kept: it waits on the zone while its slot is emptied
+            return "quit"
         if from_hand:
             spot = self.spot_of[slot]
             pick = self.pick("pick_from_hand", spot, f"t{self.turn_no}_{slot}", tile=best["tile_name"])
@@ -361,6 +472,9 @@ class Run:
         self.discards.append(best["tile_name"])
         play_log.turn_done(self.rig.session, self.turn_no, best["tile_name"], slot, self.slots, self.hand, self.discards)
         return "ok"
+
+    def record_win(self):
+        """What a script keeps the moment a hand is won (play_face_down: its checkpoint)."""
 
     def read_of(self, name):
         """The drawn tile's read as play_log logs it: {name, confidence (the reader's, when it said this name), by}."""

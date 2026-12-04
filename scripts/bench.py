@@ -16,6 +16,7 @@ Type a number or a name. While the arm picks up or returns a tile, say what you 
 key (no Enter; the keys are printed as each pickup and return starts):
 
     b  the arm bumped another tile    p  the arm pushed the tile it's picking up
+    e  the jaws closed too early (in the air, or on the tile's top)
     r  I moved a tile by hand (put a knocked one back for the next run)    l  look at this
     d  gripped low on the tile    u  gripped high on the tile    (precarious: it may slip; pickup or return)
 
@@ -141,11 +142,11 @@ class KeyMarks:
         self.phase, self.presses, self.t0 = phase, [], time.time()
         if self.terminal:
             self.terminal.start()
-        keys = "  ".join(f"{k} {label}" for k, label in interventions.KEY_LABELS.items())
+        keys = "  ".join(f"{k} {interventions.KEY_LABELS[k]}" for k in interventions.keys_for(phase))
         print(f"  keys: {keys}" + ("  |  → mark  Esc stop" if phase == "pickup" else ""))
 
     def press(self, char):
-        kind = interventions.KEYS.get((char or "").lower())
+        kind = interventions.keys_for(self.phase).get((char or "").lower())
         if self.phase is None or kind is None:
             return
         self.presses.append({"key": char.lower(), "kind": kind, "t_s": round(time.time() - self.t0, 2)})
@@ -196,18 +197,27 @@ class Bench:
             # face down: a simulated tile green side up on each spot, as a person lays them (boxed as backs, or by older
             # weights not at all: sim.SEES_BACKS)
             tiles = [(config.BACK, *s["xy"]) for s in self.spots] if args.face_down else sim.SIM_TILES
-            devices = sim.connect(tiles=tiles, wrist_view=True)
+            if args.twin:       # the Isaac Lab twin's arm, camera and mat, and the real policy (mahjong/isaac_twin.py)
+                from mahjong import isaac_twin
+                devices = isaac_twin.connect(args.twin)
+                offsets = isaac_twin.load_layout(args.twin)["arm_offsets_deg"]
+                self.policies = [isaac_twin.TwinPolicy(p, devices["client"], offsets) for p in self.load_policies(ids)]
+            else:
+                devices = sim.connect(tiles=tiles, wrist_view=True)
             self.arm, self.camera, self.realsense = devices["arm"], devices["wrist_camera"], devices["realsense"]
-            self.policies = [sim.SimPolicy(mat=self.realsense, policy_id=i or "sim") for i in ids]
+            if not args.twin:       # after the devices: SimPolicy reads the simulated mat
+                self.policies = self.sim_policies(ids)
             self.takeover = takeover.make(args.dagger_dataset, None)     # nothing to hand over in the sim
             self.sees_backs = self.face_down_detector()       # before the session folder: it may refuse to start
             self.weights_name = detector.weights_id()          # once: it hashes the weights file
             self.backs_checked = detector.backs_checked(weights_name=self.weights_name)
             self.session = Session(self.SESSION_KIND, ask_setup=False, policy=args.policy or "sim", sim=True,
                                    detector=self.weights_name)
+            if args.twin:       # which reference session the twin's tiles, table and offsets came from
+                self.session.event("twin", layout=str(args.twin), **{k: v for k, v in json.loads(args.twin.read_text()).items()
+                                                                       if k != "spots"})
         else:
-            from mahjong.policy import Policy
-            self.policies = [Policy(i) for i in ids]       # before connecting, so a mistyped id fails fast
+            self.policies = self.load_policies(ids)       # before connecting, so a mistyped id fails fast
             # hardware first: nothing (not even the session folder) is created until it's all there
             if args.dagger_dataset:         # one dataset, one hover: before connecting, so it fails fast
                 takeover.same_hover([self.hover_of(p) for p in self.policies])
@@ -257,7 +267,8 @@ class Bench:
         # The sim's tiles are where they're detected (SimPerception.arm_offset is None), so the real arm's correction, fitted on
         # the RealSense-to-arm gap (up to ~31mm), would hover between two sim tiles: SimPolicy then took the neighbour, and play's
         # sim hands set tiles down on top of others (found by mahjong/motion_watch.py, 2026-11-13). None in the sim.
-        self.correction = HoverCorrection([]) if args.sim else HoverCorrection.load()
+        # The twin's mat is the RealSense's view of a real session's tiles, so its hovers take the real correction
+        self.correction = HoverCorrection([]) if args.sim and not args.twin else HoverCorrection.load()
         # a simulated grasp says nothing about the real hover: keep its samples in the session folder
         self.samples_path = self.session.dir / "hover_corrections.jsonl" if args.sim else config.HOVER_CORRECTIONS
         # simulated returns land exactly where they're set down: the real return model doesn't apply
@@ -287,6 +298,16 @@ class Bench:
                                           "position, and nothing can see where a return lands")
 
     # --- pieces ---
+
+    def load_policies(self, ids):
+        """What drives the attempts, by id. A script that runs something else under the bench overrides this and
+        sim_policies (scripts/rl_train.py)."""
+        from mahjong.policy import Policy
+        return [Policy(i) for i in ids]
+
+    def sim_policies(self, ids):
+        from mahjong import sim
+        return [sim.SimPolicy(mat=self.realsense, policy_id=i or "sim") for i in ids]
 
     def face_down_detector(self):
         """--face-down: whether the detector sees backs. Weights with the back class find each tile and its landing as any
@@ -577,7 +598,7 @@ class Bench:
         name, (x, y) = tile["tile_name"], tile["xy"]
         print(f"  {name} not seen at ({x:.3f}, {y:+.3f}): looking with the wrist camera")
         # the sim's tiles are where they're detected: the real arm's correction would look ~50mm off them
-        hx, hy = (x, y) if self.args.sim else self.correction.apply(x, y, log=lambda *a: None)
+        hx, hy = (x, y) if self.args.sim and not self.args.twin else self.correction.apply(x, y, log=lambda *a: None)
         template = self.views.template((x, y))
         back = self.args.face_down or perception.is_back(tile)    # face down: a back, whatever a scan named it
         reader = self.back_reader if back else None
@@ -1331,6 +1352,9 @@ def parse_args(argv=None):
                    help="with --layout: trials start at this spot and go on to the layout's last one (default: its first)")
     p.add_argument("--layout", default=None, help="trials walk this layout's spots (scripts/layout.py)")
     p.add_argument("--sim", action="store_true", help="simulated arm, camera, perception and policy")
+    p.add_argument("--twin", type=Path, default=None, metavar="LAYOUT",
+                   help="with --sim --face-down: the Isaac Lab twin (sim_twin/scene.py --serve LAYOUT, running) instead of "
+                        "the simple sim, with the real policy; LAYOUT from sim_twin/twin.py layout")
     p.add_argument("--device", default=None, help="gamepad evdev path (teach-discard, --dagger-dataset)")
     takeover.add_argument(p)
     p.add_argument("--hover-perturb-mm", type=parse_offsets, default=None,
@@ -1364,6 +1388,8 @@ def parse_args(argv=None):
     bad = [t for t in args.tiles or [] if t not in detector.TILE_NAMES]
     if bad:
         p.error(f"--tiles: not a tile name: {', '.join(bad)}")
+    if args.twin and not (args.sim and args.face_down):
+        p.error("--twin needs --sim and --face-down: the twin is a simulated run of the face-down bench")
     if args.face_down and (not args.layout or args.tile or args.tiles):
         p.error("--face-down needs --layout (each tile has a spot, its home) and no --tile: every back has the same name")
     if args.hover_lower_mm is not None and not -15 <= args.hover_lower_mm <= 10:

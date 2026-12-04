@@ -355,32 +355,26 @@ class Arm:
         if self.is_at_rest():
             self.move_to({j: config.RAISED_REST[j] for j in config.ARM_JOINTS}, RAISE_TIME_S)
 
-    def to_raised_rest(self):
-        """RAISED_REST from wherever the arm is, without folding down to rest: the way past the LeKiwi base for a move with
-        no trip to rest (face-down play's swings to and from the base camera's poses). Lifts first, as rest() does, and is
-        timed by distance (travel_time). Gripper untouched."""
-        if self.is_at_rest():
-            self.raise_from_rest()
-            return
-        self.lift()
-        target = {j: config.RAISED_REST[j] for j in config.ARM_JOINTS}
-        self.move_to(target, self.travel_time(target))
-
-    def lift(self):
+    def lift(self, near_shoulder=False):
         """If low out over the table, rise straight up to LIFT_CLEARANCE_M, RISE_STEP_M at a time, the jaws
         pointing as they are (kinematics.straight_up; wrist roll and gripper kept), so the next move doesn't
         sweep across the tiles. Every move off the table starts here (rest, hover, place), whatever came
         before: a pickup, a teleop, a discarded episode. One joint-space move to the IK's lift pose instead
         curved through the tiles, and was skipped when the wrist had been tilted (L/R) more than
         LIFT_MAX_JOINT_CHANGE_DEG from the IK's pose. Where keeping the tilt would run the wrist into its
-        limit (jaws tilted forward at full reach), wrist_flex holds and the jaws tilt a little with the arm."""
+        limit (jaws tilted forward at full reach), wrist_flex holds and the jaws tilt a little with the arm.
+
+        An arm within LIFT_MIN_RADIUS_M of the pan isn't lifted, meant for the folded rest. That radius also takes in spots
+        S4, S6 and S8 of even-hand14. `near_shoulder`: lift there too, for a caller that knows the jaws are over the table
+        (rl_env, after a grasp)."""
         command = self.commanded()
         tip = kinematics.pincer_tip(command)
         commanded_clearance = kinematics.tip_clearance(command)
         # measured low but already commanded higher (a sagging arm after a return's approach): re-commanding
         # LIFT_CLEARANCE_M would lower it before the swing to rest
         if self.is_at_rest() or self.tip_clearance()[0] >= LIFT_CLEARANCE_M or \
-                commanded_clearance >= LIFT_CLEARANCE_M or np.hypot(tip[0] - kinematics.SHOULDER_PAN_X, tip[1]) < LIFT_MIN_RADIUS_M:
+                commanded_clearance >= LIFT_CLEARANCE_M or \
+                (not near_shoulder and np.hypot(tip[0] - kinematics.SHOULDER_PAN_X, tip[1]) < LIFT_MIN_RADIUS_M):
             return
         for _ in range(int(LIFT_CLEARANCE_M / RISE_STEP_M) + 2):
             if commanded_clearance >= LIFT_CLEARANCE_M - 0.0005:

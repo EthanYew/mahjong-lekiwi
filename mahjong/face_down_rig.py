@@ -131,14 +131,11 @@ class Rig:
     def show(self, rng, still_held=None):
         """Visit every pose with the tile in the jaws; returns (frames, which pose each is from, "" or why it stopped).
         Between poses the arm is checked: a tile that slipped ends the hold. still_held: that check, for a grip Arm.holding can't see.
-        With `direct`, the swing in from the mat and the swing back out both pass RAISED_REST (without folding down to rest):
-        the poses are by the base camera, on the LeKiwi base, and a straight swing could cut across it (nothing models the base)."""
-        if not self.direct:
-            return self._show(rng, still_held)
-        self.arm.to_raised_rest()
-        shown = self._show(rng, still_held)
-        self.arm.to_raised_rest()       # every normal way out, the early ones too ("no frames" goes on to the set-down); an
-        return shown                    # exception or Ctrl-C moves nothing more: close() rests the arm
+        With `direct`, the swing in from the mat and the next move out (the drop zone, the container) go straight. The poses
+        are in front of the LeKiwi base (jaws ~200mm out, 85mm+ over the table), as the wall, the zone and the container are:
+        until 2026-11-26 both swings passed RAISED_REST, which turned the pan to the rest's -91 degrees and back, past the
+        base's side, and so further from the poses and nearer the base than the straight swing ever goes."""
+        return self._show(rng, still_held)
 
     def _show(self, rng, still_held):
         still_held = still_held or (lambda: self.arm.holding()[0])

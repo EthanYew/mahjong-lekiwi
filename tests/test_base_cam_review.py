@@ -102,20 +102,21 @@ def test_main_reviews_a_whole_row_with_one_click_on_its_label(tmp_path, monkeypa
     import base_cam_review
     two_arrangements(tmp_path)
     monkeypatch.setattr(config, "SESSIONS", tmp_path)
-    callback, keys = {}, iter([-1, ord("q")])
+    callback, keys = {}, iter([-1, ord("3"), ord("f"), 13, ord("q")])
     R = base_cam_review.Reviewer
 
     def wait_key(ms):
-        key = next(keys, ord("q"))       # ask_pumping pumps waitKey too
-        if key == -1:              # right-click the first row's label, answer 3F: every photo of that laying renamed
+        key = next(keys, ord("q"))
+        if key == -1:              # right-click the first row's label, type 3F in the window: every photo of that laying renamed
             callback["f"](cv2.EVENT_RBUTTONDOWN, 5, R.HEADER_H + 5, 0, None)
+            return 255
         return key
-    monkeypatch.setattr(cv2, "namedWindow", lambda name: None)
+    monkeypatch.setattr(cv2, "namedWindow", lambda name, flags=None: None)
     monkeypatch.setattr(cv2, "imshow", lambda name, image: None)
     monkeypatch.setattr(cv2, "destroyAllWindows", lambda: None)
     monkeypatch.setattr(cv2, "setMouseCallback", lambda name, f: callback.update(f=f))
     monkeypatch.setattr(cv2, "waitKey", wait_key)
-    base_cam_review.main(["--name", "3B", "--only"], ask=lambda prompt: "3f")
+    base_cam_review.main(["--name", "3B", "--only"])
     review = base_cam.load_review()
     assert len(review) == len(POSES) and {r["name"] for r in review.values()} == {"3F"}    # one hold, its 2 poses
     assert base_cam_collect.hold_counts(tmp_path)[("3F", "upright")] == 1
@@ -222,7 +223,7 @@ def test_a_review_ends_by_reminding_where_verdicts_not_on_github_are(tmp_path, m
     monkeypatch.setattr(checkout, "unpushed_files", lambda repo=None: unpushed)
     monkeypatch.setattr(checkout, "is_worktree", lambda repo=None: worktree)
     monkeypatch.setattr(photo_review, "run", lambda *args: None)         # the window, quit straight away
-    base_cam_review.main([], ask=lambda prompt: "")
+    base_cam_review.main([])
     out = capsys.readouterr().out
     assert (said in out) if said else "REMINDER" not in out
 
@@ -238,5 +239,58 @@ def test_a_review_stopped_with_ctrl_c_still_reminds(tmp_path, monkeypatch, capsy
         raise KeyboardInterrupt
     monkeypatch.setattr(photo_review, "run", stopped)
     with pytest.raises(KeyboardInterrupt):
-        base_cam_review.main([], ask=lambda prompt: "")
+        base_cam_review.main([])
     assert "REMINDER" in capsys.readouterr().out
+
+
+def _photo(tmp_path, key, name="3B"):
+    return {"key": key, "path": tmp_path / "a.jpg", "name": name, "session": "20261125_000000_play_fd", "pose": "base_view_1",
+            "spot": "draw t1", "arrangement": None, "shot": 1, "hold": 1, "kind": "unknown", "group": key}
+
+
+def test_a_rename_is_typed_in_the_window_and_x_says_no_tile_is_in_view(tmp_path):
+    """Asked in the terminal, the window looked frozen while it waited (2026-11-26). A hold whose tile slipped out of view
+    has no name to give: X marks it so, and the naming pass leaves it be."""
+    import base_cam_review
+    a, b = _photo(tmp_path, "s/a.jpg"), _photo(tmp_path, "s/b.jpg")
+    log = tmp_path / "review.jsonl"
+    reviewer = base_cam_review.Reviewer([a, b], {}, ["3B", "3D"], log=log, boxes={})
+    R = base_cam_review.Reviewer
+    first, second = (R.LABEL_W + 5, R.HEADER_H + 5), (R.LABEL_W + 5, R.HEADER_H + R.THUMB_H + R.GAP + 5)
+    reviewer.start_naming(*first)
+    for key in (ord("z"), ord("z"), 13):            # not a tile name: said in the window, still typing
+        reviewer.type_key(key, ["3B", "3D"])
+    assert reviewer.naming == [a] and "isn't a tile name" in reviewer.note
+    for key in (ord("x"), 13):
+        reviewer.type_key(key, ["3B", "3D"])
+    reviewer.start_naming(*second)
+    reviewer.type_key(27, ["3B", "3D"])             # Esc: never mind
+    assert reviewer.naming is None and "s/b.jpg" not in reviewer.review
+    review = photo_review.load_review(log)
+    assert photo_review.shows_no_tile(review["s/a.jpg"]) and photo_review.name_of(a, review) is None
+    assert not photo_review.to_name(a, review)
+    reviewer.render(load=lambda photo: None)        # draws the no-tile mark and the typing line without error
+
+
+def test_the_naming_pass_shows_only_photos_marked_wrong_with_no_name(tmp_path):
+    import base_cam_review
+    unnamed, no_tile, ok = _photo(tmp_path, "s/a.jpg"), _photo(tmp_path, "s/b.jpg"), _photo(tmp_path, "s/c.jpg", "3D")
+    review = {"s/a.jpg": {"photo": "s/a.jpg", "verdict": "wrong", "name": None},
+              "s/b.jpg": {"photo": "s/b.jpg", "verdict": "wrong", "name": None, "why": photo_review.NO_TILE},
+              "s/c.jpg": {"photo": "s/c.jpg", "verdict": "ok", "name": None}}
+    log = tmp_path / "review.jsonl"
+    reviewer = base_cam_review.Reviewer([unnamed, no_tile, ok], dict(review), ["3B", "3D"], log=log, boxes={}, wrong_only=True)
+    assert reviewer.names == ["3B"] and reviewer.rows == [[unnamed]]
+    reviewer.rename(base_cam_review.Reviewer.LABEL_W + 5, base_cam_review.Reviewer.HEADER_H + 5, "3D")
+    assert reviewer.rows == [[unnamed]] and reviewer.next_page() is False      # named: still on its page, and that's the end
+    assert photo_review.name_of(unnamed, photo_review.load_review(log)) == "3D"
+
+
+def test_a_pass_that_ends_with_unnamed_wrong_photos_goes_on_to_name_them(tmp_path):
+    import base_cam_review
+    a, b = _photo(tmp_path, "s/a.jpg"), _photo(tmp_path, "s/b.jpg")
+    reviewer = base_cam_review.Reviewer([a, b], {}, ["3B"], log=tmp_path / "review.jsonl", boxes={})
+    reviewer.click(base_cam_review.Reviewer.LABEL_W + 5, base_cam_review.Reviewer.HEADER_H + 5)     # a: wrong, no name
+    assert reviewer.next_page() is False                # the last page: b is ok
+    assert reviewer.to_naming() and reviewer.rows == [[a]]
+    assert reviewer.to_naming() is False                # once

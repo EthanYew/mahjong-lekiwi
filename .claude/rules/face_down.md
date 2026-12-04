@@ -34,6 +34,9 @@ Face-down tiles: drawing from the wall station, the base camera's reader, the cr
   A low read gets a second hold (`--reshow-below` 0.6, a guess from 6 reads). Unconfirmed on the arm.
 - **A face-down turn doesn't go to rest between moves**, only before a question, the RealSense window, after a miss and at the end
   (`Rig.direct`, `--via-rest` for the old way). motion.md has the detail.
+- **The drawn tile stays in the jaws through its read** (`Run.in_jaws`, 2026-11-26), so a thrown one never touches the drop zone. Its
+  face is underneath there, so anything that has a person look at the tile (X, no frames, `--no-view`, no read) sets it down first
+  (`Run.onto_zone`), and so does a win, for the end check. Unconfirmed on the arm.
 - **The end check comes after the arm is closed, so it asks with the bare `input`, not `Player.ask`** (which rests the arm first). Every
   finished hand crashed there until 2026-11-25 (`20261125_214715_play_fd`), unseen in the sim because a disconnected `SimRobot` still
   answered; now it raises. `--end-check` finishes a hand that stopped there.
@@ -53,3 +56,11 @@ Face-down tiles: drawing from the wall station, the base camera's reader, the cr
   blacked out still scored 99% (2026-11-06). So tiles are collected interleaved and moved between spots, `base_cam_train.py` runs a greyed-out control,
   and a score counts on a session never trained on. Collected that way and cropped to the tile, a reader trained on either the cluttered room or a blank white
   background read the other at 97% (6 tiles, 2026-11-09). Another room is untested.
+- **The photo review asks nothing in the terminal.** A right-click rename asked there, and the window looked frozen while it waited;
+  with OpenCV's Qt build a right-click also opened Qt's own menu, which held the window until closed (2026-11-26). So the name is typed
+  in the window (`photo_review.Reviewer.type_key`) and it opens with `WINDOW_GUI_NORMAL`. `X` there is no tile visible (`NO_TILE`): such
+  a hold can't be named, so its hand is not verified (`hand_tally.blind`): never clean, since whether its name was right is unknown,
+  and not waiting, since no review can ever settle it.
+- **`X` at an attended draw has the arm pick the tile off the drop zone again** and show it again (`crude_run.REGRIPS`, 2), and the
+  hold saved is the new look's: a faceless hold teaches the reader nothing. After the last regrip, `X` drops the photos and the
+  person names the tile by looking; no hold is saved. Unconfirmed on the arm.

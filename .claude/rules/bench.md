@@ -1,6 +1,7 @@
 ---
 paths:
   - "scripts/bench.py"
+  - "scripts/rl_train.py"
   - "scripts/session_report.py"
   - "scripts/bump_report.py"
   - "scripts/status.py"
@@ -26,7 +27,7 @@ Running and counting the bench, what a person did, what a session records.
   worktree's sessions go with it.
 - Interventions (`mahjong/interventions.py` has the classes and why, ROADMAP 3): keys pressed in the bench's own
   terminal while the arm picks up or returns say what happened (`interventions.KEYS`, printed as each starts: `b`
-  bumped another tile, `p` pushed its own, `r` moved by hand, `d` / `u` / `s` gripped low / high / shallow (jaw tips only), `l` look; → marks a moment). The report's "where to record
+  bumped another tile, `p` pushed its own, `e` closed too early, `r` moved by hand, `d` / `u` / `s` gripped low / high / shallow (jaw tips only), `l` look; → marks a moment). The report's "where to record
   more" puts misses, these keys, high closes and camera losses per spot.
   Scans around each attempt catch the rest: a neighbour that moved is a knock if `b` was pressed, else asked then; other
   changes are settled by the next scans. No questions wait for the end of a batch. "Touched the tile" is a rescue; "the
@@ -39,6 +40,9 @@ Running and counting the bench, what a person did, what a session records.
   counts in over 20, answers people had given among them. A new script that logs `detections` logs it too. Don't put
   remembered tiles into the scans to compare with: their old boxes read as turns. Correct an old session with
   `bump_report.py` verdicts. Unconfirmed on the arm.
+- **A script that runs the bench with something else driving** (`scripts/rl_train.py`, sessions `*_rl`, never counted as a
+  bench) overrides `Bench.load_policies` / `sim_policies`; whatever it drives returns `policy.run`'s summary and saves
+  `wrist.mp4` with the lifted frame last. Its reward reads the same events the reports do (`mahjong/rl_reward.py`).
 - Unattended: `bench.py --unattended --layout NAME --trials N` asks nothing once the trials start. A neighbour the scans
   see move is a self-reported bump (settled by later scans; counts as a knock); a person checks them afterwards with
   `python scripts/bump_report.py`, whose verdicts (`scan_verdict` events) `interventions.derive` applies. `docs/usage.md` has what

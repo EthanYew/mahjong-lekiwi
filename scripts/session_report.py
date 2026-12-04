@@ -143,11 +143,44 @@ def close_height_report(attempts):
                 by_spot[(w, p)] = float(np.median(heights(group)))
             cells.append(f"{by_spot[(w, p)]:.1f}" + ("x" if not all(a["success"] for a in group) else "") if group else "-")
         print(f"  {w:<8} " + " ".join(f"{c:>20}" for c in cells))
-    if len(policies) == 2:
-        shared = [w for w in spots if (w, policies[0]) in by_spot and (w, policies[1]) in by_spot]
-        lower = sum(by_spot[(w, policies[1])] < by_spot[(w, policies[0])] for w in shared)
-        if shared:
-            print(f"  {policies[1]} closed lower than {policies[0]} at {lower} of {len(shared)} spots")
+
+
+def miss_mode_report(attempts):
+    """How the misses ended, beside the close height. Close height explains a miss only when it closed high
+    (policy_data.md); in 20261123_085733_bench all 10 misses closed at 1-6mm with the jaws shut on nothing, as 40 of
+    46 picks closed under 10mm, and a 'closed lower than' line read as a cause when it wasn't one. So this says which
+    kind of miss it was, and, per policy, says outright when close height doesn't separate its misses from its picks."""
+    misses = [a for a in attempts if not a.get("success")]
+    if not misses:
+        return
+    height = lambda a: a["grasp_clearance_m"] * 1000 if a.get("grasp_clearance_m") is not None else None
+    low = lambda group: [a for a in group if height(a) is not None and height(a) < CLOSE_LOW_MM]
+    print("\nmisses: how they ended (empty = jaws commanded shut and closed to the command: nothing between them, "
+          "arm.holds_tile's test; capped = ran to the 16s cap)")
+    print(f"  {'policy':<20} {'missed':>7} {'empty':>6} {'capped':>7} {f'<{CLOSE_LOW_MM:.0f}mm':>6} {f'{CLOSE_RISK_MM:.0f}mm+':>6} {'no close':>9}")
+    verdicts = []
+    for p in sorted({a["policy"] for a in attempts}):
+        mine = [a for a in misses if a["policy"] == p]
+        if not mine:
+            continue
+        hs = [height(a) for a in mine]
+        print(f"  {p:<20} {len(mine):>7} {sum(map(empty_close, mine)):>6} {sum(a.get('stop_reason') == 'cap' for a in mine):>7} "
+              f"{len(low(mine)):>6} {sum(h is not None and h >= CLOSE_RISK_MM for h in hs):>6} {sum(h is None for h in hs):>9}")
+        picks = [a for a in attempts if a["policy"] == p and a.get("success") and height(a) is not None]
+        # height separates misses from picks unless both mostly closed low
+        if len(mine) >= 3 and picks and len(low(mine)) >= 0.7 * len(mine) and len(low(picks)) >= 0.7 * len(picks):
+            verdicts.append(f"  {p}: close height does NOT explain these: {len(low(mine))} of {len(mine)} misses closed under "
+                            f"{CLOSE_LOW_MM:.0f}mm, as did {len(low(picks))} of {len(picks)} picks. Look at where the jaws were "
+                            "sideways (wrist video), not at height.")
+    for line in verdicts:
+        print(line)
+
+
+def empty_close(a):
+    """The jaws were commanded shut and closed to the command: nothing between them (the opposite of arm.holds_tile)."""
+    command, measured = a.get("gripper_command"), a.get("gripper_measured")
+    return command is not None and measured is not None and not a.get("gripper_says_held") \
+        and command < config.GRIP_CLOSED_BELOW and measured - command <= config.HOLDING_MARGIN
 
 
 def perturbation_report(attempts):
@@ -199,7 +232,7 @@ def interventions_report(events, trials, unit):
                 + (f", one per {s['attempts_per_rescue']:.1f}" if s["attempts_per_rescue"] else ""))
         print(f"  rescues: {s['rescues']} in {len(trials)} {unit}s ({rate}); resets {s['resets']}, "
               f"overrides {s['overrides']}, knocked {s['knocks']}, collided {s['collisions']}, "
-              f"pushed the target {s['target_pushes']}, gripped low {s['low_grips']}, high {s['high_grips']}, "
+              f"pushed the target {s['target_pushes']}, closed early {s['early_closes']}, gripped low {s['low_grips']}, high {s['high_grips']}, "
               f"shallow {s['shallow_grips']}, "
               f"observations {s['observations']}")
         if unit == "attempt":
@@ -210,7 +243,7 @@ def interventions_report(events, trials, unit):
 
 
 # What a person's keys (or the scans) said about an attempt that points at the policy, in the order the table shows them
-REMARKS = {"pushed_target": "pushed", "collided": "bumped", "knocked": "knocked", "grip_low": "low", "grip_high": "high",
+REMARKS = {"pushed_target": "pushed", "closed_early": "early", "collided": "bumped", "knocked": "knocked", "grip_low": "low", "grip_high": "high",
            "grip_shallow": "shallow", "aborted": "Esc", "touched_tile": "helped", "takeover": "takeover"}
 KEYED = set(interventions.KEYS.values()) & set(REMARKS)     # always a column: a dash says no one pressed it
 
@@ -407,6 +440,7 @@ def main():
             print(f"  {unchecked} attempt(s) logged before torn wrist frames were checked (2026-11-13): a miss among them may be "
                   "the camera's; watch their wrist.mp4")
         success_map(attempts)
+        miss_mode_report(attempts)
         close_height_report(attempts)
         perturbation_report(attempts)
     episodes = [e for e in events if e["type"] == "episode_saved"]

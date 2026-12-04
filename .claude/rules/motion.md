@@ -13,6 +13,7 @@ paths:
   - "scripts/hover_samples.py"
   - "tests/test_arm.py"
   - "mahjong/motion_watch.py"
+  - "mahjong/rl_env.py"
   - "tests/test_motion_watch.py"
 ---
 What must stay true of anything that moves the arm. Each cost a debugging round on hardware; evidence in `docs/invariant_notes.md`.
@@ -50,21 +51,48 @@ What must stay true of anything that moves the arm. Each cost a debugging round 
   a sim turn, now 2. It rests before every question (`crude_run.Run.resting`: a person may reach in, and an arm held out while they type
   only heats the servos), before the RealSense guide window (`face_down_rig.prompt`), after a miss, an abort or a takeover, and at the
   end. `hover(direct)`, `place(direct, rest_after=False)`, `discard(direct, rest_after=False)` and `go_to_pose(direct)` (which lifts
-  first) are the pieces. The swings to and from the base camera's poses (by the LeKiwi base, which the watchdog doesn't model) still
-  pass `RAISED_REST`, without folding down (`Arm.to_raised_rest`, in `Rig.show` on every way out; `tests/test_crude_run.py` checks no
-  move goes straight between the mat and a pose). The container's direct moves are the path face-up play has run since 2026-11-05,
-  coming back the same way. ~16s less moving a sim turn. Unconfirmed on the arm (2026-11-20).
+  first) are the pieces. The swings to and from the base camera's poses go straight too (the owner's call, 2026-11-26): the poses
+  are in front of the LeKiwi base (jaws ~200mm out, 85mm+ over the table, pan ~-6°), like the wall, the zone and the container. The
+  old way past `RAISED_REST` turned the pan to -91° and back, taking the jaws to x=69mm beside the base, where the straight swing
+  stays at x≥147mm and no lower than its ends (FK of the commands; nothing models the base, so the watchdog can't check it). The
+  drawn tile stays in the jaws through its read, so a thrown one goes to the container and never touches the zone (`Run.in_jaws`;
+  on the arm the photo window rests first, as every question does, so it goes from rest; straight from the poses only with no
+  window: unattended, the sim); a kept one still waits on the zone while its slot is emptied. Held through the window for at most
+  `crude_run.HELD_WAIT_S` (20s) with nothing typed, then set on the zone (the gripper stalls on a held tile), and a stop or quit
+  while it's held sets it on the zone before the rig closes (`Run.put_down_held`: closing turns the torque off). The container's direct moves are the path face-up
+  play has run since 2026-11-05. A sim turn that throws moves ~27s (was ~50s), one that keeps ~59s (was ~66s). Unconfirmed on the arm.
 - **Every move off the table rises straight up first** (`Arm.lift`, called by `rest`, `hover` and `place`, so
   bench, record and every other script share it): 5mm steps keeping the jaws' tilt and roll
   (`kinematics.straight_up`), up to 80mm. The old lift was one joint-space move to the IK's pose, which curved
   through the tiles, and it was skipped when the wrist had been tilted more than 30° from that pose: a discarded
-  teleop then swung to rest from the mat.
+  teleop then swung to rest from the mat. **It doesn't lift an arm within `LIFT_MIN_RADIUS_M` (0.14m) of the pan**, a guard
+  meant for the folded rest that also takes in even-hand14's S4, S6 and S8 (simulated arm, 2026-11-30: from the grasp height
+  `lift()` left the tip there). After a miss or a discarded teleop at those spots the swing to rest starts low. `rl_env`
+  passes `near_shoulder=True`; every other caller is unchanged. Unconfirmed on the arm.
+- **A learning policy needs guards a trained one doesn't** (`mahjong/rl_env.py`, simulated, 2026-11-30): random actions inside
+  the RL action box put the jaws on a neighbouring tile in 39 of 280 episodes, and driving to a corner of the box and down did
+  at every spot, so a step is cut short where it would take the jaws low over a neighbour, and the commanded tip stays 3mm
+  above the table (the demos' lowest was 6.6mm; ACT's floor is 5mm under it). The guard sees the jaws' centre and fixed tip
+  only, not the moving jaw, and the tile being picked is not guarded (93 of 280 random episodes pressed on it). Two more
+  came from running the untrained policy against LeRobot's learner on the sim: near full reach a 6mm step swung the elbow
+  6.2 degrees in one command (up to 31 per step at S13), so a step is shortened until no joint moves over 4.5 degrees, the
+  demos' fastest; and with the jaws narrowed on a tile it dragged it into the next one, so below an opening of 12 it may
+  only go straight up until clearly open (1% of demos moved otherwise). Every way an episode ends lifts straight up near
+  the shoulder too (Esc, a lost camera, and Ctrl-C when the session closes), since the bench's way to rest doesn't there. It
+  reads a wrist frame after each command and past any queued ones: a read per step would show the policy frames left in the
+  camera's buffer, about 0.3s old. Unconfirmed on the arm.
+- **A learning policy's exploring must drift, not jump each step** (`rl_residual.SmoothNoise`, 2026-12-01): LeRobot draws a
+  fresh sample every 0.1s, and on the arm the residual's correction re-rolled by up to its rate limit each step: the arm
+  jerked on the way down and the wrist rolled back and forth (`20261201_153513_rl`), with bumps on 4 of 18 attempts against
+  1 of 12 with the correction off. The rate limit didn't help, being about the size of the jumps. Detail:
+  `docs/invariant_notes.md`.
 - **Wrist roll runs out at the left edge.** The hover turns the roll to keep the jaws square to the mat:
   ~−147° at (13, +19) cm, 23° from the −170° command limit. A tile turned clockwise more than ~20° there
   is only reachable by rolling ~+150° the other way, jaws flipped and the wrist image upside down from
   every other demo (golden set T1, 2026-10-26). Expect any policy to fail it; don't place training tiles so.
 - **Computed heights drift with reach: far spots are ~10-15mm lower than the FK says.** The settle and the tip floor
-  both use FK, so neither sees it; likely flex under load or a tilted table plane. Evidence: `docs/invariant_notes.md`.
+  both use FK, so neither sees it; likely flex under load or a tilted table plane. The joint zeros are off too (elbow ~−8°, arm check 2026-12-03),
+  but that puts the tip higher, so it doesn't explain this. FK is left as it is. Evidence: `docs/invariant_notes.md`.
 - **The far row is at the arm's full reach, not past what the servos can hold.** Pushing past the gamepad's reach
   limit does nothing, and lowering slides the gripper back along the reach circle, which looks like a sag.
   `gamepad.warn_if_at_reach` says so after the hover. Tilt the jaws forward (L/R), or keep tiles inside base r ~0.27m

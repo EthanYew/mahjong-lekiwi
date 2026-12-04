@@ -277,3 +277,17 @@ def test_no_press_runs_the_policy_as_before(tmp_path):
     summary = run(ScriptedPickup(arm), arm, SimCamera(), tmp_path, takeover=take(arm, presses=()), log=lambda *a: None)
     assert summary["stop_reason"] == "done" and summary["takeover_step"] is None
     assert np.allclose(summary["grasp_xy"], (X, Y), atol=0.002)
+
+
+def test_a_policy_brings_torch_threads_down_never_up():
+    import torch
+
+    from mahjong.policy import limit_threads
+    before = torch.get_num_threads()
+    try:
+        torch.set_num_threads(24)
+        assert limit_threads(8) == 8
+        torch.set_num_threads(2)
+        assert limit_threads(8) == 2
+    finally:
+        torch.set_num_threads(before)
