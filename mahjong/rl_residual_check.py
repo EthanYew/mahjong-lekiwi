@@ -20,13 +20,14 @@ the held-out attempts of the starting data (v13's own bench attempts, rl_residua
   (toward the robot), so toward is +x; S6/S8/S10 ~3.7mm past it, so toward is -x (v13's bench closes along x against its
   demos', 2026-11-30).
   In each half that has corrections at all, toward must outnumber away. Under NONE_MM is no correction.
-It passes when both hold. With no correction anywhere (the zero start) direction is "no evidence", and it passes on size: the
-direction is gated only once training has made corrections.
+Two verdicts. "safe": the size holds and no half points the wrong way, so the learner may start the arm training on it; the
+zero start is safe, its direction "no evidence". "passed", what a check-in or --compare on the arm needs: safe, and
+corrections that point the right way (owner, 2026-12-04: a correction that does nothing used to pass on size alone).
 
 It is teacher-forced on attempts ACT drove with no correction (the correction it sees is always 0, the frames are ACT's), so it
 says whether the corrections are small and pointing the right way, not whether they pick up a tile: the check-in says that.
 Calibrated before trusting it (tests/test_rl_residual_check.py): it fails a random-weight actor on size and a constant +3mm
-actor on direction, and passes the zero actor.
+actor on direction, and finds the zero actor safe but not passed.
 """
 import json
 import os
@@ -149,7 +150,7 @@ def close_window(jaws_aim, steps=CLOSE_STEPS):
 def figures(actions, episodes, jaws_aim, spots=None):
     """The check on per-step actions (N x 4, action units), their episode indices and the jaws' aim (N), and each
     episode's spot (a list by episode index, or None). Returns {"median_mm", "at_limit", "size", "halves": {half: {"toward",
-    "away", "none"}}, "direction" (True, False, or "no evidence"), "passed", "steps", "episodes"}."""
+    "away", "none"}}, "direction" (True, False, or "no evidence"), "safe", "passed", "steps", "episodes"}."""
     actions, episodes, jaws_aim = np.asarray(actions, float), np.asarray(episodes), np.asarray(jaws_aim, float)
     # write_spots keeps one spot per held-out attempt: a list of any other length isn't this dataset's, so it's no spots
     # (not a skip, and not a pass on the episodes it does reach)
@@ -171,8 +172,9 @@ def figures(actions, episodes, jaws_aim, spots=None):
     shown = [h for h in halves.values() if h["toward"] + h["away"]]
     direction = all(h["toward"] > h["away"] for h in shown) if shown else "no evidence"
     # without the spots the direction can't be judged, and a check that can't fail isn't one
+    safe = bool(size and direction is not False and spots is not None and len(mm))
     return {"median_mm": round(median, 2), "at_limit": round(at_limit, 3), "size": size, "halves": halves,
-            "direction": direction, "passed": bool(size and direction is not False and spots is not None and len(mm)),
+            "direction": direction, "safe": safe, "passed": safe and direction is True,
             "steps": int(len(mm)),
             "episodes": int(len(np.unique(episodes))), "spots_known": spots is not None}
 
@@ -229,7 +231,7 @@ def describe(result):
             f"direction at the close {direction} ({halves})" + ("" if result.get("spots_known", True) else
                                                                  " [the held-out spots don't match its attempts (missing, "
                                                                  "cut short or from another build): rebuild it]")
-            + (": PASSED" if result["passed"] else ": FAILED"))
+            + (": PASSED" if result["passed"] else ": SAFE to train, no check-in yet" if result.get("safe") else ": FAILED"))
 
 
 def record(run, result):
@@ -243,6 +245,6 @@ def record(run, result):
 
 def latest(run):
     """The newest check the learner made of the correction policy it is sending the arm (the run folder is the config's
-    output_dir), with "passed", "step" and "time"; None if it has made none."""
+    output_dir), with "safe", "passed", "step" and "time"; None if it has made none."""
     path = Path(run) / CHECK_FILE
     return json.loads(path.read_text()) if path.exists() else None

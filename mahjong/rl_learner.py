@@ -488,14 +488,15 @@ class Run:
         return False
 
     def _residual_checked(self):
-        """The correction policy's check as it starts: the arm gets it only if it passes (or --skip-check). No held-out
+        """The correction policy's check as it starts: the arm trains it only if it's safe (or --skip-check); the zero start
+        is, though it can't pass a check-in until it corrects the right way. No held-out
         attempts, or a check that breaks, is a fail: a policy unchecked could be anything once trained."""
         try:
             result = self.residual_check()
         except Exception as error:
             say(f"the correction policy's check failed to run ({error!r})")
             result = self._unchecked(repr(error))
-        if result["passed"]:
+        if result["safe"]:
             return True
         if self.skip_check:
             say("--skip-check: the arm gets a correction policy that failed its check. Keep a hand on Esc")
@@ -531,7 +532,7 @@ class Run:
 
     def _unchecked(self, why):
         """A failed check's record, for when it couldn't be made: the check-in mustn't go by an older pass."""
-        result = {"passed": False, "error": why, "time": datetime.now().isoformat(timespec="seconds")}
+        result = {"safe": False, "passed": False, "error": why, "time": datetime.now().isoformat(timespec="seconds")}
         rl_residual_check.record(self.cfg.output_dir, result)
         return result
 

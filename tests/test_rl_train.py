@@ -489,6 +489,9 @@ def test_a_residual_check_in_waits_for_the_learners_offline_check(residual, tmp_
     checks["figures"] = {"passed": False, "median_mm": 6.0}
     with pytest.raises(SystemExit, match="failed"):
         rl_train.main(argv + ["--spots", "S6", "--check"], segment=tile_at(260))
+    checks["figures"] = {"safe": True, "passed": False}
+    with pytest.raises(SystemExit, match="make no correction at the close"):
+        rl_train.main(argv + ["--spots", "S6", "--check"], segment=tile_at(260))
     checks["figures"] = {"passed": False, "error": "no held-out attempts"}
     with pytest.raises(SystemExit, match="couldn't run: no held-out attempts"):
         rl_train.main(argv + ["--spots", "S6", "--check"], segment=tile_at(260))
@@ -650,9 +653,11 @@ def test_a_residual_attempt_is_scored_on_the_graded_reward(residual, tmp_path):
     assert Link.made[0].sent[0][-1]["reward"] == pytest.approx(episode["reward"], abs=1e-6)
 
 
+# Flaky, cause unknown: failed once in a full-file run (post-merge review of PRs #31-#34, 2026-12-04), then passed alone and
+# in every later run, full file and whole suite. Left as it is; if it fails again, keep the whole output.
 @pytest.mark.slow
 def test_the_check_in_checks_the_weights_the_agent_holds(monkeypatch, tmp_path):
-    """check_weights on LeRobot's real actor and a made-up held-out set: it passes the zero start and fails random weights,
+    """check_weights on LeRobot's real actor and a made-up held-out set: it finds the zero start safe but not passed, fails random weights,
     and says so when there's nothing to check on."""
     import torch
     from mahjong import rl_residual
@@ -664,7 +669,8 @@ def test_the_check_in_checks_the_weights_the_agent_holds(monkeypatch, tmp_path):
     cfg.dataset.root, cfg.dataset.repo_id = str(tmp_path / "me" / "residual"), "me/residual"    # its _heldout is the set
     agent = rl_actor.Agent(cfg)
     rl_residual.zero_start(agent.policy.actor)
-    assert rl_train.check_weights(cfg, agent)["passed"]
+    zero = rl_train.check_weights(cfg, agent)
+    assert zero["safe"] and not zero["passed"]
     torch.manual_seed(0)
     torch.nn.init.orthogonal_(agent.policy.actor.mean_layer.weight)
     torch.nn.init.uniform_(agent.policy.actor.mean_layer.bias, -1, 1)
