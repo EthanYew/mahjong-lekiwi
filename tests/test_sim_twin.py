@@ -90,3 +90,21 @@ def test_the_texture_mirrors_past_its_edges_and_flips_as_usd_does():
     y0 = spec.MAT_Y_CENTRE_M - 0.2
     assert fit_mat.v_of([y0, y0 + 0.1, y0 + 0.2, y0 + 0.3], 0.2, tex_y0=y0) == pytest.approx([0.0, 0.5, 1.0, 0.5])
     assert fit_mat.v_of([y0 - 0.05], 0.2, tex_y0=y0, flip=True) == pytest.approx([0.75])
+
+
+def test_the_tile_is_a_closed_rounded_box_in_two_layers():
+    from sim_twin import tile_mesh
+    size, r = spec.TILE_SIZE_M, spec.TILE_EDGE_RADIUS_M
+    points, normals, quads, _ = tile_mesh.rounded_box(size, r, size[2] / 2 - spec.BACK_LAYER_M)
+    assert np.allclose(np.abs(points).max(axis=0) * 2, size)
+    assert np.allclose(np.linalg.norm(normals, axis=1), 1.0)
+    a, b, c = (points[quads[:, k]] for k in range(3))
+    outward = np.einsum("ij,ij->i", np.cross(b - a, c - a), normals[quads].mean(axis=1))
+    assert (outward > 0).all()                                  # every quad faces out: no holes in the shading
+    corner = np.array(size) / 2
+    assert np.linalg.norm(points - corner, axis=1).min() == pytest.approx(r * (np.sqrt(3) - 1), abs=1e-4)   # rounded
+    parts = tile_mesh.layers(size, r, spec.BACK_LAYER_M)
+    seam = size[2] / 2 - spec.BACK_LAYER_M
+    assert parts["back"][0][:, 2].min() == pytest.approx(seam) and parts["face"][0][:, 2].max() == pytest.approx(seam)
+    assert len(parts["back"][2]) + len(parts["face"][2]) == len(quads)
+    assert all(q.max() < len(p) for p, _, q in parts.values())

@@ -4,8 +4,8 @@
 
 The tile is built from spec.py's sizes, not from the downloaded riichi model. That model (CC-BY-4.0,
 codeberg.org/amenoasa/mahjong_assets) is 21 x 28 x 16.5 mm, visual only, with riichi faces. The real tiles are
-35 x 26 x 20 mm, and face down only the back shows. So the tile is two boxes: a green back layer on top of an ivory
-face layer. One box collider covers both. Real tiles have ~2 mm rounded edges; these don't yet.
+35 x 26 x 20 mm, and face down only the back shows. So the tile is a box with rounded edges (tile_mesh.py) in two
+layers, a green back on an ivory face, a little glossy. One plain box collider covers both.
 
 Writes sim_twin/assets/tile_face_down.usda, mat.usda and mat_plain.usda. The mat is visual only; the scene adds the table's collider.
 """
@@ -16,7 +16,7 @@ from pathlib import Path
 from pxr import Gf, Sdf, Usd, UsdGeom, UsdPhysics, UsdShade, Vt
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from sim_twin import spec  # noqa: E402
+from sim_twin import spec, tile_mesh  # noqa: E402
 
 ASSETS = Path(__file__).resolve().parent / "assets"
 PLAIN_RGB = (40, 40, 40)        # scene.py --mat plain: a dark plain ground
@@ -54,6 +54,20 @@ def _box(stage, path, size, centre_z, material=None, collider=False):
     return cube
 
 
+def _mesh(stage, path, points, normals, quads, material):
+    mesh = UsdGeom.Mesh.Define(stage, path)
+    pts = Vt.Vec3fArray([Gf.Vec3f(*map(float, p)) for p in points])
+    mesh.CreatePointsAttr(pts)
+    mesh.CreateNormalsAttr(Vt.Vec3fArray([Gf.Vec3f(*map(float, n)) for n in normals]))
+    mesh.SetNormalsInterpolation(UsdGeom.Tokens.vertex)
+    mesh.CreateFaceVertexCountsAttr([4] * len(quads))
+    mesh.CreateFaceVertexIndicesAttr([int(i) for i in quads.ravel()])
+    mesh.CreateSubdivisionSchemeAttr(UsdGeom.Tokens.none)      # the normals as given: no smoothing of its own
+    mesh.CreateExtentAttr(UsdGeom.PointBased.ComputeExtent(pts))
+    UsdShade.MaterialBindingAPI.Apply(mesh.GetPrim()).Bind(material)
+    return mesh
+
+
 def build_tile(path):
     """A face-down tile, origin at its centre: green back on top, ivory face below."""
     sx, sy, sz = spec.TILE_SIZE_M
@@ -67,16 +81,17 @@ def build_tile(path):
     UsdPhysics.MassAPI.Apply(root.GetPrim()).CreateMassAttr(spec.TILE_MASS_KG)
 
     looks = "/Tile/Looks"
-    back_mat = _colour_material(stage, f"{looks}/Back", spec.BACK_RGB, roughness=0.35)
-    face_mat = _colour_material(stage, f"{looks}/Face", spec.FACE_RGB, roughness=0.3)
+    back_mat = _colour_material(stage, f"{looks}/Back", spec.BACK_RGB, roughness=spec.TILE_ROUGHNESS)
+    face_mat = _colour_material(stage, f"{looks}/Face", spec.FACE_RGB, roughness=spec.TILE_ROUGHNESS)
     physics = UsdShade.Material.Define(stage, f"{looks}/Plastic")
     material_api = UsdPhysics.MaterialAPI.Apply(physics.GetPrim())
     material_api.CreateStaticFrictionAttr(spec.TILE_FRICTION)
     material_api.CreateDynamicFrictionAttr(spec.TILE_FRICTION)
     material_api.CreateRestitutionAttr(0.0)
 
-    _box(stage, "/Tile/BackLayer", (sx, sy, back), sz / 2 - back / 2, back_mat)
-    _box(stage, "/Tile/FaceLayer", (sx, sy, sz - back), -back / 2, face_mat)
+    for name, material in (("back", back_mat), ("face", face_mat)):
+        points, normals, quads = tile_mesh.layers(spec.TILE_SIZE_M, spec.TILE_EDGE_RADIUS_M, back)[name]
+        _mesh(stage, f"/Tile/{name.title()}Layer", points, normals, quads, material)
     collider = _box(stage, "/Tile/Collider", (sx, sy, sz), 0.0, collider=True)
     UsdShade.MaterialBindingAPI.Apply(collider.GetPrim()).Bind(
         physics, UsdShade.Tokens.weakerThanDescendants, "physics")

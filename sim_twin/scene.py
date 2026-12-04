@@ -40,6 +40,8 @@ parser.add_argument("--renderer", default="newton", choices=["newton", "ovrtx", 
                     help="newton draws flat colours only (no mat texture); ovrtx and rtx draw textures but need the "
                          "ovrtx extra or Isaac Sim")
 parser.add_argument("--wrist-jobs", type=Path, help="render the wrist camera for each job in this JSON file")
+parser.add_argument("--layout", type=Path, help="with --wrist-jobs: render as the twin with this layout would (its camera "
+                    "and table; sim_twin/probe.py jobs writes such jobs)")
 parser.add_argument("--jaw-probe", type=Path, help="find where the jaws hold a squeezed tile (writes assets/jaw_centre.json)")
 parser.add_argument("--replay", type=Path, help="replay the attempts in this replay_jobs.json (sim_twin/replay.py)")
 parser.add_argument("--only", help="with --replay: these attempts only (comma-separated prefixes, e.g. 003,010)")
@@ -758,7 +760,8 @@ def main():
     pose = config.RAISED_REST if args_cli.pose == "raised_rest" else config.REST_POSE
     if args_cli.replay:     # the replays' arm carries the arm check's offsets, and the table is set for it (replay.py)
         spec.set_table_plane(*json.loads(args_cli.replay.read_text())["table_plane"])
-    layout = json.loads(args_cli.serve.read_text()) if args_cli.serve else None
+    layout_path = args_cli.serve or (args_cli.layout if args_cli.wrist_jobs else None)
+    layout = json.loads(layout_path.read_text()) if layout_path else None
     if layout:              # likewise the twin's (twin.py)
         spec.set_table_plane(*layout["table_plane"])
     with launch_simulation(sim_cfg, args_cli):
