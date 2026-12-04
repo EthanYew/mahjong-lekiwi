@@ -126,9 +126,9 @@ class TwinPerception(SimPerception):
 
     def __init__(self, client, layout):
         self.client, self.layout = client, layout
-        self.robot = None           # connect() sets it: tiles are put back only between pickups
-        self.restored = []          # [(scan number, tile indices put back)]
-        self.scans = 0
+        self.robot = None           # connect() sets it: the arm must be out of the way to put tiles back
+        self.restore_due = False    # before_pickup() sets it; the next scan puts knocked tiles back
+        self.put_back = []          # indices put back since the last attempt (TwinPolicy writes them into twin_truth)
         m = layout["realsense_to_sim"]
         self.R, self.t = np.array(m["R"], float), np.array(m["t"], float)
         super().__init__([(config.BACK, *self.seen_at(s["true_xy"])) for s in layout["spots"]], sees_backs=True)
@@ -137,18 +137,23 @@ class TwinPerception(SimPerception):
         """Where the RealSense would see a tile the sim has at sim_xy."""
         return [float(v) for v in self.R.T @ (np.asarray(sim_xy, float) - self.t)]
 
+    def before_pickup(self):
+        """The bench's next scan is the one a pickup aims from (Bench.choose)."""
+        self.restore_due = True
+
     def detect_tiles(self, n_frames=None):
-        """A scan. With the arm at rest and its jaws empty (the scan before a pickup), tiles knocked off their spots
-        are put back first, as a person tends the real bench between attempts: the bench reads them as put back."""
-        self.scans += 1
+        """A scan. The one before a pickup first puts back the tiles knocked off their spots (the arm at rest, its jaws
+        empty), as a person tends the real bench between attempts. Only that one: the scans after a return, a miss or a
+        discard see the mat as the arm left it, so landings and knocks are the bench's to judge."""
         rest = self.client.call("tiles")
-        in_jaws = any(t["above_rest_m"] >= HELD_ABOVE_M for t in rest)     # the bench scans at rest with one held too
-        if self.robot is not None and not self.robot.holding and not in_jaws and at_rest(self.robot.command):
-            off = off_their_spots(rest, self.layout)
-            if off:
-                self.client.call("restore", off)
-                self.restored.append((self.scans, off))
-                rest = self.client.call("tiles")
+        if self.restore_due:
+            self.restore_due = False
+            if self.robot is not None and not self.robot.holding and at_rest(self.robot.command):
+                off = off_their_spots(rest, self.layout)
+                if off:
+                    self.client.call("restore", off)
+                    self.put_back += off
+                    rest = self.client.call("tiles")
         self.tiles = [{"tile_name": config.BACK, "xy": self.seen_at(t["xy"]), "yaw_deg": t["yaw_deg"]}
                       for t in rest if t["above_rest_m"] < HELD_ABOVE_M]
         return super().detect_tiles(n_frames)
@@ -164,8 +169,8 @@ class TwinPolicy:
     """A policy run with the sim's ground truth around it: the tiles' poses before and after, written beside its trace as
     twin_truth.json (which tile rose, and how far each other one moved and turned). Everything else is the policy's."""
 
-    def __init__(self, policy, client, offsets_deg=None):
-        self.policy, self.client, self.offsets = policy, client, offsets_deg or {}
+    def __init__(self, policy, client, offsets_deg=None, mat=None):
+        self.policy, self.client, self.offsets, self.mat = policy, client, offsets_deg or {}, mat
 
     def __getattr__(self, name):
         return getattr(self.policy, name)
@@ -176,6 +181,8 @@ class TwinPolicy:
         tool = kinematics.tool_point({j: v + self.offsets.get(j, 0.0) for j, v in q.items()})[:2]    # in the sim's frame
         summary = self.policy.run(arm, camera, trace_dir, **kwargs)
         truth = judge_truth(before, self.client.call("tiles"), tool)
+        if self.mat is not None:        # tiles put back on their spots before this attempt
+            truth["put_back"], self.mat.put_back = sorted(set(self.mat.put_back)), []
         (Path(trace_dir) / "twin_truth.json").write_text(json.dumps(truth) + "\n")
         return summary
 

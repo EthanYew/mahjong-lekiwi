@@ -291,19 +291,39 @@ def hide_gripper():
     print(f"hidden from view: {hidden}")
 
 
-def render_wrist_jobs(sim, scene, camera, lens, model, jobs_path):
+def arm_as_measured(q, layout):
+    """Lerobot readings as the sim's joints: the arm check's offsets and the gripper's shift of a twin layout added."""
+    return {j: v + layout["arm_offsets_deg"].get(j, 0.0) + (layout["gripper_shift_pct"] if j == "gripper" else 0.0)
+            for j, v in q.items()}
+
+
+def camera_frame(layout):
+    """The 4x4 from the frame wrist_camera.json's model was fitted in to the scene's; None for a layout with its own
+    camera (fitted in the scene's)."""
+    if "wrist_camera" in layout:
+        return None
+    m = layout["realsense_to_sim"]
+    frame = np.eye(4)
+    frame[:2, :2], frame[:2, 3], frame[2, 3] = m["R"], m["t"], m["dz"]
+    return frame
+
+
+def render_wrist_jobs(sim, scene, camera, lens, model, jobs_path, layout=None):
     """Each job's wrist frame, through the real lens with the real jaws, as <name>_sim.png beside the jobs file."""
     from PIL import Image
     layer = np.array(Image.open(ASSETS / "jaw_layer_hover.png"))[..., [2, 1, 0, 3]]    # PIL reads RGBA; the layer is BGRA
     dt = sim.get_physics_dt()
     for job in json.loads(Path(jobs_path).read_text()):
-        hold_pose(scene, job["q"])
+        if layout:          # as serve() would: the arm as measured, the camera in the scene's frame
+            hold_pose(scene, arm_as_measured(job["q"], layout), replay_target)
+        else:
+            hold_pose(scene, job["q"])
         place_tiles(scene, job["tiles"])
         for _ in range(10):         # settle the drives and let the renderer converge
             scene.write_data_to_sim()
             sim.step()
             scene.update(dt)
-            place_wrist_camera(camera, job["q"], model)
+            place_wrist_camera(camera, job["q"], model, camera_frame(layout) if layout else None)
             camera.update(dt)
         rgb = _torch(camera.data.output["rgb"])[0, ..., :3].cpu().numpy().astype(np.uint8)
         out = Path(jobs_path).parent / f"{job['name']}_sim.png"
@@ -640,7 +660,7 @@ def serve(sim, scene, camera, lens, model, layout, port):
     dt = sim.get_physics_dt()
 
     def to_sim(q):
-        return {j: v + offsets.get(j, 0.0) + (shift if j == "gripper" else 0.0) for j, v in q.items()}
+        return arm_as_measured(q, layout)
 
     from sim_twin import servo as servo_model
     servo_params = layout.get("servo")         # round 2: the real servos' deadband (sim_twin/servo.py)
@@ -661,11 +681,7 @@ def serve(sim, scene, camera, lens, model, layout, port):
 
     widen_arm_limits(scene)
     state = {}
-    frame = None            # the layout's own camera is fitted in the sim's frame (twin.py)
-    if "wrist_camera" not in layout:    # wrist_camera.json's, fitted with tiles where the RealSense saw them: carried over
-        m = layout["realsense_to_sim"]
-        frame = np.eye(4)
-        frame[:2, :2], frame[:2, 3], frame[2, 3] = m["R"], m["t"], m["dz"]
+    frame = camera_frame(layout)    # wrist_camera.json's, fitted with tiles where the RealSense saw them: carried over
 
     def reset():
         state["goal"] = dict(config.REST_POSE)
@@ -794,7 +810,7 @@ def main():
         if args_cli.serve:
             serve(sim, scene, wrist, lens, model, layout, args_cli.port)
         elif wrist is not None:
-            render_wrist_jobs(sim, scene, wrist, lens, model, args_cli.wrist_jobs)
+            render_wrist_jobs(sim, scene, wrist, lens, model, args_cli.wrist_jobs, layout)
     sys.exit(0 if ok else 1)
 
 

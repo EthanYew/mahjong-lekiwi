@@ -6,7 +6,8 @@ The photo's stripes run along its width, and on the bench they run along the arm
 columns become base x and image rows base y. The photo is MAT_PHOTO_PX_PER_MM, from a second photo with a ruler
 (spec.py). It covers ~237 mm along the stripes, so it repeats along x to cover MAT_X_RANGE_M. Along the stripes the
 pattern doesn't change, so the repeat shows only as a seam in the weave. Which way round y goes, and which stripe sits
-under which spot, isn't known yet: step 3 sets both from real wrist frames.
+under which spot, comes from real wrist frames: run sim_twin.fit_mat after this (it writes both into the json,
+which this rewrites without them).
 
 Writes sim_twin/assets/standard_mat.jpg and standard_mat.json (its size in metres).
 """
@@ -52,6 +53,7 @@ def main():
             "px_per_mm": spec.MAT_TEXTURE_PX_PER_MM, "source_px_per_mm": spec.MAT_PHOTO_PX_PER_MM,
             "columns": "base x", "rows": "base y (sign not yet registered)"}
     (ASSETS / "standard_mat.json").write_text(json.dumps(meta, indent=1) + "\n")
+    print("now line the stripes up: python -m sim_twin.fit_mat, then build_usd")
     print(f"standard_mat.jpg: {texture.shape[1]}x{texture.shape[0]} px, {size_m[0] * 1000:.0f} x {size_m[1] * 1000:.0f} mm")
 
 

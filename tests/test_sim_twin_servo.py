@@ -65,3 +65,27 @@ def test_the_probe_s_servo_arm_is_the_same_model():
     out = probe.arm_step("servo", state, [command], 0, np.zeros(6), PARAMS)
     s = servo.Servo(PARAMS, dict(zip(config.JOINTS, state, strict=True)))
     assert list(out) == [s.step(dict(zip(config.JOINTS, command, strict=True)))[j] for j in config.JOINTS]
+
+
+def session(path, rows):
+    """A session folder of v13 attempts: rows of (state, action), steps x 6."""
+    events = []
+    for k, (state, action) in enumerate(rows):
+        d = path / f"{k:03}"
+        d.mkdir(parents=True)
+        np.savez(d / "act_trace.npz", state=state, action=action, anchor=state[0])
+        events.append({"type": "attempt", "policy": servo.POLICY, "spot": f"S{k + 1}", "attempt_dir": d.name})
+    (path / "events.jsonl").write_text("".join(json.dumps(e) + "\n" for e in events))
+
+
+def test_the_fit_command_writes_the_json_from_two_sessions(tmp_path, monkeypatch, capsys):
+    t = np.linspace(0, 6, 40)[:, None]
+    commands = np.hstack([3 * np.sin(t + k) for k in range(6)])
+    states = np.vstack([commands[:1], commands[:-1]])              # a servo that follows a step later
+    for name in (servo.FIT_ON, servo.CHECK_ON):
+        session(tmp_path / name, [(states, commands)])
+    monkeypatch.setattr(servo, "SERVO_JSON", tmp_path / "servo.json")
+    monkeypatch.setattr("sys.argv", ["servo", "fit", "--sessions", str(tmp_path)])
+    servo.main()
+    got = servo.load(tmp_path / "servo.json")
+    assert got["shoulder_pan"] == {"band": 0.0, "lean": 0.0, "rate": 1.0} and "wrote" in capsys.readouterr().out

@@ -38,16 +38,16 @@
   "shoulder_lift": {
    "fit_error_deg": 0.286,
    "servo": 0.344,
-   "follow": 1.78,
-   "lag6": 1.548,
+   "follow": 1.356,
+   "lag6": 1.024,
    "first_move_real": 67.5,
    "first_move_servo": 66.5
   },
   "elbow_flex": {
    "fit_error_deg": 0.256,
    "servo": 0.242,
-   "follow": 1.355,
-   "lag6": 1.088,
+   "follow": 1.145,
+   "lag6": 1.227,
    "first_move_real": 53.0,
    "first_move_servo": 51.0
   },

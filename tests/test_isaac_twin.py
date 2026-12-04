@@ -56,7 +56,7 @@ class FakeTwin:
                 # 25mm: the sag leaves the scripted policy's jaws ~18mm short in x (the real arm falls short too)
                 if math.dist(self.tiles[near]["xy"], tool[:2]) < 0.025:
                     self.held = near
-            if self.held is not None and self.goal["gripper"] > 16:
+            if self.held is not None and self.goal["gripper"] > HELD_READING + 4:      # a return opens 6 past it
                 self.tiles[self.held].update(xy=[float(v) for v in tool[:2]], above_rest_m=0.0)
                 self.held = None
             if self.held is not None:
@@ -140,9 +140,27 @@ def test_a_tile_knocked_off_its_spot_is_put_back_at_rest_before_the_next_pickup(
         b.trials(1)
     finally:
         b.close()
-    assert fake.restored and 1 in fake.restored[0]
+    assert fake.restored[0] == [1]                  # before L's pickup; then L's own return, which lands short here
     attempts = [e for e in read_events(b.session.dir) if e["type"] == "attempt"]
     assert [a["spot"] for a in attempts] == ["L", "R"] and all(a["success"] for a in attempts)
+    put_back = [json.loads((b.session.dir / a["attempt_dir"] / "twin_truth.json").read_text())["put_back"]
+                for a in attempts]
+    assert put_back == [[1], [0]]
+
+
+def test_only_the_scan_before_a_pickup_puts_tiles_back_and_a_stacked_one_too():
+    fake = FakeTwin([s["xy"] for s in SPOTS])
+    layout = {"realsense_to_sim": {"R": [[1.0, 0.0], [0.0, 1.0]], "t": [0.0, 0.0]},
+              "spots": [{"id": s["id"], "true_xy": s["xy"], "yaw_deg": 0.0} for s in SPOTS]}
+    client = isaac_twin.TwinClient(connection=fake)
+    mat = isaac_twin.TwinPerception(client, layout)
+    mat.robot = isaac_twin.IsaacRobot(client, mat=mat)
+    fake.tiles[1].update(xy=list(SPOTS[0]["xy"]), above_rest_m=0.020)        # one tile lying on the other
+    mat.detect_tiles()                                  # an after-return scan sees the mat as the arm left it
+    assert fake.restored == []
+    mat.before_pickup()
+    mat.detect_tiles()
+    assert fake.restored == [[1]] and len(mat.tiles) == 2
 
 
 def test_a_person_puts_back_tiles_moved_turned_or_not_flat_but_not_one_turned_half_round():

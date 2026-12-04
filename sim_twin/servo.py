@@ -152,12 +152,19 @@ def check(rows, params, joint, sag=0.0):
             "first_move_real": float(np.median(first_moves(read))), "first_move_servo": float(np.median(first_moves(sim)))}
 
 
+def measured_sag(rows, joint):
+    """What the reading sits past the command a step earlier, median over the session (twin.sag's measure): the sag the
+    step-5 twin added, and so what the `follow` and `lag6` stand-ins are given."""
+    j = config.JOINTS.index(joint)
+    return float(np.median(np.concatenate([s[1:, j] - a[:-1, j] for s, a in rows])))
+
+
 def fit(sessions, fit_on=FIT_ON, check_on=CHECK_ON):
     train, held = traces(sessions / fit_on), traces(sessions / check_on)
     params, report = {}, {}
     for joint in JOINTS:
         params[joint], err = fit_joint(train, joint)
-        sag = params[joint]["lean"]
+        sag = measured_sag(train, joint) if joint in LEANS else 0.0
         report[joint] = {"fit_error_deg": round(err, 3),
                          **{k: round(v, 3) for k, v in check(held, params, joint, sag).items()}}
     return params, report
