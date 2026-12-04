@@ -13,9 +13,10 @@ runs out. Built on the crude run's turn (mahjong/crude_run.py), with every tile 
 2. The arm picks up each slot's tile, holds it up to the base camera at the saved base_view poses, and puts it back on its slot.
 3. You check the 13 names in one window (Enter, or the wrong ones as S3=5C S9=EW). A hand with five of a tile isn't taken.
 4. Each turn: you push the wall's next stack onto the station when asked (every other turn; e there = the wall's empty, end
-   the hand). The arm draws the top tile, then the bottom one, shows it, sets it on the drop zone, and you confirm its name.
-   game.py chooses the discard: the drawn tile goes straight to the container, or a hand tile goes and the drawn tile takes
-   its slot. After the turn: Enter, a correction (S3=5C), `end`, or a note of what went wrong.
+   the hand). The arm draws the top tile, then the bottom one, shows it, and you confirm its name with the tile still in the
+   jaws. game.py chooses the discard: the drawn tile goes from the base camera straight to the container, or it's set on the
+   drop zone, a hand tile goes and the drawn tile takes its slot. Where the photos can't name it for you (X, --no-view, no
+   read), it's set on the drop zone for you to look at. After the turn: Enter, a correction (S3=5C), `end`, or a note of what went wrong.
 5. At the end, turn the 13 over and check them against the robot's hand: a tile it had wrong is a silent error.
 
 --unattended: no name is asked. A read under --reshow-below gets a second hold at the poses, both holds' votes added, and
@@ -202,6 +203,8 @@ class Player(crude_run.Run):
             self.save_hold(frames, from_pose, name, guess, where, "reader")
             return name
         if self.unattended:     # no read to take: the camera never saw it, or the photos had no tile box
+            if not self.onto_zone_to_look():        # not in the jaws, its face underneath
+                return None
             name = self.ask_name("The reader has no name for the drawn tile on the drop zone: lift it, look, put it back face down")
             if name is not None:
                 self.reads.append({"turn": self.turn_no, "guess": None, "name": name, "face_hidden": False, "guess_confidence": None, "by": "person"})
@@ -344,6 +347,9 @@ class Player(crude_run.Run):
         path.with_suffix(".tmp").write_text(json.dumps(state, indent=2) + "\n")
         path.with_suffix(".tmp").replace(path)
 
+    def record_win(self):
+        self.checkpoint("won")      # --end-check takes it from here if the script stops before the end check
+
     def tidy_unfinished(self, left):
         """Before a resume goes on from a turn that stopped part-way (face_down_play.unfinished_turn): a person puts the table
         right, and a chosen discard is taken into the hand. False if they quit."""
@@ -414,8 +420,7 @@ class Player(crude_run.Run):
         if outcome == "quit":
             return "quit"
         self.done += 1
-        if outcome == "win":
-            self.checkpoint("won")
+        if outcome == "win":        # record_win has checkpointed it
             return "win"
         self.checkpoint()
         return None if self.unattended else self.after_turn()
@@ -615,8 +620,12 @@ def main(argv=None, ask=input):
         folder = rig.session.dir if rig.session else None
         if desk is not None:
             desk_video.stop(rig.session, rig.desk_camera, desk)     # before the camera closes
+        if player:
+            player.put_down_held()
         rig.close()
         if rig.session and player:
+            if player.winning and result != "win":      # stopped while the winning tile was set down: the hand is still won
+                player.done, result = player.done + 1, "win"
             finish_hand(rig.session, ask, result, args.unattended, player.played())
         if rig.session:
             rig.session.close()

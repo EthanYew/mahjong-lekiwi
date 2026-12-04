@@ -258,17 +258,6 @@ class Arm:
         if self.is_at_rest():
             self.move_to({j: config.RAISED_REST[j] for j in config.ARM_JOINTS}, RAISE_TIME_S)
 
-    def to_raised_rest(self):
-        """RAISED_REST from wherever the arm is, without folding down to rest: the way past the LeKiwi base for a move with
-        no trip to rest (face-down play's swings to and from the base camera's poses). Lifts first, as rest() does, and is
-        timed by distance (travel_time). Gripper untouched."""
-        if self.is_at_rest():
-            self.raise_from_rest()
-            return
-        self.lift()
-        target = {j: config.RAISED_REST[j] for j in config.ARM_JOINTS}
-        self.move_to(target, self.travel_time(target))
-
     def lift(self, near_shoulder=False):
         """If low out over the table, rise straight up to LIFT_CLEARANCE_M, RISE_STEP_M at a time, the jaws
         pointing as they are (kinematics.straight_up; wrist roll and gripper kept), so the next move doesn't

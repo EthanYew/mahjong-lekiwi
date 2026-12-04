@@ -3,7 +3,8 @@ week, each as a test."""
 import numpy as np
 import pytest
 
-from mahjong import config, kinematics
+from mahjong import base_cam_collect, camera_poses, config, kinematics, layout, markers, wall_test
+from mahjong import arm as arm_module
 from mahjong.arm import Arm, PLACE_TIP_CLEARANCE_M, CLEARANCE_TOLERANCE_M
 from mahjong.sim import SimRobot
 
@@ -368,3 +369,24 @@ def test_a_lift_that_cant_keep_the_tilt_holds_the_wrist_and_still_clears_the_til
     assert kinematics.tip_clearance(arm.commanded()) >= LIFT_CLEARANCE_M - 0.001
     tool0 = kinematics.tool_point(start)
     assert max(np.hypot(*(kinematics.tool_point(c)[:2] - tool0[:2])) for c in robot.sent) < 0.002
+
+
+def test_a_straight_swing_between_the_mat_and_the_base_cameras_poses_stays_clear_of_the_base():
+    """Face-down play goes straight between the mat and the base camera's poses (2026-11-26). Nothing models the LeKiwi base, so
+    this holds the swing to what its ends already are: no nearer the base than the nearer end, no lower than the lower one."""
+    spots = [*layout.load("even-hand13")["spots"], *layout.load(wall_test.LAYOUT)["spots"], markers.zone_spot()]
+    poses = [camera_poses.get(name)["pose"] for name in base_cam_collect.pose_names()]
+    assert poses and spots
+    swings = []
+    for spot in spots:
+        over, _ = kinematics.hover_command(*spot["xy"], arm_module.LIFT_CLEARANCE_M, 0.0)
+        assert over is not None, spot
+        swings += [(spot["id"], over, pose) for pose in poses]
+    swings += [("the container", pose, config.discard_pose()) for pose in poses]      # a thrown tile goes from the camera
+    for what, start, end in swings:
+        tips = np.array([kinematics.pincer_tip({**{j: start[j] + a * (end[j] - start[j]) for j in config.ARM_JOINTS},
+                                                "gripper": 0.0}) for a in np.linspace(0, 1, 60)])
+        height = tips[:, 2] - np.array([config.table_z(x, y) for x, y in tips[:, :2]])
+        assert tips[:, 0].min() >= min(tips[0, 0], tips[-1, 0]) - 0.003, what
+        assert height.min() >= min(height[0], height[-1]) - 0.003, what
+

@@ -41,10 +41,16 @@ What must stay true of anything that moves the arm. Each cost a debugging round 
   a sim turn, now 2. It rests before every question (`crude_run.Run.resting`: a person may reach in, and an arm held out while they type
   only heats the servos), before the RealSense guide window (`face_down_rig.prompt`), after a miss, an abort or a takeover, and at the
   end. `hover(direct)`, `place(direct, rest_after=False)`, `discard(direct, rest_after=False)` and `go_to_pose(direct)` (which lifts
-  first) are the pieces. The swings to and from the base camera's poses (by the LeKiwi base, which the watchdog doesn't model) still
-  pass `RAISED_REST`, without folding down (`Arm.to_raised_rest`, in `Rig.show` on every way out; `tests/test_crude_run.py` checks no
-  move goes straight between the mat and a pose). The container's direct moves are the path face-up play has run since 2026-11-05,
-  coming back the same way. ~16s less moving a sim turn. Unconfirmed on the arm (2026-11-20).
+  first) are the pieces. The swings to and from the base camera's poses go straight too (the owner's call, 2026-11-26): the poses
+  are in front of the LeKiwi base (jaws ~200mm out, 85mm+ over the table, pan ~-6°), like the wall, the zone and the container. The
+  old way past `RAISED_REST` turned the pan to -91° and back, taking the jaws to x=69mm beside the base, where the straight swing
+  stays at x≥147mm and no lower than its ends (FK of the commands; nothing models the base, so the watchdog can't check it). The
+  drawn tile stays in the jaws through its read, so a thrown one goes to the container and never touches the zone (`Run.in_jaws`;
+  on the arm the photo window rests first, as every question does, so it goes from rest; straight from the poses only with no
+  window: unattended, the sim); a kept one still waits on the zone while its slot is emptied. Held through the window for at most
+  `crude_run.HELD_WAIT_S` (20s) with nothing typed, then set on the zone (the gripper stalls on a held tile), and a stop or quit
+  while it's held sets it on the zone before the rig closes (`Run.put_down_held`: closing turns the torque off). The container's direct moves are the path face-up
+  play has run since 2026-11-05. A sim turn that throws moves ~27s (was ~50s), one that keeps ~59s (was ~66s). Unconfirmed on the arm.
 - **Every move off the table rises straight up first** (`Arm.lift`, called by `rest`, `hover` and `place`, so
   bench, record and every other script share it): 5mm steps keeping the jaws' tilt and roll
   (`kinematics.straight_up`), up to 80mm. The old lift was one joint-space move to the IK's pose, which curved
