@@ -509,6 +509,33 @@ def test_typing_over_the_photos_edits_and_returns_on_enter():
     assert script.type_in_window(frames, {"name": "5C", "confidence": 0.9}, show=lambda image: None, wait_key=lambda: next(keys)) is None
 
 
+def test_the_window_gives_up_on_a_held_wait_only_with_nothing_typed():
+    frames = [np.zeros((480, 640, 3), np.uint8)]
+    ticks = iter(range(100))
+    clock = lambda: next(ticks) * 10.0                 # 10s a call
+    assert crude_run.type_in_window(frames, None, show=lambda i: None, wait_key=lambda: 255, give_up_s=25, clock=clock) is crude_run.TIMED_OUT
+    keys, ticks = iter([ord("9"), 255, 255, 255, ord("c"), 13]), iter(range(100))
+    assert crude_run.type_in_window(frames, None, show=lambda i: None, wait_key=lambda: next(keys), give_up_s=25, clock=clock) == "9C"
+
+
+def test_a_held_tile_is_set_on_the_zone_when_the_photo_window_waits_too_long(monkeypatch, tmp_path):
+    from mahjong import face_down_rig
+    script = script_in(monkeypatch, tmp_path)
+    answers = iter([crude_run.TIMED_OUT, ""])          # nothing typed for HELD_WAIT_S, then Enter on the guess
+    monkeypatch.setattr(crude_run, "type_in_window", lambda frames, guess, **kw: next(answers))
+    monkeypatch.setattr(face_down_rig, "close_windows", lambda: None)
+    real_run = crude_run.Run.confirm
+
+    def with_window(self, *a):
+        self.rig.realsense = self.rig.realsense or object()        # a real run's window path
+        return real_run(self, *a)
+    monkeypatch.setattr(crude_run.Run, "confirm", with_window)
+    monkeypatch.setattr(crude_run.Run, "guess", lambda self, *a, **kw: {"name": "5C", "confidence": 0.9, "votes": {}})
+    folder, _ = run(script, ["--turns", "1"], [*LIGHT, "", "", ""])
+    assert [e["step"] for e in events_of(folder, "crude_set_down")][0] == "set_on_zone"
+    assert events_of(folder, "crude_read")[0]["name"] == "5C"
+
+
 @pytest.mark.parametrize("argv", [["--station", "X"], ["--turns", "0"], ["--layout", "nope"]])
 def test_a_bad_request_fails_before_any_hardware(monkeypatch, tmp_path, argv):
     script = script_in(monkeypatch, tmp_path)

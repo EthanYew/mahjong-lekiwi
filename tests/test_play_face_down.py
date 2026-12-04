@@ -255,11 +255,12 @@ def test_a_correction_after_a_turn_cant_make_a_fifth_copy(monkeypatch, tmp_path,
 
 
 def test_a_resume_after_a_quit_mid_turn_has_the_drawn_tile_put_back_first(monkeypatch, tmp_path):
-    """A quit at a draw's read leaves the drawn tile off the wall (in the jaws now; on the drop zone then) and the checkpoint at the turn before: the resume drew
+    """A quit at a draw's read leaves the drawn tile off the wall (held through the read, then set on the drop zone as the run stops) and the checkpoint at the turn before: the resume drew
     that turn again from a wall missing it, onto a zone with a tile on it, and said nothing (post-merge review of #125)."""
     script = script_in(monkeypatch, tmp_path, HAND + ["4D", "4D", "8B"])
     first, _ = run(script, [], [*LIGHT, "", "", "q"])                # quit at turn 1's read
     assert json.loads((first / "checkpoint.json").read_text())["turn"] == 0
+    assert "set_on_zone_at_stop" in [e["step"] for e in events_of(first, "crude_set_down")]     # not left gripped as the torque goes off
     second, prompts = run(script, ["--resume"], [*LIGHT, "", "", "", "", "end", ""])
     asked = [p for p in prompts if "Turn 1 stopped before its discard" in p]
     assert asked and "back on the wall, on top of the stack on station F" in asked[0]

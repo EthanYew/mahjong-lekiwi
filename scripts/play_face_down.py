@@ -620,6 +620,8 @@ def main(argv=None, ask=input):
         folder = rig.session.dir if rig.session else None
         if desk is not None:
             desk_video.stop(rig.session, rig.desk_camera, desk)     # before the camera closes
+        if player:
+            player.put_down_held()
         rig.close()
         if rig.session and player:
             if player.winning and result != "win":      # stopped while the winning tile was set down: the hand is still won

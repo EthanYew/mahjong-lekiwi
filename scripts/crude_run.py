@@ -87,8 +87,12 @@ def main(argv=None, ask=input):
         print("Interrupted.")
     finally:
         folder = rig.session.dir if rig.session else None
+        if run:
+            run.put_down_held()
         rig.close()
         if rig.session and run:
+            if run.winning and run.done < run.turn_no:      # stopped while the winning tile was set down: that turn was played
+                run.done += 1
             result = crude_run.summary(run.done, run.breaks, run.reads, run.shallow)
             print("\n" + "\n".join(crude_run.summary_lines(result, run.breaks)))
             (folder / "crude_summary.json").write_text(json.dumps({**result, "breaks_list": run.breaks}, indent=2) + "\n")

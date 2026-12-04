@@ -45,8 +45,11 @@ What must stay true of anything that moves the arm. Each cost a debugging round 
   are in front of the LeKiwi base (jaws ~200mm out, 85mm+ over the table, pan ~-6°), like the wall, the zone and the container. The
   old way past `RAISED_REST` turned the pan to -91° and back, taking the jaws to x=69mm beside the base, where the straight swing
   stays at x≥147mm and no lower than its ends (FK of the commands; nothing models the base, so the watchdog can't check it). The
-  drawn tile stays in the jaws through its read, so a thrown one goes from the poses to the container and never touches the zone
-  (`Run.in_jaws`); a kept one still waits on the zone while its slot is emptied. The container's direct moves are the path face-up
+  drawn tile stays in the jaws through its read, so a thrown one goes to the container and never touches the zone (`Run.in_jaws`;
+  on the arm the photo window rests first, as every question does, so it goes from rest; straight from the poses only with no
+  window: unattended, the sim); a kept one still waits on the zone while its slot is emptied. Held through the window for at most
+  `crude_run.HELD_WAIT_S` (20s) with nothing typed, then set on the zone (the gripper stalls on a held tile), and a stop or quit
+  while it's held sets it on the zone before the rig closes (`Run.put_down_held`: closing turns the torque off). The container's direct moves are the path face-up
   play has run since 2026-11-05. A sim turn that throws moves ~27s (was ~50s), one that keeps ~59s (was ~66s). Unconfirmed on the arm.
 - **Every move off the table rises straight up first** (`Arm.lift`, called by `rest`, `hover` and `place`, so
   bench, record and every other script share it): 5mm steps keeping the jaws' tilt and roll
