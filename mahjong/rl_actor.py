@@ -350,7 +350,7 @@ class Pickup:
             next_state=self.agent.batch(after), done=i == last,
             truncated=False, complementary_info={"discrete_penalty": torch.tensor([0.0]),
                                                  TeleopEvents.IS_INTERVENTION.value: bool(person), **self.extra_info(info)})
-            for i, ((observation, action, after, person), info) in enumerate(zip(episode.steps, episode.infos))]
+            for i, ((observation, action, after, person), info) in enumerate(zip(episode.steps, episode.infos, strict=True))]
         self.interaction_step += len(transitions)
         self.link.send(transitions, {
             "Episodic reward": float(reward.value), "Interaction step": self.interaction_step,
