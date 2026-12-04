@@ -313,6 +313,8 @@ def render_wrist_jobs(sim, scene, camera, lens, model, jobs_path, layout=None):
     from PIL import Image
     layer = np.array(Image.open(ASSETS / "jaw_layer_hover.png"))[..., [2, 1, 0, 3]]    # PIL reads RGBA; the layer is BGRA
     dt = sim.get_physics_dt()
+    if layout:
+        widen_arm_limits(scene)
     for job in json.loads(Path(jobs_path).read_text()):
         if layout:          # as serve() would: the arm as measured, the camera in the scene's frame
             hold_pose(scene, arm_as_measured(job["q"], layout), replay_target)
@@ -782,9 +784,10 @@ def main():
         spec.set_table_plane(*layout["table_plane"])
     with launch_simulation(sim_cfg, args_cli):
         sim = SimulationContext(sim_cfg)
+        as_twin = bool(args_cli.serve or (args_cli.wrist_jobs and layout))     # the arm as serve() drives it
         cfg = scene_cfg(drop_height=0.020 if args_cli.drop_test else 0.0, pose=pose, physics=args_cli.backend,
-                        stiff_arm=bool(args_cli.replay or args_cli.jaw_probe or args_cli.serve),
-                        arm=TWIN_ARM if args_cli.serve else STIFF_ARM, light=args_cli.light,
+                        stiff_arm=bool(args_cli.replay or args_cli.jaw_probe or as_twin),
+                        arm=TWIN_ARM if as_twin else STIFF_ARM, light=args_cli.light,
                         mat_kind=args_cli.mat)
         camera_cfg = overview_camera_cfg(args_cli.renderer) if args_cli.overview else None
         scene = instantiate(cfg)
