@@ -392,6 +392,7 @@ def attempt(link, agent, steps, taken=0):
     episode = rl_actor.Episode("001")
     episode.steps = [(observation(), np.zeros(len(rl_actions.ACTION), np.float32), observation(), i < taken)
                      for i in range(steps)]
+    episode.infos = [{} for _ in range(steps)]      # one per step, as the loop keeps them: without them nothing was sent
     assert rl_actor.Pickup(agent, link, {}).finish(episode, rl_reward.Reward(1.0, ()))
 
 
