@@ -11,5 +11,70 @@
  "px_per_mm": 4.0,
  "source_px_per_mm": 9.55,
  "columns": "base x",
- "rows": "base y (sign not yet registered)"
+ "rows": "base y: v = (y + y_offset_m - tex_y0) / width, 1 - v if y_flip (sim_twin/fit_mat.py)",
+ "y_flip": false,
+ "y_offset_m": -0.0385,
+ "stripe_fit": {
+  "score": 0.256,
+  "score_unfitted": 0.001,
+  "frames": 56,
+  "spots": {
+   "S1": {
+    "score": 0.286,
+    "own_best_offset_mm": 16.0
+   },
+   "S2": {
+    "score": 0.268,
+    "own_best_offset_mm": -38.5
+   },
+   "S3": {
+    "score": 0.192,
+    "own_best_offset_mm": -44.5
+   },
+   "S4": {
+    "score": 0.314,
+    "own_best_offset_mm": -38.0
+   },
+   "S5": {
+    "score": 0.118,
+    "own_best_offset_mm": -44.0
+   },
+   "S6": {
+    "score": 0.247,
+    "own_best_offset_mm": -38.0
+   },
+   "S7": {
+    "score": 0.262,
+    "own_best_offset_mm": -38.5
+   },
+   "S8": {
+    "score": 0.262,
+    "own_best_offset_mm": -36.0
+   },
+   "S9": {
+    "score": 0.373,
+    "own_best_offset_mm": -41.5
+   },
+   "S10": {
+    "score": 0.391,
+    "own_best_offset_mm": -36.5
+   },
+   "S11": {
+    "score": 0.282,
+    "own_best_offset_mm": -44.0
+   },
+   "S12": {
+    "score": 0.323,
+    "own_best_offset_mm": -34.5
+   },
+   "S13": {
+    "score": 0.204,
+    "own_best_offset_mm": -39.5
+   },
+   "S14": {
+    "score": 0.188,
+    "own_best_offset_mm": -36.0
+   }
+  }
+ }
 }

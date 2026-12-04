@@ -118,3 +118,26 @@ def test_the_arm_models_follow_at_once_or_late(warp_setup):
     assert np.allclose(late[:probe.LAG_STEPS + 1], 0.0) and late[-1, elbow] > 2.5
     with pytest.raises(ValueError):
         probe.arm_step("stiff", anchor, [anchor], 0, sag)
+
+
+def test_render_jobs_take_each_spots_first_start_and_every_tile_and_the_frames_come_back(tmp_path):
+    import json
+
+    import cv2
+    sdir = tmp_path / "twin"
+    spots = ("S2", "S10", "S2")
+    for k in range(len(spots)):
+        d = sdir / f"00{k}"
+        d.mkdir(parents=True)
+        np.savez(d / "act_trace.npz", state=np.full((3, 6), float(k), np.float32))
+    events = [{"type": "attempt", "policy": probe.POLICY, "spot": s, "attempt_dir": f"00{k}"} for k, s in enumerate(spots)]
+    (sdir / "events.jsonl").write_text("".join(json.dumps(e) + "\n" for e in events))
+    (sdir / "twin_layout.json").write_text(json.dumps({"spots": [{"true_xy": [0.2, 0.01], "yaw_deg": 3.0}]}))
+    jobs = probe.render_jobs(tmp_path, tmp_path / "out", twin="twin")
+    assert [j["name"] for j in jobs] == ["S2", "S10"] and jobs[0]["q"]["shoulder_pan"] == 0.0
+    assert jobs[1]["q"]["gripper"] == 1.0 and jobs[0]["tiles"] == [[0.2, 0.01, 3.0]]
+    assert (tmp_path / "out" / "twin_layout.json").exists()
+    cv2.imwrite(str(tmp_path / "out" / "S2_sim.png"), np.full((48, 64, 3), 7, np.uint8))
+    assert (probe.twin_frame("S2", None, tmp_path / "out") == 7).all()
+    with pytest.raises(FileNotFoundError):
+        probe.twin_frame("S10", None, tmp_path / "out")

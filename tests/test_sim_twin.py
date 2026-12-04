@@ -72,3 +72,68 @@ def test_the_committed_mat_matches_its_metadata():
     meta = json.loads((make_mat.ASSETS / "standard_mat.json").read_text())
     assert meta["x_range_m"] == list(spec.MAT_X_RANGE_M)
     assert meta["px_per_mm"] == spec.MAT_TEXTURE_PX_PER_MM
+
+
+def test_the_stripe_fit_finds_a_known_direction_and_offset():
+    from sim_twin import fit_mat
+    rng = np.random.default_rng(1)
+    prof = rng.uniform(0, 255, (400, 3)).repeat(4, axis=0)        # stripes 4 rows wide
+    width = 0.42
+    y = rng.uniform(-0.15, 0.15, 5000)
+    real = fit_mat.colour_at(prof, fit_mat.v_of(y, width, 0.0205, True)) * 0.6 + 20 + rng.normal(0, 5, (len(y), 3))
+    scores = {(f, float(o)): fit_mat.score(y, real, prof, width, o, f) for f in (False, True) for o in fit_mat.OFFSETS_M}
+    assert max(scores, key=scores.get) == (True, 0.0205)
+
+
+def test_the_texture_mirrors_past_its_edges_and_flips_as_usd_does():
+    from sim_twin import fit_mat
+    y0 = spec.MAT_Y_CENTRE_M - 0.2
+    assert fit_mat.v_of([y0, y0 + 0.1, y0 + 0.2, y0 + 0.3], 0.2, tex_y0=y0) == pytest.approx([0.0, 0.5, 1.0, 0.5])
+    assert fit_mat.v_of([y0 - 0.05], 0.2, tex_y0=y0, flip=True) == pytest.approx([0.75])
+
+
+def test_the_tile_is_a_closed_rounded_box_in_two_layers():
+    from sim_twin import tile_mesh
+    size, r = spec.TILE_SIZE_M, spec.TILE_EDGE_RADIUS_M
+    points, normals, quads, _ = tile_mesh.rounded_box(size, r, size[2] / 2 - spec.BACK_LAYER_M)
+    assert np.allclose(np.abs(points).max(axis=0) * 2, size)
+    assert np.allclose(np.linalg.norm(normals, axis=1), 1.0)
+    a, b, c = (points[quads[:, k]] for k in range(3))
+    outward = np.einsum("ij,ij->i", np.cross(b - a, c - a), normals[quads].mean(axis=1))
+    assert (outward > 0).all()                                  # every quad faces out: no holes in the shading
+    corner = np.array(size) / 2
+    assert np.linalg.norm(points - corner, axis=1).min() == pytest.approx(r * (np.sqrt(3) - 1), abs=1e-4)   # rounded
+    parts = tile_mesh.layers(size, r, spec.BACK_LAYER_M)
+    seam = size[2] / 2 - spec.BACK_LAYER_M
+    assert parts["back"][0][:, 2].min() == pytest.approx(seam) and parts["face"][0][:, 2].max() == pytest.approx(seam)
+    assert len(parts["back"][2]) + len(parts["face"][2]) == len(quads)
+    assert all(q.max() < len(p) for p, _, q in parts.values())
+
+
+def test_the_stripe_fit_command_reads_a_session_and_writes_the_json(tmp_path, monkeypatch):
+    import cv2
+
+    from sim_twin import fit_mat, probe
+    layout = {"table_plane": [-0.0625, -0.125, -0.014],
+              "wrist_camera": {"K": [[600.0, 0, 320], [0, 600.0, 240], [0, 0, 1]], "dist": [0.0, 0.0],
+                               "T_tool_cam": np.eye(4).tolist()}}
+    layout["wrist_camera"]["T_tool_cam"][2][3] = -0.12
+    (tmp_path / "layout.json").write_text(json.dumps(layout))
+    q = [config.REST_POSE[j] for j in config.JOINTS]
+    q[1], q[2], q[3] = -20.0, 20.0, 80.0
+    frame = np.random.default_rng(0).integers(0, 255, (480, 640, 3), dtype=np.uint8)
+    for name in fit_mat.REFERENCES:
+        d = tmp_path / name / "001"
+        d.mkdir(parents=True)
+        np.savez(d / "act_trace.npz", state=np.array([q], np.float32))
+        cv2.imwrite(str(d / "wrist_0000.jpg"), frame)
+        (tmp_path / name / "events.jsonl").write_text(json.dumps(
+            {"type": "attempt", "policy": probe.POLICY, "spot": "S1", "attempt_dir": "001"}) + "\n")
+    meta = tmp_path / "standard_mat.json"
+    meta.write_text((fit_mat.ASSETS / "standard_mat.json").read_text())
+    monkeypatch.setattr(fit_mat, "MAT_JSON", meta)
+    monkeypatch.setattr(fit_mat, "OFFSETS_M", np.array([0.0, 0.01]))
+    monkeypatch.setattr("sys.argv", ["fit_mat", "--sessions", str(tmp_path), "--layout", str(tmp_path / "layout.json")])
+    fit_mat.main()
+    got = json.loads(meta.read_text())
+    assert got["y_offset_m"] in (0.0, 0.01) and got["stripe_fit"]["frames"] == 2

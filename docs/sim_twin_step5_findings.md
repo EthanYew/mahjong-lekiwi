@@ -215,3 +215,69 @@ python -m sim_twin.probe loop --sessions ~/Projects/mahjong-lekiwi/sessions     
 
 Tests: `tests/test_sim_twin_probe.py` (fake policy, synthetic frames: the image swaps, the planned move, the warp and
 the arm models).
+
+## Round 2: the five fixes, then one run (2026-12-04)
+
+All five of section 6's fixes were built, each checked offline, then one closed-loop run
+(`20261204_131543_bench`, 28 attempts). The owner's limit was one run; no more were made.
+
+### What the fixes measured offline
+
+- **The arm's response (`sim_twin/servo.py`).** Not a fixed delay: a deadband per joint, with a lean on lift and elbow
+  (gravity). Fitted on `20261129_100338_bench`, held out on `20261118_221723_bench`, it reads within 0.09-0.34° a step
+  (the probe's `follow` and `lag6`, given the measured sag: 0.48-1.36°) and starts each joint within 2 steps of the real median, except the pan
+  (86 against 121). Fitted band / lean: pan 0.8 / 0, lift 2.6 / +3.0, elbow 1.8 / +1.5, wrist flex 0.7 / 0, roll 0.9 / 0.
+- **The stripes (`sim_twin/fit_mat.py`).** Unflipped, shifted -38.5 mm: correlation with the real mat pixels +0.26
+  (as built before +0.001); 13 of 14 spots' own best offset lies within 6 mm.
+- **The tiles (`sim_twin/tile_mesh.py`).** Rounded, glossier, no dark band round them. The twin's tile sides still
+  render grey where the real ones read white.
+- **The probe at 5 s**, servo arm, readings minus anchor (real arm logged: lift +8.8, elbow -1.4, pan 0):
+
+| Frame 0 | lift | elbow | pan |
+|---|---|---|---|
+| Real | +9.0 | -0.6 | 0.0 |
+| Twin, step 5's frames | +7.8 | -6.0 | 0.0 |
+| Twin, rendered again (new tiles and stripes) | +7.5 | -4.3 | -0.4 |
+
+### The run
+
+| | Twin, round 1's last (`_004731`) | Twin, round 2 | Arm 11-18 / 11-29 |
+|---|---|---|---|
+| Clean | 3 of 21 | 20 of 28 (95% 53-85%) | 27 / 23 of 28 |
+| Jaws minus tile at the first close, median x / y (mm) | -2.7 / +12.5 | -4.5 / +0.8 | -2.1 / +2.3, -2.0 / +0.9 |
+| Spearman of close height per spot (gate +0.7) | -0.57 / -0.49 | -0.61 / -0.68 | real against real +0.90 |
+| Offset of close height (mm) | +4.9 / +3.9 | -0.6 / -2.3 | |
+
+- **The sideways drift is gone.** The jaws come down on the tile in y as the arm's do, and the pan commanded 1 s in is
+  within 1.1° of the hover on 26 of 28 attempts (both at S3: -3°).
+- **The gate still fails.** Without the four spots that missed, Spearman is still -0.60 / -0.45, so it isn't the misses.
+  Hover heights agree within 2 mm and the starting poses within about 2°; the difference is in the descent. On the
+  far row (x = 0.192 m), S11 apart, the twin closes 3-8 mm up where the arm reads 10-13.
+- **The misses:** S11, S12 and S14 (both tries) close 20-21 mm up, over the tile, and run to the 16 s cap; the run's 3
+  bumps are among them (S11 twice, S12 once). S2 (both tries) lifts the tile 67 mm but 10 mm off centre in y, the gripper reads
+  empty and the bench calls it a miss.
+
+### What this run got wrong
+
+The code that ran it put knocked tiles back on **every** scan with the arm at rest, the ones after a return or a miss
+included, not only before a pickup. So its return landings are void (6 of 20 read 0 mm: the tile had been put back
+first), as is the bench's own count of 0 knocks. The picks, close heights, jaw offsets and the sim's ground-truth
+bumps don't depend on it: all 28 pickups' scans had the 14 tiles within 5.5 mm of where they started, as they would
+with the fix. Fixed afterwards (review): only the scan before a pickup puts tiles back, one lying on another
+included, and `twin_truth.json` says which (`put_back`).
+
+The probe's re-rendered frames were also made with the arm links at the plain joints, without the arm check's offsets
+(the camera was right, and the gripper is hidden); `--wrist-jobs --layout` adds them now.
+
+### Not explained
+
+- Why close height per spot is still ranked backwards. One possibility, unchecked: the arm's computed heights drift
+  with reach (`.claude/rules/motion.md`: far spots are lower than FK says), which the twin's stiff arm doesn't copy.
+- Why the twin's elbow still goes further than the arm's from its rendered frames (-4.3° against -1.4° at 5 s in the
+  probe). The tile sides' colour is the visible difference left.
+- The stripe direction rests on the fit and on frames that look right; no stripe-by-stripe overlay was made.
+
+### Limits
+
+One run, one light, the daylight reference's layout. The servo model is fitted on the arm's descents under v13 only;
+the bench's own moves go through it too, unchecked against the arm. The evening layout's closed loop is still not run.

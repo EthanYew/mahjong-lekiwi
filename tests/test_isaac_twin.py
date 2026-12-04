@@ -24,7 +24,7 @@ class FakeTwin:
 
     def __init__(self, tiles_xy):
         self.start = [list(xy) for xy in tiles_xy]
-        self.requests = []
+        self.requests, self.restored = [], []
         self.reset()
 
     def reset(self):
@@ -56,7 +56,7 @@ class FakeTwin:
                 # 25mm: the sag leaves the scripted policy's jaws ~18mm short in x (the real arm falls short too)
                 if math.dist(self.tiles[near]["xy"], tool[:2]) < 0.025:
                     self.held = near
-            if self.held is not None and self.goal["gripper"] > 16:
+            if self.held is not None and self.goal["gripper"] > HELD_READING + 4:      # a return opens 6 past it
                 self.tiles[self.held].update(xy=[float(v) for v in tool[:2]], above_rest_m=0.0)
                 self.held = None
             if self.held is not None:
@@ -68,6 +68,12 @@ class FakeTwin:
             self.reply = np.zeros((480, 640, 3), np.uint8)
         elif op == "tiles":
             self.reply = [dict(t) for t in self.tiles]
+        elif op == "restore":
+            assert self.held is None and isaac_twin.at_rest(self.goal)
+            for i in arg:
+                self.tiles[i] = {"xy": list(self.start[i]), "yaw_deg": 0.0, "above_rest_m": 0.0}
+            self.restored.append(list(arg))
+            self.reply = True
         else:
             self.reply = {"error": f"unknown request {op!r}"}
 
@@ -124,6 +130,58 @@ def test_the_bench_runs_on_the_twin_and_logs_its_ground_truth(tmp_path, monkeypa
         truth = json.loads((b.session.dir / a["attempt_dir"] / "twin_truth.json").read_text())
         assert truth["target"] == index and truth["lifted_mm"] > 30 and truth["bumped"] == []
     assert {"reset", "step", "tiles"} <= set(fake.requests)
+
+
+def test_a_tile_knocked_off_its_spot_is_put_back_at_rest_before_the_next_pickup(tmp_path, monkeypatch):
+    b, fake = twin_bench(tmp_path, monkeypatch, ["--trials", "1", "--unattended"])
+    try:
+        b.arm.rest()
+        fake.tiles[1].update(xy=[SPOTS[1]["xy"][0], SPOTS[1]["xy"][1] + 0.02])    # knocked 20 mm
+        b.trials(1)
+    finally:
+        b.close()
+    assert fake.restored[0] == [1]                  # before L's pickup; then L's own return, which lands short here
+    attempts = [e for e in read_events(b.session.dir) if e["type"] == "attempt"]
+    assert [a["spot"] for a in attempts] == ["L", "R"] and all(a["success"] for a in attempts)
+    put_back = [json.loads((b.session.dir / a["attempt_dir"] / "twin_truth.json").read_text())["put_back"]
+                for a in attempts]
+    assert put_back == [[1], [0]]
+
+
+def test_only_the_scan_before_a_pickup_puts_tiles_back_and_a_stacked_one_too():
+    fake = FakeTwin([s["xy"] for s in SPOTS])
+    layout = {"realsense_to_sim": {"R": [[1.0, 0.0], [0.0, 1.0]], "t": [0.0, 0.0]},
+              "spots": [{"id": s["id"], "true_xy": s["xy"], "yaw_deg": 0.0} for s in SPOTS]}
+    client = isaac_twin.TwinClient(connection=fake)
+    mat = isaac_twin.TwinPerception(client, layout)
+    mat.robot = isaac_twin.IsaacRobot(client, mat=mat)
+    fake.tiles[1].update(xy=list(SPOTS[0]["xy"]), above_rest_m=0.020)        # one tile lying on the other
+    mat.detect_tiles()                                  # an after-return scan sees the mat as the arm left it
+    assert fake.restored == []
+    mat.before_pickup()
+    mat.detect_tiles()
+    assert fake.restored == [[1]] and len(mat.tiles) == 2
+
+
+def test_a_person_puts_back_tiles_moved_turned_or_not_flat_but_not_one_turned_half_round():
+    layout = {"spots": [{"true_xy": [0.2, 0.0], "yaw_deg": 10.0}] * 5}
+    tiles = [{"xy": [0.2, 0.004], "yaw_deg": 14.0, "above_rest_m": 0.001},      # within every limit
+             {"xy": [0.2, 0.006], "yaw_deg": 10.0, "above_rest_m": 0.0},        # moved 6 mm
+             {"xy": [0.2, 0.0], "yaw_deg": 16.0, "above_rest_m": 0.0},          # turned 6 degrees
+             {"xy": [0.2, 0.0], "yaw_deg": 10.0, "above_rest_m": 0.003},        # tipped
+             {"xy": [0.2, 0.0], "yaw_deg": -170.0, "above_rest_m": 0.0}]        # half round: a back looks the same
+    assert isaac_twin.off_their_spots(tiles, layout) == [1, 2, 3]
+    assert isaac_twin.at_rest(config.REST_POSE) and isaac_twin.at_rest({**config.RAISED_REST, "gripper": 50.0})
+    assert not isaac_twin.at_rest({**config.REST_POSE, "shoulder_pan": config.REST_POSE["shoulder_pan"] + 5})
+
+
+def test_a_neighbour_that_rose_counts_as_bumped():
+    before = [{"xy": [0.2, 0.0], "yaw_deg": 0.0, "above_rest_m": 0.0}, {"xy": [0.2, 0.05], "yaw_deg": 0.0, "above_rest_m": 0.0}]
+    after = [dict(before[0]), {**before[1], "above_rest_m": 0.004}]
+    truth = isaac_twin.judge_truth(before, after, hover_xy=[0.2, 0.0])
+    assert truth["neighbours"][0]["rose_mm"] == 4.0 and truth["bumped"] == [1]
+    after[1]["above_rest_m"] = 0.002
+    assert isaac_twin.judge_truth(before, after, hover_xy=[0.2, 0.0])["bumped"] == []
 
 
 def test_twin_needs_sim_and_face_down(tmp_path):
@@ -185,3 +243,35 @@ def test_the_sag_is_the_reading_past_the_command_a_step_later():
     state = np.zeros((4, 6))
     state[1:, 1], state[1:, 2] = 1.0, 3.0
     assert twin.sag([{"state": state, "action": action}]) == {"shoulder_lift": 1.0, "elbow_flex": 3.0}
+
+
+def test_jaws_minus_tile_at_the_close_reads_each_attempts_close_against_its_tile(tmp_path):
+    from sim_twin import replay
+    q = kinematics.hover_command(0.22, 0.02, 0.01, 20.0)[0]
+    row = [q[j] for j in config.JOINTS]
+    centre = [0.0, 0.0, -0.1]
+    jaws = replay.grip_point(replay._q(row), centre)[:2]
+    for name in ("a", "b"):
+        (tmp_path / name).mkdir()
+        np.savez(tmp_path / name / "act_trace.npz", state=np.array([row] * 5, dtype=np.float32))
+    layout = {"spots": [{"true_xy": [float(jaws[0]) - 0.002, float(jaws[1]) - 0.010]}],
+              "realsense_to_sim": {"R": [[1.0, 0.0], [0.0, 1.0]], "t": [0.001, 0.0]}}
+    attempts = [{"spot": "S1", "attempt_dir": "a", "grasp_step": 3, "truth": {"target": 0}},       # an older session
+                {"spot": "S1", "attempt_dir": "b", "grasp_step": 9,                              # past the trace's end
+                 "truth": {"target": 0, "target_xy": [float(jaws[0]), float(jaws[1]) - 0.004]}},
+                {"spot": "S2", "attempt_dir": "a", "grasp_step": None, "truth": {"target": 0}}]    # never closed
+    got = twin.close_offsets(tmp_path, attempts, twin.twin_tile_xy(layout), centre)
+    assert list(got) == ["S1"] and np.allclose(got["S1"], [(2.0, 10.0), (0.0, 4.0)], atol=0.01)
+    s = twin.summarise_offsets(got)
+    assert s["n"] == 2 and s["y_median_mm"] == 7.0 and s["by_spot"]["S1"] == [1.0, 7.0]
+    real = [{"spot": "S1", "attempt_dir": "a", "grasp_step": 0, "detection_xy": [float(jaws[0]), float(jaws[1])]}]
+    got = twin.close_offsets(tmp_path, real, twin.real_tile_xy(layout), centre)
+    assert np.allclose(got["S1"], [(-1.0, 0.0)], atol=0.01)        # the map's 1 mm in x
+    assert twin.summarise_offsets({}) == {"n": 0}
+
+
+def test_the_truth_keeps_where_the_target_was():
+    before = [{"xy": [0.2, 0.0], "yaw_deg": 0.0, "above_rest_m": 0.0},
+              {"xy": [0.2, 0.05], "yaw_deg": 0.0, "above_rest_m": 0.0}]
+    truth = isaac_twin.judge_truth(before, before, hover_xy=[0.2, 0.049])
+    assert truth["target"] == 1 and truth["target_xy"] == [0.2, 0.05]
