@@ -20,7 +20,7 @@ As it stands (LeRobot 0.5.2, tried 2026-11-30):
 A config for the correction policy (rl_residual.py: 4 actions) also gets (mahjong/rl_residual_check.py): a new policy that
 starts at no correction, a warm-up of the critics alone, the leash on the actor's loss, a person's steps past the limit left
 out, and a check on held-out attempts after the warm-up and every rl_residual_check.CHECK_MINUTES, written to the run folder
-for the arm's check-in to read.
+as a record (a check-in on the arm runs its own).
 
 So a run folder (the config's output_dir) is always usable: `prepare` resumes what was saved, and moves anything else aside.
 Nothing here deletes a run. saved.json in the folder names the last save that finished; while the next one is written the old
@@ -488,14 +488,15 @@ class Run:
         return False
 
     def _residual_checked(self):
-        """The correction policy's check as it starts: the arm gets it only if it passes (or --skip-check). No held-out
+        """The correction policy's check as it starts: the arm trains it only if it's safe (or --skip-check); the zero start
+        is, though it can't pass a check-in until it corrects the right way. No held-out
         attempts, or a check that breaks, is a fail: a policy unchecked could be anything once trained."""
         try:
             result = self.residual_check()
         except Exception as error:
             say(f"the correction policy's check failed to run ({error!r})")
             result = self._unchecked(repr(error))
-        if result["passed"]:
+        if result["safe"]:
             return True
         if self.skip_check:
             say("--skip-check: the arm gets a correction policy that failed its check. Keep a hand on Esc")
@@ -505,7 +506,7 @@ class Run:
         return False
 
     def residual_check(self):
-        """rl_residual_check.check on the held-out attempts, said and written to the run folder for the arm's check-in.
+        """rl_residual_check.check on the held-out attempts, said and written to the run folder as a record.
         Without held-out attempts, a fail saying so."""
         self.last_check = time.time()            # first: held-out data that can't be read isn't retried every update
         if self.heldout is None:
@@ -531,7 +532,7 @@ class Run:
 
     def _unchecked(self, why):
         """A failed check's record, for when it couldn't be made: the check-in mustn't go by an older pass."""
-        result = {"passed": False, "error": why, "time": datetime.now().isoformat(timespec="seconds")}
+        result = {"safe": False, "passed": False, "error": why, "time": datetime.now().isoformat(timespec="seconds")}
         rl_residual_check.record(self.cfg.output_dir, result)
         return result
 
@@ -594,7 +595,7 @@ class Run:
 
     def save_if_due(self, **kwargs):
         """What the training loop calls every SAVE_CHECK_STEPS updates. A correction policy is checked again every
-        rl_residual_check.CHECK_MINUTES, the arm's check-in going by the newest."""
+        rl_residual_check.CHECK_MINUTES."""
         if self.residual and time.time() - self.last_check >= rl_residual_check.CHECK_MINUTES * 60:
             try:
                 self.residual_check()

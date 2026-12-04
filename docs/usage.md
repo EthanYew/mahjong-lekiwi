@@ -575,7 +575,7 @@ python scripts/play.py --sim                           # no hardware: a fixed ha
 Before the first hand:
 1. **The hand slots**: `even-hand13`, 13 spots in two rows (13 in one row don't fit the reach), part of the standard
    setup (`data/standard_setup.json`).
-2. **The test layout** `even-hand14`: the same 13 slots plus one spot where the drawn tile will go (S7, NW at
+2. **The test layout** `even-hand14`: the same 13 slots plus one spot where the drawn tile will go (S7, at
    (0.192, −0.012), the middle of the far row, where picks are most reliable). Check it with `bench.py --layout even-hand14 --trials 2`, a tile on
    every spot: pickups and returns at every slot *and* at the drop zone.
 3. **The drop zone**: lay ArUco marker 3 (DICT_6X6_250, as in MahjongBot) flat on the mat, uncovered, on
@@ -948,7 +948,7 @@ still push the tile it is picking up, and the guard doesn't see the moving jaw.
 | `--gamepad PATH` | the gamepad's evdev path |
 | `--no-view` | no wrist camera window |
 | `--residual` | the residual policy (below): ACT picks, the RL policy corrects it. Needs the config's `<name>.base.json` |
-| `--correction off` | with `--residual`: ACT alone, in the same wrapper (the guards included) |
+| `--correction off` | with `--residual`: the wrapper check. ACT alone, in the same wrapper (the guards included); nothing sent |
 | `--compare` | with `--residual`: the eval. At each spot, one attempt with the correction off and one with it on, the order swapping each round; nothing sent |
 | `--takeover-button CODE` | with `--residual`: the evdev code of the full takeover's button (default 304, the bottom face button) |
 | `--force-check` | with `--residual --check` or `--compare`: go on though the offline check of the weights failed |
@@ -964,9 +964,9 @@ the RL policy only adds a **correction**: a shift of where ACT is aiming, at mos
 the starting data and config with `scripts/rl_residual_prior.py` (above), start the learner on that config, then:
 
 ```
-python scripts/rl_train.py --config outputs/rl/mahjong_rl_residual_prior_v1.json --residual --rounds 2 --correction off  # the wrapper check
-python scripts/rl_train.py --config outputs/rl/mahjong_rl_residual_prior_v1.json --residual --rounds 2 --check          # a check-in
+python scripts/rl_train.py --config outputs/rl/mahjong_rl_residual_prior_v1.json --residual --rounds 2 --correction off  # the wrapper check: sends nothing
 python scripts/rl_train.py --config outputs/rl/mahjong_rl_residual_prior_v1.json --residual --rounds 3                  # training
+python scripts/rl_train.py --config outputs/rl/mahjong_rl_residual_prior_v1.json --residual --rounds 2 --check          # a check-in, once trained
 python scripts/rl_train.py --config outputs/rl/mahjong_rl_residual_prior_v1.json --residual --rounds 4 --compare        # the eval
 ```
 
@@ -992,7 +992,7 @@ python scripts/rl_train.py --config outputs/rl/mahjong_rl_residual_prior_v1.json
   re-rolled every 0.1s and the arm jerked; if it jerks now, that's a fault to report, not something to steer around.
 - **A check-in (`--check`) and `--compare` use the policy's most likely correction**, without the exploring noise. Before
   the arm moves they run the learner's offline check (`mahjong/rl_residual_check.py`) on the very weights they'll drive
-  with, and refuse if it fails; those weights then stay fixed for the session, whatever the learner sends meanwhile. If the
+  with, and refuse unless it passes (a new run's zero correction doesn't: train first, or `--force-check`); those weights then stay fixed for the session, whatever the learner sends meanwhile. If the
   check couldn't run (no held-out attempts, or starting data built before the check by halves existed), rebuild the
   starting data.
 - **A run is tied to one ACT**: if that policy's weights change, `rl_train.py` refuses the run, and a new base policy
@@ -1061,20 +1061,23 @@ policy from random when resumed and doesn't save when stopped (`mahjong/rl_learn
 - **The leash**: the actor's loss gets 1.0 times the correction's squared size (1 = at the limit), so a correction grows
   only where the rewards pay for it. 1.0 is the plan's proposal, not tuned.
 - A step a person drove past the correction's limit (a full takeover) isn't learned from: it prints how many it left out.
-- **The check**, as it starts and every 10 minutes while it trains, on the held-out attempts. It passes when both hold:
+- **The check**, as it starts and every 10 minutes while it trains, on the held-out attempts. It is **safe** when both hold:
   - size: the median correction is at most 3mm, and at most 10% of steps are at the limit on any axis;
   - direction: in the half second before ACT's jaws narrow, the correction along x points toward the tile's middle in
     more attempts than away, in each half that has corrections (S1-S3: forward; S6, S8, S10: back toward the robot).
-    With no corrections anywhere it says "no corrections yet" and passes on size.
-  It prints one line ("check on ... held-out attempts: ... PASSED / FAILED") and writes the newest to
-  `outputs/rl/<name>/residual_check.json`, which a check-in on the arm reads. Failing as it starts, the arm gets nothing
-  (exit code 2; `--skip-check` sends it anyway); failing later, training goes on and the check-in is refused. No held-out
+    With no corrections anywhere it says "no corrections yet", and size alone makes it safe.
+  It **passes**, which a check-in or `--compare` on the arm needs, when it is safe and has corrections that point the right
+  way: one attempt along x in one half is enough, if no half points the wrong way. A zero correction is safe to train from
+  but doesn't pass.
+  It prints one line ("check on ... held-out attempts: ... PASSED / SAFE to train, no check-in yet / FAILED") and writes the newest to
+  `outputs/rl/<name>/residual_check.json`, a record (a check-in on the arm runs its own check on the weights it loaded). Not safe as it starts, the arm gets nothing
+  (exit code 2; `--skip-check` sends it anyway); later, training goes on, and a check-in that doesn't pass is refused. No held-out
   attempts, held-out data that doesn't name its spots (built before they were kept: rebuild it), or a check that breaks
   counts as a fail.
   The starting data holds out 1 attempt in 3 for it (owner, 2026-12-01; 1 in 10 left one attempt at S6-S10). Calibrated
   on v13's 29 held-out attempts (16 at S1-S3, 13 at S6-S10; built locally, not uploaded): it fails random weights in three
   draws (median 4.0-7.7mm), LeRobot's own untrained policy in three (2.7-3.1mm, on direction) and a constant +3mm
-  everywhere (all 13 wrong at S6-S10), and passes the zero start and a 2mm correction toward the middle.
+  everywhere (all 13 wrong at S6-S10), finds the zero start safe, and passes a 2mm correction toward the middle.
   Teacher-forced on attempts ACT drove with no correction, it says the corrections are small and point the right way, not
   that they pick up a tile: the check-in says that.
 
@@ -1420,10 +1423,10 @@ python scripts/crude_run.py --hand ... --turns 6 --stacked --top-back-mm 10     
 python scripts/crude_run.py --hand ... --sim                                                # simulated arm and cameras
 ```
 
-A turn: the arm draws from the station, holds the tile up at each saved `base_view_*` pose, and sets it on the drop zone. A window shows the photos and the reader's guess: Enter accepts it, or type the name, and `X` says the face wasn't visible. `game.py` chooses the discard, and the arm plays it. Whatever fails is written down
+A turn: the arm draws from the station and holds the tile up at each saved `base_view_*` pose. It keeps the tile in the jaws while a window shows the photos and the reader's guess: Enter accepts it, or type the name, and `X` says the face wasn't visible. `game.py` chooses the discard: a drawn tile that's thrown goes straight from the jaws to the container; one that's kept is set on the drop zone while its slot's tile goes to the container, then put in that slot. A win's tile is set on the drop zone. Where the photos can't name the tile for you (`X`, no frames, `--no-view`, or an unattended read with no name), it's set on the drop zone first, for you to look at. Whatever fails is written down
 (`crude_break`, printed as "Noted for the list") and you do that step by hand, in the outline the window shows; each turn ends by asking if anything else went wrong. If the jaws read too low for the held check but not as low as empty (the held reading fell from 9.5 to 3.0 over 2026-11-09), it asks whether there's a tile in them, and carries on if so.
 `--dagger-dataset REPO`: A on the gamepad takes over a draw or a pick going wrong, and your recovery is saved ([Taking over mid-pickup](#taking-over-mid-pickup---dagger-dataset)). `--leave-empty S7` is for a slot with no tile on the mat: still named in `--hand`, never chosen as a discard. A tile on S7 sits right behind station F and threw the draw off.
-**The arm goes straight from one move to the next** (the pick, the base camera's poses, the set-down, the container). It goes to rest only before it asks you something, before the RealSense window, after a miss, and at the end: in the sim that's 2 trips to rest a turn instead of 5, ~16s less moving. The swings to and from the base camera still pass the raised rest, to clear the LeKiwi base, without folding down to rest. `--via-rest` goes back to rest between every move, as before. Other options: `--station ID` (default `F`), `--layout NAME` (default `even-hand13`), `--policy ID`. The reader only knows the tiles it trained on (`--save-reader`, saved to `assets/holdup_reader.pt`); without it you name every tile. Results: `sessions/<time>_crude/`, with `crude_summary.json`. It needs a discard pose and a taught drop zone.
+**The arm goes straight from one move to the next** (the pick, the base camera's poses, the set-down, the container). It goes to rest only before it asks you something, before the RealSense window, after a miss, and at the end: in the sim that's 2 trips to rest a turn. The swings to and from the base camera go straight too: the poses are in front of the LeKiwi base, and the old way past the raised rest turned the arm back toward the base's side. A sim turn (no photo window: on the arm the window rests first, holding the tile) that throws the drawn tile moves for ~27s (was ~50s); one that keeps it, ~59s (was ~66s). `--via-rest` goes back to rest between every move, as before. Other options: `--station ID` (default `F`), `--layout NAME` (default `even-hand13`), `--policy ID`. The reader only knows the tiles it trained on (`--save-reader`, saved to `assets/holdup_reader.pt`); without it you name every tile. Results: `sessions/<time>_crude/`, with `crude_summary.json`. It needs a discard pose and a taught drop zone.
 
 ### Face-down play: `scripts/play_face_down.py`
 
@@ -1449,9 +1452,12 @@ python scripts/play_face_down.py --sim                    # simulated arm and ca
 3. **You check the hand once.** A window shows each slot's photo with the name and the reader's confidence, low ones outlined red.
    Enter in the terminal if all 13 are right, or the wrong ones as `S3=5C S9=EW`. A hand with five of a tile isn't taken.
 4. **The turns.** Every other turn you're asked to push the wall's next stack onto the station (`e` in that window: the wall's
-   empty, end the hand). The arm draws the top tile, then the bottom one, shows it, sets it on the drop zone, and you confirm its
-   name in the photo window (Enter, a name, or `X` for a face it didn't see). `game.py` chooses the discard: the drawn tile straight to
-   the container, or a hand tile to the container and the drawn tile into its slot. After each turn: Enter, a correction (`S3=5C`),
+   empty, end the hand). The arm draws the top tile, then the bottom one, shows it, and you confirm its name in the photo window
+   with the tile still in the jaws (Enter, a name, or `X` for a face it didn't see: the arm sets it on the drop zone, picks it up
+   again, shows it again and sets it back, and you're asked about the new photos; after 2 more looks you name it by lifting it).
+   `game.py` chooses the discard: the drawn tile straight from the jaws to the container, or set on the drop zone while a hand
+   tile goes to the container, then into its slot. If the photos can't name it for you (or with `--no-view`), it's set on the
+   drop zone first, for you to look at. After each turn: Enter, a correction (`S3=5C`),
    `end` (the wall's empty), `q`, or a note of anything that went wrong (a bump, a bad landing).
 5. **The end check.** Turn the 13 over and say which the robot had wrong (`S3=5C`), or Enter if none, or `s` to skip it. A tile it
    had wrong without anyone noticing is a silent error. After a win, the tile it won on is on the drop zone: say it as `ZONE=5C`
@@ -1467,7 +1473,7 @@ consecutive hands clean, 0 silent errors; clean allows up to 3 fixes by hand, wh
 
 **Every hold is saved as the reader's training photos**, filed under the name the hand used (yours, or unattended the reader's),
 and kept out of training and the counts until you review them: `base_cam_review.py --play`, where the caption says who named
-each one. Space marks a page ok, a right-click renames. `--report [SESSION]` (no arm) then scores every read against your review,
+each one. Space marks a page ok, a right-click renames (`X`: no tile visible, a hold whose tile slipped out of view). `--report [SESSION]` (no arm) then scores every read against your review,
 discards too, and lists the discards a wrong read changed. Other options: `--top-back-mm` (10, a top tile's hover nearer the
 robot), `--layout` (`even-hand13`), `--policy`, `--no-view`, `--record-desk` (a desk video, as `play.py`'s; it opens the
 RealSense even with `--no-view`), `--via-rest` (rest between every move, as `crude_run.py`'s: by default the arm goes straight from
@@ -1553,6 +1559,7 @@ python scripts/base_cam_review.py                    # review every name's photo
 python scripts/base_cam_review.py --name 3C --only   # one name
 python scripts/base_cam_review.py --all              # reviewed ones too (a photo marked wrong with no name shows under its filed name)
 python scripts/base_cam_review.py --play             # only the holds face-down play saved, which wait for this before training
+python scripts/base_cam_review.py --wrong            # only the photos marked wrong with no name, to name them
 ```
 
 Holds from `play_face_down.py` are filed under the name the hand used: yours, or, unattended, the reader's own read (the caption
@@ -1563,9 +1570,12 @@ says "reader's read"). None of them is trained on or counted until it has a verd
 played), and names the sessions from before interleaving it leaves out. Daylight is in holds: `b` bright, `d` dim, `n` none.
 `--target-holds` (6) sets what "short" counts against. The window shows one name at a time, one row per tile laid on one spot in one
 arrangement (each hold there, every pose, cropped to the pose's tile box as the reader sees it). Click a photo to mark it wrong,
-click a row's label for the whole row (a wrong tile laid is wrong in all of them), right-click to give it its right name (asked in the
-terminal), Shift+click for the whole frame. Space marks the page's unmarked photos ok and moves on; `p` back, `]` `[` change name, `q`
-quits. A verdict on a pose's photo goes for its other frames. Way up isn't reviewed (the reader learns names only).
+click a row's label for the whole row (a wrong tile laid is wrong in all of them), right-click to give it its right name (type it in the
+window and Enter; nothing typed: just wrong; `X`: no tile visible, for a hold whose tile slipped out of view, which can't be named;
+Esc: never mind), Shift+click for the whole frame. Space marks the page's unmarked photos ok and moves on; `p` back, `]` `[` change
+name, `q` quits. Past the last page, the window goes on to just the photos you marked wrong with no name, so you can mark quickly and
+name them after (`q` leaves them for `--wrong`). A hold marked no tile visible ends its hand as not verified in `status.py` (never clean,
+and it can't be voided): whether its name was right can't be told from its photos, and no rename can fix that. A verdict on a pose's photo goes for its other frames. Way up isn't reviewed (the reader learns names only).
 `--all-sessions` adds the sessions from before interleaving (nothing trains on them). Each verdict is a line in
 `data/holdup_review.jsonl` (it merges by union; push it with `python scripts/push_session_data.py`, which the window's end reminds
 you of while verdicts aren't committed), and `base_cam_train.py` and `base_cam_collect.py`'s counts read the photos
@@ -1813,7 +1823,7 @@ recordings and bench runs had no wrist views of 1-5C, 7-9C, the flowers, 1B or 5
 not at the bench), so a misdetected tile's photos can slip in under the wrong name. `wrist_review.py`
 shows each name's photos, one row per physical tile (all its views), with the bench attempts' hover
 frames packed by session. Click a photo to mark it wrong, click a row's label for the whole tile,
-right-click to give it its right name (asked in the terminal: a 2C filed as 3C becomes a 2C photo),
+right-click to give it its right name (typed in the window, Enter: a 2C filed as 3C becomes a 2C photo; `X`: no tile visible),
 Shift+click to see it at full size (several tiles are in view; the one between the jaws is the one).
 Space marks the page's unmarked photos ok and moves on; `p` back, `]` `[` change name, `q` quits.
 
@@ -1821,6 +1831,7 @@ Space marks the page's unmarked photos ok and moves on; `p` back, `]` `[` change
 python scripts/wrist_review.py                  # every name, what isn't reviewed yet
 python scripts/wrist_review.py --name 3C --only
 python scripts/wrist_review.py --all            # reviewed photos too
+python scripts/wrist_review.py --wrong          # only the photos marked wrong with no name, to name them
 ```
 
 Nothing is moved or deleted: the photos stay in their sessions (the record), and each verdict is a

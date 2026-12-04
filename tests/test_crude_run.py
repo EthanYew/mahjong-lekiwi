@@ -104,18 +104,18 @@ def test_a_simulated_turn_draws_shows_reads_and_plays_the_discard(monkeypatch, t
     script = script_in(monkeypatch, tmp_path)
     folder, prompts = run(script, ["--turns", "1"], [*LIGHT, "", "", "5C", ""])       # lighting, lay the hand, lay the wall, the name, nothing else went wrong
     assert any("ONE tile high" in p for p in prompts) and any("Lay the hand GREEN side up" in p for p in prompts)
-    assert [e["step"] for e in events_of(folder, "crude_set_down")][0] == "set_on_zone"
     (read,) = events_of(folder, "crude_read")
     assert read["name"] == "5C" and read["guess"] is None
     (choice,) = events_of(folder, "discard_chosen")
-    assert choice["drawn"] == "5C" and choice["tile_name"]
+    assert choice["drawn"] == "5C" and choice["tile_name"] == "5C"     # a third 5C: thrown
     assert choice["read"] == {"name": "5C", "confidence": None, "by": "person"}       # the sim has no reader: a person named it
     (done,) = events_of(folder, "turn_done")
     assert done["discarded"] == choice["tile_name"] and len(done["hand"]) == len(done["slots"]) == 13
     attempts = events_of(folder, "attempt")                       # each pick logged as the bench's and face-up play's are
     assert [a["attempt_dir"] for a in attempts] == [e["attempt_dir"] for e in events_of(folder, "crude_pick")]
     assert attempts[0]["step"] == "draw" and attempts[0]["face_down"] and attempts[0]["success"] and attempts[0]["policy"]
-    assert [e["step"] for e in events_of(folder, "crude_pick")][0] == "draw" and "pick_from_zone" in [e["step"] for e in events_of(folder, "crude_pick")]
+    # read and thrown with the tile still in the jaws: never set on the drop zone and picked up again
+    assert [e["step"] for e in events_of(folder, "crude_pick")] == ["draw"] and not events_of(folder, "crude_set_down")
     assert not events_of(folder, "crude_break")
     summary = json.loads((folder / "crude_summary.json").read_text())
     assert summary["turns_done"] == 1 and summary["breaks"] == 0
@@ -167,10 +167,10 @@ def test_a_turn_goes_from_move_to_move_and_rests_only_to_ask(monkeypatch, tmp_pa
     run(script_in(monkeypatch, tmp_path / "via"), ["--turns", "1", "--via-rest"], answers)
     via_trips, via_commands = len(seen["trips"]), len(seen["rig"][-1].arm.robot.sent)
     assert seen["asked_out"] == []
-    # direct: before the name is asked and the end-of-turn question (2026-11-20: 2 trips, against 5 via rest)
-    assert direct_trips == 2 and via_trips - direct_trips >= 3, (direct_trips, via_trips)
-    # commands go at 50 a second, so this is the time moving: 2414 against 3228 (48s against 65s) on 2026-11-20, the swings
-    # to and from the base camera passing the raised rest (2082 without)
+    # direct: before the name is asked and the end-of-turn question (2026-11-26: 2 trips, against 3 via rest; 5 via rest
+    # when the drawn tile still went on the zone before it was thrown)
+    assert direct_trips == 2 and via_trips > direct_trips, (direct_trips, via_trips)
+    # commands go at 50 a second, so this is the time moving
     assert direct_commands < 0.8 * via_commands, (direct_commands, via_commands)
 
 
@@ -185,7 +185,7 @@ def track_places(monkeypatch):
     def move_to(self, target, duration):
         end = real(self, target, duration)
         label = ("camera" if near(end, POSE) else "raised" if near(end, config.RAISED_REST) else
-                 "rest" if self.is_at_rest() else "mat")
+                 "container" if near(end, config.discard_pose()) else "rest" if self.is_at_rest() else "mat")
         if not where or where[-1] != label:
             where.append(label)
         return end
@@ -193,27 +193,120 @@ def track_places(monkeypatch):
     return where
 
 
-def test_the_swings_to_and_from_the_base_camera_pass_the_raised_rest(monkeypatch, tmp_path):
-    """The base camera's poses are by the LeKiwi base, which nothing models: with no trip to rest, a straight swing between the
-    mat and a pose could cut across it, so both ways pass RAISED_REST (2026-11-20)."""
+def test_the_swing_from_the_wall_to_the_base_camera_goes_straight(monkeypatch, tmp_path):
+    """The poses are in front of the LeKiwi base, as the wall is: the swing in no longer turns back past RAISED_REST
+    (until 2026-11-26 it did, both ways: the pan to -91 degrees and back, half the way to rest)."""
     where = track_places(monkeypatch)
     run(script_in(monkeypatch, tmp_path), ["--turns", "1"], [*LIGHT, "", "", "5C", ""])
     steps = list(zip(where, where[1:]))
-    assert ("mat", "camera") not in steps and ("camera", "mat") not in steps, where
-    assert ("mat", "raised") in steps and ("raised", "camera") in steps and ("camera", "raised") in steps
-    assert ("raised", "rest") not in steps[:where.index("camera") + 2]     # past the base, not folded down to rest
+    assert ("mat", "camera") in steps and ("raised", "camera") not in steps, where
 
 
-def test_a_hold_that_ends_early_still_leaves_by_the_raised_rest(monkeypatch, tmp_path):
-    """The base camera gives no frames at the first pose: the hold ends there, and the arm still goes out past the base
-    before it sets the tile down, not straight from the pose to the mat."""
+def keeping(monkeypatch):
+    """game.py keeps every drawn tile, in S3's place."""
+    monkeypatch.setattr(game, "choose_discard", lambda hand, drawn, seen: (None, [{"index": 2, "tile_name": hand[2], "shanten_after": 1}]))
+
+
+def test_a_kept_tile_waits_on_the_zone_while_its_slot_is_emptied(monkeypatch, tmp_path):
+    """The jaws hold the drawn tile, so the hand tile can't be taken until it's set down: kept, it still goes by the zone."""
+    keeping(monkeypatch)
+    folder, _ = run(script_in(monkeypatch, tmp_path), ["--turns", "1"], [*LIGHT, "", "", "5C", ""])
+    assert [e["step"] for e in events_of(folder, "crude_pick")] == ["draw", "pick_from_hand", "pick_from_zone"]
+    assert [e["step"] for e in events_of(folder, "crude_set_down")] == ["set_on_zone", "place_in_hand"]
+
+
+def test_the_name_is_asked_with_the_drawn_tile_still_in_the_jaws(monkeypatch, tmp_path):
+    held_when_asked = []
+    seen = watch_rests(monkeypatch)
+    real_ask = crude_run.Run.confirm
+
+    def confirm(self, frames, guess, *a):
+        held_when_asked.append(self.rig.arm.holding()[0])
+        return real_ask(self, frames, guess, *a)
+    monkeypatch.setattr(crude_run.Run, "confirm", confirm)
+    run(script_in(monkeypatch, tmp_path), ["--turns", "1"], [*LIGHT, "", "", "5C", ""])
+    assert held_when_asked == [True] and seen["asked_out"] == []        # at rest, holding it
+
+
+def zone_before_the_question(monkeypatch):
+    """[(what was asked, whether the drawn tile was already set down)] for every question during a turn's read."""
+    asked, down = [], []
+    real_down, real_resting = crude_run.Run.set_down, crude_run.Run.resting
+
+    def set_down(self, step, *a, **kw):
+        down.append(step)
+        return real_down(self, step, *a, **kw)
+
+    def resting(self, ask):
+        wrapped = real_resting(self, ask)
+
+        def noting(question):
+            asked.append((question, "set_on_zone" in down))
+            return wrapped(question)
+        return noting
+    monkeypatch.setattr(crude_run.Run, "set_down", set_down)
+    monkeypatch.setattr(crude_run.Run, "resting", resting)
+    return asked
+
+
+def test_x_sets_the_held_tile_on_the_zone_for_the_regrip_to_pick_it_up_again(monkeypatch, tmp_path):
+    asked = zone_before_the_question(monkeypatch)
+    folder, _ = run(script_in(monkeypatch, tmp_path), ["--turns", "1"], [*LIGHT, "", "", "x", "5C", ""])
+    names = [down for question, down in asked if "type the" in question]
+    assert names == [False, True], asked                    # the photos first, the tile in the jaws; the regrip's, set back
+    assert [e["step"] for e in events_of(folder, "crude_set_down")][:2] == ["set_on_zone", "regrip_return"]
+    assert [e["step"] for e in events_of(folder, "crude_pick")] == ["draw", "regrip", "pick_from_zone"]
+
+
+def test_x_past_the_last_regrip_sets_the_tile_down_to_be_looked_at(monkeypatch, tmp_path):
+    asked = zone_before_the_question(monkeypatch)
+    folder, _ = run(script_in(monkeypatch, tmp_path), ["--turns", "1"], [*LIGHT, "", "", "x", "x", "x", "5C", ""])
+    assert [down for question, down in asked if "never saw this tile" in question] == [True], asked
+    assert [e["step"] for e in events_of(folder, "crude_pick")].count("regrip") == crude_run.REGRIPS
+
+
+def test_a_tile_with_no_photos_is_set_down_before_its_name_is_asked(monkeypatch, tmp_path):
     from mahjong import face_down_rig
     monkeypatch.setattr(face_down_rig, "grab_frames", lambda camera, n: [])
-    where = track_places(monkeypatch)
-    folder, _ = run(script_in(monkeypatch, tmp_path), ["--turns", "1"], [*LIGHT, "", "", "", "5C", ""])      # ... the name, typed from the tile
+    asked = zone_before_the_question(monkeypatch)
+    folder, _ = run(script_in(monkeypatch, tmp_path), ["--turns", "1"], [*LIGHT, "", "", "5C", ""])
     assert any("base camera gave no frames" in e["what"] for e in events_of(folder, "crude_break"))
-    steps = list(zip(where, where[1:]))
-    assert ("camera", "raised") in steps and ("camera", "mat") not in steps, where
+    assert [down for question, down in asked if "never saw this tile" in question] == [True], asked
+
+
+def test_without_the_photo_window_the_tile_is_set_down_to_be_looked_at(monkeypatch, tmp_path, capsys):
+    """--no-view on the arm: no photos on screen, so a name can only be checked against the tile itself."""
+    asked = zone_before_the_question(monkeypatch)
+    real_init = crude_run.Run.__init__
+
+    def no_view(self, rig, args, *a, **kw):
+        args.no_view = True
+        real_init(self, rig, args, *a, **kw)
+    monkeypatch.setattr(crude_run.Run, "__init__", no_view)
+    run(script_in(monkeypatch, tmp_path), ["--turns", "1"], [*LIGHT, "", "", "5C", ""])
+    assert [down for question, down in asked if "type the" in question] == [True], asked
+    assert "wait until it stops" in capsys.readouterr().out
+
+
+def test_a_drawn_tile_lost_before_the_container_is_put_there_by_hand(monkeypatch, tmp_path):
+    from mahjong.arm import Arm
+    real, drop = Arm.holding, [False]
+
+    def holding(self):
+        return (False, 90.0, 90.0) if drop[0] else real(self)
+    monkeypatch.setattr(Arm, "holding", holding)
+    real_read = crude_run.Run.read
+
+    def read(self, frames, from_pose):
+        name = real_read(self, frames, from_pose)
+        drop[0] = True              # it slips out once named, on the way to the container
+        return name
+    monkeypatch.setattr(crude_run.Run, "read", read)
+    folder, prompts = run(script_in(monkeypatch, tmp_path), ["--turns", "1"], [*LIGHT, "", "", "5C", "", ""])
+    (lost,) = events_of(folder, "crude_break")
+    assert lost["step"] == "discard" and lost["by_hand"] and "came out of the jaws" in lost["what"]
+    assert any("discard container yourself" in p for p in prompts)
+    assert events_of(folder, "turn_done")[0]["discarded"] == "5C"
 
 
 # The face-down sim (face_down_rig.Rig) applies the real hover correction, fitted on the RealSense-to-arm gap, to tiles laid where
@@ -247,6 +340,7 @@ def test_a_top_tile_is_set_down_from_the_mats_height_not_its_own(monkeypatch, tm
         placed.append((offset, grasp_clearance_m))
         return real(self, x, y, offset, grasp_clearance_m=grasp_clearance_m, **kw)
     monkeypatch.setattr(Arm, "place", place)
+    keeping(monkeypatch)            # kept, so it's set down on the zone
     folder, _ = run(script, ["--turns", "1", "--stacked"], [*LIGHT, "", "", "5C", ""])
     draw = next(e for e in events_of(folder, "crude_pick") if e["step"] == "draw")
     assert placed[0][0] < 0.07 and placed[0][1] == pytest.approx(draw["grasp_clearance_m"] - config.TILE_THICKNESS_M)
@@ -304,7 +398,7 @@ def test_a_shallow_grip_a_person_confirms_carries_on_and_isnt_a_miss(monkeypatch
     assert not events_of(folder, "crude_break")
     first = events_of(folder, "crude_pick")[0]
     assert first["held"] is True and first["shallow"] is True and first["jaw_reading"] == 3.3
-    assert [e["step"] for e in events_of(folder, "crude_set_down")][0] == "set_on_zone"
+    assert events_of(folder, "turn_done")
     assert json.loads((folder / "crude_summary.json").read_text())["shallow_grips"] == 1
 
 
@@ -354,14 +448,40 @@ def test_a_slot_left_empty_is_said_when_laying_the_hand_and_never_discarded(monk
     assert choice["slot"] == "S3"
 
 
-def test_x_says_the_face_wasnt_visible_and_a_guess_at_it_isnt_scored(monkeypatch, tmp_path):
+def test_x_says_the_face_wasnt_visible_and_the_arm_picks_it_up_again_for_a_fresh_read(monkeypatch, tmp_path):
+    """A tile held badly shows no face (a 2B hold on 20261120_071428_play_fd): the arm picks it off the drop zone again,
+    shows it again and sets it back, and the new photos' guess is the one asked about and scored."""
+    script = script_in(monkeypatch, tmp_path)
+    monkeypatch.setattr(base_cam, "load_reader", lambda: FakeReader())
+    guesses = iter([{"name": "5C", "confidence": 0.3, "votes": {"5C": 0.3}}, {"name": "2C", "confidence": 0.9, "votes": {"2C": 0.9}}])
+    monkeypatch.setattr(base_cam, "read_held", lambda *a: next(guesses))
+    folder, _ = run(script, ["--turns", "1"], [*LIGHT, "", "", "x", "", ""])       # x, then Enter on the second look's 2C
+    (read,) = events_of(folder, "crude_read")
+    assert read["name"] == "2C" and read["guess"] == "2C" and read["face_hidden"] is False
+    assert len(events_of(folder, "crude_regrip")) == 1
+    assert [p["step"] for p in events_of(folder, "crude_pick")].count("regrip") == 1
+    assert [s["step"] for s in events_of(folder, "crude_set_down")][:2] == ["set_on_zone", "regrip_return"]
+    assert [b["step"] for b in events_of(folder, "crude_break")] == ["read"]
+
+
+def test_after_two_more_looks_a_hidden_face_is_named_by_a_person_and_its_guess_isnt_scored(monkeypatch, tmp_path):
     script = script_in(monkeypatch, tmp_path)
     monkeypatch.setattr(base_cam, "load_reader", lambda: FakeReader())
     monkeypatch.setattr(base_cam, "read_held", lambda *a: {"name": "5C", "confidence": 0.9, "votes": {"5C": 0.9}})
-    folder, _ = run(script, ["--turns", "1"], [*LIGHT, "", "", "x", "2C", ""])
+    folder, _ = run(script, ["--turns", "1"], [*LIGHT, "", "", "x", "x", "x", "2C", ""])
     (read,) = events_of(folder, "crude_read")
-    assert read["name"] == "2C" and read["face_hidden"] is True and read["guess"] is None
-    assert [b["step"] for b in events_of(folder, "crude_break")] == ["read"]
+    assert read["name"] == "2C" and read["face_hidden"] is True and read["guess"] is None and read["regrips"] == crude_run.REGRIPS
+    assert len(events_of(folder, "crude_regrip")) == crude_run.REGRIPS
+
+
+def test_x_with_no_photos_left_asks_for_the_name_and_sends_the_arm_nowhere(monkeypatch, tmp_path):
+    # after the last regrip, X drops the faceless photos; another X has nothing to look at again
+    script = script_in(monkeypatch, tmp_path)
+    monkeypatch.setattr(base_cam, "load_reader", lambda: FakeReader())
+    monkeypatch.setattr(base_cam, "read_held", lambda *a: {"name": "5C", "confidence": 0.9, "votes": {"5C": 0.9}})
+    folder, _ = run(script, ["--turns", "1"], [*LIGHT, "", "", "x", "x", "x", "x", "2C", ""])
+    (read,) = events_of(folder, "crude_read")
+    assert read["name"] == "2C" and len(events_of(folder, "crude_regrip")) == crude_run.REGRIPS
 
 
 def test_enter_accepts_the_readers_guess_and_it_is_scored(monkeypatch, tmp_path):
@@ -387,6 +507,33 @@ def test_typing_over_the_photos_edits_and_returns_on_enter():
     assert script.type_in_window(frames, None, show=lambda image: None, wait_key=lambda: next(keys)) == "9C"
     keys = iter([27])
     assert script.type_in_window(frames, {"name": "5C", "confidence": 0.9}, show=lambda image: None, wait_key=lambda: next(keys)) is None
+
+
+def test_the_window_gives_up_on_a_held_wait_only_with_nothing_typed():
+    frames = [np.zeros((480, 640, 3), np.uint8)]
+    ticks = iter(range(100))
+    clock = lambda: next(ticks) * 10.0                 # 10s a call
+    assert crude_run.type_in_window(frames, None, show=lambda i: None, wait_key=lambda: 255, give_up_s=25, clock=clock) is crude_run.TIMED_OUT
+    keys, ticks = iter([ord("9"), 255, 255, 255, ord("c"), 13]), iter(range(100))
+    assert crude_run.type_in_window(frames, None, show=lambda i: None, wait_key=lambda: next(keys), give_up_s=25, clock=clock) == "9C"
+
+
+def test_a_held_tile_is_set_on_the_zone_when_the_photo_window_waits_too_long(monkeypatch, tmp_path):
+    from mahjong import face_down_rig
+    script = script_in(monkeypatch, tmp_path)
+    answers = iter([crude_run.TIMED_OUT, ""])          # nothing typed for HELD_WAIT_S, then Enter on the guess
+    monkeypatch.setattr(crude_run, "type_in_window", lambda frames, guess, **kw: next(answers))
+    monkeypatch.setattr(face_down_rig, "close_windows", lambda: None)
+    real_run = crude_run.Run.confirm
+
+    def with_window(self, *a):
+        self.rig.realsense = self.rig.realsense or object()        # a real run's window path
+        return real_run(self, *a)
+    monkeypatch.setattr(crude_run.Run, "confirm", with_window)
+    monkeypatch.setattr(crude_run.Run, "guess", lambda self, *a, **kw: {"name": "5C", "confidence": 0.9, "votes": {}})
+    folder, _ = run(script, ["--turns", "1"], [*LIGHT, "", "", ""])
+    assert [e["step"] for e in events_of(folder, "crude_set_down")][0] == "set_on_zone"
+    assert events_of(folder, "crude_read")[0]["name"] == "5C"
 
 
 @pytest.mark.parametrize("argv", [["--station", "X"], ["--turns", "0"], ["--layout", "nope"]])
