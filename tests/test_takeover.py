@@ -207,3 +207,30 @@ def test_every_script_that_picks_takes_the_option():
     assert base_cam_collect.parse_args(["--dagger-dataset", "Yewy/d"]).dagger_dataset == "Yewy/d"
     assert wall_test.parse_args(["--dagger-dataset", "Yewy/d"]).dagger_dataset == "Yewy/d"
     assert crude_run.parse_args(["--hand", ",".join(["1B"] * 13), "--dagger-dataset", "Yewy/d"]).dagger_dataset == "Yewy/d"
+
+
+def test_bench_a_takeover_in_a_pickup_the_arm_was_lost_in_is_thrown_away(monkeypatch, tmp_path):
+    """Lost after the policy's run (here in the squeeze): the bench voids the pickup, so the recovery isn't trained on."""
+    import bench
+    from mahjong import arm as arm_module
+    fake_takeovers(monkeypatch, tmp_path)
+    monkeypatch.setattr(config, "SESSIONS", tmp_path / "sessions")
+    real_squeeze, lost = arm_module.Arm.squeeze, []
+
+    def squeeze(arm, *a, **kw):
+        if not lost:
+            lost.append(1)
+            arm.recoveries += 1         # as hardware.recover_arm does once the arm answers again
+        return real_squeeze(arm, *a, **kw)
+    monkeypatch.setattr(arm_module.Arm, "squeeze", squeeze)
+    b = bench.Bench(bench.parse_args(["--sim", "--trials", "1", "--tile", "8D", "--dagger-dataset", "Yewy/bench_dagger"]))
+    try:
+        b.arm.rest()
+        b.trials(1, "8D")
+    finally:
+        b.close()
+    events = read_events(b.session.dir)
+    (thrown,) = [e for e in events if e["type"] == "takeover_discarded"]
+    voided = [e for e in events if e["type"] == "attempt_void"]
+    assert voided and thrown["attempt_dir"] == voided[0]["attempt_dir"]
+    assert all(row["attempt_dir"] != thrown["attempt_dir"] for row in log_rows(tmp_path))

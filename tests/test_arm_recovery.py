@@ -183,6 +183,16 @@ def test_an_arm_that_cant_rest_is_held_before_its_motors_go_off(monkeypatch):
     assert parked == []                     # where a hand held it isn't where it parks
 
 
+def test_an_arm_given_up_on_is_left_alone_and_no_one_is_asked_to_hold_it(capsys):
+    """Its motors lost power, or a person quit at the prompt: any command would move it, and it may be limp already."""
+    arm, robot = hovering()
+    sent = dict(robot.command)
+    arm.lost = True
+    assert hardware.put_arm_away(arm, ask=lambda prompt: pytest.fail(prompt)) is False
+    assert robot.command == sent and "switch the LeKiwi off" in capsys.readouterr().out
+    assert robot.connected and not robot.port.is_open        # torque never switched off; lerobot's destructor can't either
+
+
 def test_with_no_one_to_hold_it_the_motors_are_left_as_they_are(capsys):
     arm, robot = hovering()
     robot.silent = FOREVER

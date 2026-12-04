@@ -112,8 +112,9 @@ class Rig:
         if not (self.direct and not run.get("aborted") and run.get("takeover_step") is None and self.arm.holding()[0]
                 and self.arm.lift_clear()):
             self.arm.rest()
+        lost_in_it = self.arm.recoveries != recoveries      # the squeeze, the lift, the rest too: not trained on
         if self.takeover:       # a recovery a person showed: saved, and logged as a rescue, before anything else is asked
-            self.takeover.save(run, self.session, self.policy.id, tile_name=name, detection_xy=[float(v) for v in spot["xy"]],
+            self.takeover.save({**run, "takeover_end": "arm"} if lost_in_it and run.get("takeover_step") is not None else run, self.session, self.policy.id, tile_name=name, detection_xy=[float(v) for v in spot["xy"]],
                                hover=dict(self.policy.hover), hover_xy=hover["hover_xy"], hover_offset_m=h["offset_m"],
                                hover_clearance_m=hover["clearance_m"], hover_raise_m=raise_m, hover_back_m=back_m,
                                hover_lower_mm=self.args.hover_lower_mm, hover_correction=self.correction.name,

@@ -184,28 +184,24 @@ def main(argv=None, ask=input):
     if arm.at_connect:
         session.event("connect", **arm.at_connect)
     samples = []
-    try:
-        if not args.sim:
-            ask("Mat clear of tiles and rulers in front of the arm, marker stuck on the gripper facing the RealSense: "
-                "press Enter. ")
-        arm.rest()
-        capture(arm, realsense, session, plan_poses(args.poses), args.marker_id, samples)
-    except KeyboardInterrupt:
-        print(f"Interrupted, with {len(samples)} poses read.")
-    except joint_check.SeveralMarkers as error:
-        print(f"Stopping: {error} ({len(samples)} poses read before it.)")
-        session.event("joint_check_stopped", reason="several_markers", detail=str(error))
-    finally:
-        try:                    # the shared shutdown: a rest that fails asks before the motors go off, and still frees the camera
+    try:                        # the session ends however this does: a lost arm (ArmLost) or a failed close included
+        try:
+            if not args.sim:
+                ask("Mat clear of tiles and rulers in front of the arm, marker stuck on the gripper facing the RealSense: "
+                    "press Enter. ")
+            arm.rest()
+            capture(arm, realsense, session, plan_poses(args.poses), args.marker_id, samples)
+        except KeyboardInterrupt:
+            print(f"Interrupted, with {len(samples)} poses read.")
+        except joint_check.SeveralMarkers as error:
+            print(f"Stopping: {error} ({len(samples)} poses read before it.)")
+            session.event("joint_check_stopped", reason="several_markers", detail=str(error))
+        finally:                # the shared shutdown: a rest that fails asks before the motors go off, and still frees the camera
             hardware.shut_down(
                 arm.rest if args.sim else lambda: hardware.put_arm_away(arm),
                 lambda: session.event("joint_check_done", seen=len(samples)),
                 *([] if args.sim else [realsense.close]))
-        except BaseException:   # no fit after a failed close: end the session and say so
-            session.close()
-            raise
-    try:                        # after the arm is put away: the fit takes a minute or so
-        print("Fitting (about a minute)...")
+        print("Fitting (about a minute)...")        # after the arm is put away
         result = joint_check.analyse(samples, realsense.intrinsics, realsense.T_cam_to_base, side)
         if result:
             session.event("joint_fit", **result)

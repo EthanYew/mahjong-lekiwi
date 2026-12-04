@@ -120,6 +120,10 @@ def put_arm_away(arm, rest=None, ask=None):
     happened. Otherwise whether it disconnected."""
     from .perception import drain_stdin
     from .terminal_keys import line_input
+    if getattr(arm, "lost", False):         # given up on (a person quit, or its motors lost power): nothing more is sent
+        print("The arm was given up on, so nothing is sent to it: switch the LeKiwi off before moving the arm by hand.")
+        arm.leave_powered()
+        return False
     try:
         (rest or arm.rest)()
     except BaseException as error:          # a second Ctrl-C and ArmLost too

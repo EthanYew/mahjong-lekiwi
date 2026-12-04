@@ -311,8 +311,12 @@ class Run:
             if self.jaws_have_tile() and self.set_down("set_on_zone_at_stop", pick, self.station, self.zone_spot, layer):
                 print("The drawn tile was still in the jaws: it's on the drop zone now.")
                 return
-        except (Exception, KeyboardInterrupt) as exc:      # shutting down: a second Ctrl-C included, the rig must still close
+        except BaseException as exc:    # shutting down: a second Ctrl-C included, the rig must still close
             print(f"Setting the held tile down stopped: {exc!r}")
+            print("WARNING: the drawn tile may still be in the jaws or near the drop zone. Check before the next run.")
+            if not isinstance(exc, (Exception, KeyboardInterrupt)):     # ArmLost: the shutdown logs it and goes on
+                raise
+            return
         print("WARNING: the drawn tile may still be in the jaws or near the drop zone. Check before the next run.")
 
     def onto_zone_to_look(self):

@@ -855,14 +855,15 @@ class Bench:
         holding, command, measured = self.arm.holding()
         if presses or not holding or run.get("takeover_step") is not None:    # something happened, or a miss: look at the mat now
             self.arm.rest()
+        arm_lost = run["stop_reason"] == "arm" or self.arm.recoveries != recoveries
         if self.takeover:               # a recovery a person showed is saved (and logged as a rescue) before anything is asked
-            self.takeover.save(run, self.session, self.policy.id, tile_name=tile["tile_name"], detection_xy=list(tile["xy"]),
+            # ...unless the arm was lost anywhere in the pickup (the squeeze, the lift, the rest too): voided, so not trained on
+            self.takeover.save({**run, "takeover_end": "arm"} if arm_lost and run.get("takeover_step") is not None else run, self.session, self.policy.id, tile_name=tile["tile_name"], detection_xy=list(tile["xy"]),
                                hover=self.hover_of(self.policy), hover_xy=hover["hover_xy"],
                                hover_clearance_m=hover["clearance_m"], hover_jitter_xy=list(perturb),
                                hover_correction=self.correction.name, attempt_dir=attempt.name,
                                **({"layout": self.args.layout, "spot": spot["id"], "spot_xy": spot["xy"]} if spot else {}),
                                **({"face_down": True} if self.args.face_down else {}))
-        arm_lost = run["stop_reason"] == "arm" or self.arm.recoveries != recoveries
         if arm_lost or (run["stop_reason"] == "camera" and not holding):
             torn = run.get("camera_problem") == "torn"
             self.session.event("attempt_void", reason=VOID_ARM if arm_lost else VOID_TORN if torn else VOID_LOST,
@@ -1294,8 +1295,12 @@ class Bench:
             self.session.intervention("interrupted", attempt_dir=self.last_attempt, command=name)
         self.check_scans()
 
+    def leave_the_mat(self):
+        """A move before the closing rest, inside put_arm_away so a failure there is handled as a rest's (rl_train lifts)."""
+
     def close(self):
         def rest():
+            self.leave_the_mat()
             self.arm.rest()
             if self.args.unattended and self.scan_n:    # one more look: a bump in the last return still gets a later scan
                 try:
