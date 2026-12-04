@@ -289,7 +289,8 @@ def checked(result, force, log=print):
         log("The check passed on the weights this check-in drives with; they stay fixed for the session.")
         return
     why = (f"the offline check couldn't run: {result['error']}" if result.get("error")
-           else "the offline check failed on the weights the learner sent")
+           else "the weights the learner sent make no correction at the close, so nothing shows they help yet"
+           if result.get("safe") else "the offline check failed on the weights the learner sent")
     if not force:
         raise SystemExit(f"Not checking in on the arm: {why}. --force-check to go anyway.")
     log(f"WARNING: {why}. Going on (--force-check).")
