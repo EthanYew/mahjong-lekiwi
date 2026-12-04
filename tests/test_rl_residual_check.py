@@ -37,10 +37,11 @@ def actions_for(spots, x_of_spot):
 
 # --- the check, calibrated ---
 
-def test_the_zero_start_passes_on_size_with_no_evidence_of_direction():
+def test_the_zero_start_is_safe_to_train_but_passes_no_check_in():
     index, aim = episodes()
     result = check.figures(np.zeros((len(index), 4)), index, aim, SPOTS)
-    assert result["passed"] and result["size"] and result["direction"] == "no evidence"
+    assert result["safe"] and not result["passed"] and result["size"] and result["direction"] == "no evidence"
+    assert "no check-in yet" in check.describe(result)
     assert result["median_mm"] == 0 and result["at_limit"] == 0 and result["episodes"] == len(SPOTS)
 
 
@@ -229,10 +230,10 @@ def residual_run(tmp_path, **kwargs):
 def test_a_correction_policy_that_fails_its_check_is_kept_from_the_arm_unless_skipped(monkeypatch, tmp_path):
     monkeypatch.setattr(rl_learner.rl_warmup, "check", lambda *a, **k: pytest.fail("the driving policy's check"))
     state = residual_run(tmp_path)
-    monkeypatch.setattr(state, "residual_check", lambda: {"passed": False})
+    monkeypatch.setattr(state, "residual_check", lambda: {"safe": False, "passed": False})
     assert not state._checked() and state.check_failed and state.exit_code(True) == 2
     state = residual_run(tmp_path, skip_check=True)
-    monkeypatch.setattr(state, "residual_check", lambda: {"passed": False})
+    monkeypatch.setattr(state, "residual_check", lambda: {"safe": False, "passed": False})
     assert state._checked()
     state = residual_run(tmp_path)
 
@@ -241,6 +242,12 @@ def test_a_correction_policy_that_fails_its_check_is_kept_from_the_arm_unless_sk
     monkeypatch.setattr(state, "residual_check", broken)                    # a check that breaks is a fail, not a crash
     assert not state._checked() and state.check_failed
     assert check.latest(tmp_path / "run")["passed"] is False
+
+
+def test_a_safe_correction_policy_goes_to_the_arm_to_train_though_it_passes_no_check_in(monkeypatch, tmp_path):
+    state = residual_run(tmp_path)                                          # the zero start, or training couldn't begin
+    monkeypatch.setattr(state, "residual_check", lambda: {"safe": True, "passed": False})
+    assert state._checked() and not state.check_failed
 
 
 def test_without_held_out_attempts_a_correction_policy_fails_its_check(tmp_path):
@@ -352,7 +359,7 @@ def test_on_lerobots_actor_the_check_passes_the_zero_start_and_fails_random_weig
     print(json.dumps({k: {f: v[f] for f in ("median_mm", "at_limit", "direction", "passed")} for k, v in scores.items()},
                      indent=1))
     for seed in range(3):
-        assert scores[f"zero start {seed}"]["passed"] and scores[f"zero start {seed}"]["direction"] == "no evidence"
+        assert scores[f"zero start {seed}"]["safe"] and not scores[f"zero start {seed}"]["passed"] and scores[f"zero start {seed}"]["direction"] == "no evidence"
         assert not scores[f"random weights {seed}"]["passed"]
 
 
@@ -406,9 +413,9 @@ def test_the_real_learner_starts_a_correction_policy_at_zero_warms_the_critics_a
         text = learner.text()
         assert "starts at no correction" in text and "the leash" in text
         assert "warm-up of the critics alone" in text and "warm-up done: 30 updates" in text
-        assert "PASSED" in text and "no corrections yet" in text, text[-3000:]
+        assert "SAFE to train" in text and "no corrections yet" in text, text[-3000:]
         newest = check.latest(settings["output_dir"])
-        assert newest["passed"] and newest["median_mm"] == 0 and newest["spots_known"]
+        assert newest["safe"] and not newest["passed"] and newest["median_mm"] == 0 and newest["spots_known"]
         learner.stop()
     finally:
         learner.process.kill()
