@@ -23,7 +23,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from mahjong import face_down_rig
-from mahjong import config, crude_run, base_cam, base_cam_collect, layout, markers, privacy, takeover, wall_test
+from mahjong import config, crude_run, base_cam, hardware, base_cam_collect, layout, markers, privacy, takeover, wall_test
 from mahjong.crude_run import Run, photos_with_guess, type_in_window  # noqa: F401  (the window's helpers, here as they were)
 from mahjong.perception import drain_stdin
 
@@ -87,18 +87,18 @@ def main(argv=None, ask=input):
         print("Interrupted.")
     finally:
         folder = rig.session.dir if rig.session else None
-        if run:
-            run.put_down_held()
-        rig.close()
-        if rig.session and run:
-            if run.winning and run.done < run.turn_no:      # stopped while the winning tile was set down: that turn was played
-                run.done += 1
-            result = crude_run.summary(run.done, run.breaks, run.reads, run.shallow)
-            print("\n" + "\n".join(crude_run.summary_lines(result, run.breaks)))
-            (folder / "crude_summary.json").write_text(json.dumps({**result, "breaks_list": run.breaks}, indent=2) + "\n")
-            rig.session.event("crude_done", **result)
-        if rig.session:
-            rig.session.close()
+        try:
+            hardware.shut_down(*([run.put_down_held] if run else []), rig.close)    # the held tile down before the torque goes off
+        finally:                # a device that failed to close still leaves the summary and an ended session
+            if rig.session and run:
+                if run.winning and run.done < run.turn_no:      # stopped while the winning tile was set down: that turn was played
+                    run.done += 1
+                result = crude_run.summary(run.done, run.breaks, run.reads, run.shallow)
+                print("\n" + "\n".join(crude_run.summary_lines(result, run.breaks)))
+                (folder / "crude_summary.json").write_text(json.dumps({**result, "breaks_list": run.breaks}, indent=2) + "\n")
+                rig.session.event("crude_done", **result)
+            if rig.session:
+                rig.session.close()
     return folder
 
 

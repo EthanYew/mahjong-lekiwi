@@ -153,12 +153,9 @@ class TrainingBench(bench.Bench):
             self.learn(episode)
         return success
 
-    def close(self):
-        try:
-            if any(p.low for p in self.pickups):    # stopped mid-episode: straight up first, near the shoulder too (S4, S6, S8)
-                self.arm.lift(near_shoulder=True)
-        finally:
-            super().close()
+    def leave_the_mat(self):
+        if any(p.low for p in self.pickups):    # stopped mid-episode: straight up first, near the shoulder too (S4, S6, S8)
+            self.arm.lift(near_shoulder=True)
 
     def learn(self, episode):
         """The attempt's reward from the lifted frame, the scans and the keys; send it; log it."""

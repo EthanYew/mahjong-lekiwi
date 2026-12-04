@@ -60,6 +60,8 @@ class SimRobot:
 
     def _read(self, register):
         self._require_connected()
+        if register == "Torque_Enable":
+            return {j: 1 for j in self.command}
         if register == "Goal_Position":
             return dict(self.command)
         if self._measured_offset is None:

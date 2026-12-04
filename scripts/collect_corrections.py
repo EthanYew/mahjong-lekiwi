@@ -81,6 +81,7 @@ def main(argv=None):
                     events[k] = False
                 warn_if_at_reach(hx, hy)
                 print("  line up, then → record / ← skip / Esc finish")
+                recoveries = arm.recoveries
                 gamepad.start(arm)
                 warn_off_centre(gamepad, session, tile["tile_name"])
                 trace = HandoffTrace(arm, gamepad)
@@ -107,6 +108,9 @@ def main(argv=None):
                 if events["stop_recording"]:
                     stop = True
                     break
+                if arm.recoveries != recoveries:      # a person was at the cable, by the tile
+                    print("  the arm stopped answering during this line-up: not recorded")
+                    events["rerecord_episode"] = True
                 if events["rerecord_episode"]:
                     print("  skipped")
                     session.event("correction_skipped", tile=tile["tile_name"], detection_xy=[x, y],
@@ -135,16 +139,13 @@ def main(argv=None):
         print("Interrupted.")
         session.intervention("interrupted", command="collect_corrections")
     finally:
-        arm.rest()
-        arm.disconnect()
-        realsense.close()
-        gamepad.close()
-        if camera is not None:
-            camera.release()
-            cv2.destroyAllWindows()
-        listener.stop()
-        print(f"{recorded} correction(s) recorded. `python -m mahjong.hover_correction` shows the fit.")
-        session.close()
+        hardware.shut_down(
+            lambda: hardware.put_arm_away(arm),
+            realsense.close, gamepad.close,
+            *([lambda: camera.release(), cv2.destroyAllWindows] if camera is not None else []),
+            lambda: listener.stop(),
+            lambda: print(f"{recorded} correction(s) recorded. `python -m mahjong.hover_correction` shows the fit."),
+            session.close)
 
 
 def show(frame, text, last=None):

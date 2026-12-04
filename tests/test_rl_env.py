@@ -366,6 +366,19 @@ def test_esc_ends_it_unjudged_with_the_arm_lifted_straight_up(spot):
     assert kinematics.tool_point(arm.commanded())[:2] == pytest.approx(low[:2], abs=0.004)
 
 
+def test_an_arm_lost_and_got_back_mid_episode_ends_it_unlearned_and_lifted():
+    """A person was at the cable (hardware.recover_arm): the policy mustn't act on from before the pause."""
+    env, arm, task = make()
+    env.reset()
+    run(env, [act(z=-1)] * 6)
+    low = kinematics.tool_point(arm.commanded())
+    arm.recoveries += 1
+    _, reward, terminated, _, info = env.step(act())
+    assert terminated and reward == 0.0 and info["stop_reason"] == "arm" and info["discard"] and not task.judged
+    assert arm.tip_clearance()[0] > 0.04
+    assert kinematics.tool_point(arm.commanded())[:2] == pytest.approx(low[:2], abs=0.004)
+
+
 def test_jaws_stopped_short_of_shut_on_a_tile_are_closed_before_the_hold_is_asked():
     env, arm, task = make()
     env.reset()

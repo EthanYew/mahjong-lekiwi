@@ -260,7 +260,8 @@ def recording_focus(events, attempts, found):
     for i in found:
         if i["kind"] in REMARKS and i.get("attempt_dir"):
             by_dir[i["attempt_dir"]][i["kind"]] += 1
-    voided = Counter((e.get("spot"), e.get("policy")) for e in events if e["type"] == "attempt_void")
+    voided = Counter((e.get("spot"), e.get("policy")) for e in events      # the camera's, not an arm that stopped answering
+                     if e["type"] == "attempt_void" and e.get("reason", "wrist camera").startswith("wrist camera"))
     policies = sorted({a["policy"] for a in attempts})
     rows = []
     for w in dict.fromkeys(where(a) for a in attempts):
@@ -429,7 +430,7 @@ def main():
             print(f"  {capped} attempt(s) ran to the {config.ACT_DURATION_S:.0f}s cap without a confirmed hold")
         voids = Counter(e.get("reason", "wrist camera stopped giving frames") for e in events if e["type"] == "attempt_void")
         for reason, n in voids.items():
-            print(f"  {n} attempt(s) left out: {reason} (the bench reopened it and ran them again)")
+            print(f"  {n} attempt(s) left out: {reason}")
         torn = [a for a in attempts if a.get("torn_frames") and a.get("stop_reason") != "camera"]   # stopped: their own line
         if torn:
             print(f"  {len(torn)} counted attempt(s) saw torn wrist frames before the hold, under the "

@@ -317,6 +317,43 @@ def test_a_try_voided_for_torn_frames_says_torn_not_lost(monkeypatch, tmp_path):
     assert "torn" in void["why"] and any("torn" in p for p in prompts)
 
 
+@pytest.mark.parametrize("stop_reason", ["done", "camera"])
+def test_a_try_the_arm_was_lost_in_is_void_even_holding_the_tile(monkeypatch, tmp_path, stop_reason):
+    """Also when the camera stopped it too: the stop reason stays the camera's, so it's reopened, and the try is still void."""
+    from mahjong import face_down_rig, hardware
+    script = script_in(monkeypatch, tmp_path)
+    reopened = []
+    monkeypatch.setattr(hardware, "reopen_wrist_camera", lambda cam: reopened.append(1) or cam)
+    real_pick, real_run, picks = face_down_rig.Rig.pick, [], []
+
+    def lost_once(self, name, spot, raise_m=0.0, back_m=0.0):
+        if not real_run:
+            real_run.append(self.policy.run)
+
+            def run(arm, *args, **kwargs):
+                summary = real_run[0](arm, *args, **kwargs)
+                if not picks:
+                    arm.recoveries += 1             # as Arm._io counts one
+                    if stop_reason == "camera":
+                        summary = {**summary, "stop_reason": "camera"}
+                return summary
+            self.policy.run = run
+        picks.append(real_pick(self, name, spot, raise_m=raise_m, back_m=back_m))
+        return picks[-1]
+    monkeypatch.setattr(face_down_rig.Rig, "pick", lost_once)
+    prompts, answers = [], iter([*LIGHT, "n", "", "", "c"])      # lighting, whites, lay, run the void again, outcome
+
+    def ask(prompt):
+        prompts.append(prompt)
+        return next(answers, "q")
+    folder = script.main(["--sim", "--stations", "F", "--cases", "flat", "--trials", "1"], ask=ask)
+    assert picks[0]["holding"] and picks[0]["arm_lost"] and not picks[1]["arm_lost"]
+    (void,) = [e for e in read_events(folder) if e["type"] == "wall_void"]
+    assert void["why"] == "arm stopped answering" and any("went in the container" in p for p in prompts)
+    assert [r["outcome"] for r in attempts_of(folder)] == [wall_test.CLEAN]
+    assert reopened == ([1] if stop_reason == "camera" else [])
+
+
 def test_quitting_at_the_outcome_keeps_the_attempt_but_doesnt_score_it(monkeypatch, tmp_path):
     script = script_in(monkeypatch, tmp_path)
     folder = run(script, ["--trials", "3"], [*LIGHT, "n", "", "c", "", "q"])

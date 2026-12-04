@@ -106,10 +106,15 @@ def capture(arm, realsense, session, poses, marker_id, samples=None):
             print(f"  pose {n}: out of reach, skipped")
             session.event("joint_pose", n=n, skipped="unreachable", hover_xy=[x, y], target_clearance_m=clearance)
             continue
+        recoveries = getattr(arm, "recoveries", 0)
         applied = roll_to(arm, roll)
         arm.sleep(STILL_S)
         corners, frame, count = look(realsense, marker_id)
         measured = arm.measured()
+        if getattr(arm, "recoveries", 0) != recoveries:     # nothing measured counts across a lost arm (motion.md)
+            print(f"  pose {n}: the arm stopped answering during it, skipped")
+            session.event("joint_pose", n=n, skipped="arm_lost", hover_xy=[x, y], target_clearance_m=clearance)
+            continue
         name = f"realsense/{n:03d}.jpg"
         cv2.imwrite(str(session.dir / name), frame, [cv2.IMWRITE_JPEG_QUALITY, 95])
         session.event("joint_pose", n=n, found=corners is not None, frames_seen=count, file=name, hover_xy=[x, y],
@@ -179,27 +184,24 @@ def main(argv=None, ask=input):
     if arm.at_connect:
         session.event("connect", **arm.at_connect)
     samples = []
-    try:
-        if not args.sim:
-            ask("Mat clear of tiles and rulers in front of the arm, marker stuck on the gripper facing the RealSense: "
-                "press Enter. ")
-        arm.rest()
-        capture(arm, realsense, session, plan_poses(args.poses), args.marker_id, samples)
-    except KeyboardInterrupt:
-        print(f"Interrupted, with {len(samples)} poses read.")
-    except joint_check.SeveralMarkers as error:
-        print(f"Stopping: {error} ({len(samples)} poses read before it.)")
-        session.event("joint_check_stopped", reason="several_markers", detail=str(error))
-    finally:
+    try:                        # the session ends however this does: a lost arm (ArmLost) or a failed close included
         try:
-            arm.rest()
-        finally:                # a rest that fails (the servo bus dropped) still frees the camera and the arm
-            session.event("joint_check_done", seen=len(samples))
             if not args.sim:
-                realsense.close()
-                arm.disconnect()
-    try:                        # after the arm is put away: the fit takes a minute or so
-        print("Fitting (about a minute)...")
+                ask("Mat clear of tiles and rulers in front of the arm, marker stuck on the gripper facing the RealSense: "
+                    "press Enter. ")
+            arm.rest()
+            capture(arm, realsense, session, plan_poses(args.poses), args.marker_id, samples)
+        except KeyboardInterrupt:
+            print(f"Interrupted, with {len(samples)} poses read.")
+        except joint_check.SeveralMarkers as error:
+            print(f"Stopping: {error} ({len(samples)} poses read before it.)")
+            session.event("joint_check_stopped", reason="several_markers", detail=str(error))
+        finally:                # the shared shutdown: a rest that fails asks before the motors go off, and still frees the camera
+            hardware.shut_down(
+                arm.rest if args.sim else lambda: hardware.put_arm_away(arm),
+                lambda: session.event("joint_check_done", seen=len(samples)),
+                *([] if args.sim else [realsense.close]))
+        print("Fitting (about a minute)...")        # after the arm is put away
         result = joint_check.analyse(samples, realsense.intrinsics, realsense.T_cam_to_base, side)
         if result:
             session.event("joint_fit", **result)

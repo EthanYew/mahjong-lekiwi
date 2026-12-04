@@ -4,9 +4,15 @@ Every device is tried; anything missing is listed with what to do about it, and 
 and retry, or quit — before a session folder is created, so a run that never started leaves nothing
 behind. (2026-10-23: a bench run with the LeKiwi unplugged died in lerobot's "Full found motor list:
 {}" and left an empty session.)
+
+Mid-run, an arm that stops answering gets the same choice (recover_arm), and every script closes down
+through shut_down and put_arm_away, so one device failing doesn't keep the others open. (2026-11-27: two
+record runs died on a servo read, then again in their own cleanup, and neither closed its session.)
 """
 import os
+import sys
 import time
+import traceback
 from pathlib import Path
 
 from . import config, wrist_usb
@@ -27,12 +33,113 @@ def open_arm():
     if not Path(config.FOLLOWER_PORT).exists():
         raise NotReady(f"no USB port {config.FOLLOWER_PORT}: plug in the LeKiwi board's USB cable")
     try:
-        return Arm.connect()
+        arm = Arm.connect()
+        arm.on_lost = recover_arm
+        return arm
     except RuntimeError as e:          # lerobot: the port opened but the motors didn't answer
         raise NotReady("the LeKiwi board is connected but the arm's motors aren't answering: switch the "
                        "LeKiwi on (battery) and check the arm's servo cable") from e
     except ConnectionError as e:
-        raise NotReady(f"couldn't open {config.FOLLOWER_PORT} (another program using it?)") from e
+        raise NotReady(f"couldn't open {config.FOLLOWER_PORT} or read the arm ({e}): reseat the USB and servo "
+                       "cables, or close another program using it") from e
+
+
+ARM_PROMPT = ("Check the arm's servo cable, the LeKiwi board's USB cable and its battery, and keep clear: it moves on as soon "
+              "as it answers. Enter to try again (q to stop): ")
+
+
+def recover_arm(arm, error, ask=None):
+    """An arm that stopped answering mid-run (Arm._io): ask a person to check it, reopen the port and look. Returns once it
+    answers, powered and holding its last command, so what was running can carry on. Raises ArmLost when it can't: a person
+    stops; the motors lost power (nothing more is sent: any command would move a limp arm from wherever it fell); or it
+    never got the last commands (carrying on could jump, but it can still be rested, which starts from its own command).
+    Each one logs how it ended (`arm_recovery`)."""
+    from .arm import ArmLost
+    from .perception import drain_stdin
+    from .session import Session
+    from .terminal_keys import line_input
+    ask = ask or input
+    start = time.monotonic()
+
+    def log(outcome):
+        if Session.current is not None:
+            Session.current.event("arm_recovery", outcome=outcome, error=str(error),
+                                  seconds=round(time.monotonic() - start, 2))
+            Session.current.intervention("arm_silent", outcome=outcome)       # a hand with one isn't clean
+
+    print(f"\nThe arm stopped answering: {error}")
+    with line_input():
+        while True:
+            drain_stdin()          # keys pressed while it was moving would answer the prompt
+            try:
+                answer = ask(ARM_PROMPT).strip().lower()
+            except (EOFError, KeyboardInterrupt):
+                answer = "q"
+            if answer in ("q", "quit"):
+                arm.lost = True
+                log("quit")
+                raise ArmLost("Stopped: the arm wasn't answering.")
+            try:
+                arm.reopen()
+                state = arm.since_lost()
+                break
+            except Exception as problem:
+                print(f"Still not answering: {problem}")
+    log(state)
+    if state == "unpowered":
+        arm.lost = True
+        raise ArmLost("Stopped: the arm's motors lost power. Check the battery and cables, put the arm at rest and start again.")
+    if state == "missed":
+        raise ArmLost("Stopped: the arm answers again, but it never got the last commands, so carrying on could make it jump.")
+    print("The arm answers and is where it was left: carrying on.")
+
+
+def shut_down(*steps):
+    """Run each step of a script's cleanup in turn, whatever happens to the others. A failure is printed; the steps after
+    it run while it's being handled, so a session closing among them records it, and then it's raised: the script doesn't
+    report success. Not when the cleanup already runs because of an error: that one stays the one raised."""
+    leaving = sys.exc_info()[1] is not None
+    for number, step in enumerate(steps, 1):
+        try:
+            step()
+        except BaseException as error:
+            if isinstance(error, Exception):
+                print("  (closing down: this step failed; going on)")
+                traceback.print_exc()
+            else:                           # a stop or Ctrl-C
+                print(f"  (closing down: {str(error) or type(error).__name__}; going on)")
+            if not leaving:
+                shut_down(*steps[number:])  # in here, so they see this error
+                raise
+
+
+def put_arm_away(arm, rest=None, ask=None):
+    """The arm's part of a cleanup: rest it (`rest`, for a script with more to do there), then disconnect, which switches
+    its motors off. If it didn't get to rest that would drop it, so a person is asked to hold it first; without an answer
+    the motors are left as they are. A rest that failed is raised once that's done, so the run doesn't end as if nothing
+    happened. Otherwise whether it disconnected."""
+    from .perception import drain_stdin
+    from .terminal_keys import line_input
+    if getattr(arm, "lost", False):         # given up on (a person quit, or its motors lost power): nothing more is sent
+        print("The arm was given up on, so nothing is sent to it: switch the LeKiwi off before moving the arm by hand.")
+        arm.leave_powered()
+        return False
+    try:
+        (rest or arm.rest)()
+    except BaseException as error:          # a second Ctrl-C and ArmLost too
+        print(f"\nThe arm didn't finish going to rest ({str(error) or type(error).__name__}). Switching its motors off lets "
+              "it fall from where it is.")
+        try:
+            with line_input():
+                drain_stdin()
+                (ask or input)("Hold the arm, then Enter to switch the motors off: ")
+        except BaseException:
+            print("Leaving the motors as they are: switch the LeKiwi off before moving the arm by hand.")
+            arm.leave_powered()
+        else:
+            arm.disconnect(settled=False)
+        raise
+    return arm.disconnect()
 
 
 def check_resolution(camera, frame, path, sys_bus="/sys/bus/usb/devices"):

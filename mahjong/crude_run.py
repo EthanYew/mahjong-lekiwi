@@ -202,17 +202,24 @@ class Run:
                 self.broke(step, f"{spot['id']} is out of the hover's reach")
                 return None
             shallow = bool(not pick["holding"] and maybe_shallow(pick["gripper_command"], pick["gripper_measured"]) and self.tile_in_jaws(pick))
-            if pick["run"]["stop_reason"] == "camera":
-                from mahjong import hardware
-                self.rig.wrist = hardware.reopen_wrist_camera(self.rig.wrist)
-                # says nothing about the pick. A tile in the jaws stays: another hover would open them. Rerun once, as the bench does:
-                # a camera that keeps tearing reopens without a prompt, so after that it's a miss and a person is asked
-                if not pick["holding"] and not shallow and camera_reruns:
-                    camera_reruns -= 1
-                    continue
+            camera_stop, arm_lost = pick["run"]["stop_reason"] == "camera", bool(pick.get("arm_lost"))
+            if camera_stop or arm_lost:
+                if camera_stop:
+                    from mahjong import hardware
+                    self.rig.wrist = hardware.reopen_wrist_camera(self.rig.wrist)
+                # says nothing about the pick. A tile in the jaws stays: another hover would open them. An arm that was lost reruns
+                # as often as it happens (a person was at the prompt); a camera once, as the bench does: one that keeps tearing
+                # reopens without a prompt, so after that it's a miss and a person is asked
+                if not pick["holding"] and not shallow:
+                    if arm_lost:
+                        continue
+                    if camera_reruns:
+                        camera_reruns -= 1
+                        continue
             self.rig.session.event("crude_pick", turn=self.turn_no, step=step, spot=spot["id"], held=bool(pick["holding"] or shallow), shallow=shallow, jaw_reading=pick["gripper_measured"],
                                    stop_reason=pick["run"]["stop_reason"], grasp_clearance_m=takeover.policy_view(pick["run"]).get("grasp_clearance_m"),
-                                   takeover_s=pick["run"].get("takeover_s"), hover_raise_m=raise_m, hover_back_m=back_m, attempt_dir=pick["attempt"].name)
+                                   takeover_s=pick["run"].get("takeover_s"), hover_raise_m=raise_m, hover_back_m=back_m, attempt_dir=pick["attempt"].name,
+                                   **({"arm_lost": True} if arm_lost else {}))
             self.rig.session.event("attempt", **play_log.pickup_fields(
                 policy=self.rig.policy.id, attempt_dir=pick["attempt"].name, tile=tile, hover=pick["hover"], offset_m=pick["offset_m"],
                 holding=pick["holding"], command=pick["gripper_command"], measured=pick["gripper_measured"], success=bool(pick["holding"] or shallow),
@@ -304,8 +311,12 @@ class Run:
             if self.jaws_have_tile() and self.set_down("set_on_zone_at_stop", pick, self.station, self.zone_spot, layer):
                 print("The drawn tile was still in the jaws: it's on the drop zone now.")
                 return
-        except (Exception, KeyboardInterrupt) as exc:      # shutting down: a second Ctrl-C included, the rig must still close
+        except BaseException as exc:    # shutting down: a second Ctrl-C included, the rig must still close
             print(f"Setting the held tile down stopped: {exc!r}")
+            print("WARNING: the drawn tile may still be in the jaws or near the drop zone. Check before the next run.")
+            if not isinstance(exc, (Exception, KeyboardInterrupt)):     # ArmLost: the shutdown logs it and goes on
+                raise
+            return
         print("WARNING: the drawn tile may still be in the jaws or near the drop zone. Check before the next run.")
 
     def onto_zone_to_look(self):

@@ -133,6 +133,7 @@ class PickupEnv(gym.Env):
         self.start = self.aim = rl_actions.aim_of(command)
         self.bounds = rl_actions.Bounds.around(self.start)
         self.start_measured = self.arm.measured()
+        self.recoveries = getattr(self.arm, "recoveries", 0)    # changes if the arm is lost and got back (hardware.recover_arm)
         self.steps, self.shut, self.driving, self.intervened, self.torn_frames = 0, 0, False, False, 0
         self.gripping = False
         self.squeezed_from = None                            # the command a scripted squeeze closed the jaws from
@@ -173,6 +174,8 @@ class PickupEnv(gym.Env):
         observation = self._observe()
         if self.abort is not None and self.abort.is_set():
             return self._discard(observation, info, "aborted", "stopped with Esc")
+        if getattr(self.arm, "recoveries", 0) != self.recoveries:     # a person was at the cable: don't act on from before it
+            return self._discard(observation, info, "arm", "the arm stopped answering during it")
         cap = TAKEOVER_MAX_STEPS if self.intervened else MAX_STEPS
         if self.shut >= CLOSED_STEPS:
             info["stop_reason"] = "closed"

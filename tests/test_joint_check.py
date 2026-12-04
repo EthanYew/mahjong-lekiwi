@@ -169,3 +169,35 @@ def test_bad_arguments_stop_before_anything_connects(tmp_path):
         script.main(["--marker-mm", "300"])
     script.main(["--make-marker", str(tmp_path / "m.png")])
     assert (tmp_path / "m.png").stat().st_size > 0
+
+
+def test_a_pose_read_across_a_lost_arm_is_skipped(tmp_path, monkeypatch):
+    """motion.md: nothing measured counts across a lost arm. The arm is recovered while pose 2 settles."""
+    import joint_check as script
+    monkeypatch.setattr(config, "SESSIONS", tmp_path)
+    poses, real_roll = [], script.roll_to
+
+    def roll_to(arm, roll):
+        poses.append(1)
+        if len(poses) == 2:
+            arm.recoveries += 1         # as hardware.recover_arm's on_lost does once the arm answers again
+        return real_roll(arm, roll)
+    monkeypatch.setattr(script, "roll_to", roll_to)
+    out = script.main(["--sim", "--poses", "4"])
+    events = [e for e in read_events(out) if e["type"] == "joint_pose"]
+    assert [e.get("skipped") for e in events] == [None, "arm_lost", None, None]
+
+
+def test_a_lost_arm_still_ends_the_session(tmp_path, monkeypatch):
+    """ArmLost (a person quit at the prompt, or the motors lost power) mid-capture: the session still records its end."""
+    import joint_check as script
+    from mahjong.arm import ArmLost
+    monkeypatch.setattr(config, "SESSIONS", tmp_path)
+
+    def lost(arm, roll):
+        raise ArmLost("Stopped: the arm wasn't answering.")
+    monkeypatch.setattr(script, "roll_to", lost)
+    with pytest.raises(ArmLost):
+        script.main(["--sim", "--poses", "2"])
+    (folder,) = [p for p in tmp_path.iterdir() if p.is_dir()]
+    assert any(e["type"] == "session_end" for e in read_events(folder))

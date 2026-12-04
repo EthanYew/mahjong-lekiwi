@@ -102,22 +102,31 @@ def attempt(rig, rng, station, case, ask, ctx, layer=None, **extra):
     settings = wall_test.case_of(case, layer)
     layer, raise_m = settings["layer"], wall_test.HOVER_RAISE_M[settings["layer"]]
     back_m = ctx["back_m"] + (ctx["top_back_m"] if layer == "top" else 0.0)
-    before = table.snapshot()
     while True:
+        before = table.snapshot()       # taken again after a void: the station was laid again
         pick = rig.pick(f"{station['id']}_{case}_{layer}", station, raise_m=raise_m, back_m=back_m)
         if pick.get("unreachable"):
             session.event("wall_unreachable", station=station["id"], case=case, layer=layer)
             print(f"{station['id']} is out of the hover's reach at this height: stopping this station.")
             return "stop"
-        if pick["run"]["stop_reason"] != "camera" or pick["holding"]:
+        camera_stop = pick["run"]["stop_reason"] == "camera"
+        # a try the arm was lost in is void held or not; one only the camera stopped counts if it still got the tile
+        if not pick.get("arm_lost") and (not camera_stop or pick["holding"]):
             break
         torn = pick["run"].get("camera_problem") == "torn"      # policy.run: frames corrupted, not missing
         session.event("wall_void", station=station["id"], case=case, layer=layer, attempt_dir=pick["attempt"].name,
-                      why="wrist camera frames torn" if torn else "wrist camera lost")
-        from mahjong import hardware
-        rig.wrist = hardware.reopen_wrist_camera(rig.wrist)
-        if ask(f"The wrist camera {'sent torn frames' if torn else 'dropped out'} and was reopened: this try doesn't count. "
-               "Check nothing moved. Enter = run it again, q = quit: ").strip().lower() == "q":
+                      why="arm stopped answering" if pick.get("arm_lost") else
+                      "wrist camera frames torn" if torn else "wrist camera lost")
+        if camera_stop:
+            from mahjong import hardware
+            rig.wrist = hardware.reopen_wrist_camera(rig.wrist)
+        what = "arm stopped answering" if pick.get("arm_lost") else \
+            f"wrist camera {'sent torn frames' if torn else 'dropped out'} and was reopened"
+        check = "Check nothing moved."
+        if pick["holding"]:
+            rig.arm.discard(ctx["discard_pose"])
+            check = "Its tile went in the container: lay the station again."
+        if ask(f"The {what}: this try doesn't count. {check} Enter = run it again, q = quit: ").strip().lower() == "q":
             return "quit"
     run, hover = pick["run"], pick["hover"]
     held = bool(pick["holding"])
@@ -373,15 +382,17 @@ def main(argv=None, ask=input):
         print("Interrupted.")
     finally:
         folder = rig.session.dir if rig.session else None
-        rig.close()
-        if rig.session:
-            rows = wall_test.attempts(folder) if ctx["n"] else []
-            groups = wall_test.summarize(rows)
-            if groups:
-                print("\n".join(wall_test.table(groups)))
-                (folder / "wall_summary.json").write_text(json.dumps(groups, indent=2) + "\n")
-            rig.session.event("wall_done", attempts=len(rows))
-            rig.session.close()
+        try:
+            rig.close()
+        finally:                # a device that failed to close still leaves the summary and an ended session
+            if rig.session:
+                rows = wall_test.attempts(folder) if ctx["n"] else []
+                groups = wall_test.summarize(rows)
+                if groups:
+                    print("\n".join(wall_test.table(groups)))
+                    (folder / "wall_summary.json").write_text(json.dumps(groups, indent=2) + "\n")
+                rig.session.event("wall_done", attempts=len(rows))
+                rig.session.close()
     return folder
 
 

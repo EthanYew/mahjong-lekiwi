@@ -236,15 +236,11 @@ def main(argv=None, ask=input):
     except KeyboardInterrupt:
         print("Interrupted.")
     finally:
-        try:
-            arm.rest()
-        finally:                # a rest that fails (the servo bus dropped) still frees the cameras and closes the session
-            session.event("grid_capture_done", found=found_count, skipped=skipped)
-            session.close()
-            if not args.sim:
-                camera.release()
-                realsense.close()
-                arm.disconnect()
+        hardware.shut_down(
+            arm.rest if args.sim else lambda: hardware.put_arm_away(arm),
+            lambda: session.event("grid_capture_done", found=found_count, skipped=skipped),
+            session.close,
+            *([] if args.sim else [lambda: camera.release(), realsense.close]))
     if not tried:               # every station skipped: say so, not "0 of 0 poses" with a hint to raise --poses
         print("No station found the whole board, so no poses were tried.")
         return session.dir

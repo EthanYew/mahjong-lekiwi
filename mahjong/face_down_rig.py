@@ -9,7 +9,7 @@ as a DAgger episode (mahjong/takeover.py).
 """
 import cv2
 
-from . import base_cam_collect, camera_poses, config, takeover, wall_test
+from . import base_cam_collect, camera_poses, config, hardware, takeover, wall_test
 from .camera import grab_frames
 from .hover_correction import HoverCorrection
 from .return_correction import ReturnCorrection
@@ -35,7 +35,6 @@ class Rig:
             self.policy = sim.SimPolicy(mat=self.mat, policy_id=args.policy or "sim")
             self.takeover = takeover.make(getattr(args, "dagger_dataset", None), None)     # nothing to hand over in the sim
         else:
-            from mahjong import hardware
             from mahjong.policy import Policy
             self.policy = Policy(args.policy)             # before connecting, so a mistyped id fails fast
             guided = not (args.no_view or args.empty)
@@ -70,19 +69,18 @@ class Rig:
             self.session.event("connect", **self.arm.at_connect)
 
     def close(self):
-        holding = self.arm.holding()[0]
+        holding = []
+        desk = not self.args.sim and self.desk_camera is not None     # the same RealSense as self.realsense when both
         try:
-            self.arm.rest()
+            hardware.shut_down(
+                lambda: holding.append(self.arm.holding()[0]),
+                lambda: hardware.put_arm_away(self.arm),
+                lambda: self.wrist.release(), self.base.release,
+                *([self.desk_camera.close] if desk else []),
+                *([self.takeover.close] if self.takeover else []))
         finally:
-            self.arm.disconnect()
-            self.wrist.release()
-            self.base.release()
-            if not self.args.sim and self.desk_camera is not None:     # the same RealSense as self.realsense when both
-                self.desk_camera.close()
-            if self.takeover:
-                self.takeover.close()
-        if holding:
-            print("WARNING: the jaws still read as holding a tile. Take it from the arm before the next run.")
+            if any(holding):
+                print("WARNING: the jaws still read as holding a tile. Take it from the arm before the next run.")
 
     # --- one hold ---
 
@@ -99,6 +97,7 @@ class Rig:
         h["offset_m"] -= lower
         h["clearance_m"] -= lower
         attempt = self.session.attempt_dir(name)
+        recoveries = self.arm.recoveries
         self.terminal.start()
         try:
             hover = self.arm.hover(hx, hy, h["offset_m"], h["clearance_m"], h["gripper"], direct=self.direct)
@@ -113,16 +112,22 @@ class Rig:
         if not (self.direct and not run.get("aborted") and run.get("takeover_step") is None and self.arm.holding()[0]
                 and self.arm.lift_clear()):
             self.arm.rest()
+        lost_in_it = self.arm.recoveries != recoveries      # the squeeze, the lift, the rest too: not trained on
         if self.takeover:       # a recovery a person showed: saved, and logged as a rescue, before anything else is asked
-            self.takeover.save(run, self.session, self.policy.id, tile_name=name, detection_xy=[float(v) for v in spot["xy"]],
+            self.takeover.save({**run, "takeover_end": "arm"} if lost_in_it and run.get("takeover_step") is not None else run, self.session, self.policy.id, tile_name=name, detection_xy=[float(v) for v in spot["xy"]],
                                hover=dict(self.policy.hover), hover_xy=hover["hover_xy"], hover_offset_m=h["offset_m"],
                                hover_clearance_m=hover["clearance_m"], hover_raise_m=raise_m, hover_back_m=back_m,
                                hover_lower_mm=self.args.hover_lower_mm, hover_correction=self.correction.name,
                                attempt_dir=attempt.name, layout=self.args.layout, spot=spot["id"], spot_xy=spot["xy"],
                                face_down=True)
         holding, command, measured = self.arm.holding()
+        # lost anywhere from the hover on, not only while the policy drove. Kept apart from the stop reason, since a camera
+        # stop stays one (it has to be reopened) even when the arm was lost too
+        arm_lost = self.arm.recoveries != recoveries or run["stop_reason"] == "arm"
+        if arm_lost and run["stop_reason"] != "camera":
+            run = {**run, "stop_reason": "arm"}
         return {"hover": hover, "run": run, "attempt": attempt, "holding": holding, "squeezed_from": squeezed,
-                "gripper_command": command, "gripper_measured": measured, "offset_m": h["offset_m"]}
+                "gripper_command": command, "gripper_measured": measured, "offset_m": h["offset_m"], "arm_lost": arm_lost}
 
     def show(self, rng, still_held=None):
         """Visit every pose with the tile in the jaws; returns (frames, which pose each is from, "" or why it stopped).

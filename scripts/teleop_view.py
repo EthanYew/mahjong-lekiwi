@@ -172,16 +172,13 @@ def main(argv=None, keys=None, max_steps=None):
     except KeyboardInterrupt:
         print("Interrupted.")
     finally:
-        arm.rest()
-        arm.disconnect()
-        gamepad.close()
-        wrist.release()
-        base.release()
-        if view:
-            cv2.destroyAllWindows()
-        session.event("teleop_view_done", poses_saved=saved, captures=captured)
-        print(f"{saved} pose(s) saved to {config.CAMERA_POSES}, {captured} capture(s) in {session.dir}")
-        session.close()
+        hardware.shut_down(
+            lambda: hardware.put_arm_away(arm),
+            gamepad.close, wrist.release, base.release,
+            *([cv2.destroyAllWindows] if view else []),
+            lambda: session.event("teleop_view_done", poses_saved=saved, captures=captured),
+            lambda: print(f"{saved} pose(s) saved to {config.CAMERA_POSES}, {captured} capture(s) in {session.dir}"),
+            session.close)
     return session.dir
 
 

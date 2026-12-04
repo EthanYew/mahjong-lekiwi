@@ -41,7 +41,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import cv2
 
-from mahjong import (base_cam, base_cam_collect, config, crude_run, desk_video, face_down_play, face_down_rig, game, hand_view,
+from mahjong import (base_cam, base_cam_collect, config, crude_run, desk_video, hardware, face_down_play, face_down_rig, game, hand_view,
                      interventions, layout, markers, play_log, privacy, takeover, wall_test)
 from mahjong.identity import parse_fixes
 from mahjong.perception import drain_stdin
@@ -615,20 +615,20 @@ def main(argv=None, ask=input):
         if rig.session:
             rig.session.intervention("interrupted", command="play_face_down")
     finally:
-        if window is not None:
-            window.close()
         folder = rig.session.dir if rig.session else None
-        if desk is not None:
-            desk_video.stop(rig.session, rig.desk_camera, desk)     # before the camera closes
-        if player:
-            player.put_down_held()
-        rig.close()
-        if rig.session and player:
-            if player.winning and result != "win":      # stopped while the winning tile was set down: the hand is still won
-                player.done, result = player.done + 1, "win"
-            finish_hand(rig.session, ask, result, args.unattended, player.played())
-        if rig.session:
-            rig.session.close()
+        try:
+            hardware.shut_down(
+                *([window.close] if window is not None else []),
+                *([lambda: desk_video.stop(rig.session, rig.desk_camera, desk)] if desk is not None else []),  # before the camera closes
+                *([player.put_down_held] if player else []),      # the held tile down before the torque goes off
+                rig.close)
+        finally:                # a device that failed to close still leaves the hand finished and the session ended
+            if rig.session and player:
+                if player.winning and result != "win":      # stopped while the winning tile was set down: the hand is still won
+                    player.done, result = player.done + 1, "win"
+                finish_hand(rig.session, ask, result, args.unattended, player.played())
+            if rig.session:
+                rig.session.close()
     return folder
 
 

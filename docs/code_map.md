@@ -8,7 +8,7 @@ What each file is for. `tests/test_docs.py` fails on a script not listed here.
 | `.claude/rules/`, `.claude/skills/` | what must stay true of each part of the code, loaded with it; repeated jobs, listed in `docs/usage.md` |
 | `mahjong/config.py` | the one setup: ports, cameras, table plane, rest poses, defaults |
 | `mahjong/kinematics.py` | closed-form FK/IK; `pincer_tip`, `hover_command`, `grasp_point` |
-| `mahjong/arm.py` | all motion (`hover`, `place`, `rest`, `go_to_pose`) |
+| `mahjong/arm.py` | all motion (`hover`, `place`, `rest`, `go_to_pose`), and the servo bus: retries, reopening a silent arm |
 | `mahjong/policy.py` | registry (`data/policies.json`), loading, the ACT control loop |
 | `mahjong/recipe.py` | a new version's datasets and options checked against the default policy's, and a new registration's line in docs/usage.md's policy list (`make_policy.py`, `train_remote.py`) |
 | `mahjong/perception.py`, `camera.py`, `gamepad.py` | RealSense tiles, wrist camera, XLeRobot gamepad |

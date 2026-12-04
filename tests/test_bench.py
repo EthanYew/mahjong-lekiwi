@@ -628,6 +628,75 @@ def test_an_attempt_the_wrist_camera_dropped_out_of_is_void_and_run_again(tmp_pa
     assert next(e for e in events if e["type"] == "trials_done")["results"] == [True]
 
 
+def test_an_attempt_the_arm_stopped_answering_in_is_void_and_run_again(tmp_path, monkeypatch):
+    import bench
+    b = sim_bench(tmp_path, monkeypatch, trials=1)
+    run = b.policy.run
+    calls = []
+
+    def arm_lost_once(*args, **kwargs):
+        calls.append(1)
+        if len(calls) == 1:         # got back by a person (hardware.recover_arm), empty-handed
+            return {"steps": 20, "duration_s": 0.7, "stop_reason": "arm", "aborted": False, "held_at_s": None,
+                    "slipped": False, "stall_warning": False, "descended": False, "floored_steps": 0,
+                    "grasp_step": None, "grasp_xy": None, "marks_s": []}
+        return run(*args, **kwargs)
+    b.policy.run = arm_lost_once
+    monkeypatch.setattr(b, "reopen_camera", lambda: pytest.fail("the camera was fine"))
+    try:
+        b.trials(1, "8D")
+    finally:
+        b.close()
+    events = read_events(next(tmp_path.iterdir()))
+    assert [e["reason"] for e in events if e["type"] == "attempt_void"] == [bench.VOID_ARM]
+    assert [a["success"] for a in events if a["type"] == "attempt"] == [True]
+
+
+def test_an_attempt_the_arm_was_lost_in_is_void_even_holding_the_tile_and_however_often(tmp_path, monkeypatch):
+    """Lost anywhere from the hover on (here after the policy finished holding it), twice: set back and run again."""
+    import bench
+    b = sim_bench(tmp_path, monkeypatch, trials=1)
+    run = b.policy.run
+    calls = []
+
+    def lost_twice(*args, **kwargs):
+        calls.append(1)
+        summary = run(*args, **kwargs)
+        if len(calls) <= 2:
+            b.arm.recoveries += 1       # as Arm._io counts one, e.g. in the squeeze after the policy
+        return summary
+    b.policy.run = lost_twice
+    try:
+        b.trials(1, "8D")
+    finally:
+        b.close()
+    events = read_events(next(tmp_path.iterdir()))
+    assert [e["reason"] for e in events if e["type"] == "attempt_void"] == [bench.VOID_ARM] * 2
+    assert [a["success"] for a in events if a["type"] == "attempt"] == [True]
+    assert len([e for e in events if e["type"] == "return"]) == 3       # both voided holds set back, and the counted one
+
+
+def test_a_voided_hold_that_cant_be_set_back_stops_the_trials(tmp_path, monkeypatch):
+    b = sim_bench(tmp_path, monkeypatch, trials=1)
+    run = b.policy.run
+
+    def lost_holding(*args, **kwargs):
+        summary = run(*args, **kwargs)
+        b.arm.recoveries += 1
+        return summary
+    b.policy.run = lost_holding
+    returns = []
+    monkeypatch.setattr(b, "return_tile", lambda: returns.append(1))     # out of reach: the tile stays held
+    try:
+        b.trials(3, "8D")
+    finally:
+        b.held = None
+        b.close()
+    events = read_events(next(tmp_path.iterdir()))
+    assert returns == [1] and len([e for e in events if e["type"] == "attempt_void"]) == 1
+    assert next(e for e in events if e["type"] == "trials_done")["skipped_tiles"] == []
+
+
 def test_an_attempt_on_torn_wrist_frames_is_void_and_run_again_with_its_reason(tmp_path, monkeypatch):
     import bench
     b = sim_bench(tmp_path, monkeypatch, trials=1)

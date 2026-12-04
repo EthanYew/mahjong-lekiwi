@@ -52,7 +52,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import cv2
 
-from mahjong import config, desk_video, game, hand_view, interventions, layout, markers, name_check, play_log
+from mahjong import config, desk_video, game, hand_view, hardware, interventions, layout, markers, name_check, play_log
 from mahjong.camera import grab_frames
 from mahjong.identity import ALWAYS_ASK_READS, DRAWN_MIN_SHARE, Votes, parse_fixes
 from mahjong.perception import drain_stdin
@@ -684,6 +684,9 @@ class Player:
                 return False
             if success:
                 return True
+            if self.bench.held:         # a voided pickup's tile (the arm stopped answering) that couldn't be set back
+                raise SystemExit(f"Couldn't set {name} back at {slot} and it's still held: take it from the jaws, put it on "
+                                 f"{slot}, and --resume.")
             print(f"  {name} at {slot} not picked up" + (", retrying" if attempt < RETRIES else ""))
         self.question(f"The robot couldn't pick up {name} at {slot} after {1 + RETRIES} tries. "
                       + ("Put it in the discard container yourself, then Enter: " if self.state["phase"] == "discard"
@@ -877,10 +880,10 @@ class Player:
         return self.audit(result)
 
     def close(self):
-        desk_video.stop(self.session, self.bench.realsense, getattr(self, "desk", None))    # before the camera closes
-        self.bench.close()
-        if self.view is not None:
-            self.view.close()
+        hardware.shut_down(
+            lambda: desk_video.stop(self.session, self.bench.realsense, getattr(self, "desk", None)),   # before the camera closes
+            self.bench.close,
+            *([self.view.close] if self.view is not None else []))
 
 
 def bench_argv(args):

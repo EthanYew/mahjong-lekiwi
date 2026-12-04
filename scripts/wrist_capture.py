@@ -378,14 +378,11 @@ def main(argv=None, ask=None):
         print("Interrupted.")
         session.intervention("interrupted", command="wrist_capture")
     finally:
-        arm.rest()
-        if show:
-            cv2.destroyAllWindows()
-        session.close()
-        if not args.sim:
-            camera.release()
-            realsense.close()
-            arm.disconnect()
+        hardware.shut_down(
+            arm.rest if args.sim else lambda: hardware.put_arm_away(arm),
+            *([cv2.destroyAllWindows] if show else []),
+            session.close,
+            *([] if args.sim else [lambda: camera.release(), realsense.close]))
 
 
 if __name__ == "__main__":

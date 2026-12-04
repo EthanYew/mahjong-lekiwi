@@ -25,6 +25,34 @@ setup questions (daylight, lamp, ceiling lights...), then write a session folder
 `sessions/` belongs to the checkout you run from and isn't in git: run hardware from the main checkout,
 not a worktree, or the sessions go when the worktree does.
 
+## When the arm stops answering
+
+A bad reply from the arm is tried again by itself (logged `arm_retried`). If it stays silent, every script that moves it
+stops and asks you to check the servo cable, the LeKiwi board's USB cable and its battery, then **Enter to try again**
+(`q` stops). Keep clear: when it answers, the arm carries on from where it stopped. It doesn't carry on, and the script
+closes down instead, if:
+
+| What it finds | What happens |
+|---|---|
+| The motors lost power | nothing more is sent: check the battery, put the arm at rest, start the script again |
+| The arm missed the last commands | the script stops, and the arm goes to rest |
+
+What it happened in:
+
+| Script | What doesn't count |
+|---|---|
+| `bench.py`, `play.py` | the whole pickup, from the hover on: voided ("arm stopped answering"), a held tile set back, run again |
+| `record.py` | the episode being recorded is discarded; saved ones are kept |
+| `collect_corrections.py` | that tile's line-up isn't recorded |
+| `wall_test.py` | the whole try, held or not: voided, a held tile goes in the container, you lay the station again |
+| `crude_run.py`, `play_face_down.py`, `base_cam_collect.py` | a pickup that ended empty-handed runs again; one holding the tile carries on (the log marks it `arm_lost`); a drawn tile still held when the script stops is set on the drop zone before the motors go off |
+| `joint_check.py` | that pose's reading (`skipped: arm_lost`); the poses before and after count |
+
+Each time you're asked is logged as a rescue (`arm_silent`), so a played hand with one grades "rescued", not clean.
+An unattended run waits at the prompt. If the arm can't be taken to rest as a script closes, you're asked to **hold it,
+then Enter**: that switches the motors off. Without an answer they're left powered, so switch the LeKiwi off before
+moving the arm. `setup_check.py` grades and saves nothing if the arm didn't close down cleanly.
+
 ## Quick reference
 
 | I want to... | Command |
@@ -344,6 +372,7 @@ it. Where a run with you there would ask, it does this instead, and `bump_report
 | A return landing over 25mm off its home, or out of reach: asked to put it back | left there (`reset_skipped` event). The next pickup starts from there if the hover finds it, else the spot is skipped |
 | A pale surface the wrist look can't judge: asked if a tile's there | left unknown, and the scans settle it |
 | Wrist camera won't reopen: retry prompt | the run ends |
+| Arm stops answering: retry prompt | the same prompt: it waits for you ([When the arm stops answering](#when-the-arm-stops-answering)) |
 | A marked or stopped attempt: asked why | not asked; listed as unexplained |
 
 It doesn't stop by itself after repeated misses or knocks: it runs its whole plan, so the mat can drift out of shape.

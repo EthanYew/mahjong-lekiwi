@@ -98,14 +98,15 @@ import json
 import math
 import sys
 import time
+import traceback
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import cv2
 
-from mahjong import (back_check, bump_report, config, detector, interventions, layout, perception, placements, play_log,
-                     takeover, wrist_check)
+from mahjong import (back_check, bump_report, config, detector, hardware, interventions, layout, perception, placements,
+                     play_log, takeover, wrist_check)
 from mahjong.camera import RERUNS as CAMERA_RERUNS, grab_frames
 from mahjong.gamepad import warn_off_centre
 from mahjong.hover_correction import HoverCorrection, append_record, grasp_record, parse_offsets
@@ -165,6 +166,7 @@ class KeyMarks:
 # why an attempt was voided and rerun (policy.run's camera_problem)
 VOID_LOST = "wrist camera stopped giving frames"
 VOID_TORN = "wrist camera frames torn (USB data lost)"
+VOID_ARM = "arm stopped answering"      # policy.run's stop_reason "arm"
 
 
 BACK_UNCHECKED = ("face down: a back box's centre hasn't been checked against a face box's at the same spots, and the hover "
@@ -216,7 +218,6 @@ class Bench:
                 self.session.event("twin", layout=str(args.twin), **{k: v for k, v in json.loads(args.twin.read_text()).items()
                                                                        if k != "spots"})
         else:
-            from mahjong import hardware
             self.policies = self.load_policies(ids)       # before connecting, so a mistyped id fails fast
             # hardware first: nothing (not even the session folder) is created until it's all there
             if args.dagger_dataset:         # one dataset, one hover: before connecting, so it fails fast
@@ -820,7 +821,9 @@ class Bench:
     def pickup(self, tile_name=None, ask=True, perturb=(0.0, 0.0), spot=None, camera_retries=CAMERA_RERUNS):
         """One attempt with self.policy, from its hover moved by `perturb` (m), at the named tile or the
         one at layout `spot`. Returns True if the gripper ended up holding the tile. An attempt the wrist
-        camera dropped out of is void (not an attempt event): the camera is reopened and it runs again."""
+        camera dropped out of empty-handed is void (not an attempt event): the camera is reopened and it runs again. So is
+        one the arm stopped answering in, anywhere from the hover on, held or not (a held tile is set back first); those
+        run again however often it happens, since a person is at the prompt each time."""
         if self.held:
             print(f"Holding {self.held['tile_name']} — return or discard it first.")
             return None
@@ -836,6 +839,7 @@ class Bench:
         attempt = self.session.attempt_dir(tile["tile_name"])
         self.snapshot(attempt / "overview_before.jpg")
         self.keys.start("pickup")
+        recoveries = self.arm.recoveries
         hover = self.hover_over(tile, perturb)
         if hover is None:
             self.keys.stop()
@@ -854,19 +858,30 @@ class Bench:
         holding, command, measured = self.arm.holding()
         if presses or not holding or run.get("takeover_step") is not None:    # something happened, or a miss: look at the mat now
             self.arm.rest()
+        arm_lost = run["stop_reason"] == "arm" or self.arm.recoveries != recoveries
         if self.takeover:               # a recovery a person showed is saved (and logged as a rescue) before anything is asked
-            self.takeover.save(run, self.session, self.policy.id, tile_name=tile["tile_name"], detection_xy=list(tile["xy"]),
+            # ...unless the arm was lost anywhere in the pickup (the squeeze, the lift, the rest too): voided, so not trained on
+            self.takeover.save({**run, "takeover_end": "arm"} if arm_lost and run.get("takeover_step") is not None else run, self.session, self.policy.id, tile_name=tile["tile_name"], detection_xy=list(tile["xy"]),
                                hover=self.hover_of(self.policy), hover_xy=hover["hover_xy"],
                                hover_clearance_m=hover["clearance_m"], hover_jitter_xy=list(perturb),
                                hover_correction=self.correction.name, attempt_dir=attempt.name,
                                **({"layout": self.args.layout, "spot": spot["id"], "spot_xy": spot["xy"]} if spot else {}),
                                **({"face_down": True} if self.args.face_down else {}))
-        if run["stop_reason"] == "camera" and not holding:
+        if arm_lost or (run["stop_reason"] == "camera" and not holding):
             torn = run.get("camera_problem") == "torn"
-            self.session.event("attempt_void", reason=VOID_TORN if torn else VOID_LOST, tile=tile["tile_name"],
-                               policy=self.policy.id, attempt_dir=attempt.name, hover_perturb_xy=list(perturb),
-                               **({"spot": spot["id"]} if spot else {}))
-            self.reopen_camera()
+            self.session.event("attempt_void", reason=VOID_ARM if arm_lost else VOID_TORN if torn else VOID_LOST,
+                               tile=tile["tile_name"], policy=self.policy.id, attempt_dir=attempt.name,
+                               hover_perturb_xy=list(perturb), **({"spot": spot["id"]} if spot else {}))
+            if run["stop_reason"] == "camera":
+                self.reopen_camera()
+            if holding:             # only an arm's void: the tile goes back before the attempt runs again
+                self.held = self.held_tile(tile, run, hover, attempt.name, spot)
+                self.return_tile()
+                if self.held:
+                    return None
+            if arm_lost:
+                print("The arm answers again — running the attempt again.")
+                return self.pickup(tile_name, ask, perturb, spot, camera_retries)
             if camera_retries:
                 print("Wrist camera reopened — running the attempt again.")
                 return self.pickup(tile_name, ask, perturb, spot, camera_retries - 1)
@@ -910,15 +925,19 @@ class Bench:
                                   attempt_dir=attempt.name, **back_excluded(tile, self.backs_checked))
             append_record(sample, self.samples_path)
         if holding:
-            self.held = {"tile_name": tile["tile_name"], "detection_xy": list(tile["xy"]),
-                         "home_xy": self.homes(tile, spot), "grasp_xy": run["grasp_xy"] or hover["hover_xy"],
-                         "approach_offset_m": hover["offset_m"], "attempt_dir": attempt.name,
-                         "grasp_clearance_m": run.get("grasp_clearance_m"),
-                         "spot": spot["id"] if spot else None, "saved_position": bool(tile.get("saved_position"))}
+            self.held = self.held_tile(tile, run, hover, attempt.name, spot)
         print(f"{tile['tile_name']}: {'picked up' if success else 'missed'}")
         if not self.defer:
             self.check_scans()
         return success
+
+    def held_tile(self, tile, run, hover, attempt_dir, spot):
+        """What a return needs to know of the tile a pickup ended holding."""
+        return {"tile_name": tile["tile_name"], "detection_xy": list(tile["xy"]),
+                "home_xy": self.homes(tile, spot), "grasp_xy": run["grasp_xy"] or hover["hover_xy"],
+                "approach_offset_m": hover["offset_m"], "attempt_dir": attempt_dir,
+                "grasp_clearance_m": run.get("grasp_clearance_m"),
+                "spot": spot["id"] if spot else None, "saved_position": bool(tile.get("saved_position"))}
 
     def log_keys(self, attempt_dir, during, presses):
         """The keys pressed during a pickup or a return (KeyMarks), as a `keys` event; what that phase's scan is
@@ -930,7 +949,6 @@ class Bench:
     def reopen_camera(self):
         """Release and reopen the wrist camera (hardware.reopen_wrist_camera: retry / quit if it won't open; an
         unattended run stops instead of waiting on the retry prompt)."""
-        from mahjong import hardware
         if not self.args.unattended:
             self.camera = hardware.reopen_wrist_camera(self.camera)
             return
@@ -1028,7 +1046,6 @@ class Bench:
         self.scan("after_discard", attempt_dir=held.get("attempt_dir"))
 
     def teach_discard(self):
-        from mahjong import hardware
         try:
             gamepad = self.takeover.gamepad if self.takeover else \
                 hardware.connect(["gamepad"], gamepad_kwargs={"device": self.args.device, "commit_s": 0.0})["gamepad"]
@@ -1132,6 +1149,8 @@ class Bench:
     def trials(self, n=None, tile_name=None):
         """n rounds on one tile, or at every spot of the layout. A round is one attempt per policy, from
         the same hover offset, in alternating order (a b, b a, ...)."""
+        if self.held:
+            return print(f"Holding {self.held['tile_name']} — return or discard it first.")
         if n is None:
             drain_stdin()
             n = int(input(f"How many rounds{' per spot' if self.spots else ''}? ").strip() or 0)
@@ -1157,6 +1176,9 @@ class Bench:
                 print(f"\n=== {f'spot {where}, ' if spot else f'{where}, ' if where else ''}round {i + 1}/{n}"
                       f"{f', {policy.id}' if len(self.policies) > 1 else ''} ===")
                 success = self.pickup(aim, ask=False, perturb=offsets[i % len(offsets)], spot=spot)
+                if success is None and self.held:       # a voided pickup's tile that couldn't be set back
+                    print("Couldn't return it — stopping the trials.")
+                    break
                 if success is None and where is not None:
                     print(f"Couldn't attempt {f'at spot {where}' if spot else where} — on to the next {'spot' if spot else 'tile'}.")
                     skipped.add(where)
@@ -1206,6 +1228,8 @@ class Bench:
                     success = self.pickup(ask=False, spot=frm)
                     if success is not None:
                         done.append((frm["id"], self.policy.id, success))
+                    elif self.held:
+                        return print("Couldn't set it down — stopping the carries.")
                     if not success or not self.held:
                         return print(f"Nothing picked up at {frm['id']} — stopping the carries.")
                     self.held.update(home_xy=self.homes.get(to["id"]), spot=to["id"])
@@ -1274,20 +1298,25 @@ class Bench:
             self.session.intervention("interrupted", attempt_dir=self.last_attempt, command=name)
         self.check_scans()
 
+    def leave_the_mat(self):
+        """A move before the closing rest, inside put_arm_away so a failure there is handled as a rest's (rl_train lifts)."""
+
     def close(self):
-        try:
+        def rest():
+            self.leave_the_mat()
             self.arm.rest()
             if self.args.unattended and self.scan_n:    # one more look: a bump in the last return still gets a later scan
-                self.scan("final", look=False)
-        finally:
-            self.log_settled(self.changes.flush())
-            self.arm.disconnect()
-            self.camera.release()
-            self.realsense.close()
-            self.keys.close()
-            if self.takeover:
-                self.takeover.close()
-            self.session.close()
+                try:
+                    self.scan("final", look=False)
+                except Exception:       # the arm is at rest: not a rest that failed
+                    traceback.print_exc()
+
+        hardware.shut_down(
+            lambda: hardware.put_arm_away(self.arm, rest=rest),
+            lambda: self.log_settled(self.changes.flush()),
+            lambda: self.camera.release(), lambda: self.realsense.close(), self.keys.close,
+            *([self.takeover.close] if self.takeover else []),
+            self.session.close)
 
 
 def parse_policies(text):
@@ -1409,9 +1438,11 @@ def main(argv=None):
     except KeyboardInterrupt:
         pass            # Ctrl-C at the menu: quit
     finally:
-        bench.close()
-        if args.unattended:
-            print_bump_report(bench.session.dir)
+        try:
+            bench.close()
+        finally:
+            if args.unattended:
+                print_bump_report(bench.session.dir)
 
 
 def print_bump_report(session_dir):
