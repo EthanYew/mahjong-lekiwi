@@ -469,6 +469,7 @@ def test_with_the_correction_off_it_is_act_alone(residual, tmp_path):
     episode = next(e for e in events if e["type"] == "rl_episode")
     assert episode["rl_correction"] == "off" and episode["rl_final_correction"] == [0.0, 0.0, 0.0, 0.0]
     assert episode["reward"] == 1.0
+    assert episode["check"] and not episode["sent"] and Link.made[0].sent == []      # the wrapper check teaches nothing
 
 
 def test_compare_alternates_off_and_on_at_each_spot_and_sends_nothing(residual, tmp_path):

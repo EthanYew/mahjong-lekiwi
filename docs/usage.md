@@ -948,7 +948,7 @@ still push the tile it is picking up, and the guard doesn't see the moving jaw.
 | `--gamepad PATH` | the gamepad's evdev path |
 | `--no-view` | no wrist camera window |
 | `--residual` | the residual policy (below): ACT picks, the RL policy corrects it. Needs the config's `<name>.base.json` |
-| `--correction off` | with `--residual`: ACT alone, in the same wrapper (the guards included) |
+| `--correction off` | with `--residual`: the wrapper check. ACT alone, in the same wrapper (the guards included); nothing sent |
 | `--compare` | with `--residual`: the eval. At each spot, one attempt with the correction off and one with it on, the order swapping each round; nothing sent |
 | `--takeover-button CODE` | with `--residual`: the evdev code of the full takeover's button (default 304, the bottom face button) |
 | `--force-check` | with `--residual --check` or `--compare`: go on though the offline check of the weights failed |
@@ -964,7 +964,7 @@ the RL policy only adds a **correction**: a shift of where ACT is aiming, at mos
 the starting data and config with `scripts/rl_residual_prior.py` (above), start the learner on that config, then:
 
 ```
-python scripts/rl_train.py --config outputs/rl/mahjong_rl_residual_prior_v1.json --residual --rounds 2 --correction off  # the wrapper check
+python scripts/rl_train.py --config outputs/rl/mahjong_rl_residual_prior_v1.json --residual --rounds 2 --correction off  # the wrapper check: sends nothing
 python scripts/rl_train.py --config outputs/rl/mahjong_rl_residual_prior_v1.json --residual --rounds 2 --check          # a check-in
 python scripts/rl_train.py --config outputs/rl/mahjong_rl_residual_prior_v1.json --residual --rounds 3                  # training
 python scripts/rl_train.py --config outputs/rl/mahjong_rl_residual_prior_v1.json --residual --rounds 4 --compare        # the eval
