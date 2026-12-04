@@ -10,7 +10,7 @@ and nothing trains on them until a person has reviewed them (base_cam.not_yet_re
 import cv2
 import numpy as np
 
-from . import base_cam, base_cam_collect, game, layout, play_log, wall_test
+from . import base_cam, base_cam_collect, game, layout, photo_review, play_log, wall_test
 from .session import read_events
 
 PLAY_KIND = base_cam_collect.PLAY_KIND
@@ -172,7 +172,8 @@ def summary_lines(s):
 
 def scored_reads(folder, review=None):
     """Every hold of a play session: [{shot, where, turn, guess, confidence, filed (the name the hand used), filed_by,
-    truth (the reviewed name; None until reviewed, or when every photo was marked wrong without a name)}]."""
+    truth (the reviewed name; None until reviewed, or when every photo was marked wrong without a name), no_tile (a person
+    said a photo of it shows no tile: its name can't be checked from them)}]."""
     review = base_cam.load_review() if review is None else review
     events = read_events(folder)
     truths = {}
@@ -186,7 +187,8 @@ def scored_reads(folder, review=None):
         out.append({"shot": e["shot"], "where": e.get("spot"), "turn": e.get("turn"), "guess": e.get("guess"),
                     "confidence": e.get("guess_confidence"), "filed": e["tile"], "filed_by": e.get("filed_by"),
                     "truth": max(set(names), key=names.count) if names else None,
-                    "reviewed": all(k in review for k in _keys(folder, e))})
+                    "reviewed": all(k in review for k in _keys(folder, e)),
+                    "no_tile": any(photo_review.shows_no_tile(review.get(k)) for k in _keys(folder, e))})
     return out
 
 

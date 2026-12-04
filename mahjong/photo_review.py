@@ -4,15 +4,21 @@ scripts/base_cam_review.py).
 
 A photo is a dict with at least "key" (unique, stable: its path relative to the sessions folder), "path" and "name" (what it
 was filed as). Nothing is moved or deleted: each verdict is a line in a JSONL log (the last line for a photo wins), "ok", or
-"wrong" with the right name, or "wrong" with none (not a usable photo of any tile). Counts and training sets read the photos
-through `labelled`.
+"wrong" with the right name, or "wrong" with none (not a usable photo of any tile), with why "no_tile" when no tile can be
+seen in it (a tile held badly, out of view: nothing to name it from). Counts and training sets read the photos through
+`labelled`.
 
-A run with show_all (--all) shows the photos marked wrong with no name too, under the name they were filed as.
+A run with show_all (--all) shows the photos marked wrong with no name too, under the name they were filed as. A naming pass
+(wrong_only: --wrong, and where a pass ends with some left) shows only those, bar the ones that show no tile.
 
 The window shows one name at a time, a row per group (what a person gets wrong together: one physical tile for the wrist
 camera, one tile laid on one spot for the base camera). Click a photo to mark it wrong; click the row's label for the whole
-row. Right-click renames (asked in the terminal). Shift+click opens a photo at full size. Space marks the page's unmarked
-photos ok and moves on; p goes back; ] and [ change name; q quits.
+row. Right-click renames: type the name in the window, Enter (nothing typed: just wrong; X: no tile visible; Esc: never
+mind). Shift+click opens a photo at full size. Space marks the page's unmarked photos ok and moves on; p goes back; ] and [
+change name; q quits.
+
+The rename is typed in the window, not the terminal: asked in the terminal (until 2026-11-26), the window looked frozen while
+it waited there, and with OpenCV's Qt build a right-click also opened Qt's own menu, which held the window until closed.
 """
 from datetime import datetime
 from pathlib import Path
@@ -23,6 +29,9 @@ from .session import append_jsonl, read_jsonl
 GREEN, RED, AMBER, WHITE, GREY = (0, 200, 0), (40, 40, 230), (0, 190, 255), (235, 235, 235), (150, 150, 150)
 HELP = ("click: wrong   click label: whole row   right-click: rename   shift-click: full size   space: ok + next   "
         "p: back   ] [: name   q: quit")
+NAMING_HELP = "type the name, Enter   (nothing: just wrong   X: no tile visible   Esc: never mind)"
+NO_TILE = "no_tile"         # a verdict's why: no tile in view, so the photo can't be named
+NO_TILE_KEY = "X"           # what a person types for it (no tile name is X)
 
 
 # --- the verdict log ---
@@ -32,10 +41,11 @@ def load_review(path):
     return {record["photo"]: record for record in read_jsonl(path)}
 
 
-def record(keys, verdict, name, path):
-    """Append a verdict ("ok" / "wrong", with the right name if known) for each photo key. Returns the records."""
+def record(keys, verdict, name, path, why=None):
+    """Append a verdict ("ok" / "wrong", with the right name if known, and NO_TILE as `why` if no tile is in view) for each
+    photo key. Returns the records."""
     time = datetime.now().isoformat(timespec="seconds")
-    records = [{"photo": key, "verdict": verdict, "name": name, "time": time} for key in keys]
+    records = [{"photo": key, "verdict": verdict, "name": name, "time": time, **({"why": why} if why else {})} for key in keys]
     append_jsonl(path, records)
     return records
 
@@ -46,6 +56,17 @@ def name_of(photo, review):
     if verdict is None or verdict["verdict"] == "ok":   # a photo no scan named waits for a person's name
         return None if photo["name"] == config.UNNAMED else photo["name"]
     return verdict.get("name")
+
+
+def shows_no_tile(verdict):
+    """A person said no tile is in view: wrong, and no name could be given."""
+    return bool(verdict) and verdict["verdict"] == "wrong" and verdict.get("why") == NO_TILE
+
+
+def to_name(photo, review):
+    """Marked wrong with no name, and not for showing no tile: a photo a person still has to name."""
+    verdict = review.get(photo["key"])
+    return bool(verdict) and verdict["verdict"] == "wrong" and not verdict.get("name") and not shows_no_tile(verdict)
 
 
 def labelled(all_photos, review):
@@ -79,14 +100,28 @@ class Reviewer:
     THUMB_W, THUMB_H, GAP = 192, 144, 4
     LABEL_W, HEADER_H = 170, 44
 
-    def __init__(self, all_photos, review, names, log, show_all=False):
+    def __init__(self, all_photos, review, names, log, show_all=False, wrong_only=False):
         self.photos, self.review, self.show_all, self.log = all_photos, review, show_all, log
         # hidden: groups reviewed before this run. Ones reviewed now stay, so p / [ go back to them (they vanished,
         # leaving a blank page, when hidden by the live review)
         self.reviewed_before = set(review)
-        self.names = [n for n in names if self._rows(n)]
+        self.all_names, self.wrong_only = list(names), wrong_only
+        self.naming, self.typed, self.note = None, "", ""      # a rename being typed: its photos, the text so far
+        self.named_now = set()      # named in the naming pass: they stay on its pages (p goes back to them)
+        self._start()
+
+    def _start(self):
+        self.names = [n for n in self.all_names if self._rows(n)]
         self.name_i, self.page = 0, 0
         self.rows = self._rows(self.names[0]) if self.names else []
+
+    def to_naming(self):
+        """On to the naming pass: only the photos marked wrong with no name (bar no tile visible). False if there are none."""
+        if self.wrong_only or not any(to_name(p, self.review) for p in self.photos):
+            return False
+        self.wrong_only = True
+        self._start()
+        return bool(self.names)
 
     # what a subclass changes
     def group_of(self, photo):
@@ -104,17 +139,20 @@ class Reviewer:
         """The name whose pages show the photo: its name as reviewed. With show_all, one marked wrong with no right name stays
         under the name it was filed as, or no later run could show it to be named."""
         name = name_of(photo, self.review)
-        return photo["name"] if name is None and self.show_all and photo["key"] in self.review else name
+        kept = self.show_all or self.wrong_only
+        return photo["name"] if name is None and kept and photo["key"] in self.review else name
 
     def _rows(self, name):
         """Rows for a name: its photos (as named now) by group, COLUMNS a row."""
         groups = {}
         for photo in self.photos:
+            if self.wrong_only and not (to_name(photo, self.review) or photo["key"] in self.named_now):
+                continue
             if self.shown_under(photo) == name:
                 groups.setdefault(self.group_of(photo), []).append(photo)
         rows = []
         for members in groups.values():
-            if not self.show_all and all(m["key"] in self.reviewed_before for m in members):
+            if not self.show_all and not self.wrong_only and all(m["key"] in self.reviewed_before for m in members):
                 continue
             rows += [members[i:i + self.COLUMNS] for i in range(0, len(members), self.COLUMNS)]
         return rows
@@ -132,11 +170,13 @@ class Reviewer:
     def verdict(self, photo):
         return self.review.get(photo["key"])
 
-    def mark(self, photos, verdict, name=None):
+    def mark(self, photos, verdict, name=None, why=None):
         if verdict == "wrong" and name == self.name:      # renamed to what it was already filed as: it's fine
             verdict, name = "ok", None
-        for r in record([p["key"] for p in photos], verdict, name, self.log):
+        for r in record([p["key"] for p in photos], verdict, name, self.log, why):
             self.review[r["photo"]] = r
+            if self.wrong_only:
+                self.named_now.add(r["photo"])
 
     def hit(self, x, y):
         """(row index on the page, column or None for the label) under a click, or None."""
@@ -168,11 +208,38 @@ class Reviewer:
             is_wrong = all((self.verdict(p) or {}).get("verdict") == "wrong" for p in photos)
             self.mark(photos, "ok" if is_wrong else "wrong")
 
-    def rename(self, x, y, new_name):
+    def rename(self, x, y, new_name, why=None):
         """Mark the clicked photo (or the row, at its label) as wrong, with its right name."""
         photos = self._target(x, y)
         if photos:
-            self.mark(photos, "wrong", new_name)
+            self.mark(photos, "wrong", new_name, why)
+
+    def start_naming(self, x, y):
+        """A right-click: the name for the photo (or the row, at its label) is typed next, in the window."""
+        photos = self._target(x, y)
+        if photos:
+            self.naming, self.typed, self.note = photos, "", ""
+
+    def type_key(self, key, names):
+        """A key while a name is typed. Enter gives the verdict: the name typed (one of `names`), nothing (just wrong) or X
+        (no tile visible). Esc leaves the photos as they were."""
+        if key in (13, 10):
+            typed = self.typed
+            if typed and typed != NO_TILE_KEY and typed not in names:
+                self.note = f"{typed} isn't a tile name (e.g. 5C, 3D, 9B, EW, RD; X: no tile visible)"
+                self.typed = ""
+                return
+            if typed == NO_TILE_KEY:
+                self.mark(self.naming, "wrong", None, NO_TILE)
+            else:
+                self.mark(self.naming, "wrong", typed or None)
+            self.naming, self.typed, self.note = None, "", ""
+        elif key == 27:
+            self.naming, self.typed, self.note = None, "", ""
+        elif key in (8, 127):
+            self.typed = self.typed[:-1]
+        elif 0 < key < 128 and chr(key).isalnum():
+            self.typed += chr(key).upper()
 
     def next_page(self):
         """Every unmarked photo on this page is ok; then the next page (or name). False at the very end."""
@@ -210,10 +277,17 @@ class Reviewer:
         width = self.LABEL_W + self.COLUMNS * (self.THUMB_W + self.GAP)
         canvas = np.full((self.HEADER_H + self.ROWS * (self.THUMB_H + self.GAP), width, 3), 30, np.uint8)
         wrong = sum((self.verdict(p) or {}).get("verdict") == "wrong" for row in self.rows for p in row)
-        cv2.putText(canvas, f"{self.name}  page {self.page + 1}/{self.pages()}  ({sum(map(len, self.rows))} photos, "
-                    f"{wrong} wrong)  name {self.name_i + 1}/{len(self.names)}", (8, 18),
-                    cv2.FONT_HERSHEY_SIMPLEX, 0.55, WHITE, 1)
-        cv2.putText(canvas, HELP, (8, 36), cv2.FONT_HERSHEY_SIMPLEX, 0.4, GREY, 1)
+        if self.naming is not None:
+            cv2.putText(canvas, f"Name for the {len(self.naming)} photo(s) outlined:  {self.typed}_", (8, 18),
+                        cv2.FONT_HERSHEY_SIMPLEX, 0.6, AMBER, 2)
+            cv2.putText(canvas, self.note or NAMING_HELP, (8, 36), cv2.FONT_HERSHEY_SIMPLEX, 0.45, RED if self.note else AMBER, 1)
+        else:
+            naming = "NAMING the ones marked wrong with no name  " if self.wrong_only else ""
+            cv2.putText(canvas, f"{naming}{self.name}  page {self.page + 1}/{self.pages()}  ({sum(map(len, self.rows))} photos, "
+                        f"{wrong} wrong)  name {self.name_i + 1}/{len(self.names)}", (8, 18),
+                        cv2.FONT_HERSHEY_SIMPLEX, 0.55, AMBER if self.wrong_only else WHITE, 1)
+            cv2.putText(canvas, HELP, (8, 36), cv2.FONT_HERSHEY_SIMPLEX, 0.4, GREY, 1)
+        naming = {p["key"] for p in self.naming or ()}
         if not self.page_rows():
             cv2.putText(canvas, f"No {self.name} photos left to show here (renamed away?): ] or [ for another name",
                         (8, self.HEADER_H + 30), cv2.FONT_HERSHEY_SIMPLEX, 0.6, AMBER, 1)
@@ -230,20 +304,25 @@ class Reviewer:
                 if v and v["verdict"] == "wrong":
                     cv2.rectangle(canvas, (x, y), (x + self.THUMB_W - 1, y + self.THUMB_H - 1), RED, 3)
                     cv2.line(canvas, (x, y), (x + self.THUMB_W - 1, y + self.THUMB_H - 1), RED, 2)
-                    if v.get("name"):
-                        cv2.putText(canvas, f"-> {v['name']}", (x + 4, y + self.THUMB_H - 8), cv2.FONT_HERSHEY_SIMPLEX,
-                                    0.6, AMBER, 2)
+                    said = f"-> {v['name']}" if v.get("name") else "no tile" if shows_no_tile(v) else ""
+                    if said:
+                        cv2.putText(canvas, said, (x + 4, y + self.THUMB_H - 8), cv2.FONT_HERSHEY_SIMPLEX, 0.6, AMBER, 2)
                 elif v:
                     cv2.circle(canvas, (x + self.THUMB_W - 9, y + 9), 5, GREEN, -1)
+                if photo["key"] in naming:
+                    cv2.rectangle(canvas, (x + 4, y + 4), (x + self.THUMB_W - 5, y + self.THUMB_H - 5), AMBER, 3)
         return canvas
 
 
-def run(reviewer, ask, window, names):
-    """The window: draws `reviewer` and turns clicks and keys into verdicts until q, Esc or the last page. `ask` is
-    already pumping the window (wrist_capture.ask_pumping); `names` are the names a rename may give."""
+def run(reviewer, window, names):
+    """The window: draws `reviewer` and turns clicks and keys into verdicts until q, Esc or the last page; then, if photos
+    were marked wrong with no name, the naming pass (Reviewer.to_naming) in the same window. `names` are the names a rename
+    may give. Returns "done" (the last page passed) or "quit".
+
+    WINDOW_GUI_NORMAL: OpenCV's Qt build opens its own menu on a right-click otherwise, and holds the window until it's closed."""
     import cv2
     clicks = []
-    cv2.namedWindow(window)
+    cv2.namedWindow(window, cv2.WINDOW_AUTOSIZE | cv2.WINDOW_GUI_NORMAL)
     cv2.setMouseCallback(window, lambda event, x, y, flags, _: clicks.append((event, x, y, flags))
                          if event in (cv2.EVENT_LBUTTONDOWN, cv2.EVENT_RBUTTONDOWN) else None)
     thumbs = {}
@@ -263,19 +342,24 @@ def run(reviewer, ask, window, names):
                     photo = reviewer.photo_at(x, y)
                     if photo is not None:      # full size, to see the whole frame
                         cv2.imshow(f"{window}: full size", cv2.imread(str(photo["path"])))
-                elif event == cv2.EVENT_LBUTTONDOWN:
+                elif event == cv2.EVENT_RBUTTONDOWN:
+                    reviewer.start_naming(x, y)        # another right-click while typing: those photos instead
+                elif reviewer.naming is None:
                     reviewer.click(x, y)
-                elif reviewer.hit(x, y) is not None:
-                    answer = ask("Right name (e.g. 2C; Enter: just wrong, not a usable tile photo): ").strip().upper()
-                    if answer and answer not in names:
-                        print(f"{answer} isn't a tile name")
-                        continue
-                    reviewer.rename(x, y, answer or None)
+            if reviewer.naming is not None:
+                if key != 255:
+                    reviewer.type_key(key, names)
+                continue
             if key in (ord("q"), 27):
-                break
+                return "quit"
             if key in (ord(" "), ord("n")) and not reviewer.next_page():
+                if reviewer.to_naming():
+                    left = sum(to_name(p, reviewer.review) for p in reviewer.photos)
+                    print(f"Every name reviewed. Now the {left} photo(s) marked wrong with no name: "
+                          "right-click to name them (X: no tile visible), Space past them, q to leave them for later (--wrong).")
+                    continue
                 print("Every name reviewed.")
-                break
+                return "done"
             if key == ord("p"):
                 reviewer.previous_page()
             if key in (ord("]"), ord("[")):
