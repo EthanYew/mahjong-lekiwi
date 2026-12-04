@@ -29,9 +29,9 @@ nudges: ACT keeps driving and the left stick moves the correction out / sideways
 slowly (10mm/s at most), held where you leave it; the wrist window shows it in mm. A again hands it back. The full takeover
 is the bottom face button (--takeover-button): you drive, as on the bench; it's a rescue. x, any time until the arm is back
 at rest, drops the attempt from what the learner gets. --check acts on the policy's most likely correction, not a sample,
-with the weights it checked offline before the arm moved (refused if the check fails; --force-check to go anyway), kept
-fixed for the session. --correction off: ACT alone in the
-same wrapper. --compare: an eval, nothing sent: each spot visit has one attempt with the correction off and one with it on,
+with the weights it checked offline before the arm moved (refused unless the check passes; --force-check to go anyway), kept
+fixed for the session. --correction off: the wrapper check, ACT
+alone in the same wrapper, nothing sent. --compare: an eval, nothing sent: each spot visit has one attempt with the correction off and one with it on,
 alternating which goes first (the bench's --policy a,b order).
 
 The session folder (sessions/<time>_rl) is a bench session's, with an rl_episode event per attempt.
@@ -210,7 +210,7 @@ def parse_args(argv=None):
     p.add_argument("--residual", action="store_true",
                    help="the residual policy: ACT drives, the RL policy corrects it (the config's <name>.base.json)")
     p.add_argument("--correction", choices=("on", "off"), default="on",
-                   help="--residual: off is ACT alone in the same wrapper (default on)")
+                   help="--residual: off is ACT alone in the same wrapper, nothing sent to the learner (default on)")
     p.add_argument("--compare", action="store_true",
                    help="--residual: an eval, nothing sent; each spot visit runs the correction off and on, in turn")
     p.add_argument("--takeover-button", type=int, default=None, metavar="CODE",
@@ -286,7 +286,8 @@ def checked(result, force, log=print):
         log("The check passed on the weights this check-in drives with; they stay fixed for the session.")
         return
     why = (f"the offline check couldn't run: {result['error']}" if result.get("error")
-           else "the offline check failed on the weights the learner sent")
+           else "the weights the learner sent make no correction along x at the close, so nothing shows they help yet"
+           if result.get("safe") else "the offline check failed on the weights the learner sent")
     if not force:
         raise SystemExit(f"Not checking in on the arm: {why}. --force-check to go anyway.")
     log(f"WARNING: {why}. Going on (--force-check).")
@@ -349,6 +350,12 @@ def open_teleop(args):
                                                          "locked_buttons": set(rl_env.TAKEOVER_LOCKED_BUTTONS)})["gamepad"]
 
 
+def sends(args, correction):
+    """Whether attempts go to the learner: not a check-in's or --compare's, nor the wrapper check's (--correction off: ACT
+    alone, which shows nothing about a correction)."""
+    return not (args.check or correction == "off")
+
+
 def make_pickups(args, cfg, agent, link, pad, window, base_id, base):
     """What drives: the RL policy, or --residual's correction on ACT (both off and on with --compare)."""
     from mahjong import policy as policies
@@ -362,7 +369,7 @@ def make_pickups(args, cfg, agent, link, pad, window, base_id, base):
         else f"button {args.takeover_button}"
     corrections = ["off", "on"] if args.compare else [args.correction]
     return [rl_actor.ResidualPickup(agent, link, hover, base, nudger=nudger, correction=c, button=button,
-                                    policy_id=f"rl-residual:{cfg.job_name}:{c}", teleop=pad, check=args.check,
+                                    policy_id=f"rl-residual:{cfg.job_name}:{c}", teleop=pad, check=not sends(args, c),
                                     view=window, deterministic=args.check, frozen=args.check) for c in corrections]
 
 
@@ -382,7 +389,8 @@ def main(argv=None, segment=None, teleop=None):
         link.wait_for_weights()
         if args.residual and args.check:        # the weights it checks are the ones it drives with, for the whole session
             agent.load(link)
-            checked(check_weights(cfg, agent), args.force_check)
+            if args.correction != "off":        # the wrapper check never applies them: nothing to refuse
+                checked(check_weights(cfg, agent), args.force_check)
         pad = teleop if teleop is not None else open_teleop(args)
         window = None if args.sim or args.no_view else WristWindow()
         pickups = make_pickups(args, cfg, agent, link, pad, window, base_id, base)
@@ -411,7 +419,7 @@ def main(argv=None, segment=None, teleop=None):
                     rows = [r for r in training.episodes if r["policy"] == pickup.id]
                     print(f"\n{pickup.id if len(training.pickups) > 1 else ''}{' ' if len(training.pickups) > 1 else ''}"
                           f"{rl_actor.summary_line(rows)}")
-                if not (args.check or link.alive()):
+                if sends(args, args.correction) and not link.alive():
                     print("The learner has gone: the last episodes may not have reached it.")
                 training.close()
         finally:

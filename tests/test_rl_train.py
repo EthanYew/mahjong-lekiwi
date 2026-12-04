@@ -469,6 +469,14 @@ def test_with_the_correction_off_it_is_act_alone(residual, tmp_path):
     episode = next(e for e in events if e["type"] == "rl_episode")
     assert episode["rl_correction"] == "off" and episode["rl_final_correction"] == [0.0, 0.0, 0.0, 0.0]
     assert episode["reward"] == 1.0
+    assert episode["check"] and not episode["sent"] and Link.made[0].sent == []      # the wrapper check teaches nothing
+
+
+def test_the_wrapper_check_with_check_is_not_refused_for_weights_it_never_applies(residual, tmp_path):
+    argv, checks = residual
+    checks["figures"] = {"safe": True, "passed": False}                      # a new run's zero start
+    bench, folder, events = run(argv + ["--spots", "S6", "--check", "--correction", "off"], tmp_path)
+    assert next(e for e in events if e["type"] == "rl_episode")["rl_correction"] == "off"
 
 
 def test_compare_alternates_off_and_on_at_each_spot_and_sends_nothing(residual, tmp_path):
@@ -487,6 +495,9 @@ def test_a_residual_check_in_waits_for_the_learners_offline_check(residual, tmp_
     argv, checks = residual
     checks["figures"] = {"passed": False, "median_mm": 6.0}
     with pytest.raises(SystemExit, match="failed"):
+        rl_train.main(argv + ["--spots", "S6", "--check"], segment=tile_at(260))
+    checks["figures"] = {"safe": True, "passed": False}
+    with pytest.raises(SystemExit, match="make no correction along x at the close"):
         rl_train.main(argv + ["--spots", "S6", "--check"], segment=tile_at(260))
     checks["figures"] = {"passed": False, "error": "no held-out attempts"}
     with pytest.raises(SystemExit, match="couldn't run: no held-out attempts"):
@@ -649,9 +660,11 @@ def test_a_residual_attempt_is_scored_on_the_graded_reward(residual, tmp_path):
     assert Link.made[0].sent[0][-1]["reward"] == pytest.approx(episode["reward"], abs=1e-6)
 
 
+# Flaky, cause unknown: failed once in a full-file run (post-merge review of PRs #31-#34, 2026-12-04), then passed alone and
+# in every later run, full file and whole suite. Left as it is; if it fails again, keep the whole output.
 @pytest.mark.slow
 def test_the_check_in_checks_the_weights_the_agent_holds(monkeypatch, tmp_path):
-    """check_weights on LeRobot's real actor and a made-up held-out set: it passes the zero start and fails random weights,
+    """check_weights on LeRobot's real actor and a made-up held-out set: it finds the zero start safe but not passed, fails random weights,
     and says so when there's nothing to check on."""
     import torch
     from mahjong import rl_residual
@@ -663,7 +676,8 @@ def test_the_check_in_checks_the_weights_the_agent_holds(monkeypatch, tmp_path):
     cfg.dataset.root, cfg.dataset.repo_id = str(tmp_path / "me" / "residual"), "me/residual"    # its _heldout is the set
     agent = rl_actor.Agent(cfg)
     rl_residual.zero_start(agent.policy.actor)
-    assert rl_train.check_weights(cfg, agent)["passed"]
+    zero = rl_train.check_weights(cfg, agent)
+    assert zero["safe"] and not zero["passed"]
     torch.manual_seed(0)
     torch.nn.init.orthogonal_(agent.policy.actor.mean_layer.weight)
     torch.nn.init.uniform_(agent.policy.actor.mean_layer.bias, -1, 1)

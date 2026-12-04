@@ -392,6 +392,7 @@ def attempt(link, agent, steps, taken=0):
     episode = rl_actor.Episode("001")
     episode.steps = [(observation(), np.zeros(len(rl_actions.ACTION), np.float32), observation(), i < taken)
                      for i in range(steps)]
+    episode.infos = [{} for _ in range(steps)]      # one per step, as the loop keeps them: without them nothing was sent
     assert rl_actor.Pickup(agent, link, {}).finish(episode, rl_reward.Reward(1.0, ()))
 
 
@@ -551,3 +552,34 @@ def test_no_check_after_a_stop_or_on_an_unfinished_warm_up(monkeypatch):
     state.made = {"stop": Stop(False)}
     state.warmed = {"updates": 300, "target": 5000}
     assert state._checked() and "check" not in state.warmed
+
+
+def test_an_attempt_sends_one_transition_per_step_and_a_step_without_its_info_is_an_error():
+    """Pickup.finish pairs steps with infos: a plain zip sent nothing for a made-up episode with none, and said it had sent
+    it (the slow learner test failed on main from 12-01 to 12-04)."""
+    import torch
+
+    class Agent:
+        def batch(self, observation):
+            return {"x": torch.zeros(1)}
+
+    class Link:
+        def __init__(self):
+            self.sent = []
+
+        def alive(self):
+            return True
+
+        def send(self, transitions, message):
+            self.sent.append(transitions)
+
+    def episode(infos):
+        made = rl_actor.Episode("001")
+        made.steps = [({}, np.zeros(len(rl_actions.ACTION), np.float32), {}, False) for _ in range(2)]
+        made.infos = [{} for _ in range(infos)]
+        return made
+    link = Link()
+    pickup = rl_actor.Pickup(Agent(), link, {})
+    assert pickup.finish(episode(2), rl_reward.Reward(1.0, ())) and len(link.sent[0]) == 2
+    with pytest.raises(ValueError):
+        pickup.finish(episode(1), rl_reward.Reward(1.0, ()))

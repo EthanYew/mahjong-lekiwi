@@ -977,7 +977,7 @@ still push the tile it is picking up, and the guard doesn't see the moving jaw.
 | `--gamepad PATH` | the gamepad's evdev path |
 | `--no-view` | no wrist camera window |
 | `--residual` | the residual policy (below): ACT picks, the RL policy corrects it. Needs the config's `<name>.base.json` |
-| `--correction off` | with `--residual`: ACT alone, in the same wrapper (the guards included) |
+| `--correction off` | with `--residual`: the wrapper check. ACT alone, in the same wrapper (the guards included); nothing sent |
 | `--compare` | with `--residual`: the eval. At each spot, one attempt with the correction off and one with it on, the order swapping each round; nothing sent |
 | `--takeover-button CODE` | with `--residual`: the evdev code of the full takeover's button (default 304, the bottom face button) |
 | `--force-check` | with `--residual --check` or `--compare`: go on though the offline check of the weights failed |
@@ -993,9 +993,9 @@ the RL policy only adds a **correction**: a shift of where ACT is aiming, at mos
 the starting data and config with `scripts/rl_residual_prior.py` (above), start the learner on that config, then:
 
 ```
-python scripts/rl_train.py --config outputs/rl/mahjong_rl_residual_prior_v1.json --residual --rounds 2 --correction off  # the wrapper check
-python scripts/rl_train.py --config outputs/rl/mahjong_rl_residual_prior_v1.json --residual --rounds 2 --check          # a check-in
+python scripts/rl_train.py --config outputs/rl/mahjong_rl_residual_prior_v1.json --residual --rounds 2 --correction off  # the wrapper check: sends nothing
 python scripts/rl_train.py --config outputs/rl/mahjong_rl_residual_prior_v1.json --residual --rounds 3                  # training
+python scripts/rl_train.py --config outputs/rl/mahjong_rl_residual_prior_v1.json --residual --rounds 2 --check          # a check-in, once trained
 python scripts/rl_train.py --config outputs/rl/mahjong_rl_residual_prior_v1.json --residual --rounds 4 --compare        # the eval
 ```
 
@@ -1021,7 +1021,7 @@ python scripts/rl_train.py --config outputs/rl/mahjong_rl_residual_prior_v1.json
   re-rolled every 0.1s and the arm jerked; if it jerks now, that's a fault to report, not something to steer around.
 - **A check-in (`--check`) and `--compare` use the policy's most likely correction**, without the exploring noise. Before
   the arm moves they run the learner's offline check (`mahjong/rl_residual_check.py`) on the very weights they'll drive
-  with, and refuse if it fails; those weights then stay fixed for the session, whatever the learner sends meanwhile. If the
+  with, and refuse unless it passes (a new run's zero correction doesn't: train first, or `--force-check`); those weights then stay fixed for the session, whatever the learner sends meanwhile. If the
   check couldn't run (no held-out attempts, or starting data built before the check by halves existed), rebuild the
   starting data.
 - **A run is tied to one ACT**: if that policy's weights change, `rl_train.py` refuses the run, and a new base policy
@@ -1090,20 +1090,23 @@ policy from random when resumed and doesn't save when stopped (`mahjong/rl_learn
 - **The leash**: the actor's loss gets 1.0 times the correction's squared size (1 = at the limit), so a correction grows
   only where the rewards pay for it. 1.0 is the plan's proposal, not tuned.
 - A step a person drove past the correction's limit (a full takeover) isn't learned from: it prints how many it left out.
-- **The check**, as it starts and every 10 minutes while it trains, on the held-out attempts. It passes when both hold:
+- **The check**, as it starts and every 10 minutes while it trains, on the held-out attempts. It is **safe** when both hold:
   - size: the median correction is at most 3mm, and at most 10% of steps are at the limit on any axis;
   - direction: in the half second before ACT's jaws narrow, the correction along x points toward the tile's middle in
     more attempts than away, in each half that has corrections (S1-S3: forward; S6, S8, S10: back toward the robot).
-    With no corrections anywhere it says "no corrections yet" and passes on size.
-  It prints one line ("check on ... held-out attempts: ... PASSED / FAILED") and writes the newest to
-  `outputs/rl/<name>/residual_check.json`, which a check-in on the arm reads. Failing as it starts, the arm gets nothing
-  (exit code 2; `--skip-check` sends it anyway); failing later, training goes on and the check-in is refused. No held-out
+    With no corrections anywhere it says "no corrections yet", and size alone makes it safe.
+  It **passes**, which a check-in or `--compare` on the arm needs, when it is safe and has corrections that point the right
+  way: one attempt along x in one half is enough, if no half points the wrong way. A zero correction is safe to train from
+  but doesn't pass.
+  It prints one line ("check on ... held-out attempts: ... PASSED / SAFE to train, no check-in yet / FAILED") and writes the newest to
+  `outputs/rl/<name>/residual_check.json`, a record (a check-in on the arm runs its own check on the weights it loaded). Not safe as it starts, the arm gets nothing
+  (exit code 2; `--skip-check` sends it anyway); later, training goes on, and a check-in that doesn't pass is refused. No held-out
   attempts, held-out data that doesn't name its spots (built before they were kept: rebuild it), or a check that breaks
   counts as a fail.
   The starting data holds out 1 attempt in 3 for it (owner, 2026-12-01; 1 in 10 left one attempt at S6-S10). Calibrated
   on v13's 29 held-out attempts (16 at S1-S3, 13 at S6-S10; built locally, not uploaded): it fails random weights in three
   draws (median 4.0-7.7mm), LeRobot's own untrained policy in three (2.7-3.1mm, on direction) and a constant +3mm
-  everywhere (all 13 wrong at S6-S10), and passes the zero start and a 2mm correction toward the middle.
+  everywhere (all 13 wrong at S6-S10), finds the zero start safe, and passes a 2mm correction toward the middle.
   Teacher-forced on attempts ACT drove with no correction, it says the corrections are small and point the right way, not
   that they pick up a tile: the check-in says that.
 
