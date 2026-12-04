@@ -20,3 +20,9 @@ Teleop and what the sticks do. Evidence in `docs/invariant_notes.md`.
   height 50). XLeRobot gives pan a fixed deg/s, ~130mm/s at the jaws at full reach and 0.5x, so the left stick lurched
   once past the deadzone. Clipping the top would keep that steep start. Demos descend at 50, so that cap costs them
   nothing. The L/R tilt buttons (~92mm/s at the tool point) and wrist roll aren't capped. Unconfirmed on the arm.
+- **Training the residual policy, A nudges and another button takes over** (`rl_train.py --residual`, `gamepad.Nudger`,
+  `FULL_TAKEOVER_KEY`): A hands a person the correction, not the arm, so ACT keeps driving. The sticks then move the
+  correction the way teleop moves the jaws (left up = out, lx = pan's way, right up = higher, rx = roll as teleop turns it),
+  through the same deadzone and commit, at most 10mm/s (`rl_residual.NUDGE_RATE`), held where they're left. The full
+  takeover moves to the bottom face button (304, BTN_SOUTH, which `test_gamepad` calls B on this pad), not probed by a
+  press yet (`--takeover-button`). Unconfirmed on the arm.

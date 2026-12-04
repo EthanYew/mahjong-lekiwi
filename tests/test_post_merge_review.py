@@ -178,3 +178,36 @@ def test_every_case_says_how_blind_it_is_and_lists_what_counts():
         assert case["base"] and case["head"] and case["blindness"], name
         ids = [k["id"] for k in case["known"]]
         assert ids and len(ids) == len(set(ids)), name
+
+
+def test_a_log_whose_reviews_are_all_off_main_says_so(repo):
+    """The repo went public on 2026-11-20 with its history rewritten: every reviewed_to in the log then named a commit no
+    longer on main, last_reviewed() found none, and 30 merged PRs (#133-#26) went by with no warning and no review offered."""
+    root, _ = repo
+    log_review(root, "f9c352a")                      # a hash from before the rewrite
+    assert checkout.last_reviewed(root) is None
+    assert checkout.review_log_lost(root)
+    assert any("/post-merge-review FROM..origin/main" in w for w in checkout.warnings(root))
+
+
+def test_no_log_is_not_a_lost_log(repo):
+    root, first = repo
+    assert not checkout.review_log_lost(root)
+    log_review(root, first)
+    assert not checkout.review_log_lost(root)
+
+
+def test_no_base_to_look_on_is_not_a_lost_log(repo):
+    """A clone with no origin/main fetched (or git failing) can't say where a review is: no warning to run one."""
+    root, first = repo
+    log_review(root, first)
+    sh(root, "update-ref", "-d", "refs/remotes/origin/main")
+    assert not checkout.review_log_lost(root)
+
+
+def test_the_queue_says_how_to_mend_a_lost_log(repo, monkeypatch, capsys):
+    root, _ = repo
+    monkeypatch.setattr(merge_pr.checkout, "unreviewed_merges", lambda: [])
+    monkeypatch.setattr(merge_pr.checkout, "review_log_lost", lambda: True)
+    merge_pr.offer_review(ask=lambda q: pytest.fail("asked with no range to review"))
+    assert "/post-merge-review FROM..origin/main" in capsys.readouterr().out

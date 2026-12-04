@@ -186,9 +186,14 @@ def void_play(arg, why, sessions_dir=None):
         raise SystemExit(f"{folder.name}'s hand finished ({phase}) and only its end check is missing: "
                          + ("python scripts/play_face_down.py --end-check " + folder.name if fd else
                             "face-up play can't do one afterwards, so it stays as a hand with no end check"))
-    if any(r["reviewed"] and r["truth"] is None for r in reads):
+    unnamed = [r for r in reads if r["reviewed"] and r["truth"] is None]
+    if any(not r.get("no_tile") for r in unnamed):
         raise SystemExit(f"{folder.name} has a photo marked wrong with no right name: name it first "
-                         "(python scripts/base_cam_review.py --play --all)")
+                         "(python scripts/base_cam_review.py --play --wrong)")
+    if unnamed:         # no name can come from its photos, and voiding mustn't hide a wrong one (play.md)
+        raise SystemExit(f"{folder.name} has {len(unnamed)} hold(s) whose photos show no tile: whether the hand had their names "
+                         "right can't be checked, so it isn't voided. It stays in the tally as not verified (a hand that "
+                         "counts, never as clean), so it no longer waits for review.")
     void(folder.name, why.strip())
     return folder.name
 

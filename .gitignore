@@ -21,3 +21,5 @@ data/detector/
 /yolo*.pt
 # retrospectives stay private: kept in the main checkout only, out of the public repo (2026-11-20)
 docs/retrospectives/
+# the held-tile measure's segmenter (mahjong/held_tile.py): ultralytics downloads it on first use
+/assets/mobile_sam.pt

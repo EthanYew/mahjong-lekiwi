@@ -1,0 +1,11 @@
+{
+  "face_down": {"low_px": 242, "high_px": 285},
+  "frame": [640, 480],
+  "segmenter_sha256": "6dbb90523a35330fedd7f1d3dfc66f995213d81b29a5ca8108dbcdd4e37d6c2f",
+  "shallow": "not scored (owner, 2026-11-30): marked only when obvious, 2 of 9 earlier shallow cards stayed shallow. Log the close height and check it blind during training.",
+  "decided": "2026-11-30, the owner",
+  "rule": "A blind low or high on a bench pickup that the keys pressed at the bench don't match gives way to the bench (the owner, 2026-11-30: in the wrist frames grips look worse than they are). It overrode 45 blind highs the bench left unmarked. The top of the band is the last range, going up from 264, where under half the face-down marks are high: 17% at 265-285, 65% over 285.",
+  "evidence": "data/grip_labels.jsonl, three blind sheets, face down, first mark per attempt, the bench overriding: 10 of 30 low or high grips fall inside the band (9 of them demo frames, which have no bench keys to override them); 15 of 117 other grips fall outside it. Against the blind marks alone: 48 of 75 and 8 of 72.",
+  "before": "242-264, decided the same day on the blind marks alone: with the override applied, 0 of 30 and 64 of 117",
+  "not_covered": "face-up tiles (they sit lower in the picture), a camera or jaw that has moved since 2026-11-30, a different segmenter. The lower edge wasn't re-set: the bench keyed d on some grips from 242 to 264 that the blind marks called fine, which the rule leaves standing"
+}

@@ -220,9 +220,9 @@ def test_the_name_is_asked_with_the_drawn_tile_still_in_the_jaws(monkeypatch, tm
     seen = watch_rests(monkeypatch)
     real_ask = crude_run.Run.confirm
 
-    def confirm(self, frames, guess):
+    def confirm(self, frames, guess, *a):
         held_when_asked.append(self.rig.arm.holding()[0])
-        return real_ask(self, frames, guess)
+        return real_ask(self, frames, guess, *a)
     monkeypatch.setattr(crude_run.Run, "confirm", confirm)
     run(script_in(monkeypatch, tmp_path), ["--turns", "1"], [*LIGHT, "", "", "5C", ""])
     assert held_when_asked == [True] and seen["asked_out"] == []        # at rest, holding it
@@ -249,12 +249,20 @@ def zone_before_the_question(monkeypatch):
     return asked
 
 
-def test_a_face_the_camera_didnt_see_is_looked_at_on_the_zone_not_in_the_jaws(monkeypatch, tmp_path):
+def test_x_sets_the_held_tile_on_the_zone_for_the_regrip_to_pick_it_up_again(monkeypatch, tmp_path):
     asked = zone_before_the_question(monkeypatch)
     folder, _ = run(script_in(monkeypatch, tmp_path), ["--turns", "1"], [*LIGHT, "", "", "x", "5C", ""])
     names = [down for question, down in asked if "type the" in question]
-    assert names == [False, True], asked                    # the photos first, the tile in the jaws; after X, on the zone
-    assert [e["step"] for e in events_of(folder, "crude_pick")] == ["draw", "pick_from_zone"]
+    assert names == [False, True], asked                    # the photos first, the tile in the jaws; the regrip's, set back
+    assert [e["step"] for e in events_of(folder, "crude_set_down")][:2] == ["set_on_zone", "regrip_return"]
+    assert [e["step"] for e in events_of(folder, "crude_pick")] == ["draw", "regrip", "pick_from_zone"]
+
+
+def test_x_past_the_last_regrip_sets_the_tile_down_to_be_looked_at(monkeypatch, tmp_path):
+    asked = zone_before_the_question(monkeypatch)
+    folder, _ = run(script_in(monkeypatch, tmp_path), ["--turns", "1"], [*LIGHT, "", "", "x", "x", "x", "5C", ""])
+    assert [down for question, down in asked if "never saw this tile" in question] == [True], asked
+    assert [e["step"] for e in events_of(folder, "crude_pick")].count("regrip") == crude_run.REGRIPS
 
 
 def test_a_tile_with_no_photos_is_set_down_before_its_name_is_asked(monkeypatch, tmp_path):
@@ -440,14 +448,40 @@ def test_a_slot_left_empty_is_said_when_laying_the_hand_and_never_discarded(monk
     assert choice["slot"] == "S3"
 
 
-def test_x_says_the_face_wasnt_visible_and_a_guess_at_it_isnt_scored(monkeypatch, tmp_path):
+def test_x_says_the_face_wasnt_visible_and_the_arm_picks_it_up_again_for_a_fresh_read(monkeypatch, tmp_path):
+    """A tile held badly shows no face (a 2B hold on 20261120_071428_play_fd): the arm picks it off the drop zone again,
+    shows it again and sets it back, and the new photos' guess is the one asked about and scored."""
+    script = script_in(monkeypatch, tmp_path)
+    monkeypatch.setattr(base_cam, "load_reader", lambda: FakeReader())
+    guesses = iter([{"name": "5C", "confidence": 0.3, "votes": {"5C": 0.3}}, {"name": "2C", "confidence": 0.9, "votes": {"2C": 0.9}}])
+    monkeypatch.setattr(base_cam, "read_held", lambda *a: next(guesses))
+    folder, _ = run(script, ["--turns", "1"], [*LIGHT, "", "", "x", "", ""])       # x, then Enter on the second look's 2C
+    (read,) = events_of(folder, "crude_read")
+    assert read["name"] == "2C" and read["guess"] == "2C" and read["face_hidden"] is False
+    assert len(events_of(folder, "crude_regrip")) == 1
+    assert [p["step"] for p in events_of(folder, "crude_pick")].count("regrip") == 1
+    assert [s["step"] for s in events_of(folder, "crude_set_down")][:2] == ["set_on_zone", "regrip_return"]
+    assert [b["step"] for b in events_of(folder, "crude_break")] == ["read"]
+
+
+def test_after_two_more_looks_a_hidden_face_is_named_by_a_person_and_its_guess_isnt_scored(monkeypatch, tmp_path):
     script = script_in(monkeypatch, tmp_path)
     monkeypatch.setattr(base_cam, "load_reader", lambda: FakeReader())
     monkeypatch.setattr(base_cam, "read_held", lambda *a: {"name": "5C", "confidence": 0.9, "votes": {"5C": 0.9}})
-    folder, _ = run(script, ["--turns", "1"], [*LIGHT, "", "", "x", "2C", ""])
+    folder, _ = run(script, ["--turns", "1"], [*LIGHT, "", "", "x", "x", "x", "2C", ""])
     (read,) = events_of(folder, "crude_read")
-    assert read["name"] == "2C" and read["face_hidden"] is True and read["guess"] is None
-    assert [b["step"] for b in events_of(folder, "crude_break")] == ["read"]
+    assert read["name"] == "2C" and read["face_hidden"] is True and read["guess"] is None and read["regrips"] == crude_run.REGRIPS
+    assert len(events_of(folder, "crude_regrip")) == crude_run.REGRIPS
+
+
+def test_x_with_no_photos_left_asks_for_the_name_and_sends_the_arm_nowhere(monkeypatch, tmp_path):
+    # after the last regrip, X drops the faceless photos; another X has nothing to look at again
+    script = script_in(monkeypatch, tmp_path)
+    monkeypatch.setattr(base_cam, "load_reader", lambda: FakeReader())
+    monkeypatch.setattr(base_cam, "read_held", lambda *a: {"name": "5C", "confidence": 0.9, "votes": {"5C": 0.9}})
+    folder, _ = run(script, ["--turns", "1"], [*LIGHT, "", "", "x", "x", "x", "x", "2C", ""])
+    (read,) = events_of(folder, "crude_read")
+    assert read["name"] == "2C" and len(events_of(folder, "crude_regrip")) == crude_run.REGRIPS
 
 
 def test_enter_accepts_the_readers_guess_and_it_is_scored(monkeypatch, tmp_path):
