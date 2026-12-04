@@ -162,7 +162,7 @@ def test_face_down_play_records_the_desk_too(tmp_path, monkeypatch, fast_desk):
             video.write(np.full((48, 64, 3), 200, np.uint8))
         video.release()
     result = game_video.build(folder, "story", clip_speed=2, out=tmp_path / "fd.mp4")
-    assert result["clips"] == len(attempts) == 13 + 2 * 2       # the 13 read, then each turn's draw and its pick off the zone
+    assert result["clips"] == len(attempts) == 13 + 2           # the 13 read, then each turn's draw: thrown from the jaws, never picked off the zone
     story = game_video.Story(folder, events)
     assert story.counts()["picked"] == story.counts()["attempts"] == len(attempts) and story.counts()["turns"] == 2
     assert story.hand_lines(game_video.seconds(events[-1]["time"]))[-1].startswith("Discards: ")

@@ -18,7 +18,8 @@ RESHOW_BELOW = 0.6      # unattended: a read under this gets a second hold at th
 END_KEY = "e"           # in the wall's window: the wall's empty, end the hand (a draw)
 STATION_COLOUR, ZONE_COLOUR = (255, 170, 0), (0, 165, 255)
 FLOW = ("The hand: you lay 13 tiles green side up and the wall, the arm picks each tile up, shows it to the base camera and puts it back.\n"
-        "Then each turn it draws from the wall, shows the tile, sets it on the drop zone and plays the discard. You feed the wall\n"
+        "Then each turn it draws from the wall and shows the tile, then throws it in the container or sets it on the drop zone\n"
+        "to take a hand tile's place. You feed the wall\n"
         "when asked (e in the window: the wall's empty, end the hand). A line starting 'Noted' goes on the end-of-hand list.")
 
 
@@ -34,7 +35,7 @@ def turn_plan(start=1):
 def unfinished_turn(events, done):
     """The turn after `done` (the checkpoint's) if it began moving tiles and stopped before its checkpoint: a quit at its
     read, at a step done by hand, or Ctrl-C. {turn, layer, choice (its play_log.choice, or None before one), drawn (the tile
-    left the wall: a draw that held it, or a read, which only follows a tile on the zone)}, or None if it never started or
+    left the wall: a draw that held it, or a read, which only follows a tile drawn)}, or None if it never started or
     only reached the feed. A resume can't redo it as it stands once the tile has left the wall, and from the choice on the
     discard may be half done. A draw that only missed left the tile where it was: the turn is redone, the feed not asked again."""
     turn = done + 1
@@ -56,9 +57,9 @@ def unfinished_lines(left, station_id):
         return []
     if c is None:           # the feed before it, if any, was done: the resume doesn't ask for it again
         where = f"on top of the stack on station {station_id}" if left["layer"] == "top" else f"on station {station_id}"
-        return [f"Turn {left['turn']} stopped before its discard. Put the tile it drew back on the wall, {where}, "
-                "face down as it was, and clear the drop zone. The turn is drawn again"]
-    from_where = f"from {c['slot']}" if c["slot"] else "the drawn tile, from the drop zone"
+        return [f"Turn {left['turn']} stopped before its discard. Put the tile it drew (in the jaws or on the drop zone) back "
+                f"on the wall, {where}, face down as it was, and clear the drop zone. The turn is drawn again"]
+    from_where = f"from {c['slot']}" if c["slot"] else "the drawn tile, from the jaws or the drop zone"
     return [f"Turn {left['turn']} stopped after choosing its discard. Make the table match it: {c['discard']} ({from_where}) "
             "in the discard container" + (f", the drawn {c['drawn']} on {c['slot']}" if c["slot"] else "") + ", the drop zone clear"]
 

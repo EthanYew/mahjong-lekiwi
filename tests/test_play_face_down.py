@@ -255,11 +255,12 @@ def test_a_correction_after_a_turn_cant_make_a_fifth_copy(monkeypatch, tmp_path,
 
 
 def test_a_resume_after_a_quit_mid_turn_has_the_drawn_tile_put_back_first(monkeypatch, tmp_path):
-    """A quit at a draw's read leaves the drawn tile on the drop zone and the checkpoint at the turn before: the resume drew
+    """A quit at a draw's read leaves the drawn tile off the wall (held through the read, then set on the drop zone as the run stops) and the checkpoint at the turn before: the resume drew
     that turn again from a wall missing it, onto a zone with a tile on it, and said nothing (post-merge review of #125)."""
     script = script_in(monkeypatch, tmp_path, HAND + ["4D", "4D", "8B"])
     first, _ = run(script, [], [*LIGHT, "", "", "q"])                # quit at turn 1's read
     assert json.loads((first / "checkpoint.json").read_text())["turn"] == 0
+    assert "set_on_zone_at_stop" in [e["step"] for e in events_of(first, "crude_set_down")]     # not left gripped as the torque goes off
     second, prompts = run(script, ["--resume"], [*LIGHT, "", "", "", "", "end", ""])
     asked = [p for p in prompts if "Turn 1 stopped before its discard" in p]
     assert asked and "back on the wall, on top of the stack on station F" in asked[0]
@@ -493,6 +494,20 @@ def test_a_wall_out_hand_s_line_gives_way_to_the_photo_review():
     assert "contradicts" not in play_log.word_line(hand_log, [{**read, "reviewed": False, "truth": None}])
     assert play_log.word_line({"audit": None}, [read]) is None
 
+
+def test_a_stop_while_the_winning_tile_is_set_down_keeps_the_win(monkeypatch, tmp_path):
+    """The win is logged, then the arm sets the tile on the zone: a Ctrl-C there still ends in the end check, as a win."""
+    from mahjong import crude_run
+
+    def stopped(self):
+        raise KeyboardInterrupt
+    script = script_in(monkeypatch, tmp_path, ["1D", "2D", "3D", "4D", "5D", "6D", "7B", "8B", "SW", "SW", "SW", "9B", "NW", "NW"])
+    monkeypatch.setattr(crude_run.Run, "onto_zone", stopped)
+    folder, prompts = run(script, ["--unattended"], [*LIGHT, "", ""])
+    assert json.loads((folder / "checkpoint.json").read_text())["phase"] == "won"
+    assert any("ZONE=NAME" in p for p in prompts)
+    (end,) = events_of(folder, "hand_end")
+    assert end["result"] == "win" and end["turns"] == 1 and end["winning"] == "NW"
 
 
 def test_x_at_a_draw_has_the_arm_pick_it_off_the_zone_again_and_files_the_second_look(monkeypatch, tmp_path):
