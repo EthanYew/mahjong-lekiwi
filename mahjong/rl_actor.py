@@ -216,7 +216,7 @@ class Pickup:
         camera_problem, stop_reason, info = None, "cap", {}
         start = time.time()
         log(f"RL ({self.id}) for up to {rl_env.MAX_STEPS / rl_actions.RL_FPS:.0f}s — Esc stops it"
-            + self.controls() + ("; a check-in: nothing is learned from it" if self.check else ""))
+            + self.controls() + ("; nothing is sent to the learner" if self.check else ""))
 
         def keep(frame):
             nonlocal video

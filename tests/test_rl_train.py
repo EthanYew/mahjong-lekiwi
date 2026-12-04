@@ -472,6 +472,13 @@ def test_with_the_correction_off_it_is_act_alone(residual, tmp_path):
     assert episode["check"] and not episode["sent"] and Link.made[0].sent == []      # the wrapper check teaches nothing
 
 
+def test_the_wrapper_check_with_check_is_not_refused_for_weights_it_never_applies(residual, tmp_path):
+    argv, checks = residual
+    checks["figures"] = {"safe": True, "passed": False}                      # a new run's zero start
+    bench, folder, events = run(argv + ["--spots", "S6", "--check", "--correction", "off"], tmp_path)
+    assert next(e for e in events if e["type"] == "rl_episode")["rl_correction"] == "off"
+
+
 def test_compare_alternates_off_and_on_at_each_spot_and_sends_nothing(residual, tmp_path):
     argv, _ = residual
     bench, folder, events = run(argv + ["--spots", "S1,S6", "--compare", "--rounds", "2"], tmp_path)
@@ -490,7 +497,7 @@ def test_a_residual_check_in_waits_for_the_learners_offline_check(residual, tmp_
     with pytest.raises(SystemExit, match="failed"):
         rl_train.main(argv + ["--spots", "S6", "--check"], segment=tile_at(260))
     checks["figures"] = {"safe": True, "passed": False}
-    with pytest.raises(SystemExit, match="make no correction at the close"):
+    with pytest.raises(SystemExit, match="make no correction along x at the close"):
         rl_train.main(argv + ["--spots", "S6", "--check"], segment=tile_at(260))
     checks["figures"] = {"passed": False, "error": "no held-out attempts"}
     with pytest.raises(SystemExit, match="couldn't run: no held-out attempts"):

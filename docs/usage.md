@@ -965,8 +965,8 @@ the starting data and config with `scripts/rl_residual_prior.py` (above), start 
 
 ```
 python scripts/rl_train.py --config outputs/rl/mahjong_rl_residual_prior_v1.json --residual --rounds 2 --correction off  # the wrapper check: sends nothing
-python scripts/rl_train.py --config outputs/rl/mahjong_rl_residual_prior_v1.json --residual --rounds 2 --check          # a check-in
 python scripts/rl_train.py --config outputs/rl/mahjong_rl_residual_prior_v1.json --residual --rounds 3                  # training
+python scripts/rl_train.py --config outputs/rl/mahjong_rl_residual_prior_v1.json --residual --rounds 2 --check          # a check-in, once trained
 python scripts/rl_train.py --config outputs/rl/mahjong_rl_residual_prior_v1.json --residual --rounds 4 --compare        # the eval
 ```
 
@@ -1067,9 +1067,10 @@ policy from random when resumed and doesn't save when stopped (`mahjong/rl_learn
     more attempts than away, in each half that has corrections (S1-S3: forward; S6, S8, S10: back toward the robot).
     With no corrections anywhere it says "no corrections yet", and size alone makes it safe.
   It **passes**, which a check-in or `--compare` on the arm needs, when it is safe and has corrections that point the right
-  way. A zero correction is safe to train from but doesn't pass.
+  way: one attempt along x in one half is enough, if no half points the wrong way. A zero correction is safe to train from
+  but doesn't pass.
   It prints one line ("check on ... held-out attempts: ... PASSED / SAFE to train, no check-in yet / FAILED") and writes the newest to
-  `outputs/rl/<name>/residual_check.json`, which a check-in on the arm reads. Not safe as it starts, the arm gets nothing
+  `outputs/rl/<name>/residual_check.json`, a record (a check-in on the arm runs its own check on the weights it loaded). Not safe as it starts, the arm gets nothing
   (exit code 2; `--skip-check` sends it anyway); later, training goes on, and a check-in that doesn't pass is refused. No held-out
   attempts, held-out data that doesn't name its spots (built before they were kept: rebuild it), or a check that breaks
   counts as a fail.

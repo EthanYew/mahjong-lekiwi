@@ -289,7 +289,7 @@ def checked(result, force, log=print):
         log("The check passed on the weights this check-in drives with; they stay fixed for the session.")
         return
     why = (f"the offline check couldn't run: {result['error']}" if result.get("error")
-           else "the weights the learner sent make no correction at the close, so nothing shows they help yet"
+           else "the weights the learner sent make no correction along x at the close, so nothing shows they help yet"
            if result.get("safe") else "the offline check failed on the weights the learner sent")
     if not force:
         raise SystemExit(f"Not checking in on the arm: {why}. --force-check to go anyway.")
@@ -392,7 +392,8 @@ def main(argv=None, segment=None, teleop=None):
         link.wait_for_weights()
         if args.residual and args.check:        # the weights it checks are the ones it drives with, for the whole session
             agent.load(link)
-            checked(check_weights(cfg, agent), args.force_check)
+            if args.correction != "off":        # the wrapper check never applies them: nothing to refuse
+                checked(check_weights(cfg, agent), args.force_check)
         pad = teleop if teleop is not None else open_teleop(args)
         window = None if args.sim or args.no_view else WristWindow()
         pickups = make_pickups(args, cfg, agent, link, pad, window, base_id, base)
