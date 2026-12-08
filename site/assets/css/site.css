@@ -27,7 +27,8 @@ a:hover { text-decoration-color: currentColor; }
 .tile-deal .mj-tile { --tw: clamp(78px, 14vw, 128px); }
 @media (max-width: 760px) { .hero-inner { grid-template-columns: 1fr; } .tile-deal { order: -1; justify-content: center; } }
 /* Plain title bar for pages without a hero */
-.page-title { padding: 1rem 0 0; }
+.page-title { padding: 1rem 0 0; margin-bottom: 1.5rem; }
+article > .page-title + h2 { margin-top: .8em; }
 .page-title h1 { font: 600 clamp(1.9rem, 4.6vw, 2.8rem)/1.12 var(--font-display); margin: 0; letter-spacing: -.01em; }
 
 /* Article: a reading column, with felt panels and figures allowed to run wider */
@@ -57,7 +58,8 @@ hr::after { display: none; }
 /* Media */
 figure { margin: 2.2em auto; scroll-margin-top: 64px; }
 figure img, figure video { display: block; width: 100%; height: auto; margin: 0 auto; border-radius: var(--radius-card); }
-figure.narrow img, figure.narrow video { max-width: 26rem; }
+/* Portrait clips and photos stay within one screen, so the caption is in view on a phone */
+figure.narrow img, figure.narrow video { width: auto; max-width: min(100%, 26rem); max-height: 75vh; }
 figcaption { margin-top: .7em; text-align: center; font-size: .92rem; line-height: 1.45; color: var(--text-muted); }
 .embed { position: relative; aspect-ratio: 16 / 9; }
 .embed iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; border-radius: var(--radius-card); }
@@ -69,7 +71,51 @@ figcaption { margin-top: .7em; text-align: center; font-size: .92rem; line-heigh
 .panel-lede { max-width: 40rem; margin: 0 0 1rem; }
 article > .felt-panel { margin-top: 2.6em; margin-bottom: 2.6em; }
 
-.read-next { margin-top: 3rem; padding: 1.1rem 1.5rem; background: var(--surface-raised); border-radius: var(--radius-card); font-size: 1rem; }
+/* Contents list on the index, and the way back from a section page */
+.contents { list-style: none; padding: 0; }
+.contents li { margin-bottom: .8rem; }
+.contents a { display: flex; flex-direction: row; gap: 1rem; align-items: baseline; padding: 1rem 1.25rem; text-decoration: none; }
+.contents a:hover strong { text-decoration: underline; text-decoration-color: var(--link-line); text-underline-offset: 3px; }
+.contents .num { font: 600 1.35rem var(--font-display); color: var(--eyebrow); min-width: 1.2rem; }
+.contents .what { display: flex; flex-direction: column; font-size: 1rem; line-height: 1.45; color: var(--text-muted); }
+.contents .what strong { font: 600 1.25rem/1.25 var(--font-display); color: var(--text); }
+.back { font-size: .95rem; margin-bottom: .6rem; }
+
+/* Previous and next page */
+.pager { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; margin-top: 3rem; }
+.pager a { display: flex; flex-direction: column; gap: .2rem; padding: 1rem 1.25rem; background: var(--surface-raised);
+  border-radius: var(--radius-card); color: var(--text); text-decoration: none; font-size: .92rem; line-height: 1.35; }
+.pager span { color: var(--text-muted); }
+.pager strong { font: 600 1.15rem/1.25 var(--font-display); }
+.pager a:hover strong { text-decoration: underline; text-decoration-color: var(--link-line); text-underline-offset: 3px; }
+.pager .next { grid-column: 2; text-align: right; }
+@media (max-width: 520px) { .pager { grid-template-columns: 1fr; } .pager .next { grid-column: 1; } }
+
+/* Floating contents (_includes/toc.html): a column of small tiles in the right margin. On hover or keyboard focus the
+   full list fades in over it. The widest wide block is 60rem, so the column needs 68rem of window. */
+.toc { display: none; position: fixed; right: .75rem; top: 50%; transform: translateY(-50%); z-index: 9; }
+@media (min-width: 68rem) { .toc { display: block; } }
+.toc-rail { display: flex; flex-direction: column; gap: 5px; padding: 9px 7px 11px; background: var(--felt); border-radius: 8px;
+  transition: opacity 180ms ease; }
+.toc i { display: block; flex: none; width: 9px; height: 12px; border-radius: 2px; background: var(--jade); box-shadow: 0 2px 0 #0b2a1e; }
+.toc .read i, .toc i.read { background: var(--ivory); box-shadow: 0 2px 0 var(--tile-lip); }
+.toc .now i, .toc i.now { background: var(--gold); box-shadow: 0 2px 0 #a98230; }
+.toc-panel { position: absolute; right: 0; top: 50%; width: 17.5rem; padding: .8rem 1rem; background: var(--felt);
+  color: var(--ivory); border-radius: 14px; box-shadow: 0 10px 30px rgb(0 0 0 / .3);
+  opacity: 0; pointer-events: none; transform: translate(10px, -50%) scale(.97); transform-origin: right center;
+  transition: opacity 200ms ease, transform 200ms ease; }
+.toc:hover .toc-panel, .toc:focus-within .toc-panel { opacity: 1; pointer-events: auto; transform: translate(0, -50%); }
+.toc:hover .toc-rail, .toc:focus-within .toc-rail { opacity: 0; }
+.toc-home { display: block; margin: 0 0 .4rem; font: 700 .75rem/1.4 var(--font-sans); letter-spacing: .14em; text-transform: uppercase;
+  color: var(--gold); text-decoration: none; }
+.toc ol { list-style: none; margin: 0; padding: 0; }
+.toc li { margin: 0; }
+.toc li a { display: flex; align-items: center; gap: .8rem; padding: .35rem 0; color: var(--soft-dark); text-decoration: none;
+  border-radius: 4px; font-size: .9rem; line-height: 1.3; }
+.toc li a:hover { color: var(--ivory); }
+.toc li a.now { color: var(--ivory); font-weight: 700; }
+.toc a:focus-visible { outline: 3px solid var(--gold); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { .toc-rail, .toc-panel { transition: none; } }
 footer { background: var(--felt); color: var(--soft-dark); text-align: center; padding: 1.6rem 1rem 2.4rem; font-size: .92rem; }
 footer .mark { display: inline-flex; gap: 5px; margin-bottom: .8rem; }
 footer p { margin: 0; }
@@ -80,4 +126,4 @@ code { font-size: .88em; background: var(--surface-raised); padding: .1em .35em;
 @media (max-width: 520px) { .brand .mark { display: none; } .topbar nav { padding: .7rem .8rem; } .links a { margin-left: .7rem; font-size: .9rem; white-space: nowrap; } }
 [hidden] { display: none !important; }
 h2, h3, figure, .ig, .felt-panel { scroll-margin-top: 84px; }
-@media (prefers-color-scheme: dark) { .hero, .topbar, footer { background: color-mix(in srgb, var(--felt) 72%, black); } }
+@media (prefers-color-scheme: dark) { .hero, .topbar, footer, .toc-rail, .toc-panel { background: color-mix(in srgb, var(--felt) 72%, black); } }

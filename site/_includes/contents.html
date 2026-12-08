@@ -1,0 +1,5 @@
+<ol class="contents">
+  {% for p in site.data.contents %}
+  <li><a class="mj-card" href="{{ p.url | relative_url }}"><span class="num" aria-hidden="true">{{ forloop.index }}</span><span class="what"><strong>{{ p.title | escape }}</strong><span>{{ p.summary | escape }}</span></span></a></li>
+  {% endfor %}
+</ol>

@@ -1,0 +1,15 @@
+{% comment %} Floating contents: a column of small tiles (decorative) and, over it, the real list, which fades in on hover or
+keyboard focus. Face up = earlier pages, gold = this one, green = later. {% endcomment %}
+{% capture states %}{% for p in site.data.contents %}{% if forloop.index0 < include.pos %}read{% elsif forloop.index0 == include.pos %}now{% else %}unread{% endif %} {% endfor %}{% endcapture %}
+{% assign states = states | split: " " %}
+<div class="toc">
+  <div class="toc-rail" aria-hidden="true">{% for s in states %}<i class="{{ s }}"></i>{% endfor %}</div>
+  <nav class="toc-panel" aria-label="Table of contents">
+    <a class="toc-home" href="{{ '/' | relative_url }}">Contents</a>
+    <ol>
+      {% for p in site.data.contents %}
+      <li><a class="{{ states[forloop.index0] }}" href="{{ p.url | relative_url }}"{% if forloop.index0 == include.pos %} aria-current="page"{% endif %}><i aria-hidden="true"></i><span>{{ p.title | escape }}</span></a></li>
+      {% endfor %}
+    </ol>
+  </nav>
+</div>

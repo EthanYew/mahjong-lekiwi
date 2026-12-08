@@ -6,6 +6,8 @@
   <meta name="color-scheme" content="light dark">
   {% assign page_title = page.title | default: site.title %}
   {% assign page_desc = page.description | default: site.description %}
+  {% assign page_image = page.image | default: 'writeup/grandparents.jpg' %}
+  {% if page.section %}{% assign page_title = page_title | append: ' · ' | append: site.title %}{% endif %}
   <title>{{ page_title }}</title>
   <meta name="description" content="{{ page_desc }}">
   <meta name="author" content="{{ site.author }}">
@@ -14,7 +16,7 @@
   <meta property="og:title" content="{{ page_title }}">
   <meta property="og:description" content="{{ page_desc }}">
   <meta property="og:url" content="{{ page.url | absolute_url }}">
-  {% if page.image %}<meta property="og:image" content="{{ page.image | prepend: '/assets/img/' | absolute_url }}">{% endif %}
+  <meta property="og:image" content="{{ page_image | prepend: '/assets/img/' | absolute_url }}">
   <meta name="twitter:card" content="summary_large_image">
   <link rel="preload" href="{{ '/assets/fonts/Fraunces-normal.woff2' | relative_url }}" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="{{ '/assets/fonts/DMSans-normal.woff2' | relative_url }}" as="font" type="font/woff2" crossorigin>
@@ -32,12 +34,11 @@
         MahjongBot
       </a>
       <span class="links">
-        <a href="{{ '/' | relative_url }}"{% if page.url == '/' %} aria-current="page"{% endif %}>Write-up</a>
+        <a href="{{ '/' | relative_url }}"{% if page.url == '/' or page.section %} aria-current="page"{% endif %}>Write-up</a>
         <a href="{{ '/build-log/' | relative_url }}"{% if page.url == '/build-log/' %} aria-current="page"{% endif %}>Build log</a>
         <a href="{{ site.repo }}">GitHub</a>
       </span>
     </nav>
-    <div class="progress-hand" aria-hidden="true" data-progress>{% for i in (1..14) %}<i></i>{% endfor %}</div>
   </header>
 
   {% if page.hero %}
@@ -56,12 +57,23 @@
   </section>
   {% endif %}
 
+  {% assign pos = nil %}{% for p in site.data.contents %}{% if p.url == page.url %}{% assign pos = forloop.index0 %}{% endif %}{% endfor %}
+  {% if pos %}{% include toc.html pos=pos %}{% endif %}
+
   <main>
     <article>
+      {% if pos %}<p class="back"><a href="{{ '/' | relative_url }}">← Contents</a></p>{% endif %}
       {% unless page.hero %}<div class="page-title"><h1>{{ page.title }}</h1></div>{% endunless %}
       {{ content }}
-      {% if page.next_url %}
-      <aside class="read-next">Read next: <a href="{{ page.next_url | relative_url }}">{{ page.next_title }}</a></aside>
+      {% if pos %}
+      {% assign prev_i = pos | minus: 1 %}{% assign next_i = pos | plus: 1 %}
+      <nav class="pager" aria-label="Previous and next page">
+        {% if pos == 0 %}<a class="prev" href="{{ '/' | relative_url }}"><span>← Previous</span><strong>The short version</strong></a>
+        {% else %}{% assign p = site.data.contents[prev_i] %}<a class="prev" href="{{ p.url | relative_url }}"><span>← Previous</span><strong>{{ p.title | escape }}</strong></a>{% endif %}
+        {% assign n = site.data.contents[next_i] %}
+        {% if n %}<a class="next" href="{{ n.url | relative_url }}"><span>Read next →</span><strong>{{ n.title | escape }}</strong></a>
+        {% else %}<a class="next" href="{{ '/' | relative_url }}"><span>Back to the start →</span><strong>The short version</strong></a>{% endif %}
+      </nav>
       {% endif %}
     </article>
   </main>
