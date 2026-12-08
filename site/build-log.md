@@ -4,8 +4,6 @@ title: "Build log: MahjongBot"
 description: "How I collected data and trained the vision models and ACT policies behind MahjongBot, June to November 2026."
 image: build-log/early-detection.png
 permalink: /build-log/
-next_url: /
-next_title: "MahjongBot: teaching a robot arm to play mahjong with my family"
 ---
 
 This page goes into more detail regarding how I collected data and trained vision models and ACT policies for the MahjongBot project.

@@ -37,7 +37,6 @@
         <a href="{{ site.repo }}">GitHub</a>
       </span>
     </nav>
-    <div class="progress-hand" aria-hidden="true" data-progress>{% for i in (1..14) %}<i></i>{% endfor %}</div>
   </header>
 
   {% if page.hero %}
@@ -56,17 +55,23 @@
   </section>
   {% endif %}
 
+  {% assign pos = nil %}{% for p in site.data.contents %}{% if p.url == page.url %}{% assign pos = forloop.index0 %}{% endif %}{% endfor %}
+  {% if pos %}{% include toc.html pos=pos %}{% endif %}
+
   <main>
     <article>
-      {% if page.section %}<p class="back"><a href="{{ '/' | relative_url }}">← Contents</a></p>{% endif %}
+      {% if pos %}<p class="back"><a href="{{ '/' | relative_url }}">← Contents</a></p>{% endif %}
       {% unless page.hero %}<div class="page-title"><h1>{{ page.title }}</h1></div>{% endunless %}
       {{ content }}
-      {% assign next_url = page.next_url %}{% assign next_title = page.next_title %}
-      {% if page.section %}
-        {% for p in site.data.contents %}{% if p.url == page.url %}{% assign following = site.data.contents[forloop.index] %}{% assign next_url = following.url %}{% assign next_title = following.title %}{% endif %}{% endfor %}
-      {% endif %}
-      {% if next_url %}
-      <aside class="read-next">Read next: <a href="{{ next_url | relative_url }}">{{ next_title }}</a></aside>
+      {% if pos %}
+      {% assign prev_i = pos | minus: 1 %}{% assign next_i = pos | plus: 1 %}
+      <nav class="pager" aria-label="Previous and next page">
+        {% if pos == 0 %}<a class="prev" href="{{ '/' | relative_url }}"><span>← Previous</span><strong>The short version</strong></a>
+        {% else %}{% assign p = site.data.contents[prev_i] %}<a class="prev" href="{{ p.url | relative_url }}"><span>← Previous</span><strong>{{ p.title | escape }}</strong></a>{% endif %}
+        {% assign n = site.data.contents[next_i] %}
+        {% if n %}<a class="next" href="{{ n.url | relative_url }}"><span>Read next →</span><strong>{{ n.title | escape }}</strong></a>
+        {% else %}<a class="next" href="{{ '/' | relative_url }}"><span>Back to the start →</span><strong>The short version</strong></a>{% endif %}
+      </nav>
       {% endif %}
     </article>
   </main>

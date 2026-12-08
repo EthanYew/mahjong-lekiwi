@@ -178,7 +178,7 @@
   if (gdata && pop && article) {
     var terms = [];
     try { terms = JSON.parse(gdata.textContent) || []; } catch (e) { terms = []; }
-    var skip = 'a, button, code, h1, h2, h3, h4, figure, figcaption, .ig, .felt-panel, .bars, .read-next, .page-title';
+    var skip = 'a, button, code, h1, h2, h3, h4, figure, figcaption, .ig, .felt-panel, .bars, .pager, .page-title';
     var blocks = $$('p, li, blockquote', article).filter(function (el) { return !el.closest(skip); });
     var pairs = [];
     terms.forEach(function (t) { t.match.forEach(function (m) { pairs.push({ t: t, m: m }); }); });
@@ -236,22 +236,5 @@
     });
     document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && open) close(true); });
     window.addEventListener('resize', function () { close(); });
-  }
-
-  // ---- Reading progress: a hand of 14 tiles turns face up as you read ----
-  var hand = $('[data-progress]');
-  if (hand && article) {
-    var tiles = $$('i', hand), ticking = false;
-    function update() {
-      ticking = false;
-      var r = article.getBoundingClientRect(), total = r.height - window.innerHeight;
-      var p = total > 0 ? Math.min(1, Math.max(0, -r.top / total)) : 1;
-      var k = Math.round(p * tiles.length);
-      tiles.forEach(function (t, i) { t.classList.toggle('on', i < k); });
-      hand.classList.toggle('won', k === tiles.length);
-    }
-    window.addEventListener('scroll', function () { if (!ticking) { ticking = true; requestAnimationFrame(update); } }, { passive: true });
-    window.addEventListener('resize', update);
-    update();
   }
 })();

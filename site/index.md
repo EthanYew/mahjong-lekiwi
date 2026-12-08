@@ -19,17 +19,13 @@ The users are my grandparents, in their [age/80s?], who are not going to debug a
 
 **How it works, in brief:** The arm is steered by two kinds of software. A **vision model** looks through cameras to find and name tiles. A **policy**, a neural network trained on recorded examples of me doing the task, controls the arm’s movements to pick a tile up. Scripts handle the rest. Every new version of either one is a candidate I have to test before trusting it.
 
-**Where it stands, 20 November 2026:** Robotto has won 2 full face-down hands cleanly, one of them unattended (17 and 19 November). A third attempt on 20 November stopped after 3 turns. It hasn’t played with a person yet. That starts once **8 of 10 consecutive face-down hands are clean: no silent errors, and no more than 3 interventions each**.
-
 {% include youtube.html id="2sP834I__1Y" anchor="hero-video" caption="The robot playing a face-down hand to a win, unattended (19 November)" %}
-
-{% include stats.html %}
 
 ## Contents
 
 {% include contents.html %}
 
-## Closing thoughts and links
+## About me
 
 Coming from SaaS, this gave me a real appreciation for what it takes to make even a simple robotics demo reliable. I’m looking for product roles in robotics. If you build robots or play mahjong, I’d love to hear from you.
 

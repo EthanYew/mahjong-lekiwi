@@ -330,13 +330,7 @@ article > .mq.wide { max-width: 60rem; }
 .gloss-pop[hidden] { display: none; }
 @media (prefers-color-scheme: dark) { .gloss-pop { background: var(--ivory); color: var(--ink); } .gloss-pop b { color: var(--red); } }
 
-/* ---------- Reading progress: a hand of 14 tiles ---------- */
-.progress-hand { display: flex; justify-content: center; gap: 3px; padding: 0 1rem 7px; }
-.progress-hand i { width: 9px; height: 12px; border-radius: 2px; background: var(--jade); box-shadow: 0 2px 0 #0b2a1e; transition: background 300ms, transform 300ms; }
-.progress-hand i.on { background: var(--ivory); box-shadow: 0 2px 0 var(--tile-lip); transform: translateY(-1px); }
-.progress-hand.won i { background: var(--gold); box-shadow: 0 2px 0 #a98230; }
-html:not(.js) .progress-hand { display: none; }
-@media (prefers-reduced-motion: reduce) { .progress-hand i, .turnflow *, .seat, .seat .dot, .budget .mt, .arch .node, .mf .node, .gl-set .mt { transition: none !important; } }
+@media (prefers-reduced-motion: reduce) { .turnflow *, .seat, .seat .dot, .budget .mt, .arch .node, .mf .node, .gl-set .mt { transition: none !important; } }
 
 /* Chips on a light infographic: gold text on ivory fails contrast, so use ink and felt here. */
 .ig .chip { border-color: var(--text-muted); color: var(--text); }
