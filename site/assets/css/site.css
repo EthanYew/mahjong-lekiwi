@@ -58,7 +58,6 @@ hr::after { display: none; }
 /* Media */
 figure { margin: 2.2em auto; scroll-margin-top: 64px; }
 figure img, figure video { display: block; width: 100%; height: auto; margin: 0 auto; border-radius: var(--radius-card); }
-figure.narrow img, figure.narrow video { max-width: 26rem; }
 /* Portrait clips and photos stay within one screen, so the caption is in view on a phone */
 figure.narrow img, figure.narrow video { width: auto; max-width: min(100%, 26rem); max-height: 75vh; }
 figcaption { margin-top: .7em; text-align: center; font-size: .92rem; line-height: 1.45; color: var(--text-muted); }

@@ -6,7 +6,9 @@
   <meta name="color-scheme" content="light dark">
   {% assign page_title = page.title | default: site.title %}
   {% assign page_desc = page.description | default: site.description %}
-  <title>{{ page_title }}{% if page.section %} · {{ site.title }}{% endif %}</title>
+  {% assign page_image = page.image | default: 'writeup/grandparents.jpg' %}
+  {% if page.section %}{% assign page_title = page_title | append: ' · ' | append: site.title %}{% endif %}
+  <title>{{ page_title }}</title>
   <meta name="description" content="{{ page_desc }}">
   <meta name="author" content="{{ site.author }}">
   <link rel="canonical" href="{{ page.url | absolute_url }}">
@@ -14,7 +16,7 @@
   <meta property="og:title" content="{{ page_title }}">
   <meta property="og:description" content="{{ page_desc }}">
   <meta property="og:url" content="{{ page.url | absolute_url }}">
-  {% if page.image %}<meta property="og:image" content="{{ page.image | prepend: '/assets/img/' | absolute_url }}">{% endif %}
+  <meta property="og:image" content="{{ page_image | prepend: '/assets/img/' | absolute_url }}">
   <meta name="twitter:card" content="summary_large_image">
   <link rel="preload" href="{{ '/assets/fonts/Fraunces-normal.woff2' | relative_url }}" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="{{ '/assets/fonts/DMSans-normal.woff2' | relative_url }}" as="font" type="font/woff2" crossorigin>

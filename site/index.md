@@ -14,7 +14,7 @@ I’m Ethan, a product manager in Sydney. In five months, on a career break, I t
 
 <!-- DRAFT (from review, section 2): optional short section to add right after "Why mahjong", about who it is for and what failure costs them:
 ## Who it’s for, and what failure costs them
-The users are my grandparents, in their [age/80s?], who are not going to debug a robot. For them, a robot that stalls is mildly annoying, but a robot that quietly plays the wrong tile means the game they think they won, they didn’t. That asymmetry shaped every target below: fixes by a family member are cheap, silent errors are not, so I allow a few interventions per hand but zero unnoticed mistakes.
+The users are my grandparents, in their [age/80s?], who are not going to debug a robot. For them, a robot that stalls is mildly annoying, but a robot that quietly plays the wrong tile means the game they think they won, they didn’t. That asymmetry shaped every target on the success page: fixes by a family member are cheap, silent errors are not, so I allow a few interventions per hand but zero unnoticed mistakes.
 -->
 
 **How it works, in brief:** The arm is steered by two kinds of software. A **vision model** looks through cameras to find and name tiles. A **policy**, a neural network trained on recorded examples of me doing the task, controls the arm’s movements to pick a tile up. Scripts handle the rest. Every new version of either one is a candidate I have to test before trusting it.

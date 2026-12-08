@@ -19,6 +19,6 @@ In an ideal world, the robot plays a hand and a person’s only job is to feed i
 
 In a home setting I relaxed the targets by working back from what failure actually costs the users: fixes are cheap for my family. “No more than 3 interventions” is a judgement call that still asks Robotto to meet a high quality bar.
 
-<!-- DRAFT (from review, section 2): one paragraph on a trade-off decision, to add after the paragraph above or in Lesson 3:
+<!-- DRAFT (from review, section 2): one paragraph on a trade-off decision, to add after the paragraph above or in Lesson 3 (on the Key takeaways page):
 The decision I’m least sure about was shipping policy v13 as the default. In its first paired test it went 27 clean of 28 against 25 of 28 for the previous version, but with that few trials the statistics said "no difference shown". I shipped it anyway, because it picked all 28 tiles against 26, and because the alternative was weeks of extra recording to settle a question the next real hand would answer faster. I recorded that decision, the evidence and the caveat where I made it, so I could reverse it cheaply.
 -->

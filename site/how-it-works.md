@@ -4,6 +4,7 @@ title: "System architecture (how it works)"
 description: "The six steps of a turn, the three core concepts behind them, and what I built."
 permalink: /how-it-works/
 section: true
+image: writeup/architecture.png
 ---
 
 ## Dissecting a turn, step by step

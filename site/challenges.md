@@ -13,7 +13,7 @@ It wasn't a straight line getting to this point. Here’s a high-level timeline 
 
 {% include timeline-wall.html %}
 
-### Challenge 1: Deep-learning can be brittle
+## Challenge 1: Deep-learning can be brittle
 
 I hadn’t realized how brittle learned policies can be — they sometimes struggle to adapt and generalize to unseen environments or scenarios unlike what it was trained on.
 
@@ -27,7 +27,7 @@ I would still get surprised at how it would fail even after doing all the above.
 
 {% include figure.html src="writeup/upside-down-pickup.jpg" caption="Example of what a bamboozled robot arm can look like, inventing a new upside down tile pickup style" %}
 
-### Challenge 2: Simulation vs. real life
+## Challenge 2: Simulation vs. real life
 
 I held out demonstration data from table spots the ACT policies hadn’t seen during training to check if predicted movements from a newly trained policy matched my actual demonstrations. They worked well as quick sanity checks — like spotting if the gripper closed too early above the tile — but they couldn’t predict real-world performance as physical errors compounded over time.
 
@@ -35,7 +35,7 @@ In fact, two policy versions tied on every offline test (scoring the policy agai
 
 {% include offline-vs-arm.html %}
 
-### Challenge 3: Safety guardrails
+## Challenge 3: Safety guardrails
 
 Unlike SaaS, bugs executed on a robot can physically harm you (and there were certainly some close calls during this project). Safeguards were put in place to protect against erratic, sudden movements of the robot arm. Especially when controlled by a learned model that produces non-deterministic outputs.
 
