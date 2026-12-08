@@ -6,7 +6,7 @@
   <meta name="color-scheme" content="light dark">
   {% assign page_title = page.title | default: site.title %}
   {% assign page_desc = page.description | default: site.description %}
-  <title>{{ page_title }}</title>
+  <title>{{ page_title }}{% if page.section %} · {{ site.title }}{% endif %}</title>
   <meta name="description" content="{{ page_desc }}">
   <meta name="author" content="{{ site.author }}">
   <link rel="canonical" href="{{ page.url | absolute_url }}">
@@ -32,7 +32,7 @@
         MahjongBot
       </a>
       <span class="links">
-        <a href="{{ '/' | relative_url }}"{% if page.url == '/' %} aria-current="page"{% endif %}>Write-up</a>
+        <a href="{{ '/' | relative_url }}"{% if page.url == '/' or page.section %} aria-current="page"{% endif %}>Write-up</a>
         <a href="{{ '/build-log/' | relative_url }}"{% if page.url == '/build-log/' %} aria-current="page"{% endif %}>Build log</a>
         <a href="{{ site.repo }}">GitHub</a>
       </span>
@@ -58,10 +58,15 @@
 
   <main>
     <article>
+      {% if page.section %}<p class="back"><a href="{{ '/' | relative_url }}">← Contents</a></p>{% endif %}
       {% unless page.hero %}<div class="page-title"><h1>{{ page.title }}</h1></div>{% endunless %}
       {{ content }}
-      {% if page.next_url %}
-      <aside class="read-next">Read next: <a href="{{ page.next_url | relative_url }}">{{ page.next_title }}</a></aside>
+      {% assign next_url = page.next_url %}{% assign next_title = page.next_title %}
+      {% if page.section %}
+        {% for p in site.data.contents %}{% if p.url == page.url %}{% assign following = site.data.contents[forloop.index] %}{% assign next_url = following.url %}{% assign next_title = following.title %}{% endif %}{% endfor %}
+      {% endif %}
+      {% if next_url %}
+      <aside class="read-next">Read next: <a href="{{ next_url | relative_url }}">{{ next_title }}</a></aside>
       {% endif %}
     </article>
   </main>

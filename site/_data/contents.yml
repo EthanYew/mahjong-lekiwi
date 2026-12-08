@@ -1,0 +1,28 @@
+# The write-up's pages in reading order. The index's contents list and each page's "Read next" come from here.
+- url: /why-mahjong/
+  title: "Why mahjong"
+  summary: "The empty seat at our table, and the promise I made my grandparents."
+- url: /the-game/
+  title: "The mahjong game loop"
+  summary: "How a hand of mahjong works, and the version Robotto plays."
+- url: /setup/
+  title: "The setup"
+  summary: "My workspace, and how the tiles are laid out for a game."
+- url: /success/
+  title: "Defining what success looks like"
+  summary: "What counts as a clean hand, and what counts as an intervention."
+- url: /how-it-works/
+  title: "System architecture (how it works)"
+  summary: "The six steps of a turn, the three core concepts behind them, and what I built."
+- url: /challenges/
+  title: "The build & technical challenges"
+  summary: "The timeline, brittle policies, offline scores against the real arm, and safety guardrails."
+- url: /takeaways/
+  title: "Key takeaways"
+  summary: "Working with AI coding agents as a PM, why to play early, and deciding what is good enough."
+- url: /whats-next/
+  title: "What’s next"
+  summary: "What I’m doing to close the gap to 8 clean hands in 10, and what comes after."
+- url: /build-log/
+  title: "Build log"
+  summary: "Month by month: how I collected data and trained the vision models and policies."
