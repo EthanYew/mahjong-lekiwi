@@ -11,7 +11,8 @@ on its plate, by ruler (negative: back): it moves only the spots, never the came
 Both runs are fitted on the poses both saw, with one set of joint offsets (the old run's fitted ones), and the new
 transform is stored @ inverse(old fit) @ new fit: only the change between the runs is used, so the arm model's own
 errors cancel. --apply writes assets/T_cam_to_base.npy and the layouts' spots in data/layouts.json. The new transform
-sets the hover and return corrections and the drop zone aside. The table plane (config.TABLE_Z0) is not changed: the
+sets the hover and return corrections and the drop zone aside, so run collect_corrections.py before saving a new setup
+reference. The table plane (config.TABLE_Z0) is not changed: the
 report says what to check.
 """
 import argparse
@@ -27,7 +28,7 @@ from scipy.spatial.transform import Rotation
 
 from mahjong import config, joint_check, kinematics, layout
 from mahjong.hover_correction import HoverCorrection
-from mahjong.session import read_events
+from mahjong.session import is_sim, read_events
 
 MAX_FIT_PX = 2.0          # 2026-12-03's run fitted to under 1px: past this the marker flexed or something moved mid-run
 MAX_DISAGREE_MM = 5.0     # between the two arm models' answers
@@ -45,12 +46,15 @@ def parse_args(argv=None):
 
 
 def load_run(folder):
-    """(joint_check_start event, {pose number: sample}) of a saved run."""
+    """(joint_check_start event, {pose: sample}) of a real arm's saved run. A pose is its hover target and height, not
+    its number: --poses changes which hover a number names."""
+    if is_sim(folder):
+        sys.exit(f"{folder} is a --sim run: its pixels are made up.")
     events = read_events(folder)
     start = next((e for e in events if e["type"] == "joint_check_start"), None)
     if start is None:
         sys.exit(f"{folder} has no joint_check_start event: not a joint_check run.")
-    return start, {e["n"]: {"q": e["measured"], "corners": np.array(e["corners"], float)}
+    return start, {(*e["hover_xy"], e["target_clearance_m"]): {"q": e["measured"], "corners": np.array(e["corners"], float)}
                    for e in events if e["type"] == "joint_pose" and e.get("corners")}
 
 
@@ -98,11 +102,18 @@ def stretch(xy):
     return math.dist(xy, pan) * 1000, None if command is None else tilt
 
 
+def crowded(spot, stations):
+    """The wall station a spot's tile would lie on, or None."""
+    return next((w["id"] for w in stations if math.dist(spot, w["xy"]) < config.TILE_FACE_M[0]), None)
+
+
 def main(argv=None):
     args = parse_args(argv)
     old, new = load_run(args.old), load_run(args.new)
+    if new[0]["time"] <= old[0]["time"] and args.old != args.new:
+        sys.exit("The runs are the wrong way round: OLD_SESSION (before the move) comes first.")
     layouts = layout.load_layouts()
-    names = [n for n in args.layouts.split(",") if n]
+    names = list(dict.fromkeys(n for n in args.layouts.split(",") if n))     # named twice would move twice
     missing = [n for n in names if n not in layouts]
     if missing or not names:
         sys.exit(f"no layout {missing} in {config.LAYOUTS}")
@@ -125,13 +136,24 @@ def main(argv=None):
     print(f"The plain arm model's answer differs by up to {disagree:.1f}mm.")
 
     correction = HoverCorrection.load()
-    print(f"\nAt the hover target, old -> new:\n{'spot':5}{'reach mm':>16}{'jaw tilt deg':>16}")
-    for spot in spots:
-        target = correction.apply(*spot["xy"], log=lambda *_: None)
-        (r0, t0), (r1, t1) = stretch(target), stretch(shifted(target, forward))
-        tilt = " -> ".join("none" if t is None else f"{t:+d}" for t in (t0, t1))
-        print(f"{spot['id']:5}{f'{r0:.0f} -> {r1:.0f}':>16}{tilt:>16}" + ("   OUT OF REACH" if t1 is None else ""))
-
+    correction = HoverCorrection.load()
+    stations = [] if "wall-stations" in names else layouts.get("wall-stations", {}).get("spots", [])
+    unreachable, on_a_station = [], []
+    print(f"\nAt the hover target, old -> new:\n{'spot':20}{'reach mm':>16}{'jaw tilt deg':>16}")
+    for name in names:
+        for spot in layouts[name]["spots"]:
+            label = f"{name} {spot['id']}"
+            target = correction.apply(*spot["xy"], log=lambda *_: None)
+            (r0, t0), (r1, t1) = stretch(target), stretch(shifted(target, forward))
+            tilt = " -> ".join("none" if t is None else f"{t:+d}" for t in (t0, t1))
+            print(f"{label:20}{f'{r0:.0f} -> {r1:.0f}':>16}{tilt:>16}" + ("   OUT OF REACH" if t1 is None else ""))
+            if t1 is None:
+                unreachable.append(label)
+            station = crowded(shifted(spot["xy"], forward), stations)
+            if station:
+                on_a_station.append(f"{label} on {station}")
+    print(f"Not moved (they keep their arm coordinates, so they move on the mat): "
+          f"{', '.join(n for n in layouts if n not in names)}.")
     print(f"\nTable: config.TABLE_Z0 is not changed. If the plane's x slope ({config.TABLE_SLOPE_X}) is the real tilt "
           f"of the table against the arm, TABLE_Z0 should become {config.TABLE_Z0 + config.TABLE_SLOPE_X * forward:.4f} "
           f"(now {config.TABLE_Z0}); if it comes from the arm model's own error, it stays. Touch the mat to settle it.")
@@ -140,13 +162,17 @@ def main(argv=None):
                 for name, px in zip(("old", "new"), result["px"]) if px > MAX_FIT_PX]
     if disagree > MAX_DISAGREE_MM:
         problems.append(f"the two arm models disagree by {disagree:.1f}mm (over {MAX_DISAGREE_MM:.0f})")
+    if unreachable:
+        problems.append(f"out of reach after the move: {', '.join(unreachable)}")
+    if on_a_station:
+        problems.append(f"a moved spot would lie on a wall station: {', '.join(on_a_station)}")
     for problem in problems:
         print(f"WARNING: {problem}.")
     if not args.apply:
         print("Nothing written (add --apply).")
         return result
     if problems:
-        sys.exit("Not applied: rerun joint_check.py with the marker stiff and the RealSense untouched during it.")
+        sys.exit("Not applied: see the warnings above.")
     if not np.allclose(np.load(config.T_CAM_TO_BASE), stored):
         sys.exit(f"Not applied: {config.T_CAM_TO_BASE} isn't the transform the old run was made with (already applied?).")
     np.save(config.T_CAM_TO_BASE, T)
@@ -154,8 +180,9 @@ def main(argv=None):
         for spot in layouts[name]["spots"]:
             spot["xy"] = [round(float(v), 4) for v in shifted(spot["xy"], forward)]
     config.LAYOUTS.write_text(json.dumps(layouts, indent=2) + "\n")
-    print(f"Wrote {config.T_CAM_TO_BASE} and the spots of {', '.join(names)}. Next: setup_check.py --save-reference, "
-          "then collect_corrections.py.")
+    print(f"Wrote {config.T_CAM_TO_BASE} and the spots of {', '.join(names)}. Next: collect_corrections.py, then "
+          "setup_check.py --save-reference (it stores the correction it hovers with). Before the arm is moved again, run "
+          "joint_check.py once: that is the next move's OLD_SESSION.")
     return result
 
 
