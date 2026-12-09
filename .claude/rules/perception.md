@@ -28,6 +28,9 @@ Cameras, the detector and telling what's on the mat. Evidence in `docs/invariant
   and tile tops moved with it. So `setup_check.py` shows the mat reading and leaves it out of the grade (`table_result`,
   owner's decision 2026-11-25). Scans place tiles from that depth: ~0.25mm across the mat per 1mm of drift. Evidence:
   `docs/invariant_notes.md`.
+- **Moving the arm on its plate: `remount_shift.py` gets the new camera transform, and the table height is not slope times
+  the move.** `table_z`'s x slope is mostly the arm model's own error (elbow ~8°; the table is nearly level against the arm
+  with fitted joint offsets), so a 110mm move changed it by an estimated 3.5mm, not 16mm (2026-12-10, not yet touched).
 - After packing up or moving anything: `python scripts/setup_check.py` (camera vs robot, table plane (shown only), a tile
   in the wrist view at the hover on 3 spots, parked pose, brightness) against `data/setup_reference/`, taken
   with `--save-reference` on a setup that worked. Nudge the robot (the tripod: opposite to the window's arrows)

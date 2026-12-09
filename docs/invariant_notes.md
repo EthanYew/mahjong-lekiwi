@@ -432,3 +432,11 @@ Found on the first training session of the residual policy (`20261201_153513_rl`
   roll at half).
 - Bumps: 4 of 18 attempts with the correction on, 1 of 12 off. Too few to pin on the jerking, and one bumped attempt wasn't
   nudged.
+
+## Table height when the arm is moved (2026-12-10)
+
+The arm was moved about 110mm forward on its plate. The arm check fitted before and after (`20261203_204604_jointcheck`,
+`20261210_100223_jointcheck`; elbow -8.2 deg, +/-0.3) puts the table, which `config.table_z` gives an x slope of -0.143,
+at a slope of -0.031 in the arm frame with fitted joint offsets. So most of the slope belongs to the arm model, and a
+straight 110mm move changes the model-frame table height by an estimated 3.5mm everywhere, not slope times the move
+(16mm). Assumes the arm kept its height and heading on the plate. Not yet touch-tested.

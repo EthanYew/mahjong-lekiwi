@@ -7,6 +7,23 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 
+# The tests' own calibration: the live camera transform, spots, drop zone and table height change whenever the arm or the
+# RealSense is moved (2026-12-10: 65 fast tests failed on a correct new one). These are the ones in force until that day.
+# Set at import, so module-level constants built from them in tests are covered too; a subprocess reads the live ones.
+CALIBRATION = Path(__file__).resolve().parent / "fixtures" / "calibration"
+
+
+def _pin_calibration():
+    from mahjong import config, markers
+    config.T_CAM_TO_BASE = CALIBRATION / "T_cam_to_base.npy"
+    config.LAYOUTS = CALIBRATION / "layouts.json"
+    markers.ZONE_FILE = CALIBRATION / "drop_zone.json"
+    config.TABLE_Z0 = -0.0678
+
+
+_pin_calibration()
+
+
 @pytest.fixture(autouse=True)
 def no_face_model(monkeypatch, request):
     """Base-camera photos are saved with faces blurred by a pose model (mahjong/privacy.py): tests that save them run without

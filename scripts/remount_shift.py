@@ -156,9 +156,9 @@ def main(argv=None):
                 on_a_station.append(f"{label} on {station}")
     print(f"Not moved (they keep their arm coordinates, so they move on the mat): "
           f"{', '.join(n for n in layouts if n not in names)}.")
-    print(f"\nTable: config.TABLE_Z0 is not changed. If the plane's x slope ({config.TABLE_SLOPE_X}) is the real tilt "
-          f"of the table against the arm, TABLE_Z0 should become {config.TABLE_Z0 + config.TABLE_SLOPE_X * forward:.4f} "
-          f"(now {config.TABLE_Z0}); if it comes from the arm model's own error, it stays. Touch the mat to settle it.")
+    print(f"\nTable: config.TABLE_Z0 ({config.TABLE_Z0}) is not changed. Don't shift it by the plane's x slope times the "
+          "move: that slope is mostly the arm model's own error (about 3.5mm lower for 2026-12-10's 110mm move). Touch the "
+          "mat to check it.")
 
     problems = [f"the {name} run's fit error is {px:.1f}px (over {MAX_FIT_PX})"
                 for name, px in zip(("old", "new"), result["px"]) if px > MAX_FIT_PX]
