@@ -68,3 +68,5 @@ def test_it_finds_a_moved_arm_and_tripod_and_applies_them_once(tmp_path, monkeyp
     simulated = _run(tmp_path / "sim", stored, stored, np.eye(4), 3, sim=True)
     with pytest.raises(SystemExit, match="--sim run"):
         script.main([str(simulated), str(new), "--forward-mm", "30"])
+    with pytest.raises(SystemExit, match="same run"):
+        script.main([str(old), str(old), "--forward-mm", "30", "--apply"])

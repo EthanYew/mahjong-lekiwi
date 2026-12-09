@@ -110,7 +110,10 @@ def crowded(spot, stations):
 def main(argv=None):
     args = parse_args(argv)
     old, new = load_run(args.old), load_run(args.new)
-    if new[0]["time"] <= old[0]["time"] and args.old != args.new:
+    same = args.old.resolve() == args.new.resolve()
+    if same and args.apply:                 # the transform wouldn't change, and the spots would move again on every repeat
+        sys.exit("Not applied: OLD_SESSION and NEW_SESSION are the same run.")
+    if new[0]["time"] <= old[0]["time"] and not same:
         sys.exit("The runs are the wrong way round: OLD_SESSION (before the move) comes first.")
     layouts = layout.load_layouts()
     names = list(dict.fromkeys(n for n in args.layouts.split(",") if n))     # named twice would move twice
@@ -135,7 +138,6 @@ def main(argv=None):
           f"x {beyond[0]:+.1f}, y {beyond[1]:+.1f}mm is the RealSense or the base having moved, a twist, or the ruler.")
     print(f"The plain arm model's answer differs by up to {disagree:.1f}mm.")
 
-    correction = HoverCorrection.load()
     correction = HoverCorrection.load()
     stations = [] if "wall-stations" in names else layouts.get("wall-stations", {}).get("spots", [])
     unreachable, on_a_station = [], []
