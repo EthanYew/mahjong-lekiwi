@@ -137,7 +137,8 @@ def report(sessions_dir=None):
         lines.append("\nDrop zone: not taught (play.py teaches it on its first run)")
     else:
         moved = markers.PLAY_LAYOUT + markers.MOVED_SUFFIX
-        play = moved if moved in layout.load_layouts() else markers.PLAY_LAYOUT
+        saved = layout.load_layouts()
+        play = moved if {moved, markers.zone_test_layout(moved)} <= set(saved) else markers.PLAY_LAYOUT
         name = markers.zone_test_layout(play)
         test = markers.zone_test(zone["xy"], layout.load(play)["spots"], layout.load(name)["spots"],
                                  sessions_dir=sessions_dir, play_layout=play, test_layout=name)

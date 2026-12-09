@@ -907,7 +907,7 @@ def parse_args(argv=None):
                    help="carry on a play session's hand from its checkpoint (default: the latest)")
     p.add_argument("--skip-zone-test", action="store_true",
                    help=f"play even if the bench hasn't picked up and returned a tile on the drop zone (its spot "
-                        f"in {markers.ZONE_TEST_LAYOUT}); logged")
+                        f"in {markers.ZONE_TEST_LAYOUT}, or its -fwd copy for a -fwd layout); logged")
     p.add_argument("--no-name-check", action="store_true",
                    help="play without the wrist camera's second read of a tile before it's picked up (logged reads and questions stop)")
     p.add_argument("--read-hand", action="store_true",
