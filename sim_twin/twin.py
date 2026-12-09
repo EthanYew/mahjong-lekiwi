@@ -43,6 +43,8 @@ from sim_twin import replay, servo, spec, wrist_camera  # noqa: E402
 
 REFERENCES = ["20261118_221723_bench", "20261129_100338_bench"]
 SPEARMAN_GATE = 0.7
+LIFTED_MM = 40.0        # the sim's target tile this far above its rest at the end: it left the table in the jaws
+PRECARIOUS_Y_MM = 6.0   # the jaws' centre this far off the tile's, across the jaws, at the first close: an edge pinch
 
 
 CAMERA = "bench_frames_2026_12_04"      # the wrist camera the layout carries (fit_bench_camera.py)
@@ -217,6 +219,31 @@ def close_offsets(session_dir, attempts, tile_xy, centre=None):
     return out
 
 
+def lift_outcomes(attempts, offsets=None):
+    """[{spot, picked, lifted, precarious}] from the sim's own truth, apart from the bench's gripper-reading call
+    (`arm.holds_tile`: a tile pinched off centre still lets the jaws close to their command, so the bench reads empty,
+    as 20261204_131543_bench's S2 did while lifting the tile 67 mm). lifted: the target rose LIFTED_MM or more.
+    precarious: lifted but called a miss, or the jaws' centre was PRECARIOUS_Y_MM or more off the tile's in y at the
+    first close (offsets: {spot: [(dx, dy) mm]} in attempt order from `close_offsets`; left out, only the first test)."""
+    seen = {}
+    out = []
+    for a in attempts:
+        t = a.get("truth")
+        if t is None:
+            continue
+        lifted = t["lifted_mm"] >= LIFTED_MM
+        k = seen.get(a.get("spot"), 0)
+        seen[a.get("spot")] = k + 1
+        dy = None
+        if offsets and a.get("spot") in offsets and k < len(offsets[a["spot"]]):
+            dy = offsets[a["spot"]][k][1]
+        off_centre = dy is not None and abs(dy) >= PRECARIOUS_Y_MM
+        picked = bool(a.get("success"))
+        out.append({"spot": a.get("spot"), "picked": picked, "lifted": lifted,
+                    "precarious": lifted and (not picked or off_centre)})
+    return out
+
+
 def twin_tile_xy(layout_dict):
     """A twin attempt's target before it: twin_truth's target_xy, or (older sessions) its spot in the layout."""
     def at(a):
@@ -295,6 +322,20 @@ def report(session_dir, sessions, references=REFERENCES):
             if s["n"]:
                 print(f"  {name[:22]:22} x {s['x_median_mm']:+5.1f} (spread {s['x_spread_mm']:.1f})  "
                       f"y {s['y_median_mm']:+5.1f} (spread {s['y_spread_mm']:.1f})  over {s['n']} closes")
+    off = close_offsets(session_dir, sim, twin_tile_xy(json.loads(layout_path.read_text()))) if layout_path.exists() else None
+    lifts = lift_outcomes(sim, off)
+    by_spot = {sp: [sum(x["lifted"] for x in lifts if x["spot"] == sp), sum(x["precarious"] for x in lifts if x["spot"] == sp),
+                    sum(1 for x in lifts if x["spot"] == sp)]
+               for sp in sorted({x["spot"] for x in lifts}, key=lambda v: int(v[1:]))}
+    results["lifted"] = {"attempts": len(lifts), "lifted": sum(x["lifted"] for x in lifts),
+                         "picked": sum(x["picked"] for x in lifts), "precarious": sum(x["precarious"] for x in lifts),
+                         "by_spot": by_spot}
+    print(f"\nBy the sim's truth (tile left the table by {LIFTED_MM:.0f} mm): lifted {results['lifted']['lifted']} of "
+          f"{len(lifts)}, the bench called {results['lifted']['picked']} picked, {results['lifted']['precarious']} "
+          f"precarious (lifted but called a miss, or the jaws {PRECARIOUS_Y_MM:.0f} mm+ off the tile's centre)")
+    odd = [f"{sp} {v[0]}/{v[2]} lifted, {v[1]} precarious" for sp, v in by_spot.items() if v[1] or v[0] < v[2]]
+    if odd:
+        print("  spots that aren't plain lifts: " + "; ".join(odd))
     (session_dir / "twin_report.json").write_text(json.dumps(results, indent=1) + "\n")
     print(f"\nwrote {session_dir / 'twin_report.json'}")
     return results
