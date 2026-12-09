@@ -38,7 +38,7 @@ WRIST_USB_PORT = "3-8"                 # its USB port, for a power cycle if it d
 WRIST_RESOLUTION = (640, 480)          # what every dataset was recorded at (resized to 224 for training)
 REALSENSE_SERIAL = "825312070255"
 REALSENSE_RESOLUTION = (848, 480)
-T_CAM_TO_BASE = REPO / "assets" / "T_cam_to_base.npy"   # hand-eye, rear tripod, max neck (2026-10-20)
+T_CAM_TO_BASE = REPO / "assets" / "T_cam_to_base.npy"   # hand-eye, 2026-10-20; moved by remount_shift.py 2026-12-10
 TILE_DETECTOR = REPO / "assets" / "tile_detector.pt"     # YOLO, table view
 DETECTION_CONFIDENCE = 0.5
 DETECTION_SAVE_CONFIDENCE = 0.25       # a scan saves boxes down to this: the ones below the cut are where it hesitated
@@ -61,7 +61,9 @@ RETURN_DRIFT_WARN_M = 0.012            # a return landing this far from home is 
 RETURN_DRIFT_RESET_M = 0.025           # this far (or out of the hover's reach), a person puts it back home
 
 # --- table: a plane in the arm's base frame (fit to RealSense depth, touch-tested 2026-10-20) ---
-TABLE_Z0, TABLE_SLOPE_X, TABLE_SLOPE_Y = -0.0678, -0.143, -0.002
+# Z0 lowered 3.5mm on 2026-12-10 for the arm moved forward on its plate: computed, not yet touch-tested. The x slope is
+# mostly the arm model's own error (elbow ~8 deg), so it stays; it is not a real tilt of the table.
+TABLE_Z0, TABLE_SLOPE_X, TABLE_SLOPE_Y = -0.0713, -0.143, -0.002
 GRASP_POINT_ABOVE_TABLE_M = 0.005      # tile heights and clearances are measured from here
 TILE_THICKNESS_M = 0.020               # so the tile's top face is ~15mm above the grasp point
 TILE_FACE_M = (0.035, 0.026)           # top face, long x short side (long side along x when square); measured

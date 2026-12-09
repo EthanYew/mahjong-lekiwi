@@ -1,5 +1,5 @@
 """After the arm is moved on its base: the new camera-to-arm transform from two joint_check.py runs, one from before the
-move and one from after, and the tile spots moved back to where they were on the base. No hardware, no arm.
+move and one from after, and the tile spots moved to match, as new layouts. No hardware, no arm.
 
     python scripts/remount_shift.py OLD_SESSION NEW_SESSION --forward-mm 30           # report only
     python scripts/remount_shift.py OLD_SESSION NEW_SESSION --forward-mm 30 --apply   # write it
@@ -10,13 +10,13 @@ on its plate, by ruler (negative: back): it moves only the spots, never the came
 
 Both runs are fitted on the poses both saw, with one set of joint offsets (the old run's fitted ones), and the new
 transform is stored @ inverse(old fit) @ new fit: only the change between the runs is used, so the arm model's own
-errors cancel. --apply writes assets/T_cam_to_base.npy and the layouts' spots in data/layouts.json. The new transform
+errors cancel. --apply writes assets/T_cam_to_base.npy, and each layout's moved spots to data/layouts.json under its name
+plus --suffix: the originals stay, since old recordings are matched against them. The new transform
 sets the hover and return corrections and the drop zone aside, so run collect_corrections.py before saving a new setup
 reference. The table plane (config.TABLE_Z0) is not changed: the
 report says what to check.
 """
 import argparse
-import json
 import math
 import sys
 from pathlib import Path
@@ -26,7 +26,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import numpy as np
 from scipy.spatial.transform import Rotation
 
-from mahjong import config, joint_check, kinematics, layout
+from mahjong import config, joint_check, kinematics, layout, markers
 from mahjong.hover_correction import HoverCorrection
 from mahjong.session import is_sim, read_events
 
@@ -41,6 +41,7 @@ def parse_args(argv=None):
     p.add_argument("new", type=Path, help="joint_check session from after it")
     p.add_argument("--forward-mm", type=float, required=True, help="how far the arm moved toward the tiles, by ruler")
     p.add_argument("--layouts", default=LAYOUTS, help=f"layouts whose spots move with it (default {LAYOUTS})")
+    p.add_argument("--suffix", default=markers.MOVED_SUFFIX, help="added to each name for the moved copy (default %(default)s)")
     p.add_argument("--apply", action="store_true", help="write the transform and the spots")
     return p.parse_args(argv)
 
@@ -120,6 +121,8 @@ def main(argv=None):
     missing = [n for n in names if n not in layouts]
     if missing or not names:
         sys.exit(f"no layout {missing} in {config.LAYOUTS}")
+    if not args.suffix:
+        sys.exit("--suffix can't be empty: the original layouts are kept.")
     result = change(old, new)
     stored, T, forward = result["stored"], result["T"], args.forward_mm / 1000
     spots = layouts[names[0]]["spots"]
@@ -154,11 +157,11 @@ def main(argv=None):
             station = crowded(shifted(spot["xy"], forward), stations)
             if station:
                 on_a_station.append(f"{label} on {station}")
-    print(f"Not moved (they keep their arm coordinates, so they move on the mat): "
-          f"{', '.join(n for n in layouts if n not in names)}.")
-    print(f"\nTable: config.TABLE_Z0 is not changed. If the plane's x slope ({config.TABLE_SLOPE_X}) is the real tilt "
-          f"of the table against the arm, TABLE_Z0 should become {config.TABLE_Z0 + config.TABLE_SLOPE_X * forward:.4f} "
-          f"(now {config.TABLE_Z0}); if it comes from the arm model's own error, it stays. Touch the mat to settle it.")
+    print(f"Every existing layout keeps its arm coordinates, so it lies elsewhere on the mat now; --apply adds "
+          f"{', '.join(n + args.suffix for n in names)}.")
+    print(f"\nTable: config.TABLE_Z0 ({config.TABLE_Z0}) is not changed. Don't shift it by the plane's x slope times the "
+          "move: that slope is mostly the arm model's own error (about 3.5mm lower for 2026-12-10's 110mm move). Touch the "
+          "mat to check it.")
 
     problems = [f"the {name} run's fit error is {px:.1f}px (over {MAX_FIT_PX})"
                 for name, px in zip(("old", "new"), result["px"]) if px > MAX_FIT_PX]
@@ -179,10 +182,10 @@ def main(argv=None):
         sys.exit(f"Not applied: {config.T_CAM_TO_BASE} isn't the transform the old run was made with (already applied?).")
     np.save(config.T_CAM_TO_BASE, T)
     for name in names:
-        for spot in layouts[name]["spots"]:
-            spot["xy"] = [round(float(v), 4) for v in shifted(spot["xy"], forward)]
-    config.LAYOUTS.write_text(json.dumps(layouts, indent=2) + "\n")
-    print(f"Wrote {config.T_CAM_TO_BASE} and the spots of {', '.join(names)}. Next: collect_corrections.py, then "
+        layout.save(name + args.suffix, [{**s, "xy": shifted(s["xy"], forward)} for s in layouts[name]["spots"]],
+                    note=f"{name} with its spots {args.forward_mm:.0f}mm closer to the arm, after the arm was moved on its "
+                         f"base ({args.new.name})")
+    print(f"Wrote {config.T_CAM_TO_BASE} and the layouts {', '.join(n + args.suffix for n in names)}. Next: collect_corrections.py, then "
           "setup_check.py --save-reference (it stores the correction it hovers with). Before the arm is moved again, run "
           "joint_check.py once: that is the next move's OLD_SESSION.")
     return result

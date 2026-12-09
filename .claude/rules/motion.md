@@ -65,10 +65,10 @@ What must stay true of anything that moves the arm. Each cost a debugging round 
   bench, record and every other script share it): 5mm steps keeping the jaws' tilt and roll
   (`kinematics.straight_up`), up to 80mm. The old lift was one joint-space move to the IK's pose, which curved
   through the tiles, and it was skipped when the wrist had been tilted more than 30° from that pose: a discarded
-  teleop then swung to rest from the mat. **It doesn't lift an arm within `LIFT_MIN_RADIUS_M` (0.14m) of the pan**, a guard
-  meant for the folded rest that also takes in even-hand14's S4, S6 and S8 (simulated arm, 2026-11-30: from the grasp height
-  `lift()` left the tip there). After a miss or a discarded teleop at those spots the swing to rest starts low. `rl_env`
-  passes `near_shoulder=True`; every other caller is unchanged. Unconfirmed on the arm.
+  teleop then swung to rest from the mat. **Within `LIFT_MIN_RADIUS_M` (0.14m) of the pan it lifts only from under `LIFT_LOW_M`
+  (50mm)**: the radius guards the folded rest (0.131m, tip 73mm up), and without the height test it took in tile spots, so
+  after a miss or a discarded teleop there the swing to rest started at the mat (even-hand14's S4, S6, S8, simulated,
+  2026-11-30; four of the `-fwd` spots, 2026-12-10). `rl_env` passes `near_shoulder=True`. Unconfirmed on the arm.
 - **A learning policy needs guards a trained one doesn't** (`mahjong/rl_env.py`, simulated, 2026-11-30): random actions inside
   the RL action box put the jaws on a neighbouring tile in 39 of 280 episodes, and driving to a corner of the box and down did
   at every spot, so a step is cut short where it would take the jaws low over a neighbour, and the commanded tip stays 3mm
