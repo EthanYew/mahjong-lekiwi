@@ -136,10 +136,13 @@ def report(sessions_dir=None):
     if zone is None:
         lines.append("\nDrop zone: not taught (play.py teaches it on its first run)")
     else:
-        test = markers.zone_test(zone["xy"], layout.load(markers.PLAY_LAYOUT)["spots"],
-                                 layout.load(markers.ZONE_TEST_LAYOUT)["spots"], sessions_dir=sessions_dir)
+        moved = markers.PLAY_LAYOUT + markers.MOVED_SUFFIX
+        play = moved if moved in layout.load_layouts() else markers.PLAY_LAYOUT
+        name = markers.zone_test_layout(play)
+        test = markers.zone_test(zone["xy"], layout.load(play)["spots"], layout.load(name)["spots"],
+                                 sessions_dir=sessions_dir, play_layout=play, test_layout=name)
         lines.append(f"\nDrop zone at ({zone['xy'][0]:.3f}, {zone['xy'][1]:+.3f}): "
-                     + (f"benched at {markers.ZONE_TEST_LAYOUT} {test['spot']}, {test['picked']} picked up, "
+                     + (f"benched at {name} {test['spot']}, {test['picked']} picked up, "
                         f"{test['returned']} returned, {test['carried']} carried to a slot (median "
                            f"{test['carried_median_mm']:.0f}mm from home)" if test["ok"] else "; ".join(test["problems"])))
 

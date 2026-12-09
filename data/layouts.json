@@ -690,6 +690,279 @@
       {
         "id": "S1",
         "xy": [
+          0.192,
+          0.141
+        ],
+        "yaw_deg": 0.0
+      },
+      {
+        "id": "S2",
+        "xy": [
+          0.142,
+          0.141
+        ],
+        "yaw_deg": 0.0
+      },
+      {
+        "id": "S3",
+        "xy": [
+          0.192,
+          0.09
+        ],
+        "yaw_deg": 0.0
+      },
+      {
+        "id": "S4",
+        "xy": [
+          0.142,
+          0.09
+        ],
+        "yaw_deg": 0.0
+      },
+      {
+        "id": "S5",
+        "xy": [
+          0.192,
+          0.039
+        ],
+        "yaw_deg": 0.0
+      },
+      {
+        "id": "S6",
+        "xy": [
+          0.142,
+          0.039
+        ],
+        "yaw_deg": 0.0
+      },
+      {
+        "id": "S7",
+        "xy": [
+          0.192,
+          -0.012
+        ],
+        "yaw_deg": 0.0
+      },
+      {
+        "id": "S8",
+        "xy": [
+          0.142,
+          -0.012
+        ],
+        "yaw_deg": 0.0
+      },
+      {
+        "id": "S9",
+        "xy": [
+          0.192,
+          -0.063
+        ],
+        "yaw_deg": 0.0
+      },
+      {
+        "id": "S10",
+        "xy": [
+          0.142,
+          -0.063
+        ],
+        "yaw_deg": 0.0
+      },
+      {
+        "id": "S11",
+        "xy": [
+          0.192,
+          -0.114
+        ],
+        "yaw_deg": 0.0
+      },
+      {
+        "id": "S12",
+        "xy": [
+          0.142,
+          -0.114
+        ],
+        "yaw_deg": 0.0
+      },
+      {
+        "id": "S13",
+        "xy": [
+          0.192,
+          -0.165
+        ],
+        "yaw_deg": 0.0
+      },
+      {
+        "id": "S14",
+        "xy": [
+          0.142,
+          -0.165
+        ],
+        "yaw_deg": 0.0
+      }
+    ]
+  },
+  "even-hand13": {
+    "spots": [
+      {
+        "id": "S1",
+        "xy": [
+          0.192,
+          0.141
+        ],
+        "yaw_deg": 0.0
+      },
+      {
+        "id": "S2",
+        "xy": [
+          0.142,
+          0.141
+        ],
+        "yaw_deg": 0.0
+      },
+      {
+        "id": "S3",
+        "xy": [
+          0.192,
+          0.09
+        ],
+        "yaw_deg": 0.0
+      },
+      {
+        "id": "S4",
+        "xy": [
+          0.142,
+          0.09
+        ],
+        "yaw_deg": 0.0
+      },
+      {
+        "id": "S5",
+        "xy": [
+          0.192,
+          0.039
+        ],
+        "yaw_deg": 0.0
+      },
+      {
+        "id": "S6",
+        "xy": [
+          0.142,
+          0.039
+        ],
+        "yaw_deg": 0.0
+      },
+      {
+        "id": "S8",
+        "xy": [
+          0.142,
+          -0.012
+        ],
+        "yaw_deg": 0.0
+      },
+      {
+        "id": "S9",
+        "xy": [
+          0.192,
+          -0.063
+        ],
+        "yaw_deg": 0.0
+      },
+      {
+        "id": "S10",
+        "xy": [
+          0.142,
+          -0.063
+        ],
+        "yaw_deg": 0.0
+      },
+      {
+        "id": "S11",
+        "xy": [
+          0.192,
+          -0.114
+        ],
+        "yaw_deg": 0.0
+      },
+      {
+        "id": "S12",
+        "xy": [
+          0.142,
+          -0.114
+        ],
+        "yaw_deg": 0.0
+      },
+      {
+        "id": "S13",
+        "xy": [
+          0.192,
+          -0.165
+        ],
+        "yaw_deg": 0.0
+      },
+      {
+        "id": "S14",
+        "xy": [
+          0.142,
+          -0.165
+        ],
+        "yaw_deg": 0.0
+      }
+    ],
+    "created": "2026-11-03T00:00:00",
+    "note": "autonomous play: even-hand14's 13 hand slots (play.py --layout even-hand13), without S7, where the drawn tile's drop zone goes (moved from S13 on 2026-11-20: the middle of the far row is where the arm picks most reliably, and draws and discards are most of a hand's picks); spots keep even-hand14's ids; bench them with even-hand14; tile labels dropped 2026-12-04 (tiles go on any slot)",
+    "ghost": null
+  },
+  "wall-stations": {
+    "created": "2026-11-09T16:00:00",
+    "note": "Where a face-down wall is drawn from (docs/face_down_plan.md, 'The wall: one station'; scripts/wall_test.py): F in front of the hand, 8mm past its far row; L on the hand's left. Chosen from the IK and the gamepad's reach at the hover-corrected point, not yet run on the arm. F2 and L2 (2026-11-11, the owner's ask: more room beside the hand's tiles), computed the same way and not yet run on the arm: F2 5mm further out than F (13mm past S7's tile, 10mm of gamepad reach left; 10mm out would leave 5mm, under the 8mm warning), L2 10mm further left than L (30mm beside S1/S2, 20mm of reach left, wrist roll -147 vs -146). F and L stay as they were, since recordings name them",
+    "ghost": null,
+    "spots": [
+      {
+        "id": "F",
+        "xy": [
+          0.235,
+          -0.012
+        ],
+        "yaw_deg": 0.0,
+        "label": "F"
+      },
+      {
+        "id": "L",
+        "xy": [
+          0.14,
+          0.192
+        ],
+        "yaw_deg": 0.0,
+        "label": "L"
+      },
+      {
+        "id": "F2",
+        "xy": [
+          0.24,
+          -0.012
+        ],
+        "yaw_deg": 0.0,
+        "label": "F2"
+      },
+      {
+        "id": "L2",
+        "xy": [
+          0.14,
+          0.202
+        ],
+        "yaw_deg": 0.0,
+        "label": "L2"
+      }
+    ]
+  },
+  "even-hand14-fwd": {
+    "created": "2026-12-10T10:42:51",
+    "note": "even-hand14 with its spots 40mm closer to the arm, after the arm was moved on its base (20261210_100223_jointcheck)",
+    "ghost": null,
+    "spots": [
+      {
+        "id": "S1",
+        "xy": [
           0.152,
           0.141
         ],
@@ -801,7 +1074,10 @@
       }
     ]
   },
-  "even-hand13": {
+  "even-hand13-fwd": {
+    "created": "2026-12-10T10:42:51",
+    "note": "even-hand13 with its spots 40mm closer to the arm, after the arm was moved on its base (20261210_100223_jointcheck)",
+    "ghost": null,
     "spots": [
       {
         "id": "S1",
@@ -906,52 +1182,6 @@
           -0.165
         ],
         "yaw_deg": 0.0
-      }
-    ],
-    "created": "2026-11-03T00:00:00",
-    "note": "autonomous play: even-hand14's 13 hand slots (play.py --layout even-hand13), without S7, where the drawn tile's drop zone goes (moved from S13 on 2026-11-20: the middle of the far row is where the arm picks most reliably, and draws and discards are most of a hand's picks); spots keep even-hand14's ids; bench them with even-hand14; tile labels dropped 2026-12-04 (tiles go on any slot)",
-    "ghost": null
-  },
-  "wall-stations": {
-    "created": "2026-11-09T16:00:00",
-    "note": "Where a face-down wall is drawn from (docs/face_down_plan.md, 'The wall: one station'; scripts/wall_test.py): F in front of the hand, 8mm past its far row; L on the hand's left. Chosen from the IK and the gamepad's reach at the hover-corrected point, not yet run on the arm. F2 and L2 (2026-11-11, the owner's ask: more room beside the hand's tiles), computed the same way and not yet run on the arm: F2 5mm further out than F (13mm past S7's tile, 10mm of gamepad reach left; 10mm out would leave 5mm, under the 8mm warning), L2 10mm further left than L (30mm beside S1/S2, 20mm of reach left, wrist roll -147 vs -146). F and L stay as they were, since recordings name them",
-    "ghost": null,
-    "spots": [
-      {
-        "id": "F",
-        "xy": [
-          0.235,
-          -0.012
-        ],
-        "yaw_deg": 0.0,
-        "label": "F"
-      },
-      {
-        "id": "L",
-        "xy": [
-          0.14,
-          0.192
-        ],
-        "yaw_deg": 0.0,
-        "label": "L"
-      },
-      {
-        "id": "F2",
-        "xy": [
-          0.24,
-          -0.012
-        ],
-        "yaw_deg": 0.0,
-        "label": "F2"
-      },
-      {
-        "id": "L2",
-        "xy": [
-          0.14,
-          0.202
-        ],
-        "yaw_deg": 0.0,
-        "label": "L2"
       }
     ]
   }

@@ -7,13 +7,13 @@ import cv2
 import numpy as np
 import pytest
 
-from mahjong import layout, sim, wrist_check
+from mahjong import config, layout, sim, wrist_check
 from mahjong import setup_check as sc
 from mahjong.layout import find_face, find_tile
 
 FIXTURES = Path(__file__).parent / "fixtures" / "standard_mat"
 K = sim.SimPerception.intrinsics
-T = np.load(Path(__file__).parents[1] / "assets" / "T_cam_to_base.npy")
+T = np.load(config.T_CAM_TO_BASE)
 HOVERED = {"centre_px": [365.0, 240.0], "area_px": 15000.0, "angle_deg": 0.0, "size_px": [142.0, 105.0]}
 
 
@@ -177,7 +177,7 @@ def test_the_wrist_look_still_answers_on_a_dark_surface():
 
 
 def test_the_detector_runs_once_a_frame_however_many_spots_ask(monkeypatch):
-    from mahjong import config, perception
+    from mahjong import perception
     realsense = object.__new__(perception.RealSense)
     realsense._model, realsense._boxes_of, calls = object(), (None, []), []
 

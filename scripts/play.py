@@ -440,11 +440,12 @@ class Player:
     def check_zone_benched(self):
         """The zone is only reached mid-hand: refuse to start unless the bench has checked a tile there
         and carried tiles from it (markers.zone_test), or --skip-zone-test says to go on anyway (logged)."""
-        test = markers.zone_test(self.zone["xy"], self.slots, layout.load(markers.ZONE_TEST_LAYOUT)["spots"],
-                                 play_layout=self.args.layout)
+        name = markers.zone_test_layout(self.args.layout)
+        test = markers.zone_test(self.zone["xy"], self.slots, layout.load(name)["spots"],
+                                 play_layout=self.args.layout, test_layout=name)
         self.session.event("zone_test", **test)
         if test["ok"]:
-            print(f"Drop zone checked on the bench: {markers.ZONE_TEST_LAYOUT} {test['spot']}, "
+            print(f"Drop zone checked on the bench: {name} {test['spot']}, "
                   f"{test['picked']} picked up, {test['returned']} returned, {test['carried']} carried to a slot "
                   f"(median {test['carried_median_mm']:.0f}mm from home)")
             return

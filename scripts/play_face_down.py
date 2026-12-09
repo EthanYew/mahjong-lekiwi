@@ -556,7 +556,8 @@ def report(arg):
 
 def check_zone(zone, spots, layout_name):
     """play.py refuses a hand whose drop zone the bench hasn't checked; face down, scans can't check a carry, so this only warns."""
-    test = markers.zone_test(zone["xy"], spots, layout.load(markers.ZONE_TEST_LAYOUT)["spots"], play_layout=layout_name)
+    name = markers.zone_test_layout(layout_name)
+    test = markers.zone_test(zone["xy"], spots, layout.load(name)["spots"], play_layout=layout_name, test_layout=name)
     if not test["ok"]:
         print("WARNING: the drop zone isn't checked on the bench (markers.zone_test): " + "; ".join(test["problems"]))
     return test

@@ -58,9 +58,9 @@ def test_it_finds_a_moved_arm_and_tripod_and_applies_them_once(tmp_path, monkeyp
     assert np.linalg.norm(result["T"][:3, 3] - truth[:3, 3]) < 0.004
     assert np.allclose(np.load(transform), result["T"])
     after = json.loads(layouts.read_text())
-    for a, b in zip(after["even-hand14"]["spots"], before["even-hand14"]["spots"]):
+    assert all(after[name] == layout_ for name, layout_ in before.items() if not name.endswith("-fwd"))   # originals stay
+    for a, b in zip(after["even-hand14-fwd"]["spots"], before["even-hand14"]["spots"]):
         assert a["xy"] == pytest.approx([b["xy"][0] - FORWARD_M, b["xy"][1]], abs=1e-4)
-    assert after["wall-stations"] == before["wall-stations"]
     with pytest.raises(SystemExit, match="already applied"):
         script.main([*args, "--apply"])
     with pytest.raises(SystemExit, match="wrong way round"):
