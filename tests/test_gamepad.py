@@ -314,8 +314,32 @@ def test_roll_follows_the_pan_so_the_jaws_stay_square_and_the_right_stick_still_
         assert abs(panned) > 3
         turned = sent["wrist_roll"] - command["wrist_roll"]
         assert turned == pytest.approx(panned if follows else 0.0, abs=1e-6)
-    pad.values.update(lx=0.0, rx=1.0)
+    pad = ScriptedPad()
+    arm, command = hovering_arm()
+    teleop = teleop_with(pad, commit_s=0.0)
     teleop.roll_follows_pan = True
+    teleop.start(arm)
+    pad.values.update(rx=1.0)
     for _ in range(10):
         trimmed = teleop.step(arm, 1 / config.FPS)
-    assert abs(trimmed["wrist_roll"] - sent["wrist_roll"]) > 3 and trimmed["shoulder_pan"] == pytest.approx(sent["shoulder_pan"])
+    assert abs(trimmed["wrist_roll"] - command["wrist_roll"]) > 3
+    assert trimmed["shoulder_pan"] == pytest.approx(command["shoulder_pan"])
+
+
+def test_a_followed_roll_stops_at_the_limit_and_is_square_again_when_the_pan_comes_back():
+    command, _ = kinematics.hover_command(0.13, 0.17, 0.05, gripper=90.0)
+    command["wrist_roll"] = -165.0
+    arm = Arm(SimRobot(start=command), sleep=lambda s: None)
+    pad = ScriptedPad()
+    teleop = teleop_with(pad, commit_s=0.0)
+    teleop.roll_follows_pan = True
+    teleop.start(arm)
+    rolls = []
+    for push in (-1.0, 1.0):
+        pad.values.update(lx=push)
+        for _ in range(40):
+            sent = teleop.step(arm, 1 / config.FPS)
+            rolls.append(sent["wrist_roll"])
+    assert min(rolls) >= -170.0 - 1e-6 and max(rolls) > -170
+    assert sent["wrist_roll"] - sent["shoulder_pan"] == pytest.approx(command["wrist_roll"] - command["shoulder_pan"], abs=1e-6) \
+        or sent["wrist_roll"] == pytest.approx(-170.0)

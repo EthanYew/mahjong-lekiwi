@@ -12,6 +12,7 @@ import sys
 import types
 
 from . import config, kinematics
+from .motion_watch import ROLL_LIMIT_DEG
 
 
 # Fastest the sticks may move the jaws (mm/s). Past the deadzone a push reaches the arm 0.1s late and all at once:
@@ -235,6 +236,8 @@ class GamepadTeleop:
         self.teleop = self.ee.EETeleop(self.ee.SO101Kinematics(), arm.commanded(), arm.joint_limits())
         self.sticks.reset()
         self.pad.just_pressed(self.pad.pressed())     # a button held while waiting isn't a new press
+        self.roll_start = (self.teleop.targets["wrist_roll"], self.teleop.targets["shoulder_pan"])
+        self.roll_trim = 0.0
 
     def arm_takeover(self):
         """Before a DAgger episode: a takeover button already held now (e.g. since the hover) won't count."""
@@ -268,17 +271,31 @@ class GamepadTeleop:
         sticks = cap_sticks({name: self.sticks.stick(name) for name in self.sticks.stick_names}, level,
                             math.hypot(tool[0] - kinematics.SHOULDER_PAN_X, tool[1]), self.ee,
                             left_mm_s=self.left_stick_max_mm_s)
-        pan = self.teleop.targets["shoulder_pan"]
+        roll = self.teleop.targets["wrist_roll"]
         targets = self.teleop.update(measured, types.SimpleNamespace(stick=sticks.__getitem__), buttons, level, dt)
-        if self.roll_follows_pan and "home" not in buttons:        # home walks pan and roll back together itself
-            low, high = arm.joint_limits()["wrist_roll"]
-            targets["wrist_roll"] = min(max(targets["wrist_roll"] + targets["shoulder_pan"] - pan, low), high)
+        if self.roll_follows_pan:
+            targets["wrist_roll"] = self._followed_roll(arm, targets, roll, measured, "home" in buttons)
         command = {j: float(v) for j, v in targets.items()}
         arm.send(command)
         # what this step read, for handoff_trace: the sticks as they reached the arm (after the commit delay and
         # the speed cap), and raw, before the deadzone (how far off centre a resting thumb or a drifting stick sits)
         self.last = {"measured": measured, "buttons": sorted(buttons), "sticks": sticks, "raw": self.raw_sticks()}
         return command
+
+    def _followed_roll(self, arm, targets, before, measured, home):
+        """The roll that keeps the jaws' heading: the start's, turned by the pan since, plus the stick's trim. Worked out
+        from the start each step, so what a limit holds back is still there when the pan comes back."""
+        start_roll, start_pan = self.roll_start
+        followed = start_roll + targets["shoulder_pan"] - start_pan
+        if home:            # home walks pan and roll back together itself
+            self.roll_trim = targets["wrist_roll"] - followed
+            return targets["wrist_roll"]
+        self.roll_trim += targets["wrist_roll"] - before      # what the stick turned it by, this step
+        low, high = arm.joint_limits()["wrist_roll"]
+        low, high = max(low, -ROLL_LIMIT_DEG), min(high, ROLL_LIMIT_DEG)
+        roll = min(max(followed + self.roll_trim, min(low, start_roll)), max(high, start_roll))
+        lead = self.ee.MAX_TARGET_LEAD      # no further ahead of the wrist than XLeRobot lets a command run
+        return min(max(roll, measured["wrist_roll"] - lead), measured["wrist_roll"] + lead)
 
     def raw_sticks(self):
         return {name: raw_stick(self.pad, name) for name in self.sticks.stick_names if name not in self.sticks.disabled}

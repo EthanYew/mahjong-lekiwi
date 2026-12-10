@@ -440,3 +440,10 @@ The arm was moved about 110mm forward on its plate. The arm check fitted before 
 at a slope of -0.031 in the arm frame with fitted joint offsets. So most of the slope belongs to the arm model, and a
 straight 110mm move changes the model-frame table height by an estimated 3.5mm everywhere, not slope times the move
 (16mm). Assumes the arm kept its height and heading on the plate. Not yet touch-tested.
+
+## Corrections: the wrist roll locked at the hover's (2026-12-10)
+
+`20261210_111028_corrections`, the first after the arm was moved: with no correction for the new camera transform the first
+hover was 44mm off. The roll was locked at the hover's, so panning to the tile turned the jaws with the arm: 12.5 degrees off
+square at → on 6D, against 1.2 and 0.3 on the two later tiles, whose hovers were within 5mm. Those three records were removed
+(lined up on a different reading of the instructions). The roll now follows the pan there.

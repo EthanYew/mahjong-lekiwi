@@ -37,6 +37,8 @@ from mahjong.hover_correction import HoverCorrection, append_record
 from mahjong.perception import drain_stdin
 from mahjong.session import Session
 
+TRIM_SAY_DEG = 2.0
+
 
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
@@ -104,7 +106,8 @@ def main(argv=None):
                 commanded = arm.commanded()
                 lined_up += 1
                 save_trace(session, lined_up, tile["tile_name"], trace, hover)
-                arm.move_to(hover["command"], ADJUST_TIME_S)     # straight back up before anything moves sideways
+                arm.lift()                                       # straight up first: the way back unwinds a trimmed wrist
+                arm.move_to(hover["command"], ADJUST_TIME_S)
                 if events["stop_recording"]:
                     stop = True
                     break
@@ -132,6 +135,9 @@ def main(argv=None):
                 print(f"  recorded: jaws - detection ({delta[0] * 1000:+.1f}, {delta[1] * 1000:+.1f})mm; "
                       f"this hover missed by {missed * 1000:.1f}mm")
                 correction = HoverCorrection.load()
+                if abs(trim) > TRIM_SAY_DEG:
+                    print(f"  the wrist was trimmed {trim:+.0f}deg off square, and the bench hovers square: if you didn't "
+                          "mean to, say so and the record can be taken out")
                 print(f"  correction now: {correction.summary()}")
             if stop:
                 break
