@@ -91,6 +91,21 @@ def test_empty_jaws_rest_where_the_unpowered_arm_settles():
     assert arm.commanded() == pytest.approx({**config.REST_POSE, "gripper": 0.0})
 
 
+@pytest.mark.parametrize("held, rest", [(True, config.HELD_REST), (False, config.REST_POSE)])
+def test_rest_moves_to_the_rest_that_fits_what_the_jaws_hold(held, rest):
+    """Found in review: at the other rest pose rest() did nothing, leaving a tile at the wheel, or an empty arm at HELD_REST."""
+    other = config.REST_POSE if held else config.HELD_REST
+    start = {**other, "gripper": 0.0 if held else 11.0}
+    arm, robot = make_arm(start=start, holding=held)
+    arm.rest()
+    assert arm.commanded() == pytest.approx({**rest, "gripper": start["gripper"]})
+    assert_no_jumps(robot, start)
+    arm.rest()
+    n = len(robot.sent)
+    arm.rest()
+    assert len(robot.sent) == n         # at the right one: nothing more
+
+
 def test_a_return_starts_from_the_held_rest():
     start = {**config.HELD_REST, "gripper": 0.0}
     arm, robot = make_arm(start=start, holding=True)

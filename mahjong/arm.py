@@ -441,10 +441,15 @@ class Arm:
     def rest(self):
         """Lift if low over the table, swing in via the raised rest, lower to rest. Never touches the
         gripper (a held tile stays held). With a tile in the jaws it lowers to HELD_REST, the wrist flexed up, so the tile
-        clears the base's wheel. Does nothing if already at rest."""
-        if self.is_at_rest():
-            return
+        clears the base's wheel, and with empty jaws it goes back to REST_POSE (where the unpowered arm settles), so a tile
+        lost or let go at HELD_REST doesn't leave the arm there. Does nothing if already at the rest that fits."""
         rest = config.HELD_REST if self.holding()[0] else config.REST_POSE
+        command = self.commanded()
+        if max(abs(command[j] - rest[j]) for j in config.ARM_JOINTS) < AT_REST_TOLERANCE_DEG:
+            return
+        if self.is_at_rest():           # at the other rest: only the wrist differs, so turn it in place
+            self.move_to({j: rest[j] for j in config.ARM_JOINTS}, RAISE_TIME_S)
+            return
         self.lift()
         self.move_to({j: config.RAISED_REST[j] for j in config.ARM_JOINTS}, MOVE_TIME_S)
         self.move_to({j: rest[j] for j in config.ARM_JOINTS}, RAISE_TIME_S)
