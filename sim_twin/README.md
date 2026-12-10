@@ -406,3 +406,33 @@ Tests: `tests/test_sim_twin_probe.py` checks the probe (image swaps, warp, arm m
 policy, and checks the ground truth, the sag, putting tiles back, jaw centre minus tile, `seen_at`, Spearman and
 Wilson. `tests/test_sim_twin_servo.py` checks the servo model and its fit; `tests/test_sim_twin.py` the stripe fit
 and the tile mesh. The Isaac side has no fast test.
+
+## Real against twin, frame by frame (the co-training gate, 2026-12-10): fails, no spot passes
+
+`paired.py` shows v13 a real wrist frame and the twin's frame of the same moment, with the same joints, and compares the
+moves it plans over the next second. 280 moments: five per attempt (hover, half way down, just before the close, just
+after it, lifted), every v13 attempt of `20261129_100338_bench` (bright daylight) and `20261118_221723_bench` (ceiling
+light). The pass rule was written before the first run: a spot's gap must be inside the gap v13 shows between a real
+frame and the same frame brighter or darker, at every moment of both sessions.
+
+Median distance between the two planned jaw-centre positions, mm (daylight / ceiling):
+
+| | hover | descent | before close | close | lift |
+|---|---|---|---|---|---|
+| twin | 3.9 / 5.2 | 4.7 / 6.5 | 5.6 / 4.9 | 10.7 / 9.9 | 11.4 / 10.8 |
+| brightness only | 0.6 / 0.5 | 0.9 / 0.6 | 0.6 / 0.5 | 1.2 / 1.1 | 0.6 / 0.3 |
+| twin frame of another spot | 4.9 / 9.0 | 8.5 / 10.1 | 7.5 / 8.8 | 16.3 / 11.7 | 19.9 / 22.2 |
+
+- Just before the close the gripper commands differ by 4.0 / 4.4 points, as much as with another spot's frame (4.2 / 4.3).
+- The twin's frame does carry where the tile is (nearer than another spot's), weakly at the daylight hover.
+- **What the gap is** (`why`: one part of the twin frame replaced by the real one). Colour and exposure matched: no change.
+  Real jaws and tiles together: close 10.7 → 4.3 / 9.9 → 7.2, lift 11.4 → 2.8 / 10.8 → 4.2. No single part explains the
+  hover and descent.
+- **Not where the tiles are:** laying the picked tile where each attempt's close says it was (`--target-from-close`)
+  changed the hover from 3.9 / 5.2 to 3.6 / 5.3.
+- Seen in the pairs: real tile sides are white and the twin's grey; the real fingertips had white tape on them (since
+  removed); the real frames show the LeKiwi base under the jaws and hard shadows, and the twin has neither.
+- One harness fault was found and fixed after the first score: held tiles lay beside the jaws, which gave lift gaps of
+  20 / 32 mm. The rule and every other moment were unaffected.
+
+Tables, pairs and renders: `sessions/20261210_step4/`.

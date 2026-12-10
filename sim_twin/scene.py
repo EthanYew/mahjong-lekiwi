@@ -270,7 +270,16 @@ def place_tile(scene, name, laid=None, k=0):
         quat = yaw_xyzw(spec._yaw_world(yaw))
     else:
         pos, quat = np.array([3.0 + 0.1 * k, 3.0, spec.TILE_SIZE_M[2] / 2]), (0.0, 0.0, 0.0, 1.0)
-    tile = scene[name]
+    _write_tile(scene[name], pos, quat)
+
+
+def pin_tile(scene, name, pos_base, R_base):
+    """One tile still at any pose given in the base frame (centre, rotation), the table or not."""
+    quat = xyzw(spec.quat_wxyz(spec.base_rotation() @ np.asarray(R_base, float)))
+    _write_tile(scene[name], spec.base_to_world(pos_base), quat)
+
+
+def _write_tile(tile, pos, quat):
     dev = _torch(tile.data.root_pos_w).device
     tile.write_root_pose_to_sim_index(root_pose=torch.tensor([[*pos, *quat]], dtype=torch.float32, device=dev))
     tile.write_root_velocity_to_sim_index(root_velocity=torch.zeros((1, 6), dtype=torch.float32, device=dev))
@@ -388,9 +397,13 @@ def render_wrist_jobs(sim, scene, camera, lens, model, jobs_path, layout=None):
         else:
             hold_pose(scene, job["q"])
         place_tiles(scene, job["tiles"])
+        held = job.get("held")      # a tile in the jaws (paired.py), where physics would shove it or let it fall
         for _ in range(10):         # settle the drives and let the renderer converge
             scene.write_data_to_sim()
             sim.step()
+            if held:                # after the step, so the picture has it where it was put, not where the jaws pushed it
+                pin_tile(scene, tile_names(scene)[held["tile"]], held["pos"], held["R"])
+                sim.forward()
             scene.update(dt)
             # a camera that sees the sim's jaws follows the sim's joints, so a drive's small lag can't part the two
             q = sim_readings(scene, layout) if model["own_jaws"] else job["q"]
