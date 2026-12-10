@@ -104,7 +104,7 @@ class IsaacRobot(SimRobot):
 
 
 class IsaacWristCamera:
-    """The wrist camera's frame rendered by the server: 640x480 BGR through the real lens, the real jaws pasted on."""
+    """The wrist camera's frame rendered by the server: 640x480 BGR through the real lens, with the sim's jaws (or the real ones pasted on)."""
     simulated = True
 
     def __init__(self, client):

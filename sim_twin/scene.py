@@ -15,7 +15,8 @@ real attempts replayed along their measured joints, the tiles' moves written to 
 --serve is step 5: the twin for `bench.py --sim --twin LAYOUT` (mahjong/isaac_twin.py is the other end), until Ctrl-C.
 --wrist-jobs renders the wrist camera for each job (sim_twin/wrist_sheet.py writes them: a bench attempt's joints and
 scanned tiles) to <name>_sim.png beside the jobs file. The camera is posed from the joints by sim_twin/wrist_camera.py
-each frame, not fixed to the simulated gripper, and its pinhole render is distorted to the real lens.
+each frame and its pinhole render is distorted to the real lens. With a layout whose camera has `own_jaws` it rides the
+simulated gripper and the sim's jaws are in the frame; otherwise they're hidden and the real hover jaws pasted on.
 
 Don't run it while the arm runs on this machine: Isaac slowed the bench's loop to 13-17 Hz on 2026-11-27.
 """
@@ -155,8 +156,12 @@ def realsense_pose_world():
     return tuple(position.tolist()), xyzw(spec.quat_wxyz(rotation))
 
 
-def scene_cfg(drop_height=0.0, pose=None, physics="newton", stiff_arm=False, arm=STIFF_ARM, light=1.0, mat_kind="standard"):
+def scene_cfg(drop_height=0.0, pose=None, physics="newton", stiff_arm=False, arm=STIFF_ARM, light=1.0, mat_kind="standard",
+              mat_shift=(0.0, 0.0, 0.0)):
+    """mat_shift: the layout's tile_shift_m (base frame), the mat moved with its tiles across the table (its height is
+    already in the table plane, which places the arm; the mat stays on the table's top)."""
     s = spec.scene_spec()
+    mat_pos = (*(spec.base_rotation() @ np.asarray(mat_shift, float))[:2].tolist(), 0.0)
 
     @configclass
     class TwinSceneCfg(InteractiveSceneCfg):
@@ -168,7 +173,7 @@ def scene_cfg(drop_height=0.0, pose=None, physics="newton", stiff_arm=False, arm
                                                                 dynamic_friction=spec.TILE_FRICTION),
                 visual_material=sim_utils.PreviewSurfaceCfg(diffuse_color=(0.35, 0.3, 0.25))),
             init_state=AssetBaseCfg.InitialStateCfg(pos=(0.15, 0.0, -0.02)))
-        mat = AssetBaseCfg(prim_path="{ENV_REGEX_NS}/Mat",
+        mat = AssetBaseCfg(prim_path="{ENV_REGEX_NS}/Mat", init_state=AssetBaseCfg.InitialStateCfg(pos=mat_pos),
                            spawn=sim_utils.UsdFileCfg(usd_path=str(ASSETS / ("mat_plain.usda" if mat_kind == "plain" else "mat.usda"))))
         lekiwi = AssetBaseCfg(
             prim_path="{ENV_REGEX_NS}/LeKiwi",
@@ -291,6 +296,68 @@ def hide_gripper():
     print(f"hidden from view: {hidden}")
 
 
+# The real jaws' median RGB ran from 41, 140, 137 (white sheet) to 128, 239, 238 (black), 81, 189, 195 over the mat:
+# the camera's auto exposure. This is about as bright as the material goes, the real ones' darker end.
+JAW_COLOUR = (0.20, 0.90, 0.95)
+
+
+def dress_gripper():
+    """For a camera that sees the sim's own jaws: the printed parts teal, as the arm's jaws are, and the asset's camera
+    model (not where this arm's camera is) hidden. Before the renderer starts, as hide_gripper. The asset colours every
+    printed part through one material, so its colour is what changes; binding another to the jaw parts didn't take."""
+    from pxr import Gf, UsdGeom, UsdShade
+    stage = sim_utils.get_current_stage()
+    path = "/World/envs/env_0/Robot/Looks/material_a_d_printed/Shader"
+    while (prim := stage.GetPrimAtPath(path)) and prim.IsInstanceProxy():   # an instance can't be edited from inside
+        outer = prim
+        while outer.IsInstanceProxy():
+            outer = outer.GetParent()
+        outer.SetInstanceable(False)
+    shader = UsdShade.Shader.Get(stage, path)
+    mount = stage.GetPrimAtPath("/World/envs/env_0/Robot/gripper/visuals/camera_mount")
+    if not shader or not mount:
+        raise RuntimeError("the asset's printed material or camera mount isn't where expected")
+    shader.GetInput("diffuse_color_constant").Set(Gf.Vec3f(*JAW_COLOUR))
+    jaw = stage.GetPrimAtPath("/World/envs/env_0/Robot/moving_jaw_so101_v1/visuals")
+    if not jaw:
+        raise RuntimeError("the asset's moving jaw isn't where expected")
+    jaw.SetInstanceable(False)
+    UsdGeom.Xformable(jaw).AddRotateZOp(opSuffix="drawnTrim").Set(JAW_DRAWN_TRIM_DEG)
+    UsdGeom.Imageable(mount).MakeInvisible()
+    print(f"printed parts coloured {JAW_COLOUR}; hidden from view: {mount.GetPath()}")
+
+
+# The asset's gripper link is turned this far about the wrist roll's axis from mahjong.kinematics' (--fk-check,
+# 2026-12-10: the same at every pose). Unnoticed while the jaws were pasted; seen by its own jaws the camera has it.
+ASSET_ROLL_DEG = 2.8
+
+
+# The moving jaw as drawn, turned this far closed at its hinge: the sim's joint at a given reading (which the physics'
+# grip is calibrated on, gripper_shift_pct) is 0.9 degrees more open than the real jaw (fit_jaw_camera.py), 6-9 px.
+# Drawing only: the colliders and the joint are as they were.
+JAW_DRAWN_TRIM_DEG = -0.9
+
+
+def for_own_jaws(layout):
+    """The layout with the sim's wrist roll set back by the asset's turn, so its jaws and links are the model's."""
+    return {**layout, "arm_offsets_deg": {**layout["arm_offsets_deg"], "wrist_roll": -ASSET_ROLL_DEG}}
+
+
+def jaw_layer_for(model):
+    """The real hover jaws to paste (BGRA), or None for a camera that sees the sim's own."""
+    if model["own_jaws"]:
+        return None
+    from PIL import Image
+    return np.array(Image.open(ASSETS / "jaw_layer_hover.png"))[..., [2, 1, 0, 3]]    # PIL reads RGBA; the layer is BGRA
+
+
+def sim_readings(scene, layout):
+    """The sim arm's joints as the bench reads them: the layout's offsets and gripper shift taken off."""
+    shift = layout["gripper_shift_pct"]
+    return {j: v - layout["arm_offsets_deg"].get(j, 0.0) - (shift if j == "gripper" else 0.0)
+            for j, v in joints_now(scene).items()}
+
+
 def arm_as_measured(q, layout):
     """Lerobot readings as the sim's joints: the arm check's offsets and the gripper's shift of a twin layout added."""
     return {j: v + layout["arm_offsets_deg"].get(j, 0.0) + (layout["gripper_shift_pct"] if j == "gripper" else 0.0)
@@ -309,9 +376,9 @@ def camera_frame(layout):
 
 
 def render_wrist_jobs(sim, scene, camera, lens, model, jobs_path, layout=None):
-    """Each job's wrist frame, through the real lens with the real jaws, as <name>_sim.png beside the jobs file."""
+    """Each job's wrist frame, through the real lens with its jaws, as <name>_sim.png beside the jobs file."""
     from PIL import Image
-    layer = np.array(Image.open(ASSETS / "jaw_layer_hover.png"))[..., [2, 1, 0, 3]]    # PIL reads RGBA; the layer is BGRA
+    layer = jaw_layer_for(model)
     dt = sim.get_physics_dt()
     if layout:
         widen_arm_limits(scene)
@@ -325,11 +392,14 @@ def render_wrist_jobs(sim, scene, camera, lens, model, jobs_path, layout=None):
             scene.write_data_to_sim()
             sim.step()
             scene.update(dt)
-            place_wrist_camera(camera, job["q"], model, camera_frame(layout) if layout else None)
+            # a camera that sees the sim's jaws follows the sim's joints, so a drive's small lag can't part the two
+            q = sim_readings(scene, layout) if model["own_jaws"] else job["q"]
+            place_wrist_camera(camera, q, model, camera_frame(layout) if layout else None)
             camera.update(dt)
         rgb = _torch(camera.data.output["rgb"])[0, ..., :3].cpu().numpy().astype(np.uint8)
         out = Path(jobs_path).parent / f"{job['name']}_sim.png"
-        Image.fromarray(lens.paste_jaws(lens.distort(rgb), layer)).save(out)
+        frame = lens.distort(rgb)
+        Image.fromarray(frame if layer is None else lens.paste_jaws(frame, layer)).save(out)
         print(f"wrote {out}")
 
 
@@ -645,7 +715,8 @@ def wrist_frame(sim, camera, lens, model, layer, q, frame=None):
     sim.render()
     camera.update(dt)
     rgb = _torch(camera.data.output["rgb"])[0, ..., :3].cpu().numpy().astype(np.uint8)
-    return np.ascontiguousarray(lens.paste_jaws(lens.distort(rgb), layer)[..., ::-1])
+    out = lens.distort(rgb)
+    return np.ascontiguousarray((out if layer is None else lens.paste_jaws(out, layer))[..., ::-1])
 
 
 def serve(sim, scene, camera, lens, model, layout, port):
@@ -654,11 +725,8 @@ def serve(sim, scene, camera, lens, model, layout, port):
     every command and taken off every reading here, so the sim arm is the arm as measured and the bench sees its readings."""
     from multiprocessing.connection import Listener
 
-    from PIL import Image
-
     from mahjong import isaac_twin
-    offsets, shift = layout["arm_offsets_deg"], layout["gripper_shift_pct"]
-    layer = np.array(Image.open(ASSETS / "jaw_layer_hover.png"))[..., [2, 1, 0, 3]]
+    layer = jaw_layer_for(model)
     dt = sim.get_physics_dt()
 
     def to_sim(q):
@@ -678,8 +746,7 @@ def serve(sim, scene, camera, lens, model, layout, port):
         return replay_target({j: v + sag.get(j, 0.0) for j, v in to_sim(goal).items()})
 
     def readings():
-        q = joints_now(scene)
-        return {j: v - offsets.get(j, 0.0) - (shift if j == "gripper" else 0.0) for j, v in q.items()}
+        return sim_readings(scene, layout)
 
     widen_arm_limits(scene)
     state = {}
@@ -788,15 +855,18 @@ def main():
         cfg = scene_cfg(drop_height=0.020 if args_cli.drop_test else 0.0, pose=pose, physics=args_cli.backend,
                         stiff_arm=bool(args_cli.replay or args_cli.jaw_probe or as_twin),
                         arm=TWIN_ARM if as_twin else STIFF_ARM, light=args_cli.light,
-                        mat_kind=args_cli.mat)
+                        mat_kind=args_cli.mat, mat_shift=(layout or {}).get("tile_shift_m", (0.0, 0.0, 0.0)))
         camera_cfg = overview_camera_cfg(args_cli.renderer) if args_cli.overview else None
         scene = instantiate(cfg)
         camera = instantiate(camera_cfg) if camera_cfg else None
         model = lens = wrist = None
         if args_cli.wrist_jobs or args_cli.serve:
             model = wrist_camera.from_fit(layout["wrist_camera"]) if layout and "wrist_camera" in layout else wrist_camera.load()
+            if model["own_jaws"]:
+                layout = for_own_jaws(layout)
             lens = wrist_camera.Lens(model)
-            hide_gripper()      # before the renderer starts: OVRTX ignores a visibility change made after it has
+            # before the renderer starts: OVRTX ignores a visibility change made after it has
+            dress_gripper() if model["own_jaws"] else hide_gripper()
             wrist = instantiate(wrist_camera_cfg(lens, args_cli.renderer))
         sim.reset()
         ok = True

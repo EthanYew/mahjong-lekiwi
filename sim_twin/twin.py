@@ -47,11 +47,12 @@ LIFTED_MM = 40.0        # the sim's target tile this far above its rest at the e
 PRECARIOUS_Y_MM = 6.0   # the jaws' centre this far off the tile's, across the jaws, at the first close: an edge pinch
 
 
-CAMERA = "bench_frames_2026_12_04"      # the wrist camera the layout carries (fit_bench_camera.py)
+CAMERA = "jaws_2026_12_10"      # the wrist camera the layout carries (fit_jaw_camera.py); round 2 ran bench_frames_2026_12_04
 
 
 def layout(sessions, out, session=replay.SESSION, policy=replay.POLICY, camera=True):
-    """The twin's layout from a reference session, written to `out` (if given). camera: carry CAMERA, if it's fitted."""
+    """The twin's layout from a reference session, written to `out` (if given). camera: the wrist_camera.json model it
+    carries (True: CAMERA, if it's fitted; False: none). A model with a `tile_shift_m` moves the tiles and table by it."""
     sdir = sessions / session
     events = replay._events(sdir)
     attempts = [e for e in events if e["type"] == "attempt" and e.get("grasp_step") is not None]
@@ -67,6 +68,15 @@ def layout(sessions, out, session=replay.SESSION, policy=replay.POLICY, camera=T
     R, t = replay.rigid_fit(det, lay)
     fit_mm = np.linalg.norm(det @ R.T + t - lay, axis=1) * 1000
     turn = math.degrees(math.atan2(R[1, 0], R[0, 0]))
+    fits = json.loads((wrist_camera.ASSETS / "wrist_camera.json").read_text())["fits"]
+    name = CAMERA if camera is True else camera
+    if camera and camera is not True and name not in fits:
+        raise SystemExit(f"no wrist camera {name!r} in wrist_camera.json: {', '.join(fits)}")
+    fit = fits.get(name) if camera else None
+    # Where the tiles sit against a camera measured on the gripper (fit_jaw_camera.py's tile_shift)
+    shift = np.array((fit or {}).get("tile_shift_m", [0.0, 0.0, 0.0]))
+    t = t + shift[:2]
+    plane = [plane[0] + float(shift[2]), plane[1], plane[2]]
     nominal = spec.spots()
     spots = []
     for s in sorted({e["spot"] for e in (r["event"] for r in rows)}, key=lambda s: int(s[1:])):
@@ -82,13 +92,13 @@ def layout(sessions, out, session=replay.SESSION, policy=replay.POLICY, camera=T
               "realsense_to_sim": {"R": R.tolist(), "t": [float(v) for v in t], "dz": dz},
               "gripper_shift_pct": round(grip["sim_gripper_reading_on_tile"] - real_held, 2),
               "sag_deg": sag(rows), "sag_by_spot": sag_by_spot(rows),
+              "tile_shift_m": shift.tolist(),
               "map_fit_mm": {"median": round(float(np.median(fit_mm)), 1), "p90": round(float(np.percentile(fit_mm, 90)), 1)},
               "spots": spots}
     if servo.SERVO_JSON.exists():       # the real servos' deadband: the twin's readings answer as the arm's do
         result["servo"] = servo.load()
-    fits = json.loads((wrist_camera.ASSETS / "wrist_camera.json").read_text())["fits"]
-    if camera and CAMERA in fits:       # fitted in the sim's frame; without it the server carries the older model over
-        result["wrist_camera"] = {**fits[CAMERA], "name": CAMERA}
+    if fit:                             # in the sim's frame; without one the server carries the older model over
+        result["wrist_camera"] = {**fit, "name": name}
     if out is None:
         return result
     out.parent.mkdir(parents=True, exist_ok=True)
@@ -347,9 +357,11 @@ def main():
     parser.add_argument("path", type=Path, help="layout: the JSON to write; report: the twin's session folder")
     parser.add_argument("--sessions", type=Path, default=config.REPO / "sessions")
     parser.add_argument("--session", default=replay.SESSION, help="layout: the reference session it comes from")
+    parser.add_argument("--camera", default=True, help=f"layout: the wrist_camera.json model (default {CAMERA}; round 2: "
+                        "bench_frames_2026_12_04, which hides the sim's jaws and pastes the real ones)")
     args = parser.parse_args()
     if args.step == "layout":
-        layout(args.sessions, args.path, args.session)
+        layout(args.sessions, args.path, args.session, camera=args.camera)
     else:
         report(args.path, args.sessions)
 

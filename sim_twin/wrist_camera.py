@@ -5,9 +5,9 @@ assets/wrist_camera.json. The camera's pose comes from the joints corrected by t
 mahjong.kinematics, then the mount: so the sim's camera is posed from the joints each frame rather than fixed to the
 simulated gripper, whose pose (plain joints) the model says is a little off at bench poses (README, "Wrist camera").
 
-Isaac renders a plain pinhole image; `Lens.distort` turns it into the real camera's 640x480 frame, and
-`Lens.paste_jaws` lays the real jaws over it (the model places the camera for the board views, not where it really
-sits on the gripper, so the simulated jaws would show in the wrong place: the sim hides them from this camera).
+Isaac renders a plain pinhole image; `Lens.distort` turns it into the real camera's 640x480 frame. A model with
+`own_jaws` (fit_jaw_camera.py) sits where the camera really is on the gripper, so the sim's jaws are in the frame. The
+older models don't: the sim hides its gripper from them and `Lens.paste_jaws` lays the real hover jaws over the render.
 """
 import json
 import sys
@@ -30,7 +30,7 @@ def load(name=MODEL, path=ASSETS / "wrist_camera.json"):
 def from_fit(f):
     """A model from a stored fit (wrist_camera.json's, or a twin layout's `wrist_camera`)."""
     return {"K": np.array(f["K"], float), "dist": np.array(f["dist"][:2], float), "T_tool_cam": np.array(f["T_tool_cam"]),
-            "joint_offsets_deg": f.get("joint_offsets_deg", {})}
+            "joint_offsets_deg": f.get("joint_offsets_deg", {}), "own_jaws": f.get("own_jaws", False)}
 
 
 def corrected(q, model):
