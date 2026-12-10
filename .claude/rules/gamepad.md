@@ -16,6 +16,10 @@ Teleop and what the sticks do. Evidence in `docs/invariant_notes.md`.
   Every gamepad handoff uses a 0.35 deadzone (`gamepad.DEADZONE`) and warns of a stick off centre
   (`gamepad.warn_off_centre`): a resting thumb past XLeRobot's 0.15 pulled the arm 87mm. Teleop is traced
   (`mahjong/handoff_trace.py`, `scripts/handoff_report.py`). Evidence: `docs/invariant_notes.md`.
+- **A locked wrist roll turns the jaws with the pan.** In `collect_corrections.py` the roll was set once at the hover, so a
+  line-up that panned 12.5° ended with the jaws 12.5° off square (2026-12-10, first hovers 44mm off after a remount). There
+  the roll now follows the pan (`roll_follows_pan`) and the right stick trims it. A trimmed line-up isn't how the bench
+  hovers (the jaws' midpoint moves with roll), so it's recorded (`roll_trim_deg`). Unconfirmed on the arm.
 - **Stick speed is capped at the jaws, by scaling the stick's whole travel** (`gamepad.cap_sticks`: left stick 30mm/s,
   height 50). XLeRobot gives pan a fixed deg/s, ~130mm/s at the jaws at full reach and 0.5x, so the left stick lurched
   once past the deadzone. Clipping the top would keep that steep start. Demos descend at 50, so that cap costs them
