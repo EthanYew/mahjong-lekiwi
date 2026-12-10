@@ -290,12 +290,19 @@ class GamepadTeleop:
         if home:            # home walks pan and roll back together itself
             self.roll_trim = targets["wrist_roll"] - followed
             return targets["wrist_roll"]
-        self.roll_trim += targets["wrist_roll"] - before      # what the stick turned it by, this step
+        stick = targets["wrist_roll"] - before                # what the stick turned it by, this step
+        self.roll_trim += stick
         low, high = arm.joint_limits()["wrist_roll"]
         low, high = max(low, -ROLL_LIMIT_DEG), min(high, ROLL_LIMIT_DEG)
         roll = min(max(followed + self.roll_trim, min(low, start_roll)), max(high, start_roll))
         lead = self.ee.MAX_TARGET_LEAD      # no further ahead of the wrist than XLeRobot lets a command run
-        return min(max(roll, measured["wrist_roll"] - lead), measured["wrist_roll"] + lead)
+        roll = min(max(roll, measured["wrist_roll"] - lead), measured["wrist_roll"] + lead)
+        # the stick's turn that a clamp threw away isn't banked, or reversing would do nothing until it unwound; what the
+        # pan's turn lost stays owed
+        lost = followed + self.roll_trim - roll
+        if lost * stick > 0:
+            self.roll_trim -= math.copysign(min(abs(lost), abs(stick)), stick)
+        return roll
 
     def raw_sticks(self):
         return {name: raw_stick(self.pad, name) for name in self.sticks.stick_names if name not in self.sticks.disabled}

@@ -343,3 +343,19 @@ def test_a_followed_roll_stops_at_the_limit_and_is_square_again_when_the_pan_com
     assert min(rolls) >= -170.0 - 1e-6 and max(rolls) > -170
     assert sent["wrist_roll"] - sent["shoulder_pan"] == pytest.approx(command["wrist_roll"] - command["shoulder_pan"], abs=1e-6) \
         or sent["wrist_roll"] == pytest.approx(-170.0)
+
+
+def test_the_stick_held_against_the_roll_limit_banks_nothing():
+    command, _ = kinematics.hover_command(0.20, 0.0, 0.05, gripper=90.0)
+    command["wrist_roll"] = -168.0
+    arm = Arm(SimRobot(start=command), sleep=lambda s: None)
+    pad = ScriptedPad()
+    teleop = teleop_with(pad, commit_s=0.0)
+    teleop.roll_follows_pan = True
+    teleop.start(arm)
+    pad.values.update(rx=1.0)           # the stick's right turns the roll down, into the limit
+    for _ in range(40):
+        held = teleop.step(arm, 1 / config.FPS)
+    assert held["wrist_roll"] == pytest.approx(-170.0)
+    pad.values.update(rx=-1.0)
+    assert teleop.step(arm, 1 / config.FPS)["wrist_roll"] > -170.0 + 0.5
