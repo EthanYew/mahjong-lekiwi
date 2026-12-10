@@ -64,6 +64,59 @@ def test_rest_after_pickup_keeps_the_grip_and_clears_the_base(tile):
     assert lowest_tile_near_base(robot) > 0.040
 
 
+def tile_underside(command):
+    return kinematics.pincer_tip(command)[2] - TILE_HANG_M
+
+
+@pytest.mark.parametrize("tile", TILES)
+def test_a_held_tile_rests_with_the_wrist_up_clear_of_the_wheel(tile):
+    """2026-12-10, the arm 110mm forward on the base: folded to REST_POSE, a held tile hit the wheel below and a shallow grip
+    lost it. The fold ends at HELD_REST instead, and nothing on the way in goes lower than the tile sits there."""
+    start = grasp_pose(*TILES[tile])
+    if start is None:
+        pytest.skip("no grasp pose 130mm over this tile: the arm would start at rest")
+    arm, robot = make_arm(start=start, holding=True)
+    arm.rest()
+    assert_no_jumps(robot, start)
+    assert arm.commanded() == pytest.approx({**config.HELD_REST, "gripper": 0.0}) and arm.is_at_rest() and robot.holding
+    folding = [c for c in robot.sent if abs(c["shoulder_pan"] - config.REST_POSE["shoulder_pan"]) <= 10]
+    assert min(tile_underside(c) for c in folding) >= tile_underside(config.HELD_REST) - 0.001
+    assert tile_underside(config.HELD_REST) - tile_underside(config.REST_POSE) > 0.030
+
+
+def test_empty_jaws_rest_where_the_unpowered_arm_settles():
+    start = grasp_pose(*TILES["3B row 1 centre"])
+    arm, robot = make_arm(start=start)
+    arm.rest()
+    assert arm.commanded() == pytest.approx({**config.REST_POSE, "gripper": 0.0})
+
+
+@pytest.mark.parametrize("held, rest", [(True, config.HELD_REST), (False, config.REST_POSE)])
+def test_rest_moves_to_the_rest_that_fits_what_the_jaws_hold(held, rest):
+    """Found in review: at the other rest pose rest() did nothing, leaving a tile at the wheel, or an empty arm at HELD_REST."""
+    other = config.REST_POSE if held else config.HELD_REST
+    start = {**other, "gripper": 0.0 if held else 11.0}
+    arm, robot = make_arm(start=start, holding=held)
+    arm.rest()
+    assert arm.commanded() == pytest.approx({**rest, "gripper": start["gripper"]})
+    assert_no_jumps(robot, start)
+    arm.rest()
+    n = len(robot.sent)
+    arm.rest()
+    assert len(robot.sent) == n         # at the right one: nothing more
+
+
+def test_a_return_starts_from_the_held_rest():
+    start = {**config.HELD_REST, "gripper": 0.0}
+    arm, robot = make_arm(start=start, holding=True)
+    assert arm.is_at_rest()
+    placed = arm.place(*TILES["3B row 1 centre"], approach_offset_m=config.HOVER_OFFSET_M, log=lambda *a: None)
+    assert placed is not None
+    assert_no_jumps(robot, start)
+    assert min(off_raised_rest_deg(c) for c in robot.sent) < 1        # out via the raised rest, as from REST_POSE
+    assert arm.commanded() == pytest.approx({**config.REST_POSE, "gripper": placed["release_gripper"]})
+
+
 @pytest.mark.parametrize("tile", TILES)
 def test_return_sets_down_at_grasp_height(tile):
     x, y = TILES[tile]

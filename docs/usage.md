@@ -27,6 +27,8 @@ not a worktree, or the sessions go when the worktree does.
 
 ## When the arm stops answering
 
+**Rest with a tile in the jaws:** the arm stops with its wrist tilted up 20° (`config.HELD_REST`), so a held tile clears the LeKiwi base's wheel; with empty jaws it rests folded as before. If you see it stop there after a pickup, that's why. Check by eye that the tile clears the wheel (the angle is from the arm model, not measured), and change `HELD_REST_WRIST_UP_DEG` if not.
+
 A bad reply from the arm is tried again by itself (logged `arm_retried`). If it stays silent, every script that moves it
 stops and asks you to check the servo cable, the LeKiwi board's USB cable and its battery, then **Enter to try again**
 (`q` stops). Keep clear: when it answers, the arm carries on from where it stopped. It doesn't carry on, and the script

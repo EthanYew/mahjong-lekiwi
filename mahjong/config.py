@@ -27,6 +27,12 @@ REST_POSE = {"shoulder_pan": -90.7, "shoulder_lift": -102.2, "elbow_flex": 97.6,
 # between rest and the table go through it, so the gripper — and a held tile, ~12mm below the jaws —
 # crosses the front of the LeKiwi base 60-68mm above the mount instead of up to 11mm below it.
 RAISED_REST = {**REST_POSE, "shoulder_lift": -40.0, "elbow_flex": 40.0}
+# Rest with a tile in the jaws: the wrist flexed up this far from REST_POSE, so the tile's end sits ~38mm higher (FK: 14mm
+# below the arm's mount at REST_POSE, 24mm above it here) and the tip ~43mm further out. With the arm 110mm forward on the
+# base (2026-12-10) a held tile at REST_POSE hit the wheel below, and a shallow grip lost the tile there. The motors hold
+# it only while powered: REST_POSE stays where the unpowered arm settles. The angle is from FK, not measured on the arm.
+HELD_REST_WRIST_UP_DEG = 20.0
+HELD_REST = {**REST_POSE, "wrist_flex": REST_POSE["wrist_flex"] - HELD_REST_WRIST_UP_DEG}
 
 # --- cameras ---
 FPS = 30

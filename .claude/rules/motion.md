@@ -39,6 +39,9 @@ What must stay true of anything that moves the arm. Each cost a debugging round 
 - **Rest is where the unpowered arm settles** (`config.REST_POSE`, from `sessions/parked_pose.json`). The old
   folded rest sagged ~8° onto the stops at every disconnect, and each connect then lifted the arm via
   `RAISED_REST` and folded it back before doing anything. Re-measure it if the arm or its stops change.
+  **With a tile in the jaws, rest is `HELD_REST`**: the wrist flexed up 20° (`HELD_REST_WRIST_UP_DEG`), the tile's end ~38mm
+  higher by FK. With the arm 110mm forward (2026-12-10) a tile held at `REST_POSE` hit the base's wheel and a shallow grip lost
+  it. `is_at_rest` counts both. The angle is from FK, not measured against the wheel. Unconfirmed on the arm.
 - **Moves between rest and the table go via `RAISED_REST`** so the gripper clears the LeKiwi base.
 - **In play, a held tile goes straight from its pickup to where it's set down; everything else goes via rest** (`Bench.direct`, `Arm.travel`;
   `play.py --via-rest` for the old way; the bench always rests). The RealSense can't scan with the arm out: at the discard pose it covers S7-S9. So
