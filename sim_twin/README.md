@@ -436,3 +436,30 @@ Median distance between the two planned jaw-centre positions, mm (daylight / cei
   20 / 32 mm. The rule and every other moment were unaffected.
 
 Tables, pairs and renders: `sessions/20261210_step4/`.
+
+### Round 2 of the gate (2026-12-11): white tiles, the LeKiwi's front, each session's light; still fails
+
+Three changes, then all 280 moments again, with the pass rule unchanged:
+- **Tile body neutral white** (`spec.FACE_RGB` 240, 238, 240): real sides read R ≈ B, and the ivory rendered
+  yellow-grey. The reference tile set (`~/Projects/mahjong_assets`, a game model: 21 × 16.5 × 28 mm) agrees on a
+  white body under a back layer ~30% of the thickness; ours is 25%. Its edges are rounded ~1 mm, ours 2.5 mm, which
+  was chosen from wrist frames; left as is.
+- **The LeKiwi's front** (`fit_base.py`, `scene.py --base`): at every near-row spot the real camera sees the base's
+  dark body and grey omniwheels under the jaws, and the twin saw mat. A black cylinder and two wheels, fitted to the
+  real frames' near-black pixels, overlap them only 19%. The real base (clear plate, wheels, wires) isn't a cylinder,
+  and the model also shows a sliver at the far row where the real frames have none. Crude.
+- **Each session's light** (`fit_lighting.py`, `scene.py --lighting`): one distant key light and a dome, chosen from
+  32 by how the tile sides, tops and large-scale shade compare with 8 real frames per session. Both sessions want hard
+  light with little fill (daylight: from straight ahead, 30° up; evening: from the right, 30° up). The directions
+  score close to each other, and the sides stay 30-40% off in brightness, so the light doesn't explain the sides.
+
+Median planned jaw-centre gap, mm (daylight / ceiling light), first round → this one:
+
+| | hover | descent | before close | close | lift |
+|---|---|---|---|---|---|
+| twin | 3.9 → 3.5 / 5.2 → 6.1 | 4.7 → 5.0 / 6.5 → 6.3 | 5.6 → 5.8 / 4.9 → 6.5 | 10.7 → 9.8 / 9.9 → 9.6 | 11.4 → 3.4 / 10.8 → 7.7 |
+| brightness only | 0.6 / 0.5 | 0.9 / 0.6 | 0.6 / 0.5 | 1.2 / 1.1 | 0.6 / 0.3 |
+
+Better at the lift in both sessions; daylight a little better before it, the evening a little worse. No spot passes.
+Swapping in the real jaws and tiles together still leaves 2.6-9.3 mm, so what's left isn't one part of the
+picture. Renders, tables and the light fit: `sessions/20261210_step4/v2/`, `lighting/`, `base.json`.

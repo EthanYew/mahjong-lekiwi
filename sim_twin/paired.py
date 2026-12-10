@@ -330,7 +330,7 @@ def main():
             rows = jobs_for(args.sessions / session, out / "twin_layout.json", out, args.target_from_close)
             print(f"{len(rows)} jobs in {out / 'jobs.json'}; render with\n  ~/IsaacLabTutorial/.venv/bin/python -m "
                   f"sim_twin.scene --wrist-jobs {out / 'jobs.json'} --layout {out / 'twin_layout.json'} "
-                  f"--renderer ovrtx --light 0.3")
+                  f"--renderer ovrtx --light 0.3     # or the session's --lighting (fit_lighting.py) and --base (fit_base.py)")
         return
     if args.step == "why" and not args.model:
         parser.error("why needs --model so101_new_calib.xml")

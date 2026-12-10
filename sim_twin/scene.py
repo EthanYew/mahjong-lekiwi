@@ -52,6 +52,9 @@ parser.add_argument("--mat", default="standard", choices=["standard", "plain"],
                     help="the standard mat (stripes lined up by fit_mat.py) or plain dark ground")
 parser.add_argument("--light", type=float, default=1.0,
                     help="scale the lights by this (the wrist frames rendered at 1.0 are ~1.7x as bright as the real ones)")
+parser.add_argument("--lighting", type=Path, help="a session's light (JSON, scene.lights) in place of the ceiling and "
+                    "dome; --light is then ignored")
+parser.add_argument("--base", type=Path, help="the LeKiwi's front as the wrist camera sees it (sim_twin/fit_base.py's base.json)")
 parser.add_argument("--pose", default="rest", choices=["rest", "raised_rest"], help="the arm's pose for --overview")
 add_launcher_args(parser)
 args_cli = parser.parse_args()
@@ -156,10 +159,51 @@ def realsense_pose_world():
     return tuple(position.tolist()), xyzw(spec.quat_wxyz(rotation))
 
 
+def lights(lighting):
+    """(key, fill) light configs from a lighting description (a session's light; see --lighting):
+    {"key": {"azimuth_deg", "elevation_deg", "intensity", "angle_deg"}, "fill": dome intensity}. The key is a distant
+    light (sun through a window, or a small lamp far enough away), shining from that azimuth (world, from +x toward +y)
+    and elevation; `angle_deg` is its apparent size, which sets how soft the shadows are."""
+    k = lighting["key"]
+    az, el = np.radians(k["azimuth_deg"]), np.radians(k["elevation_deg"])
+    towards = -np.array([np.cos(el) * np.cos(az), np.cos(el) * np.sin(az), np.sin(el)])     # the way the light travels
+    rot = xyzw(spec.quat_wxyz(spec._rotation_between(np.array([0.0, 0.0, -1.0]), towards)))
+    key = AssetBaseCfg(prim_path="{ENV_REGEX_NS}/Ceiling",
+                       spawn=sim_utils.DistantLightCfg(intensity=k["intensity"], angle=k.get("angle_deg", 1.0),
+                                                       color=tuple(k.get("colour", (1.0, 1.0, 1.0)))),
+                       init_state=AssetBaseCfg.InitialStateCfg(rot=rot))
+    fill = AssetBaseCfg(prim_path="{ENV_REGEX_NS}/Dome", spawn=sim_utils.DomeLightCfg(intensity=lighting["fill"]))
+    return key, fill
+
+
+def base_parts(base):
+    """{name: drawn part} of the LeKiwi's front (base frame numbers from fit_base.py): a black body and two grey wheels."""
+    table = spec.table_z(base["cx"], base["cy"])
+    height = base["top"] - table
+    parts = {"base_body": AssetBaseCfg(
+        prim_path="{ENV_REGEX_NS}/BaseBody",
+        spawn=sim_utils.CylinderCfg(radius=base["body_r"], height=height, axis="Z",
+                                    visual_material=sim_utils.PreviewSurfaceCfg(diffuse_color=(0.02, 0.02, 0.02), roughness=0.6)),
+        init_state=AssetBaseCfg.InitialStateCfg(pos=tuple(spec.base_to_world([base["cx"], base["cy"], table + height / 2]).tolist())))}
+    for k, side in enumerate((-1, 1)):
+        th = math.radians(side * base["wheel_angle_deg"])
+        axle = np.array([math.cos(th), math.sin(th), 0.0])
+        centre = [base["cx"] + base["rho"] * axle[0], base["cy"] + base["rho"] * axle[1], table + base["wheel_r"]]
+        rot = xyzw(spec.quat_wxyz(spec.base_rotation() @ spec._rotation_between(np.array([0.0, 0.0, 1.0]), axle)))
+        parts[f"base_wheel_{k}"] = AssetBaseCfg(
+            prim_path=f"{{ENV_REGEX_NS}}/BaseWheel{k}",
+            spawn=sim_utils.CylinderCfg(radius=base["wheel_r"], height=base["wheel_w"], axis="Z",
+                                        visual_material=sim_utils.PreviewSurfaceCfg(diffuse_color=(0.12, 0.12, 0.13), roughness=0.7)),
+            init_state=AssetBaseCfg.InitialStateCfg(pos=tuple(spec.base_to_world(centre).tolist()), rot=rot))
+    return parts
+
+
 def scene_cfg(drop_height=0.0, pose=None, physics="newton", stiff_arm=False, arm=STIFF_ARM, light=1.0, mat_kind="standard",
-              mat_shift=(0.0, 0.0, 0.0)):
+              mat_shift=(0.0, 0.0, 0.0), lighting=None, base=None):
     """mat_shift: the layout's tile_shift_m (base frame), the mat moved with its tiles across the table (its height is
-    already in the table plane, which places the arm; the mat stays on the table's top)."""
+    already in the table plane, which places the arm; the mat stays on the table's top). lighting: a session's light in
+    place of the default ceiling and dome (`lights`). base: the LeKiwi's dark body and front wheels (fit_base.py), which
+    the wrist camera sees at the near row; drawing only, the collision cylinder is as it was."""
     s = spec.scene_spec()
     mat_pos = (*(spec.base_rotation() @ np.asarray(mat_shift, float))[:2].tolist(), 0.0)
 
@@ -197,6 +241,11 @@ def scene_cfg(drop_height=0.0, pose=None, physics="newton", stiff_arm=False, arm
         dome = AssetBaseCfg(prim_path="{ENV_REGEX_NS}/Dome", spawn=sim_utils.DomeLightCfg(intensity=500.0 * light))
 
     cfg = TwinSceneCfg(num_envs=1, env_spacing=2.0)
+    if lighting:
+        cfg.ceiling, cfg.dome = lights(lighting)
+    if base:
+        for name, part in base_parts(base).items():
+            setattr(cfg, name, part)
     tile_usd = str(ASSETS / "tile_face_down.usda")
     for spot in s["spots"]:
         x, y, z = spot["world_pos"]
@@ -868,7 +917,9 @@ def main():
         cfg = scene_cfg(drop_height=0.020 if args_cli.drop_test else 0.0, pose=pose, physics=args_cli.backend,
                         stiff_arm=bool(args_cli.replay or args_cli.jaw_probe or as_twin),
                         arm=TWIN_ARM if as_twin else STIFF_ARM, light=args_cli.light,
-                        mat_kind=args_cli.mat, mat_shift=(layout or {}).get("tile_shift_m", (0.0, 0.0, 0.0)))
+                        mat_kind=args_cli.mat, mat_shift=(layout or {}).get("tile_shift_m", (0.0, 0.0, 0.0)),
+                        lighting=json.loads(args_cli.lighting.read_text()) if args_cli.lighting else None,
+                        base=json.loads(args_cli.base.read_text()) if args_cli.base else None)
         camera_cfg = overview_camera_cfg(args_cli.renderer) if args_cli.overview else None
         scene = instantiate(cfg)
         camera = instantiate(camera_cfg) if camera_cfg else None
