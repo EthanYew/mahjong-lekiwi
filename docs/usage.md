@@ -1249,6 +1249,11 @@ python scripts/hover_samples.py --sessions                                      
 python scripts/hover_samples.py --sessions sessions/20261023_123549_bench           # ...or just these
 ```
 
+While lining up, the wrist roll follows the pan, so the jaws stay square as the hover holds them (it used to stay at the
+hover's, and the jaws turned with the arm: 12.5° on 2026-12-10). The right stick sideways trims the roll by hand; each record
+keeps the trim (`roll_trim_deg`). The bench hovers square, so trim only for a tile that really is turned, and re-centre
+after. Pitch (L/R) stays locked.
+
 `collect_corrections.py --device PATH` picks the gamepad (default: the first one found). A `wrist` window
 shows the wrist camera while you line up, and the frame at → is saved as `sessions/<time>_corrections/aligned/<n>_<tile>.jpg`;
 `--no-view` runs without the window (and without the wrist camera plugged in).

@@ -297,3 +297,25 @@ def test_a_during_a_full_takeover_leaves_the_persons_sticks_alone():
     assert nudger.toggle_pressed()
     teleop.sticks.tick(DT)
     assert driving > 0 and teleop.sticks.stick("ly") == driving
+
+
+def test_roll_follows_the_pan_so_the_jaws_stay_square_and_the_right_stick_still_trims():
+    """2026-12-10: with the roll frozen at the hover's, panning 12.5deg left the jaws 12.5deg off square."""
+    for follows in (True, False):
+        arm, command = hovering_arm()
+        pad = ScriptedPad()
+        teleop = teleop_with(pad, commit_s=0.0)
+        teleop.roll_follows_pan = follows
+        teleop.start(arm)
+        pad.values.update(lx=1.0)
+        for _ in range(30):
+            sent = teleop.step(arm, 1 / config.FPS)
+        panned = sent["shoulder_pan"] - command["shoulder_pan"]
+        assert abs(panned) > 3
+        turned = sent["wrist_roll"] - command["wrist_roll"]
+        assert turned == pytest.approx(panned if follows else 0.0, abs=1e-6)
+    pad.values.update(lx=0.0, rx=1.0)
+    teleop.roll_follows_pan = True
+    for _ in range(10):
+        trimmed = teleop.step(arm, 1 / config.FPS)
+    assert abs(trimmed["wrist_roll"] - sent["wrist_roll"]) > 3 and trimmed["shoulder_pan"] == pytest.approx(sent["shoulder_pan"])

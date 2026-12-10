@@ -1,8 +1,8 @@
 """Measure the hover's real error with the gamepad, for mahjong/hover_correction.py.
 
 For each detected tile (left to right) the arm hovers as recording does, plus the correction measured
-so far; you line the jaws up over the tile with the gamepad (torque on, wrist roll and pitch locked —
-the IK sets both) and press →. The commanded pose's tool point minus the detection is recorded, so
+so far; you line the jaws up over the tile with the gamepad (torque on, pitch locked; the wrist roll follows the pan, so
+the jaws stay square as the hover holds them, and the right stick sideways trims it) and press →. The commanded pose's tool point minus the detection is recorded, so
 every record is valid fitting data whatever the hover started from. ← skips a tile, Esc finishes.
 Put the midpoint between the jaw tips over the centre of the tile's top face; lowering close to the
 tile makes it easier to judge. A "wrist" window shows the wrist camera while you line up (--no-view: none),
@@ -51,7 +51,7 @@ def main(argv=None):
     args = p.parse_args(argv)
     from lerobot.common.control_utils import init_keyboard_listener
     devices = hardware.connect(["arm", "realsense", "gamepad"] + ([] if args.no_view else ["wrist_camera"]),
-                               gamepad_kwargs={"device": args.device, "commit_s": 0.0, "locked_sticks": {"rx"},
+                               gamepad_kwargs={"device": args.device, "commit_s": 0.0, "roll_follows_pan": True,
                                                "locked_buttons": {"l", "r"}, "deadzone": args.deadzone,
                                                "left_stick_max_mm_s": args.left_stick_max_mm_s})
     arm, realsense, gamepad = devices["arm"], devices["realsense"], devices["gamepad"]
@@ -117,12 +117,15 @@ def main(argv=None):
                                   hover_target_xy=[hx, hy])
                     continue
                 aligned = kinematics.tool_point(commanded)
+                trim = (commanded["wrist_roll"] - commanded["shoulder_pan"]) - (
+                    hover["command"]["wrist_roll"] - hover["command"]["shoulder_pan"])
                 delta = [float(aligned[0] - x), float(aligned[1] - y)]
                 record = append_record({
                     "source": "gamepad", "tile_name": tile["tile_name"], "confidence": tile["confidence"], "detection_xy": [x, y],
                     "hover_target_xy": [hx, hy], "hover_correction": "off" if args.raw else correction.name,
                     "aligned_commanded_joints": commanded, "aligned_measured_joints": arm.measured(),
-                    "aligned_tool_xyz": [float(v) for v in aligned], "delta_xy": delta, "session": session.dir.name})
+                    "aligned_tool_xyz": [float(v) for v in aligned], "delta_xy": delta, "roll_trim_deg": round(float(trim), 1),
+                    "session": session.dir.name})
                 session.event("correction_recorded", **record, **save_frame(session, recorded + 1, tile["tile_name"], frame))
                 recorded += 1
                 missed = math.hypot(aligned[0] - hx, aligned[1] - hy)

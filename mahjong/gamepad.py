@@ -205,12 +205,15 @@ class GamepadTeleop:
     deadzone = None             # None: XLeRobot's (0.15)
     takeover_key = TAKEOVER_KEY
     left_stick_max_mm_s = LEFT_STICK_MAX_MM_S
+    roll_follows_pan = False
 
     def __init__(self, device=None, commit_s=0.1, locked_sticks=(), locked_buttons=(), deadzone=DEADZONE,
-                 left_stick_max_mm_s=LEFT_STICK_MAX_MM_S, takeover_key=TAKEOVER_KEY):
+                 left_stick_max_mm_s=LEFT_STICK_MAX_MM_S, takeover_key=TAKEOVER_KEY, roll_follows_pan=False):
         """deadzone: of the sticks' travel (0-1), round, as XLeRobot shapes it; None keeps XLeRobot's.
         left_stick_max_mm_s: the left stick's top speed at the jaws, 0 for none (cap_sticks). takeover_key: the evdev code
-        of the button that takes the arm (A; the residual policy's training moves it, A nudging there)."""
+        of the button that takes the arm (A; the residual policy's training moves it, A nudging there). roll_follows_pan: the
+        wrist turns back as the arm pans, so the jaws keep their heading over the mat, as the hover's IK holds it."""
+        self.roll_follows_pan = roll_follows_pan
         self.left_stick_max_mm_s = left_stick_max_mm_s
         self.takeover_key = takeover_key
         self.utils, self.ee = _load_xlerobot()
@@ -265,7 +268,11 @@ class GamepadTeleop:
         sticks = cap_sticks({name: self.sticks.stick(name) for name in self.sticks.stick_names}, level,
                             math.hypot(tool[0] - kinematics.SHOULDER_PAN_X, tool[1]), self.ee,
                             left_mm_s=self.left_stick_max_mm_s)
+        pan = self.teleop.targets["shoulder_pan"]
         targets = self.teleop.update(measured, types.SimpleNamespace(stick=sticks.__getitem__), buttons, level, dt)
+        if self.roll_follows_pan and "home" not in buttons:        # home walks pan and roll back together itself
+            low, high = arm.joint_limits()["wrist_roll"]
+            targets["wrist_roll"] = min(max(targets["wrist_roll"] + targets["shoulder_pan"] - pan, low), high)
         command = {j: float(v) for j, v in targets.items()}
         arm.send(command)
         # what this step read, for handoff_trace: the sticks as they reached the arm (after the commit delay and
