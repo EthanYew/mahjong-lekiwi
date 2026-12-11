@@ -695,11 +695,17 @@ def _geometry_now(env):
 
 
 def obs_joints(env):
-    """The readings (degrees and percent, /90), their change from the hover, and the command's (/10)."""
+    """The readings (degrees and percent, /90), their change from the hover, the command's (/10), and the tip's height
+    as the bench measures it (FK of the readings over config's table, /0.05 m).
+
+    The last is the close band's measure and needs nothing the arm lacks. Without it the randomised teacher closed at a
+    steady true height while the bench's measure of it spread over 6-8 mm a spot, the readings' error under the zero
+    offsets' ±1° (session 20261211_151246_simrl_eval_random)."""
     r = readings(env)
     ep = episode(env)
     cmd = action_term(env).command
-    return torch.cat([r / 90.0, (r - ep.anchor) / 10.0, (cmd - ep.anchor) / 10.0], -1)
+    return torch.cat([r / 90.0, (r - ep.anchor) / 10.0, (cmd - ep.anchor) / 10.0,
+                      _geometry_now(env).tip_clearance_readings[:, None] / 0.05], -1)
 
 
 def obs_tool(env):

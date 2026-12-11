@@ -14,7 +14,7 @@ torch = pytest.importorskip("torch")
 
 from mahjong import config, kinematics  # noqa: E402
 from sim_twin import spec  # noqa: E402
-from sim_twin.rl import hover_pool, kin, layouts  # noqa: E402
+from sim_twin.rl import hover_pool, kin, layouts, widen  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from sim_twin.rl import evaluate  # noqa: E402
@@ -151,3 +151,33 @@ def test_wilson_lower_bound():
 def test_the_camera_fit_used_by_the_student_sees_its_own_jaws():
     fit = json.loads((Path(__file__).resolve().parents[1] / "sim_twin" / "assets" / "wrist_camera.json").read_text())
     assert fit["fits"]["jaws_2026_12_10"]["own_jaws"]
+
+
+def test_a_widened_checkpoint_acts_as_before_on_the_old_inputs():
+    torch.manual_seed(0)
+
+    def net(n_in):
+        return {"obs_normalizer._mean": torch.randn(1, n_in), "obs_normalizer._var": torch.rand(1, n_in) + 0.5,
+                "obs_normalizer._std": None, "obs_normalizer.count": torch.tensor(1e6),
+                "mlp.0.weight": torch.randn(8, n_in), "mlp.0.bias": torch.randn(8), "mlp.2.weight": torch.randn(3, 8)}
+
+    ck = {"actor_state_dict": net(5), "critic_state_dict": net(7), "iter": 300}
+    for sd in (ck["actor_state_dict"], ck["critic_state_dict"]):
+        sd["obs_normalizer._std"] = sd["obs_normalizer._var"].sqrt()
+    shapes = [(8, 5), (8,), (3, 8), (8, 7)]
+    ck["optimizer_state_dict"] = {"param_groups": [{"params": [0, 1, 2, 3]}],
+                                  "state": {i: {"step": torch.tensor(1.0), "exp_avg": torch.randn(sh),
+                                                "exp_avg_sq": torch.rand(sh)} for i, sh in enumerate(shapes)}}
+    w = widen.widen(ck, at=2)
+
+    def first_layer(sd, x):
+        return ((x - sd["obs_normalizer._mean"]) / sd["obs_normalizer._std"]) @ sd["mlp.0.weight"].T + sd["mlp.0.bias"]
+
+    for name, n_in in (("actor_state_dict", 5), ("critic_state_dict", 7)):
+        x = torch.randn(4, n_in)
+        x_new = torch.cat([x[:, :2], torch.randn(4, 1), x[:, 2:]], 1)    # the new input, whatever its value
+        assert torch.allclose(first_layer(ck[name], x), first_layer(w[name], x_new), atol=1e-5)
+        assert w[name]["mlp.2.weight"] is ck[name]["mlp.2.weight"]
+    st = w["optimizer_state_dict"]["state"]
+    assert st[0]["exp_avg"].shape == (8, 6) and st[3]["exp_avg_sq"].shape == (8, 8)
+    assert torch.equal(st[0]["exp_avg"][:, 2], torch.zeros(8)) and st[2]["exp_avg"].shape == (3, 8)
