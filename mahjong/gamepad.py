@@ -12,6 +12,7 @@ import sys
 import types
 
 from . import config, kinematics
+from .motion_watch import ROLL_LIMIT_DEG
 
 
 # Fastest the sticks may move the jaws (mm/s). Past the deadzone a push reaches the arm 0.1s late and all at once:
@@ -205,12 +206,15 @@ class GamepadTeleop:
     deadzone = None             # None: XLeRobot's (0.15)
     takeover_key = TAKEOVER_KEY
     left_stick_max_mm_s = LEFT_STICK_MAX_MM_S
+    roll_follows_pan = False
 
     def __init__(self, device=None, commit_s=0.1, locked_sticks=(), locked_buttons=(), deadzone=DEADZONE,
-                 left_stick_max_mm_s=LEFT_STICK_MAX_MM_S, takeover_key=TAKEOVER_KEY):
+                 left_stick_max_mm_s=LEFT_STICK_MAX_MM_S, takeover_key=TAKEOVER_KEY, roll_follows_pan=False):
         """deadzone: of the sticks' travel (0-1), round, as XLeRobot shapes it; None keeps XLeRobot's.
         left_stick_max_mm_s: the left stick's top speed at the jaws, 0 for none (cap_sticks). takeover_key: the evdev code
-        of the button that takes the arm (A; the residual policy's training moves it, A nudging there)."""
+        of the button that takes the arm (A; the residual policy's training moves it, A nudging there). roll_follows_pan: the
+        wrist turns back as the arm pans, so the jaws keep their heading over the mat, as the hover's IK holds it."""
+        self.roll_follows_pan = roll_follows_pan
         self.left_stick_max_mm_s = left_stick_max_mm_s
         self.takeover_key = takeover_key
         self.utils, self.ee = _load_xlerobot()
@@ -232,6 +236,8 @@ class GamepadTeleop:
         self.teleop = self.ee.EETeleop(self.ee.SO101Kinematics(), arm.commanded(), arm.joint_limits())
         self.sticks.reset()
         self.pad.just_pressed(self.pad.pressed())     # a button held while waiting isn't a new press
+        self.roll_start = (self.teleop.targets["wrist_roll"], self.teleop.targets["shoulder_pan"])
+        self.roll_trim = 0.0
 
     def arm_takeover(self):
         """Before a DAgger episode: a takeover button already held now (e.g. since the hover) won't count."""
@@ -265,13 +271,38 @@ class GamepadTeleop:
         sticks = cap_sticks({name: self.sticks.stick(name) for name in self.sticks.stick_names}, level,
                             math.hypot(tool[0] - kinematics.SHOULDER_PAN_X, tool[1]), self.ee,
                             left_mm_s=self.left_stick_max_mm_s)
+        roll = self.teleop.targets["wrist_roll"]
         targets = self.teleop.update(measured, types.SimpleNamespace(stick=sticks.__getitem__), buttons, level, dt)
+        if self.roll_follows_pan:
+            targets["wrist_roll"] = self._followed_roll(arm, targets, roll, measured, "home" in buttons)
         command = {j: float(v) for j, v in targets.items()}
         arm.send(command)
         # what this step read, for handoff_trace: the sticks as they reached the arm (after the commit delay and
         # the speed cap), and raw, before the deadzone (how far off centre a resting thumb or a drifting stick sits)
         self.last = {"measured": measured, "buttons": sorted(buttons), "sticks": sticks, "raw": self.raw_sticks()}
         return command
+
+    def _followed_roll(self, arm, targets, before, measured, home):
+        """The roll that keeps the jaws' heading: the start's, turned by the pan since, plus the stick's trim. Worked out
+        from the start each step, so what a limit holds back is still there when the pan comes back."""
+        start_roll, start_pan = self.roll_start
+        followed = start_roll + targets["shoulder_pan"] - start_pan
+        if home:            # home walks pan and roll back together itself
+            self.roll_trim = targets["wrist_roll"] - followed
+            return targets["wrist_roll"]
+        stick = targets["wrist_roll"] - before                # what the stick turned it by, this step
+        self.roll_trim += stick
+        low, high = arm.joint_limits()["wrist_roll"]
+        low, high = max(low, -ROLL_LIMIT_DEG), min(high, ROLL_LIMIT_DEG)
+        roll = min(max(followed + self.roll_trim, min(low, start_roll)), max(high, start_roll))
+        lead = self.ee.MAX_TARGET_LEAD      # no further ahead of the wrist than XLeRobot lets a command run
+        roll = min(max(roll, measured["wrist_roll"] - lead), measured["wrist_roll"] + lead)
+        # the stick's turn that a clamp threw away isn't banked, or reversing would do nothing until it unwound; what the
+        # pan's turn lost stays owed
+        lost = followed + self.roll_trim - roll
+        if lost * stick > 0:
+            self.roll_trim -= math.copysign(min(abs(lost), abs(stick)), stick)
+        return roll
 
     def raw_sticks(self):
         return {name: raw_stick(self.pad, name) for name in self.sticks.stick_names if name not in self.sticks.disabled}

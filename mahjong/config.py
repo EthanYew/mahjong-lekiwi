@@ -27,6 +27,12 @@ REST_POSE = {"shoulder_pan": -90.7, "shoulder_lift": -102.2, "elbow_flex": 97.6,
 # between rest and the table go through it, so the gripper — and a held tile, ~12mm below the jaws —
 # crosses the front of the LeKiwi base 60-68mm above the mount instead of up to 11mm below it.
 RAISED_REST = {**REST_POSE, "shoulder_lift": -40.0, "elbow_flex": 40.0}
+# Rest with a tile in the jaws: the wrist flexed up this far from REST_POSE, so the tile's end sits ~38mm higher (FK: 14mm
+# below the arm's mount at REST_POSE, 24mm above it here) and the tip ~43mm further out. With the arm 110mm forward on the
+# base (2026-12-10) a held tile at REST_POSE hit the wheel below, and a shallow grip lost the tile there. The motors hold
+# it only while powered: REST_POSE stays where the unpowered arm settles. The angle is from FK, not measured on the arm.
+HELD_REST_WRIST_UP_DEG = 20.0
+HELD_REST = {**REST_POSE, "wrist_flex": REST_POSE["wrist_flex"] - HELD_REST_WRIST_UP_DEG}
 
 # --- cameras ---
 FPS = 30
@@ -38,7 +44,7 @@ WRIST_USB_PORT = "3-8"                 # its USB port, for a power cycle if it d
 WRIST_RESOLUTION = (640, 480)          # what every dataset was recorded at (resized to 224 for training)
 REALSENSE_SERIAL = "825312070255"
 REALSENSE_RESOLUTION = (848, 480)
-T_CAM_TO_BASE = REPO / "assets" / "T_cam_to_base.npy"   # hand-eye, rear tripod, max neck (2026-10-20)
+T_CAM_TO_BASE = REPO / "assets" / "T_cam_to_base.npy"   # hand-eye, 2026-10-20; moved by remount_shift.py 2026-12-10
 TILE_DETECTOR = REPO / "assets" / "tile_detector.pt"     # YOLO, table view
 DETECTION_CONFIDENCE = 0.5
 DETECTION_SAVE_CONFIDENCE = 0.25       # a scan saves boxes down to this: the ones below the cut are where it hesitated
@@ -61,7 +67,9 @@ RETURN_DRIFT_WARN_M = 0.012            # a return landing this far from home is 
 RETURN_DRIFT_RESET_M = 0.025           # this far (or out of the hover's reach), a person puts it back home
 
 # --- table: a plane in the arm's base frame (fit to RealSense depth, touch-tested 2026-10-20) ---
-TABLE_Z0, TABLE_SLOPE_X, TABLE_SLOPE_Y = -0.0678, -0.143, -0.002
+# Z0 lowered 3.5mm on 2026-12-10 for the arm moved forward on its plate: computed, not yet touch-tested. The x slope is
+# mostly the arm model's own error (elbow ~8 deg), so it stays; it is not a real tilt of the table.
+TABLE_Z0, TABLE_SLOPE_X, TABLE_SLOPE_Y = -0.0713, -0.143, -0.002
 GRASP_POINT_ABOVE_TABLE_M = 0.005      # tile heights and clearances are measured from here
 TILE_THICKNESS_M = 0.020               # so the tile's top face is ~15mm above the grasp point
 TILE_FACE_M = (0.035, 0.026)           # top face, long x short side (long side along x when square); measured

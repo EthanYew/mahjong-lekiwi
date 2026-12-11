@@ -36,7 +36,8 @@ MAX_ADJUSTS = 3
 APPROACH_M = 0.010            # an upward adjustment overshoots this much, then comes down
 
 LIFT_CLEARANCE_M = 0.080      # before swinging back to rest from low over the table
-LIFT_MIN_RADIUS_M = 0.14      # ...but only out over the table (tiles from ~0.15m), not at the folded rest (0.132m)
+LIFT_MIN_RADIUS_M = 0.14      # nearer the pan than this is the folded rest's ground (0.131m, tip 73mm up)...
+LIFT_LOW_M = 0.050            # ...unless the tip is commanded under this, which is down among tiles
 LIFT_MAX_JOINT_CHANGE_DEG = 30.0      # per RISE_STEP_M step
 AT_REST_TOLERANCE_DEG = 3.0
 # "Moved while off" compares the arm at connect with where it settled at the last disconnect. REST_POSE is
@@ -326,9 +327,9 @@ class Arm:
         return limits
 
     def off_rest_deg(self):
-        """The largest commanded arm-joint distance from the rest pose, degrees."""
+        """The largest commanded arm-joint distance from the nearer rest pose (REST_POSE, or HELD_REST with a tile), degrees."""
         command = self.commanded()
-        return max(abs(command[j] - config.REST_POSE[j]) for j in config.ARM_JOINTS)
+        return min(max(abs(command[j] - pose[j]) for j in config.ARM_JOINTS) for pose in (config.REST_POSE, config.HELD_REST))
 
     def is_at_rest(self):
         return self.off_rest_deg() < AT_REST_TOLERANCE_DEG
@@ -364,8 +365,9 @@ class Arm:
         LIFT_MAX_JOINT_CHANGE_DEG from the IK's pose. Where keeping the tilt would run the wrist into its
         limit (jaws tilted forward at full reach), wrist_flex holds and the jaws tilt a little with the arm.
 
-        An arm within LIFT_MIN_RADIUS_M of the pan isn't lifted, meant for the folded rest. That radius also takes in spots
-        S4, S6 and S8 of even-hand14. `near_shoulder`: lift there too, for a caller that knows the jaws are over the table
+        An arm within LIFT_MIN_RADIUS_M of the pan isn't lifted unless commanded under LIFT_LOW_M: the radius is meant
+        for the folded rest, and spots can lie inside it. `near_shoulder`: lift from any height there, for a caller that
+        knows the jaws are over the table
         (rl_env, after a grasp)."""
         command = self.commanded()
         tip = kinematics.pincer_tip(command)
@@ -374,7 +376,8 @@ class Arm:
         # LIFT_CLEARANCE_M would lower it before the swing to rest
         if self.is_at_rest() or self.tip_clearance()[0] >= LIFT_CLEARANCE_M or \
                 commanded_clearance >= LIFT_CLEARANCE_M or \
-                (not near_shoulder and np.hypot(tip[0] - kinematics.SHOULDER_PAN_X, tip[1]) < LIFT_MIN_RADIUS_M):
+                (not near_shoulder and commanded_clearance >= LIFT_LOW_M
+                 and np.hypot(tip[0] - kinematics.SHOULDER_PAN_X, tip[1]) < LIFT_MIN_RADIUS_M):
             return
         for _ in range(int(LIFT_CLEARANCE_M / RISE_STEP_M) + 2):
             if commanded_clearance >= LIFT_CLEARANCE_M - 0.0005:
@@ -437,12 +440,19 @@ class Arm:
 
     def rest(self):
         """Lift if low over the table, swing in via the raised rest, lower to rest. Never touches the
-        gripper (a held tile stays held). Does nothing if already at rest."""
-        if self.is_at_rest():
+        gripper (a held tile stays held). With a tile in the jaws it lowers to HELD_REST, the wrist flexed up, so the tile
+        clears the base's wheel, and with empty jaws it goes back to REST_POSE (where the unpowered arm settles), so a tile
+        lost or let go at HELD_REST doesn't leave the arm there. Does nothing if already at the rest that fits."""
+        rest = config.HELD_REST if self.holding()[0] else config.REST_POSE
+        command = self.commanded()
+        if max(abs(command[j] - rest[j]) for j in config.ARM_JOINTS) < AT_REST_TOLERANCE_DEG:
+            return
+        if self.is_at_rest():           # at the other rest: only the wrist differs, so turn it in place
+            self.move_to({j: rest[j] for j in config.ARM_JOINTS}, RAISE_TIME_S)
             return
         self.lift()
         self.move_to({j: config.RAISED_REST[j] for j in config.ARM_JOINTS}, MOVE_TIME_S)
-        self.move_to({j: config.REST_POSE[j] for j in config.ARM_JOINTS}, RAISE_TIME_S)
+        self.move_to({j: rest[j] for j in config.ARM_JOINTS}, RAISE_TIME_S)
 
     def hover(self, x, y, offset_m, clearance_m, gripper, log=print, direct=False):
         """Hover the tool point over closed-loop target (x, y) and settle until the measured pincer tip

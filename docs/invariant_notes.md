@@ -432,3 +432,36 @@ Found on the first training session of the residual policy (`20261201_153513_rl`
   roll at half).
 - Bumps: 4 of 18 attempts with the correction on, 1 of 12 off. Too few to pin on the jerking, and one bumped attempt wasn't
   nudged.
+
+## Table height when the arm is moved (2026-12-10)
+
+The arm was moved about 110mm forward on its plate. The arm check fitted before and after (`20261203_204604_jointcheck`,
+`20261210_100223_jointcheck`; elbow -8.2 deg, +/-0.3) puts the table, which `config.table_z` gives an x slope of -0.143,
+at a slope of -0.031 in the arm frame with fitted joint offsets. So most of the slope belongs to the arm model, and a
+straight 110mm move changes the model-frame table height by an estimated 3.5mm everywhere, not slope times the move
+(16mm). Assumes the arm kept its height and heading on the plate. Not yet touch-tested.
+
+## Corrections: the wrist roll locked at the hover's (2026-12-10)
+
+`20261210_111028_corrections`, the first after the arm was moved: with no correction for the new camera transform the first
+hover was 44mm off. The roll was locked at the hover's, so panning to the tile turned the jaws with the arm: 12.5 degrees off
+square at → on 6D, against 1.2 and 0.3 on the two later tiles, whose hovers were within 5mm. Those three records were removed
+(lined up on a different reading of the instructions). The roll now follows the pan there.
+
+## The forward mount closes shallow: same joint deltas, a different arm shape (2026-12-10)
+
+`20261210_123822_bench`, v13 on `even-hand14-fwd`, face up, bright daylight: 11/28 picked, all 17 misses closed on nothing,
+median close 15.0mm over the grasp point (picked 12.7, missed 16.3) against v13's ~10.7mm before the move; 23 attempts keyed
+gripped shallow. S6-S10, S13 and S14 went 0/2. The hover was 41mm, as before.
+
+The policy predicts joint deltas from its hover (`policy_data.md`). Read from the act traces (offline, FK): at each spot v13's
+joint change from hover to close is the same size as on 154 earlier v13 attempts on `even-hand14` (6 sessions, e.g. S6 21.0 vs
+20.6 degrees), but the commanded tip drops less: S6 32.4 → 23.4mm, S8 29.7 → 22.6mm, S10 34.2 → 22.7mm. Replaying those 154
+successful closes' deltas from the new session's hovers at the same spot gives a median 5.8mm less drop (S6 9.5, S8 8.8, S10
+9.6, S1 2.4mm), and the replayed drops match what v13 did on the arm (S6 23.1 replayed, 23.4 commanded). The new hovers sit
+in a different arm shape (S6 shoulder_lift 12.7 → -0.7, elbow 43.5 → 63.5, wrist_flex 39.7 → 32.0), where the same deltas
+move the tip less downward. So the policy is doing what it learned, in joint space; the move made it shallow. The cure is
+data from the new hovers (DAgger corrections, or demos), not a hover or threshold change. The script is not in the repo:
+it reads `act_trace.npz` (`anchor`, `action` at `kinematics.grasp_frame`) and `kinematics.pincer_tip`.
+
+The same session: tiles held at `REST_POSE` hit the base's wheel, and shallow grips lost them there; hence `HELD_REST`.

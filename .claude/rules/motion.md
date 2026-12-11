@@ -39,6 +39,9 @@ What must stay true of anything that moves the arm. Each cost a debugging round 
 - **Rest is where the unpowered arm settles** (`config.REST_POSE`, from `sessions/parked_pose.json`). The old
   folded rest sagged ~8° onto the stops at every disconnect, and each connect then lifted the arm via
   `RAISED_REST` and folded it back before doing anything. Re-measure it if the arm or its stops change.
+  **With a tile in the jaws, rest is `HELD_REST`**: the wrist flexed up 20° (`HELD_REST_WRIST_UP_DEG`), the tile's end ~38mm
+  higher by FK. With the arm 110mm forward (2026-12-10) a tile held at `REST_POSE` hit the base's wheel and a shallow grip lost
+  it. `is_at_rest` counts both. The angle is from FK, not measured against the wheel. Unconfirmed on the arm.
 - **Moves between rest and the table go via `RAISED_REST`** so the gripper clears the LeKiwi base.
 - **In play, a held tile goes straight from its pickup to where it's set down; everything else goes via rest** (`Bench.direct`, `Arm.travel`;
   `play.py --via-rest` for the old way; the bench always rests). The RealSense can't scan with the arm out: at the discard pose it covers S7-S9. So
@@ -65,10 +68,10 @@ What must stay true of anything that moves the arm. Each cost a debugging round 
   bench, record and every other script share it): 5mm steps keeping the jaws' tilt and roll
   (`kinematics.straight_up`), up to 80mm. The old lift was one joint-space move to the IK's pose, which curved
   through the tiles, and it was skipped when the wrist had been tilted more than 30° from that pose: a discarded
-  teleop then swung to rest from the mat. **It doesn't lift an arm within `LIFT_MIN_RADIUS_M` (0.14m) of the pan**, a guard
-  meant for the folded rest that also takes in even-hand14's S4, S6 and S8 (simulated arm, 2026-11-30: from the grasp height
-  `lift()` left the tip there). After a miss or a discarded teleop at those spots the swing to rest starts low. `rl_env`
-  passes `near_shoulder=True`; every other caller is unchanged. Unconfirmed on the arm.
+  teleop then swung to rest from the mat. **Within `LIFT_MIN_RADIUS_M` (0.14m) of the pan it lifts only from under `LIFT_LOW_M`
+  (50mm)**: the radius guards the folded rest (0.131m, tip 73mm up), and without the height test it took in tile spots, so
+  after a miss or a discarded teleop there the swing to rest started at the mat (even-hand14's S4, S6, S8, simulated,
+  2026-11-30; four of the `-fwd` spots, 2026-12-10). `rl_env` passes `near_shoulder=True`. Unconfirmed on the arm.
 - **A learning policy needs guards a trained one doesn't** (`mahjong/rl_env.py`, simulated, 2026-11-30): random actions inside
   the RL action box put the jaws on a neighbouring tile in 39 of 280 episodes, and driving to a corner of the box and down did
   at every spot, so a step is cut short where it would take the jaws low over a neighbour, and the commanded tip stays 3mm

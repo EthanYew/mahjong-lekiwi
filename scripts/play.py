@@ -440,11 +440,12 @@ class Player:
     def check_zone_benched(self):
         """The zone is only reached mid-hand: refuse to start unless the bench has checked a tile there
         and carried tiles from it (markers.zone_test), or --skip-zone-test says to go on anyway (logged)."""
-        test = markers.zone_test(self.zone["xy"], self.slots, layout.load(markers.ZONE_TEST_LAYOUT)["spots"],
-                                 play_layout=self.args.layout)
+        name = markers.zone_test_layout(self.args.layout)
+        test = markers.zone_test(self.zone["xy"], self.slots, layout.load(name)["spots"],
+                                 play_layout=self.args.layout, test_layout=name)
         self.session.event("zone_test", **test)
         if test["ok"]:
-            print(f"Drop zone checked on the bench: {markers.ZONE_TEST_LAYOUT} {test['spot']}, "
+            print(f"Drop zone checked on the bench: {name} {test['spot']}, "
                   f"{test['picked']} picked up, {test['returned']} returned, {test['carried']} carried to a slot "
                   f"(median {test['carried_median_mm']:.0f}mm from home)")
             return
@@ -906,7 +907,7 @@ def parse_args(argv=None):
                    help="carry on a play session's hand from its checkpoint (default: the latest)")
     p.add_argument("--skip-zone-test", action="store_true",
                    help=f"play even if the bench hasn't picked up and returned a tile on the drop zone (its spot "
-                        f"in {markers.ZONE_TEST_LAYOUT}); logged")
+                        f"in {markers.ZONE_TEST_LAYOUT}, or its -fwd copy for a -fwd layout); logged")
     p.add_argument("--no-name-check", action="store_true",
                    help="play without the wrist camera's second read of a tile before it's picked up (logged reads and questions stop)")
     p.add_argument("--read-hand", action="store_true",

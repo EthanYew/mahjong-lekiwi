@@ -33,6 +33,7 @@ DICTIONARY = cv2.aruco.DICT_6X6_250
 ZONE_FILE = config.DATA / "drop_zone.json"
 ZONE_RADIUS_M = config.TILE_MERGE_RADIUS_M   # a drawn tile this close to the zone is on it (and pickable by spot)
 LOCATE_FRAMES = 10
+MOVED_SUFFIX = "-fwd"                   # the same layouts after the arm was moved forward on its base (2026-12-10)
 PLAY_LAYOUT = "even-hand13"             # the hand's slots on the standard layout (data/standard_setup.json)
 ZONE_TEST_LAYOUT = "even-hand14"        # the play layout's slots + one spot on the zone, walked by the bench
 SLOT_MATCH_M = 0.005                    # a test-layout spot this close to a play slot is that slot
@@ -125,6 +126,11 @@ def carried_from(xy, sessions_dir=None, radius_m=ZONE_RADIUS_M):
                 error = e["error_m"] if e.get("error_m") is not None else scored.get(e["attempt_dir"])
                 errors.append(math.inf if error is None else error)
     return errors
+
+
+def zone_test_layout(play_layout):
+    """The layout the bench checks the zone on, for this play layout: a moved one's partner is moved too."""
+    return ZONE_TEST_LAYOUT + (MOVED_SUFFIX if play_layout.endswith(MOVED_SUFFIX) else "")
 
 
 def zone_test(zone_xy, play_spots, test_spots, sessions_dir=None, play_layout=PLAY_LAYOUT,

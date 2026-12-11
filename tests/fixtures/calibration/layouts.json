@@ -1,0 +1,958 @@
+{
+  "eval_tilt": {
+    "created": "2026-10-26T14:21:58",
+    "note": "golden: familiar spots, tilted",
+    "ghost": null,
+    "spots": [
+      {
+        "id": "T1",
+        "xy": [
+          0.1297,
+          0.186
+        ],
+        "yaw_deg": -30.0,
+        "label": "RD"
+      },
+      {
+        "id": "T2",
+        "xy": [
+          0.198,
+          0.195
+        ],
+        "yaw_deg": 45.0,
+        "label": "8B"
+      },
+      {
+        "id": "T3",
+        "xy": [
+          0.1472,
+          0.0009
+        ],
+        "yaw_deg": 15.0,
+        "label": "6B"
+      },
+      {
+        "id": "T4",
+        "xy": [
+          0.222,
+          0.022
+        ],
+        "yaw_deg": -15.0,
+        "label": "WW"
+      },
+      {
+        "id": "T5",
+        "xy": [
+          0.2372,
+          -0.1703
+        ],
+        "yaw_deg": 30.0,
+        "label": "8D"
+      },
+      {
+        "id": "T6",
+        "xy": [
+          0.1565,
+          -0.1726
+        ],
+        "yaw_deg": -45.0,
+        "label": "9D"
+      }
+    ]
+  },
+  "eval_familiar": {
+    "created": "2026-10-26T14:21:58",
+    "note": "golden: v2's grid, square",
+    "ghost": null,
+    "spots": [
+      {
+        "id": "F1",
+        "xy": [
+          0.198,
+          0.195
+        ],
+        "yaw_deg": 8.0,
+        "label": "8B"
+      },
+      {
+        "id": "F2",
+        "xy": [
+          0.1297,
+          0.186
+        ],
+        "yaw_deg": 8.5,
+        "label": "RD"
+      },
+      {
+        "id": "F3",
+        "xy": [
+          0.222,
+          0.022
+        ],
+        "yaw_deg": 2.0,
+        "label": "WW"
+      },
+      {
+        "id": "F4",
+        "xy": [
+          0.1472,
+          0.0009
+        ],
+        "yaw_deg": 2.6,
+        "label": "6B"
+      },
+      {
+        "id": "F5",
+        "xy": [
+          0.2372,
+          -0.1703
+        ],
+        "yaw_deg": 0.8,
+        "label": "8D"
+      },
+      {
+        "id": "F6",
+        "xy": [
+          0.1565,
+          -0.1726
+        ],
+        "yaw_deg": -2.9,
+        "label": "9D"
+      }
+    ]
+  },
+  "eval_new": {
+    "created": "2026-10-26T14:21:58",
+    "note": "golden: off v2's grid",
+    "ghost": null,
+    "spots": [
+      {
+        "id": "N1",
+        "xy": [
+          0.1617,
+          0.1828
+        ],
+        "yaw_deg": 5.5,
+        "label": "RD"
+      },
+      {
+        "id": "N2",
+        "xy": [
+          0.183,
+          0.08
+        ],
+        "yaw_deg": 5.0,
+        "label": "WW"
+      },
+      {
+        "id": "N3",
+        "xy": [
+          0.1785,
+          -0.0016
+        ],
+        "yaw_deg": 5.5,
+        "label": "6B"
+      },
+      {
+        "id": "N4",
+        "xy": [
+          0.1841,
+          -0.0846
+        ],
+        "yaw_deg": -0.1,
+        "label": "8D"
+      },
+      {
+        "id": "N5",
+        "xy": [
+          0.195,
+          -0.166
+        ],
+        "yaw_deg": 0.0,
+        "label": "9D"
+      }
+    ]
+  },
+  "hand14": {
+    "created": "2026-10-28T22:19:14",
+    "note": "bench test layout: hand13's slots + S13 (WW), where the drawn tile's drop zone goes; play.py checks the bench picked up there (markers.zone_test)",
+    "ghost": "hand14.jpg",
+    "spots": [
+      {
+        "id": "S1",
+        "xy": [
+          0.1984,
+          0.1711
+        ],
+        "yaw_deg": 7.7,
+        "label": "1D"
+      },
+      {
+        "id": "S2",
+        "xy": [
+          0.1407,
+          0.1644
+        ],
+        "yaw_deg": 7.7,
+        "label": "5D"
+      },
+      {
+        "id": "S3",
+        "xy": [
+          0.2031,
+          0.1136
+        ],
+        "yaw_deg": 5.9,
+        "label": "WD"
+      },
+      {
+        "id": "S4",
+        "xy": [
+          0.146,
+          0.1087
+        ],
+        "yaw_deg": 6.0,
+        "label": "6D"
+      },
+      {
+        "id": "S5",
+        "xy": [
+          0.2083,
+          0.0609
+        ],
+        "yaw_deg": 4.3,
+        "label": "SW"
+      },
+      {
+        "id": "S6",
+        "xy": [
+          0.149,
+          0.0562
+        ],
+        "yaw_deg": 4.3,
+        "label": "2D"
+      },
+      {
+        "id": "S7",
+        "xy": [
+          0.212,
+          0.0081
+        ],
+        "yaw_deg": 2.7,
+        "label": "NW"
+      },
+      {
+        "id": "S8",
+        "xy": [
+          0.1521,
+          0.001
+        ],
+        "yaw_deg": 2.6,
+        "label": "9D"
+      },
+      {
+        "id": "S9",
+        "xy": [
+          0.2162,
+          -0.0448
+        ],
+        "yaw_deg": 4.2,
+        "label": "GD"
+      },
+      {
+        "id": "S10",
+        "xy": [
+          0.1552,
+          -0.0521
+        ],
+        "yaw_deg": 0.9,
+        "label": "3D"
+      },
+      {
+        "id": "S11",
+        "xy": [
+          0.2191,
+          -0.1023
+        ],
+        "yaw_deg": -0.7,
+        "label": "8D"
+      },
+      {
+        "id": "S12",
+        "xy": [
+          0.1584,
+          -0.1092
+        ],
+        "yaw_deg": -0.9,
+        "label": "7D"
+      },
+      {
+        "id": "S13",
+        "xy": [
+          0.2229,
+          -0.1579
+        ],
+        "yaw_deg": -2.3,
+        "label": "WW"
+      },
+      {
+        "id": "S14",
+        "xy": [
+          0.1627,
+          -0.1626
+        ],
+        "yaw_deg": 2.4,
+        "label": "4D"
+      }
+    ]
+  },
+  "hand13": {
+    "created": "2026-10-28T22:19:52",
+    "note": "autonomous play: the 13 hand slots (play.py --layout hand13); bench them with hand14",
+    "ghost": "hand13.jpg",
+    "spots": [
+      {
+        "id": "S1",
+        "xy": [
+          0.1984,
+          0.1711
+        ],
+        "yaw_deg": 7.7,
+        "label": "1D"
+      },
+      {
+        "id": "S2",
+        "xy": [
+          0.14,
+          0.1643
+        ],
+        "yaw_deg": 7.7,
+        "label": "5D"
+      },
+      {
+        "id": "S3",
+        "xy": [
+          0.2031,
+          0.1136
+        ],
+        "yaw_deg": 5.9,
+        "label": "WD"
+      },
+      {
+        "id": "S4",
+        "xy": [
+          0.146,
+          0.1087
+        ],
+        "yaw_deg": 6.0,
+        "label": "6D"
+      },
+      {
+        "id": "S5",
+        "xy": [
+          0.2083,
+          0.0609
+        ],
+        "yaw_deg": 4.3,
+        "label": "SW"
+      },
+      {
+        "id": "S6",
+        "xy": [
+          0.149,
+          0.0562
+        ],
+        "yaw_deg": 4.3,
+        "label": "2D"
+      },
+      {
+        "id": "S7",
+        "xy": [
+          0.212,
+          0.0081
+        ],
+        "yaw_deg": 2.7,
+        "label": "NW"
+      },
+      {
+        "id": "S8",
+        "xy": [
+          0.1521,
+          0.001
+        ],
+        "yaw_deg": 2.6,
+        "label": "9D"
+      },
+      {
+        "id": "S9",
+        "xy": [
+          0.2166,
+          -0.0454
+        ],
+        "yaw_deg": 1.1,
+        "label": "GD"
+      },
+      {
+        "id": "S10",
+        "xy": [
+          0.1552,
+          -0.0521
+        ],
+        "yaw_deg": 0.9,
+        "label": "3D"
+      },
+      {
+        "id": "S11",
+        "xy": [
+          0.2198,
+          -0.103
+        ],
+        "yaw_deg": -0.7,
+        "label": "8D"
+      },
+      {
+        "id": "S12",
+        "xy": [
+          0.1585,
+          -0.1099
+        ],
+        "yaw_deg": -0.9,
+        "label": "7D"
+      },
+      {
+        "id": "S13",
+        "xy": [
+          0.1628,
+          -0.1629
+        ],
+        "yaw_deg": 3.5,
+        "label": "4D"
+      }
+    ]
+  },
+  "close-hand14": {
+    "created": "2026-10-29T18:04:31",
+    "note": "tighter 14 tile layout closer to the lekiwi base to improve reachability",
+    "ghost": "close-hand14.jpg",
+    "spots": [
+      {
+        "id": "S1",
+        "xy": [
+          0.1844,
+          0.1554
+        ],
+        "yaw_deg": 7.3,
+        "label": "1D"
+      },
+      {
+        "id": "S2",
+        "xy": [
+          0.136,
+          0.1513
+        ],
+        "yaw_deg": 3.4,
+        "label": "5D"
+      },
+      {
+        "id": "S3",
+        "xy": [
+          0.1873,
+          0.1037
+        ],
+        "yaw_deg": 5.7,
+        "label": "WD"
+      },
+      {
+        "id": "S4",
+        "xy": [
+          0.134,
+          0.1008
+        ],
+        "yaw_deg": 3.3,
+        "label": "6D"
+      },
+      {
+        "id": "S5",
+        "xy": [
+          0.19,
+          0.0538
+        ],
+        "yaw_deg": 9.5,
+        "label": "SW"
+      },
+      {
+        "id": "S6",
+        "xy": [
+          0.1408,
+          0.0516
+        ],
+        "yaw_deg": 4.2,
+        "label": "2D"
+      },
+      {
+        "id": "S7",
+        "xy": [
+          0.1924,
+          0.0021
+        ],
+        "yaw_deg": 5.6,
+        "label": "NW"
+      },
+      {
+        "id": "S8",
+        "xy": [
+          0.1456,
+          0.0007
+        ],
+        "yaw_deg": -0.3,
+        "label": "9D"
+      },
+      {
+        "id": "S9",
+        "xy": [
+          0.1923,
+          -0.0484
+        ],
+        "yaw_deg": 1.0,
+        "label": "GD"
+      },
+      {
+        "id": "S10",
+        "xy": [
+          0.1453,
+          -0.0502
+        ],
+        "yaw_deg": 0.9,
+        "label": "3D"
+      },
+      {
+        "id": "S11",
+        "xy": [
+          0.1973,
+          -0.0985
+        ],
+        "yaw_deg": -0.5,
+        "label": "8D"
+      },
+      {
+        "id": "S12",
+        "xy": [
+          0.1475,
+          -0.1009
+        ],
+        "yaw_deg": -0.6,
+        "label": "6D"
+      },
+      {
+        "id": "S13",
+        "xy": [
+          0.1995,
+          -0.1499
+        ],
+        "yaw_deg": -2.1,
+        "label": "WW"
+      },
+      {
+        "id": "S14",
+        "xy": [
+          0.1532,
+          -0.1518
+        ],
+        "yaw_deg": -2.2,
+        "label": "4D"
+      }
+    ]
+  },
+  "spaced14": {
+    "created": "2026-10-30T15:31:38",
+    "note": "14 tiles 55mm apart in both directions (rows 0.150/0.205, 8 near + 6 far), every spot >=15mm inside the reach, near row clear of the RealSense dropouts below x 0.146; to stop the open jaws knocking neighbours (docs/retrospectives/2026-10-30_close_layout_bumps.md)",
+    "ghost": null,
+    "spots": [
+      {
+        "id": "S1",
+        "xy": [
+          0.15,
+          0.1775
+        ],
+        "yaw_deg": 0.0
+      },
+      {
+        "id": "S2",
+        "xy": [
+          0.205,
+          0.1225
+        ],
+        "yaw_deg": 0.0
+      },
+      {
+        "id": "S3",
+        "xy": [
+          0.15,
+          0.1225
+        ],
+        "yaw_deg": 0.0
+      },
+      {
+        "id": "S4",
+        "xy": [
+          0.205,
+          0.0675
+        ],
+        "yaw_deg": 0.0
+      },
+      {
+        "id": "S5",
+        "xy": [
+          0.15,
+          0.0675
+        ],
+        "yaw_deg": 0.0
+      },
+      {
+        "id": "S6",
+        "xy": [
+          0.205,
+          0.0125
+        ],
+        "yaw_deg": 0.0
+      },
+      {
+        "id": "S7",
+        "xy": [
+          0.15,
+          0.0125
+        ],
+        "yaw_deg": 0.0
+      },
+      {
+        "id": "S8",
+        "xy": [
+          0.205,
+          -0.0425
+        ],
+        "yaw_deg": 0.0
+      },
+      {
+        "id": "S9",
+        "xy": [
+          0.15,
+          -0.0425
+        ],
+        "yaw_deg": 0.0
+      },
+      {
+        "id": "S10",
+        "xy": [
+          0.205,
+          -0.0975
+        ],
+        "yaw_deg": 0.0
+      },
+      {
+        "id": "S11",
+        "xy": [
+          0.15,
+          -0.0975
+        ],
+        "yaw_deg": 0.0
+      },
+      {
+        "id": "S12",
+        "xy": [
+          0.205,
+          -0.1525
+        ],
+        "yaw_deg": 0.0
+      },
+      {
+        "id": "S13",
+        "xy": [
+          0.15,
+          -0.1525
+        ],
+        "yaw_deg": 0.0
+      },
+      {
+        "id": "S14",
+        "xy": [
+          0.15,
+          -0.2075
+        ],
+        "yaw_deg": 0.0
+      }
+    ]
+  },
+  "even-hand14": {
+    "created": "2026-10-30T17:30:03",
+    "note": "close-hand14 squared up: same spot order and spacing, no tile labels (dropped 2026-12-04; 51mm along each row, 50mm between rows: far x 0.192, near x 0.142), yaw 0, both rows straight. Centred 12mm toward -y so the far corners have equal reach (18.8mm S1, 20.9mm S13 to the gamepad's limit; close-hand14's 1D had 17.6). close-hand14 was taught on the green mat, whose detections skewed spacing and yaw; its logs keep that name",
+    "ghost": null,
+    "spots": [
+      {
+        "id": "S1",
+        "xy": [
+          0.192,
+          0.141
+        ],
+        "yaw_deg": 0.0
+      },
+      {
+        "id": "S2",
+        "xy": [
+          0.142,
+          0.141
+        ],
+        "yaw_deg": 0.0
+      },
+      {
+        "id": "S3",
+        "xy": [
+          0.192,
+          0.09
+        ],
+        "yaw_deg": 0.0
+      },
+      {
+        "id": "S4",
+        "xy": [
+          0.142,
+          0.09
+        ],
+        "yaw_deg": 0.0
+      },
+      {
+        "id": "S5",
+        "xy": [
+          0.192,
+          0.039
+        ],
+        "yaw_deg": 0.0
+      },
+      {
+        "id": "S6",
+        "xy": [
+          0.142,
+          0.039
+        ],
+        "yaw_deg": 0.0
+      },
+      {
+        "id": "S7",
+        "xy": [
+          0.192,
+          -0.012
+        ],
+        "yaw_deg": 0.0
+      },
+      {
+        "id": "S8",
+        "xy": [
+          0.142,
+          -0.012
+        ],
+        "yaw_deg": 0.0
+      },
+      {
+        "id": "S9",
+        "xy": [
+          0.192,
+          -0.063
+        ],
+        "yaw_deg": 0.0
+      },
+      {
+        "id": "S10",
+        "xy": [
+          0.142,
+          -0.063
+        ],
+        "yaw_deg": 0.0
+      },
+      {
+        "id": "S11",
+        "xy": [
+          0.192,
+          -0.114
+        ],
+        "yaw_deg": 0.0
+      },
+      {
+        "id": "S12",
+        "xy": [
+          0.142,
+          -0.114
+        ],
+        "yaw_deg": 0.0
+      },
+      {
+        "id": "S13",
+        "xy": [
+          0.192,
+          -0.165
+        ],
+        "yaw_deg": 0.0
+      },
+      {
+        "id": "S14",
+        "xy": [
+          0.142,
+          -0.165
+        ],
+        "yaw_deg": 0.0
+      }
+    ]
+  },
+  "even-hand13": {
+    "spots": [
+      {
+        "id": "S1",
+        "xy": [
+          0.192,
+          0.141
+        ],
+        "yaw_deg": 0.0
+      },
+      {
+        "id": "S2",
+        "xy": [
+          0.142,
+          0.141
+        ],
+        "yaw_deg": 0.0
+      },
+      {
+        "id": "S3",
+        "xy": [
+          0.192,
+          0.09
+        ],
+        "yaw_deg": 0.0
+      },
+      {
+        "id": "S4",
+        "xy": [
+          0.142,
+          0.09
+        ],
+        "yaw_deg": 0.0
+      },
+      {
+        "id": "S5",
+        "xy": [
+          0.192,
+          0.039
+        ],
+        "yaw_deg": 0.0
+      },
+      {
+        "id": "S6",
+        "xy": [
+          0.142,
+          0.039
+        ],
+        "yaw_deg": 0.0
+      },
+      {
+        "id": "S8",
+        "xy": [
+          0.142,
+          -0.012
+        ],
+        "yaw_deg": 0.0
+      },
+      {
+        "id": "S9",
+        "xy": [
+          0.192,
+          -0.063
+        ],
+        "yaw_deg": 0.0
+      },
+      {
+        "id": "S10",
+        "xy": [
+          0.142,
+          -0.063
+        ],
+        "yaw_deg": 0.0
+      },
+      {
+        "id": "S11",
+        "xy": [
+          0.192,
+          -0.114
+        ],
+        "yaw_deg": 0.0
+      },
+      {
+        "id": "S12",
+        "xy": [
+          0.142,
+          -0.114
+        ],
+        "yaw_deg": 0.0
+      },
+      {
+        "id": "S13",
+        "xy": [
+          0.192,
+          -0.165
+        ],
+        "yaw_deg": 0.0
+      },
+      {
+        "id": "S14",
+        "xy": [
+          0.142,
+          -0.165
+        ],
+        "yaw_deg": 0.0
+      }
+    ],
+    "created": "2026-11-03T00:00:00",
+    "note": "autonomous play: even-hand14's 13 hand slots (play.py --layout even-hand13), without S7, where the drawn tile's drop zone goes (moved from S13 on 2026-11-20: the middle of the far row is where the arm picks most reliably, and draws and discards are most of a hand's picks); spots keep even-hand14's ids; bench them with even-hand14; tile labels dropped 2026-12-04 (tiles go on any slot)",
+    "ghost": null
+  },
+  "wall-stations": {
+    "created": "2026-11-09T16:00:00",
+    "note": "Where a face-down wall is drawn from (docs/face_down_plan.md, 'The wall: one station'; scripts/wall_test.py): F in front of the hand, 8mm past its far row; L on the hand's left. Chosen from the IK and the gamepad's reach at the hover-corrected point, not yet run on the arm. F2 and L2 (2026-11-11, the owner's ask: more room beside the hand's tiles), computed the same way and not yet run on the arm: F2 5mm further out than F (13mm past S7's tile, 10mm of gamepad reach left; 10mm out would leave 5mm, under the 8mm warning), L2 10mm further left than L (30mm beside S1/S2, 20mm of reach left, wrist roll -147 vs -146). F and L stay as they were, since recordings name them",
+    "ghost": null,
+    "spots": [
+      {
+        "id": "F",
+        "xy": [
+          0.235,
+          -0.012
+        ],
+        "yaw_deg": 0.0,
+        "label": "F"
+      },
+      {
+        "id": "L",
+        "xy": [
+          0.14,
+          0.192
+        ],
+        "yaw_deg": 0.0,
+        "label": "L"
+      },
+      {
+        "id": "F2",
+        "xy": [
+          0.24,
+          -0.012
+        ],
+        "yaw_deg": 0.0,
+        "label": "F2"
+      },
+      {
+        "id": "L2",
+        "xy": [
+          0.14,
+          0.202
+        ],
+        "yaw_deg": 0.0,
+        "label": "L2"
+      }
+    ]
+  }
+}
