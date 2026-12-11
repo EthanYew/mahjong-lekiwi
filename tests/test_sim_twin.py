@@ -137,3 +137,19 @@ def test_the_stripe_fit_command_reads_a_session_and_writes_the_json(tmp_path, mo
     fit_mat.main()
     got = json.loads(meta.read_text())
     assert got["y_offset_m"] in (0.0, 0.01) and got["stripe_fit"]["frames"] == 2
+
+
+def test_lift_outcomes_calls_an_edge_pinch_precarious_not_empty():
+    """The bench reads a tile pinched off centre as empty (the jaws close to their command); the sim knows it rose."""
+    from sim_twin import twin
+    attempts = [
+        {"spot": "S1", "success": True, "grasp_step": 90, "truth": {"lifted_mm": 94.0}},
+        {"spot": "S2", "success": False, "grasp_step": 90, "truth": {"lifted_mm": 67.5}},   # lifted, called a miss
+        {"spot": "S3", "success": False, "truth": {"lifted_mm": 0.0}},       # never closed: no offset of its own
+        {"spot": "S3", "success": True, "grasp_step": 90, "truth": {"lifted_mm": 105.0}},   # lifted, 8 mm off centre
+        {"spot": "S11", "success": False, "grasp_step": 90, "truth": {"lifted_mm": 0.0}},   # a real miss
+        {"spot": "S5", "success": True, "grasp_step": 90, "truth": None},    # no truth: left out
+    ]
+    out = twin.lift_outcomes(attempts, {"S1": [(0.0, 1.0)], "S3": [(0.0, -8.0)]})
+    assert [(o["spot"], o["lifted"], o["precarious"]) for o in out] == [
+        ("S1", True, False), ("S2", True, True), ("S3", False, False), ("S3", True, True), ("S11", False, False)]

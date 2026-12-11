@@ -1,10 +1,38 @@
 """The sim twin's wrist camera model (sim_twin/wrist_camera.py) and its fit's helpers: no Isaac, no sessions."""
+import json
+
 import cv2
 import numpy as np
 import pytest
 
 from mahjong import config, kinematics
-from sim_twin import fit_wrist_camera, wrist_camera
+from sim_twin import fit_jaw_camera, fit_wrist_camera, wrist_camera, wrist_sheet
+
+
+def test_the_jaw_fitted_camera_sees_the_sims_own_jaws_and_older_ones_do_not():
+    m = wrist_camera.load("jaws_2026_12_10")
+    assert m["own_jaws"] and set(m["joint_offsets_deg"]) == {"shoulder_lift", "elbow_flex", "wrist_flex"}
+    assert not wrist_camera.load()["own_jaws"] and not wrist_camera.load("bench_frames_2026_12_04")["own_jaws"]
+
+
+def test_a_jaw_silhouette_covers_a_triangle_in_front_of_the_camera_and_not_one_behind():
+    lens = wrist_camera.Lens(model())
+    faces = np.array([[0, 1, 2]])
+    corners = np.array([[-0.03, -0.02, 0.1], [0.03, -0.02, 0.1], [0.0, 0.03, 0.1]])
+    pose = np.zeros(6)                                      # the camera at the origin, looking along z
+    seen = fit_jaw_camera.silhouette([(corners, faces)], pose, lens, scale=1.0)
+    px = lens.project(corners)
+    u, v = px.mean(0).round().astype(int)
+    assert seen[v, u] and seen.sum() == pytest.approx(cv2.contourArea(px.astype(np.float32)), rel=0.05)
+    assert not fit_jaw_camera.silhouette([(corners * [1, 1, -1], faces)], pose, lens, scale=1.0).any()
+    assert fit_jaw_camera.iou(seen, seen) == 1.0 and fit_jaw_camera.iou(seen, ~seen) == 0.0
+
+
+def test_sheet_tiles_are_carried_into_a_twin_layouts_frame(tmp_path):
+    path = tmp_path / "twin.json"
+    path.write_text(json.dumps({"realsense_to_sim": {"R": [[0, -1], [1, 0]], "t": [0.01, 0.02]}}))
+    assert wrist_sheet.mapped([[0.2, 0.0, 5.0]], path)[0] == pytest.approx([0.01, 0.22, 95.0])
+    assert wrist_sheet.mapped([[0.2, 0.0, 5.0]], None) == [[0.2, 0.0, 5.0]]
 
 
 def model(k1=-0.018, k2=0.0, offsets=None):

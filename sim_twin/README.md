@@ -17,10 +17,12 @@ loop to 13-17 Hz.
 | `tile_mesh.py` | either | The tile's visible shape: a box with rounded edges, in two layers |
 | `fit_mat.py` | the repo's env | Which way round and where the mat's stripes lie, fitted to real wrist frames (writes `assets/standard_mat.json`) |
 | `servo.py` | either | The real arm's readings for its commands: a deadband per joint, fitted to v13's traces (writes `assets/servo.json`) |
+| `arm_asset.py` | either | How Isaac Lab's SO-101 asset sits against `mahjong.kinematics`: its root, its gripper's units, its joint limits; shared by `scene.py` and `rl/` |
 | `scene.py` | Isaac Lab's venv | The scene, with checks `--fk-check`, `--drop-test`, `--overview`, and `--wrist-jobs` (wrist frames at logged joints) |
 | `fit_wrist_camera.py` | the repo's env | The wrist camera's model (joint offsets, lens, mount) from checkerboard runs at bench poses |
-| `wrist_camera.py` | either | That model in use: the camera's pose for given joints, and the lens (distort a pinhole render, paste the jaws) |
-| `jaw_layer.py` | the repo's env | The real jaws cut from bench hover frames, as a layer to paste over sim wrist frames |
+| `wrist_camera.py` | either | That model in use: the camera's pose for given joints, and the lens (distort a pinhole render; paste the jaws, older models) |
+| `jaw_layer.py` | the repo's env | The real jaws cut from bench hover frames, as a layer to paste over sim wrist frames (layouts before 2026-12-10) |
+| `fit_jaw_camera.py` | the repo's env | The camera's pose on the gripper from the real jaws' outlines at several openings (`scripts/jaw_sweep.py`) |
 | `wrist_sheet.py` | the repo's env | `jobs`: the joints and tiles of real attempts, to render; `sheet`: real, sim and 50/50 side by side |
 | `wrist_overlay.py` | the repo's env | Helpers for the above: a session's frames and its scanned tiles |
 | `replay.py` | the repo's env | Step 4: real attempts as replay jobs (joints, gripper, tiles), and the report against what really happened |
@@ -28,7 +30,8 @@ loop to 13-17 Hz.
 | `twin.py` | the repo's env | Step 5: `layout` (what the server needs from a reference session), `report` (a twin session against the real ones) |
 | `probe.py` | the repo's env (GPU) | Step 5's diagnosis: `mat` (what v13 plans from real and twin frame 0s, mats swapped), `loop` (a closed loop without Isaac: frame 0 warped as a simple arm moves), `jobs` (the twin's frame 0s to render again, for `loop --twin-frames`) |
 | `../mahjong/isaac_twin.py` | the repo's env | Step 5: the bench's arm, wrist camera, mat and policy wrapper, as a client of `scene.py --serve` |
-| `assets/` | | What `make_mat.py`, `build_usd.py`, `fit_wrist_camera.py` and `jaw_layer.py` wrote |
+| `rl/` | Isaac Lab's venv, mostly | The sim-trained pickup (`docs/sim_rl_pickup.md`): its own README |
+| `assets/` | | What `make_mat.py`, `build_usd.py`, the camera fits and `jaw_layer.py` wrote |
 
 ## Running
 
@@ -46,9 +49,14 @@ python -m sim_twin.servo fit                               # only when the arm's
 # the wrist camera (bench sessions are in the main checkout's sessions/: pass --sessions from a worktree)
 python -m sim_twin.fit_wrist_camera [--write]               # refit from the gridcal sessions it names
 python -m sim_twin.jaw_layer                                # only when the jaws or the camera change
+python -m sim_twin.fit_jaw_camera SWEEP_SESSION --model so101_new_calib.xml [--held-out]   # after a jaw sweep
+#   --write --sessions ~/Projects/mahjong-lekiwi/sessions   stores it and the tiles' shift: the layouts' camera
 python -m sim_twin.wrist_sheet jobs OUT_DIR                 # joints and tiles of the reference attempts
 ~/IsaacLabTutorial/.venv/bin/python -m sim_twin.scene --wrist-jobs OUT_DIR/jobs.json --renderer ovrtx
 python -m sim_twin.wrist_sheet sheet OUT_DIR                # OUT_DIR/sheet.jpg
+# as the twin sees them (its jaws, tiles in its frame), at the hover and the close:
+python -m sim_twin.wrist_sheet jobs OUT_DIR --layout day.json --at-close
+~/IsaacLabTutorial/.venv/bin/python -m sim_twin.scene --wrist-jobs OUT_DIR/jobs.json --layout day.json --renderer ovrtx --light 0.3
 
 # replays (step 4): the jaw probe only when the gripper or the tile changes
 python -m sim_twin.replay jobs OUT_DIR --sessions ~/Projects/mahjong-lekiwi/sessions
@@ -59,6 +67,7 @@ python -m sim_twin.replay report OUT_DIR
 # closed loop (step 5): the real bench and v13 against the twin; Isaac in one terminal, the bench in another
 python -m sim_twin.fit_bench_camera --sessions ~/Projects/mahjong-lekiwi/sessions [--write]   # only when the camera changes
 python -m sim_twin.twin layout day.json --session 20261129_100338_bench --sessions ~/Projects/mahjong-lekiwi/sessions
+#   --camera bench_frames_2026_12_04   round 2's camera: the sim's jaws hidden, the real hover jaws pasted
 ~/IsaacLabTutorial/.venv/bin/python -m sim_twin.scene --serve day.json --renderer ovrtx --light 0.3
 python scripts/bench.py --sim --twin day.json --face-down --layout even-hand14 --policy pickup_mat_cl_v13 --trials 2 --unattended
 python -m sim_twin.twin report sessions/<the new>_bench --sessions ~/Projects/mahjong-lekiwi/sessions
@@ -86,7 +95,7 @@ ovphysx`; list every extra already in use, so none is removed). `rtx` needs Isaa
 - **Arm:** Isaac Lab's SO-101 (`so101_new_calib`, the same model as `mahjong/kinematics.py`). Lerobot degrees are the
   asset's joint angles. `--fk-check` puts its wrist within 0.6 mm of `mahjong.kinematics`, with its axes consistent to
   0.12° across poses (2026-12-03). That needed two fixes found by the check: the asset's root is the URDF base turned
-  90° about z and shifted (-15.7, +21.0, +32.6) mm (`scene.ASSET_YAW_TO_URDF`, `ASSET_ROOT_OFFSET_BASE`). The gripper's
+  90° about z and shifted (-15.7, +21.0, +32.6) mm (`arm_asset.ASSET_YAW_TO_URDF`, `ASSET_ROOT_OFFSET_BASE`). The gripper's
   percent-to-radians map is IsaacLabTutorial's example. It isn't checked on this arm yet.
 - **Base over the table:** `config.TABLE_Z0` and its slopes put the table 67 mm below the base, pitched 8.1°. The
   twin keeps the table level and pitches the arm instead. Part of that slope may be arm sag, not tilt
@@ -221,6 +230,34 @@ bench is unchanged.
   kept in the repo.
 - Not yet: the jaws while closing (the moving jaw swings, so it needs a layer per opening), tile colour and light,
   and any number for the frame match beyond the eye's 10-30 px.
+
+### The pose on the gripper, from the jaws (2026-12-10; the layouts' camera since)
+
+`fit_jaw_camera.py` on `20261210_153302_jawsweep` (6 openings, 4 backgrounds), the lens fixed at `bench_2026_12_03`'s:
+
+- **Jaws:** the stock SO-101 gripper meshes overlap the real jaws at 0.967 mean IoU (0.96-0.97 at every opening). The
+  camera sits at (−2, 54, −64) mm in the MJCF `gripper` body. Poses up to about 3° and 4 mm away score as well, so
+  that's how well the jaws alone pin it. Leaving one opening out barely tests it: the views are nearly the same.
+- **Against the 12-04 tile-top mount:** 7 mm and 2° apart.
+- **Checkerboards:** 6.8 px with the arm check's offsets, 4.6 px with the board fit's, but only after one rigid move of
+  the RealSense's boards (about 5 cm, the RealSense-to-arm error); without it about 110 px, as for the 12-04 mount.
+- **Tile tops:** 27 px, against 11.6 px for the 12-04 mount (which was fitted to them). Moving the tiles by
+  (−4, −4, −2) mm brings the jaw pose to 12 px, also on frames the shift wasn't fitted to (every other frame). That's
+  within the table map's own error (median 3-4 mm). These tops are nearly all from `20261129_100338_bench`;
+  `20261118_221723_bench` yields 10, which match neither mount. The mat's stripes, fitted again under this camera
+  (`fit_mat.py`, not stored), want 3.5 mm of the same move: separate evidence for it.
+
+**In the scene** (`jaws_2026_12_10`, `own_jaws`), checked with still renders, no closed-loop run:
+
+- The layout moves the tiles and the table by the shift; the mat moves across with them. Older layouts are as before.
+- The sim's wrist roll is set back 2.8°: the asset's gripper link is turned that far from the arm model's
+  (`--fk-check`). The pasted jaws had hidden it.
+- The moving jaw is drawn 0.9° more closed than its joint (drawing only; the grip's physics is unchanged).
+- Isaac's jaws against the real outlines at the sweep's six openings: **0.95-0.96 IoU**.
+- Tile tops in the rendered frames against the real ones, `20261129_100338_bench` hovers: 12 px, round 2's 16.
+- The asset's own camera model is hidden, and its printed parts coloured teal. Still unlike the real frames: the jaws
+  render darker (RGB 56, 146, 150 against 81, 189, 195 over the mat), and in bench daylight the real ones have white
+  upper faces that the sim's don't.
 
 ## Replays (step 4, 2026-12-03)
 
@@ -371,3 +408,60 @@ Tests: `tests/test_sim_twin_probe.py` checks the probe (image swaps, warp, arm m
 policy, and checks the ground truth, the sag, putting tiles back, jaw centre minus tile, `seen_at`, Spearman and
 Wilson. `tests/test_sim_twin_servo.py` checks the servo model and its fit; `tests/test_sim_twin.py` the stripe fit
 and the tile mesh. The Isaac side has no fast test.
+
+## Real against twin, frame by frame (the co-training gate, 2026-12-10): fails, no spot passes
+
+`paired.py` shows v13 a real wrist frame and the twin's frame of the same moment, with the same joints, and compares the
+moves it plans over the next second. 280 moments: five per attempt (hover, half way down, just before the close, just
+after it, lifted), every v13 attempt of `20261129_100338_bench` (bright daylight) and `20261118_221723_bench` (ceiling
+light). The pass rule was written before the first run: a spot's gap must be inside the gap v13 shows between a real
+frame and the same frame brighter or darker, at every moment of both sessions.
+
+Median distance between the two planned jaw-centre positions, mm (daylight / ceiling):
+
+| | hover | descent | before close | close | lift |
+|---|---|---|---|---|---|
+| twin | 3.9 / 5.2 | 4.7 / 6.5 | 5.6 / 4.9 | 10.7 / 9.9 | 11.4 / 10.8 |
+| brightness only | 0.6 / 0.5 | 0.9 / 0.6 | 0.6 / 0.5 | 1.2 / 1.1 | 0.6 / 0.3 |
+| twin frame of another spot | 4.9 / 9.0 | 8.5 / 10.1 | 7.5 / 8.8 | 16.3 / 11.7 | 19.9 / 22.2 |
+
+- Just before the close the gripper commands differ by 4.0 / 4.4 points, as much as with another spot's frame (4.2 / 4.3).
+- The twin's frame does carry where the tile is (nearer than another spot's), weakly at the daylight hover.
+- **What the gap is** (`why`: one part of the twin frame replaced by the real one). Colour and exposure matched: no change.
+  Real jaws and tiles together: close 10.7 → 4.3 / 9.9 → 7.2, lift 11.4 → 2.8 / 10.8 → 4.2. No single part explains the
+  hover and descent.
+- **Not where the tiles are:** laying the picked tile where each attempt's close says it was (`--target-from-close`)
+  changed the hover from 3.9 / 5.2 to 3.6 / 5.3.
+- Seen in the pairs: real tile sides are white and the twin's grey; the real fingertips had white tape on them (since
+  removed); the real frames show the LeKiwi base under the jaws and hard shadows, and the twin has neither.
+- One harness fault was found and fixed after the first score: held tiles lay beside the jaws, which gave lift gaps of
+  20 / 32 mm. The rule and every other moment were unaffected.
+
+Tables, pairs and renders: `sessions/20261210_step4/`.
+
+### Round 2 of the gate (2026-12-11): white tiles, the LeKiwi's front, each session's light; still fails
+
+Three changes, then all 280 moments again, with the pass rule unchanged:
+- **Tile body neutral white** (`spec.FACE_RGB` 240, 238, 240): real sides read R ≈ B, and the ivory rendered
+  yellow-grey. The reference tile set (`~/Projects/mahjong_assets`, a game model: 21 × 16.5 × 28 mm) agrees on a
+  white body under a back layer ~30% of the thickness; ours is 25%. Its edges are rounded ~1 mm, ours 2.5 mm, which
+  was chosen from wrist frames; left as is.
+- **The LeKiwi's front** (`fit_base.py`, `scene.py --base`): at every near-row spot the real camera sees the base's
+  dark body and grey omniwheels under the jaws, and the twin saw mat. A black cylinder and two wheels, fitted to the
+  real frames' near-black pixels, overlap them only 19%. The real base (clear plate, wheels, wires) isn't a cylinder,
+  and the model also shows a sliver at the far row where the real frames have none. Crude.
+- **Each session's light** (`fit_lighting.py`, `scene.py --lighting`): one distant key light and a dome, chosen from
+  32 by how the tile sides, tops and large-scale shade compare with 8 real frames per session. Both sessions want hard
+  light with little fill (daylight: from straight ahead, 30° up; evening: from the right, 30° up). The directions
+  score close to each other, and the sides stay 30-40% off in brightness, so the light doesn't explain the sides.
+
+Median planned jaw-centre gap, mm (daylight / ceiling light), first round → this one:
+
+| | hover | descent | before close | close | lift |
+|---|---|---|---|---|---|
+| twin | 3.9 → 3.5 / 5.2 → 6.1 | 4.7 → 5.0 / 6.5 → 6.3 | 5.6 → 5.8 / 4.9 → 6.5 | 10.7 → 9.8 / 9.9 → 9.6 | 11.4 → 3.4 / 10.8 → 7.7 |
+| brightness only | 0.6 / 0.5 | 0.9 / 0.6 | 0.6 / 0.5 | 1.2 / 1.1 | 0.6 / 0.3 |
+
+Better at the lift in both sessions; daylight a little better before it, the evening a little worse. No spot passes.
+Swapping in the real jaws and tiles together still leaves 2.6-9.3 mm, so what's left isn't one part of the
+picture. Renders, tables and the light fit: `sessions/20261210_step4/v2/`, `lighting/`, `base.json`.

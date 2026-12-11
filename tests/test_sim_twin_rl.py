@@ -1,0 +1,240 @@
+"""sim_twin/rl: the parts of the pickup's RL task that run without Isaac (docs/sim_rl_pickup.md).
+
+The batched kinematics the task's rewards use, the training layouts and even-hand14, the start pool's low poses, and
+the evaluation's pass marks. The task itself (mdp.py, env_cfg.py) needs Isaac Lab: check.py's scripted pick is its test.
+"""
+import json
+import sys
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+torch = pytest.importorskip("torch")
+
+from mahjong import config, kinematics  # noqa: E402
+from sim_twin import spec  # noqa: E402
+from sim_twin.rl import hover_pool, kin, layouts, widen  # noqa: E402
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from sim_twin.rl import evaluate  # noqa: E402
+
+POOL = Path(hover_pool.OUT)
+
+
+def _q(rng):
+    limits = {**kinematics.JOINT_LIMITS_DEG, "wrist_roll": (-170.0, 170.0)}
+    return rng.uniform([limits[j][0] for j in config.ARM_JOINTS], [limits[j][1] for j in config.ARM_JOINTS])
+
+
+def test_the_batched_kinematics_is_the_benchs():
+    rng = np.random.default_rng(0)
+    qs = np.array([_q(rng) for _ in range(20)])
+    p, R = kin.forward(torch.tensor(qs, dtype=torch.float64))
+    tip = kin.pincer_tip(torch.tensor(qs, dtype=torch.float64))
+    for k, q in enumerate(qs):
+        d = dict(zip(config.ARM_JOINTS, q, strict=True))
+        p0, R0 = kinematics.forward(d)
+        assert np.allclose(p[k].numpy(), p0, atol=1e-9) and np.allclose(R[k].numpy(), R0, atol=1e-9)
+        assert np.allclose(tip[k].numpy(), kinematics.pincer_tip(d), atol=1e-9)
+
+
+def test_a_point_in_the_tool_moves_with_the_tool():
+    q = torch.tensor([[10.0, 20.0, 30.0, 60.0, -40.0]], dtype=torch.float64)
+    p, R = kin.forward(q)
+    off = [0.01, -0.02, 0.005]
+    assert torch.allclose(kin.point_in_tool(q, off)[0], p[0] + R[0] @ torch.tensor(off, dtype=torch.float64))
+
+
+def test_training_layouts_keep_the_target_where_asked_and_the_tiles_apart():
+    g = torch.Generator().manual_seed(3)
+    target = torch.tensor([[0.2, 0.0]] * 400)
+    tiles, present = layouts.training_layouts(target, generator=g)
+    assert tiles.shape == (400, 14, 3) and present[:, 0].all()
+    assert torch.allclose(tiles[:, 0, :2], target)
+    # every pair of tiles in a hand clears MIN_GAP_M, less what the jitter can take
+    a, b = torch.triu_indices(14, 14, 1)
+    gaps = layouts.min_gap(tiles[:, a], tiles[:, b])
+    assert gaps.min() > layouts.MIN_GAP_M - 0.0025
+    kept = present[:, 1:].float().mean(1)
+    assert (kept == 0).float().mean() > 0.2          # lone tiles happen
+    assert (kept > 0.8).float().mean() > 0.2         # full hands too
+
+
+def test_even_hand_puts_the_spot_first_and_its_neighbours_on_their_spots():
+    spots = spec.spots()
+    tiles, present = layouts.even_hand(torch.tensor([0, 9]))
+    assert present.all()
+    assert np.allclose(tiles[1, 0, :2].numpy(), spots[9]["base_xy"], atol=1e-6)
+    rest = sorted(map(tuple, tiles[1, 1:, :2].double().numpy().round(5)))
+    want = sorted(tuple(np.round(s["base_xy"], 5)) for k, s in enumerate(spots) if k != 9)
+    assert np.allclose(rest, want, atol=1e-5)
+    a, b = torch.triu_indices(14, 14, 1)
+    assert layouts.min_gap(tiles[0, a], tiles[0, b]).min() == pytest.approx(0.015, abs=0.001)
+
+
+def test_a_low_start_puts_the_jaws_centre_over_the_tile_at_the_close():
+    rng = np.random.default_rng(5)
+    x, y = 0.2, -0.05
+    hover, _ = kinematics.hover_command(x, y, hover_pool.HOVER_CLEARANCE_M, 0.0)
+    q = hover_pool.low_pose(x, y, hover["wrist_roll"], rng)
+    assert q is not None
+    d = dict(zip(config.ARM_JOINTS, q, strict=True))
+    assert d["wrist_roll"] == hover["wrist_roll"]
+    p, R = kinematics.forward(d)
+    centre = p + R @ hover_pool.GRIP_POINT_TOOL
+    assert np.hypot(centre[0] - x, centre[1] - y) <= hover_pool.LOW_ERROR_M * np.sqrt(2) + 0.0005
+    tip_over_grasp = kinematics.pincer_tip(d)[2] - config.grasp_z(*kinematics.pincer_tip(d)[:2])
+    assert tip_over_grasp == pytest.approx(hover_pool.LOW_CLEARANCE_M, abs=0.004)
+
+
+def test_a_start_over_a_raised_bench_table_hovers_and_closes_over_that_table():
+    """A row's `plane` raises config's table under it: the hover and the low pose keep their heights over the raised one."""
+    x, y, plane = 0.2, -0.05, 0.004
+    row = hover_pool.solve([x, y, 0.0, 0.0, 0.0, plane])
+    flat = hover_pool.solve([x, y, 0.0, 0.0, 0.0, 0.0])
+    assert row[-1] == plane and len(row) == len(hover_pool.COLUMNS)
+
+    def over(q):
+        tip = kinematics.pincer_tip(dict(zip(config.ARM_JOINTS, q, strict=True)))
+        return tip[2] - config.grasp_z(*tip[:2])
+
+    assert over(row[5:10]) == pytest.approx(over(flat[5:10]) + plane, abs=0.0005)
+    assert over(row[10:15]) == pytest.approx(hover_pool.LOW_CLEARANCE_M + plane, abs=0.004)
+    assert hover_pool.solve_eval([x, y, 0.0, 0.0, 0.0, 0.0])[-1] == 0.0
+
+
+@pytest.mark.skipif(not POOL.exists(), reason="the start pool isn't built")
+def test_the_start_pool_has_starts_everywhere_and_eval_starts_at_every_spot():
+    d = np.load(POOL)
+    assert list(d["columns"]) == hover_pool.COLUMNS
+    train, ev = d["train"], d["eval"]
+    assert len(train) > 50000 and np.isfinite(train[:, 10:20]).mean() > 0.9
+    assert np.isnan(ev[:, 10:20]).all()                  # the evaluation always starts at the hover
+    assert (ev[:, 20] == 0).all()                        # ... over config's table as it stands
+    assert np.abs(train[:, 20]).max() <= hover_pool.PLANE_M and train[:, 20].std() > hover_pool.PLANE_M / 3
+    assert np.bincount(d["eval_spot"]).tolist() == [len(ev) // 14] * 14
+    for s, spot in enumerate(spec.spots()):
+        assert np.allclose(ev[d["eval_spot"] == s, :2], spot["base_xy"], atol=1e-6)
+
+
+def _row(spot, outcome="clean", close=0.003, shove=0.0, **kw):
+    return {"spot": spot, "outcome": evaluate_outcomes().index(outcome), "close_clearance": close,
+            "close_clearance_true": close + 0.005, "along": 0.002, "depth": 0.01, "quality": 0.9, "shove": shove,
+            "squeeze": 30.0, **kw}
+
+
+def evaluate_outcomes():
+    return ["clean", "dropped", "shoved", "knocked", "pressed", "unstable", "time_out"]
+
+
+def _summarise(rows, teacher=None, n_spots=2):
+    return evaluate.summarise(rows, evaluate_outcomes(), (0.0, 0.005), 0.003, n_spots, teacher)
+
+
+def test_the_evaluation_passes_only_when_every_spot_does():
+    good = [_row(s) for s in range(2) for _ in range(20)]
+    spots, overall = _summarise(good)
+    assert overall["passes"] and spots[0]["clean_rate"] == 1.0 and spots[1]["closes_in_band"] == 1.0
+    low = [_row(0) for _ in range(20)] + [_row(1) for _ in range(16)] + [_row(1, "dropped") for _ in range(4)]
+    spots, overall = _summarise(low)
+    assert overall["spots_failing"] == [2] and "clean 0.8" in spots[1]["fails"][0]
+
+
+def test_closes_out_of_the_band_and_shoved_picks_fail_a_spot():
+    rows = [_row(0) for _ in range(17)] + [_row(0, close=0.008) for _ in range(3)] + [_row(1) for _ in range(20)]
+    assert _summarise(rows)[1]["spots_failing"] == [1]
+    rows = [_row(0) for _ in range(17)] + [_row(0, shove=0.006) for _ in range(3)] + [_row(1) for _ in range(20)]
+    spots, overall = _summarise(rows)
+    assert overall["spots_failing"] == [1] and spots[0]["clean_with_shove"] == 0.15
+
+
+def test_a_student_is_held_within_ten_points_of_the_teacher_at_every_spot():
+    teacher = [{"clean_rate": 1.0}, {"clean_rate": 0.95}]
+    rows = [_row(0) for _ in range(18)] + [_row(0, "dropped") for _ in range(2)] \
+        + [_row(1) for _ in range(17)] + [_row(1, "knocked") for _ in range(3)]
+    spots, overall = _summarise(rows, teacher)
+    assert overall["passes"]                             # 0.90 vs 1.0 and 0.85 vs 0.95: within 10 points
+    rows[-4] = _row(1, "knocked")
+    spots, overall = _summarise(rows, teacher)
+    assert overall["spots_failing"] == [2] and "under the teacher" in spots[1]["fails"][-1]
+
+
+def test_wilson_lower_bound():
+    assert evaluate.wilson_low(0, 0) == 0.0
+    assert evaluate.wilson_low(128, 128) < 1.0
+    assert evaluate.wilson_low(110, 128) == pytest.approx(0.80, abs=0.02)
+
+
+def test_the_camera_fit_used_by_the_student_sees_its_own_jaws():
+    fit = json.loads((Path(__file__).resolve().parents[1] / "sim_twin" / "assets" / "wrist_camera.json").read_text())
+    assert fit["fits"]["jaws_2026_12_10"]["own_jaws"]
+
+
+def test_a_shift_without_its_size_is_refused(monkeypatch, tmp_path):
+    monkeypatch.setattr(sys, "argv", ["widen", str(tmp_path / "in.pt"), str(tmp_path / "out.pt"), "--shift-at", "18"])
+    with pytest.raises(SystemExit):
+        widen.main()
+
+
+def test_a_checkpoint_given_a_learning_rate_resumes_at_it():
+    """rsl_rl restores the optimiser's state, rate included, so the rate must be set in the checkpoint."""
+    net = torch.nn.Linear(3, 2)
+    opt = torch.optim.Adam(net.parameters(), lr=5e-4)
+    net(torch.ones(1, 3)).sum().backward()
+    opt.step()
+    ck = {"student_state_dict": net.state_dict(), "optimizer_state_dict": opt.state_dict(), "iter": 7}
+    out = widen.set_learning_rate(ck, 1e-4)
+    resumed = torch.optim.Adam(net.parameters(), lr=5e-4)
+    resumed.load_state_dict(out["optimizer_state_dict"])
+    assert [g["lr"] for g in resumed.param_groups] == [1e-4]
+    assert ck["optimizer_state_dict"]["param_groups"][0]["lr"] == 5e-4      # the input is left alone
+    assert out["iter"] == 7 and out["student_state_dict"] is ck["student_state_dict"]
+
+
+def test_a_widened_checkpoint_acts_as_before_on_the_old_inputs():
+    torch.manual_seed(0)
+
+    def net(n_in):
+        return {"obs_normalizer._mean": torch.randn(1, n_in), "obs_normalizer._var": torch.rand(1, n_in) + 0.5,
+                "obs_normalizer._std": None, "obs_normalizer.count": torch.tensor(1e6),
+                "mlp.0.weight": torch.randn(8, n_in), "mlp.0.bias": torch.randn(8), "mlp.2.weight": torch.randn(3, 8)}
+
+    ck = {"actor_state_dict": net(5), "critic_state_dict": net(7), "iter": 300}
+    for sd in (ck["actor_state_dict"], ck["critic_state_dict"]):
+        sd["obs_normalizer._std"] = sd["obs_normalizer._var"].sqrt()
+    shapes = [(8, 5), (8,), (3, 8), (8, 7)]
+    ck["optimizer_state_dict"] = {"param_groups": [{"params": [0, 1, 2, 3]}],
+                                  "state": {i: {"step": torch.tensor(1.0), "exp_avg": torch.randn(sh),
+                                                "exp_avg_sq": torch.rand(sh)} for i, sh in enumerate(shapes)}}
+    w = widen.widen(ck, at=2)
+
+    def first_layer(sd, x):
+        return ((x - sd["obs_normalizer._mean"]) / sd["obs_normalizer._std"]) @ sd["mlp.0.weight"].T + sd["mlp.0.bias"]
+
+    for name, n_in in (("actor_state_dict", 5), ("critic_state_dict", 7)):
+        x = torch.randn(4, n_in)
+        x_new = torch.cat([x[:, :2], torch.randn(4, 1), x[:, 2:]], 1)    # the new input, whatever its value
+        assert torch.allclose(first_layer(ck[name], x), first_layer(w[name], x_new), atol=1e-5)
+        assert w[name]["mlp.2.weight"] is ck[name]["mlp.2.weight"]
+    st = w["optimizer_state_dict"]["state"]
+    assert st[0]["exp_avg"].shape == (8, 6) and st[3]["exp_avg_sq"].shape == (8, 8)
+    assert torch.equal(st[0]["exp_avg"][:, 2], torch.zeros(8)) and st[2]["exp_avg"].shape == (3, 8)
+
+
+def test_a_shifted_input_acts_as_the_input_moved_by_that_much():
+    torch.manual_seed(1)
+    sd = {"obs_normalizer._mean": torch.randn(1, 5), "obs_normalizer._std": torch.rand(1, 5) + 0.5,
+          "mlp.0.weight": torch.randn(8, 5), "mlp.0.bias": torch.randn(8)}
+    ck = {"actor_state_dict": sd, "critic_state_dict": {"mlp.0.bias": torch.zeros(3)}}
+    out = widen.shift_input(ck, at=3, by=0.1)
+
+    def first_layer(s, x):
+        return ((x - s["obs_normalizer._mean"]) / (s["obs_normalizer._std"] + widen.NORMALIZER_EPS)) \
+            @ s["mlp.0.weight"].T + s["mlp.0.bias"]
+
+    x = torch.randn(4, 5)
+    moved = x.clone()
+    moved[:, 3] += 0.1
+    assert torch.allclose(first_layer(out["actor_state_dict"], x), first_layer(sd, moved), atol=1e-5)
+    assert out["critic_state_dict"] is ck["critic_state_dict"]

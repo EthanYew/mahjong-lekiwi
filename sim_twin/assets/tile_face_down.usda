@@ -33,7 +33,7 @@ def Xform "Tile" (
             def Shader "Surface"
             {
                 uniform token info:id = "UsdPreviewSurface"
-                color3f inputs:diffuseColor = (0.8307699, 0.7912979, 0.7156935)
+                color3f inputs:diffuseColor = (0.8713671, 0.8549926, 0.8713671)
                 float inputs:roughness = 0.2
                 token outputs:surface
             }
@@ -43,9 +43,9 @@ def Xform "Tile" (
             prepend apiSchemas = ["PhysicsMaterialAPI"]
         )
         {
-            float physics:dynamicFriction = 0.5
+            float physics:dynamicFriction = 0.39
             float physics:restitution = 0
-            float physics:staticFriction = 0.5
+            float physics:staticFriction = 0.39
         }
     }
 

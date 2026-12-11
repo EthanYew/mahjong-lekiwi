@@ -43,13 +43,16 @@ from sim_twin import replay, servo, spec, wrist_camera  # noqa: E402
 
 REFERENCES = ["20261118_221723_bench", "20261129_100338_bench"]
 SPEARMAN_GATE = 0.7
+LIFTED_MM = 40.0        # the sim's target tile this far above its rest at the end: it left the table in the jaws
+PRECARIOUS_Y_MM = 6.0   # the jaws' centre this far off the tile's, across the jaws, at the first close: an edge pinch
 
 
-CAMERA = "bench_frames_2026_12_04"      # the wrist camera the layout carries (fit_bench_camera.py)
+CAMERA = "jaws_2026_12_10"      # the wrist camera the layout carries (fit_jaw_camera.py); round 2 ran bench_frames_2026_12_04
 
 
 def layout(sessions, out, session=replay.SESSION, policy=replay.POLICY, camera=True):
-    """The twin's layout from a reference session, written to `out` (if given). camera: carry CAMERA, if it's fitted."""
+    """The twin's layout from a reference session, written to `out` (if given). camera: the wrist_camera.json model it
+    carries (True: CAMERA, if it's fitted; False: none). A model with a `tile_shift_m` moves the tiles and table by it."""
     sdir = sessions / session
     events = replay._events(sdir)
     attempts = [e for e in events if e["type"] == "attempt" and e.get("grasp_step") is not None]
@@ -65,6 +68,15 @@ def layout(sessions, out, session=replay.SESSION, policy=replay.POLICY, camera=T
     R, t = replay.rigid_fit(det, lay)
     fit_mm = np.linalg.norm(det @ R.T + t - lay, axis=1) * 1000
     turn = math.degrees(math.atan2(R[1, 0], R[0, 0]))
+    fits = json.loads((wrist_camera.ASSETS / "wrist_camera.json").read_text())["fits"]
+    name = CAMERA if camera is True else camera
+    if camera and camera is not True and name not in fits:
+        raise SystemExit(f"no wrist camera {name!r} in wrist_camera.json: {', '.join(fits)}")
+    fit = fits.get(name) if camera else None
+    # Where the tiles sit against a camera measured on the gripper (fit_jaw_camera.py's tile_shift)
+    shift = np.array((fit or {}).get("tile_shift_m", [0.0, 0.0, 0.0]))
+    t = t + shift[:2]
+    plane = [plane[0] + float(shift[2]), plane[1], plane[2]]
     nominal = spec.spots()
     spots = []
     for s in sorted({e["spot"] for e in (r["event"] for r in rows)}, key=lambda s: int(s[1:])):
@@ -80,13 +92,13 @@ def layout(sessions, out, session=replay.SESSION, policy=replay.POLICY, camera=T
               "realsense_to_sim": {"R": R.tolist(), "t": [float(v) for v in t], "dz": dz},
               "gripper_shift_pct": round(grip["sim_gripper_reading_on_tile"] - real_held, 2),
               "sag_deg": sag(rows), "sag_by_spot": sag_by_spot(rows),
+              "tile_shift_m": shift.tolist(),
               "map_fit_mm": {"median": round(float(np.median(fit_mm)), 1), "p90": round(float(np.percentile(fit_mm, 90)), 1)},
               "spots": spots}
     if servo.SERVO_JSON.exists():       # the real servos' deadband: the twin's readings answer as the arm's do
         result["servo"] = servo.load()
-    fits = json.loads((wrist_camera.ASSETS / "wrist_camera.json").read_text())["fits"]
-    if camera and CAMERA in fits:       # fitted in the sim's frame; without it the server carries the older model over
-        result["wrist_camera"] = {**fits[CAMERA], "name": CAMERA}
+    if fit:                             # in the sim's frame; without one the server carries the older model over
+        result["wrist_camera"] = {**fit, "name": name}
     if out is None:
         return result
     out.parent.mkdir(parents=True, exist_ok=True)
@@ -217,6 +229,33 @@ def close_offsets(session_dir, attempts, tile_xy, centre=None):
     return out
 
 
+def lift_outcomes(attempts, offsets=None):
+    """[{spot, picked, lifted, precarious}] from the sim's own truth, apart from the bench's gripper-reading call
+    (`arm.holds_tile`: a tile pinched off centre still lets the jaws close to their command, so the bench reads empty,
+    as 20261204_131543_bench's S2 did while lifting the tile 67 mm). lifted: the target rose LIFTED_MM or more.
+    precarious: lifted but called a miss, or the jaws' centre was PRECARIOUS_Y_MM or more off the tile's in y at the
+    first close (offsets: {spot: [(dx, dy) mm]} in attempt order from `close_offsets`, which keeps only the attempts
+    that closed; left out, only the first test)."""
+    seen = {}
+    out = []
+    for a in attempts:
+        t = a.get("truth")
+        if t is None:
+            continue
+        lifted = t["lifted_mm"] >= LIFTED_MM
+        dy = None
+        if a.get("grasp_step") is not None:            # close_offsets' attempts: the ones that closed
+            k = seen.get(a.get("spot"), 0)
+            seen[a.get("spot")] = k + 1
+            if offsets and a.get("spot") in offsets and k < len(offsets[a["spot"]]):
+                dy = offsets[a["spot"]][k][1]
+        off_centre = dy is not None and abs(dy) >= PRECARIOUS_Y_MM
+        picked = bool(a.get("success"))
+        out.append({"spot": a.get("spot"), "picked": picked, "lifted": lifted,
+                    "precarious": lifted and (not picked or off_centre)})
+    return out
+
+
 def twin_tile_xy(layout_dict):
     """A twin attempt's target before it: twin_truth's target_xy, or (older sessions) its spot in the layout."""
     def at(a):
@@ -295,6 +334,20 @@ def report(session_dir, sessions, references=REFERENCES):
             if s["n"]:
                 print(f"  {name[:22]:22} x {s['x_median_mm']:+5.1f} (spread {s['x_spread_mm']:.1f})  "
                       f"y {s['y_median_mm']:+5.1f} (spread {s['y_spread_mm']:.1f})  over {s['n']} closes")
+    off = close_offsets(session_dir, sim, twin_tile_xy(json.loads(layout_path.read_text()))) if layout_path.exists() else None
+    lifts = lift_outcomes(sim, off)
+    by_spot = {sp: [sum(x["lifted"] for x in lifts if x["spot"] == sp), sum(x["precarious"] for x in lifts if x["spot"] == sp),
+                    sum(1 for x in lifts if x["spot"] == sp)]
+               for sp in sorted({x["spot"] for x in lifts}, key=lambda v: int(v[1:]))}
+    results["lifted"] = {"attempts": len(lifts), "lifted": sum(x["lifted"] for x in lifts),
+                         "picked": sum(x["picked"] for x in lifts), "precarious": sum(x["precarious"] for x in lifts),
+                         "by_spot": by_spot}
+    print(f"\nBy the sim's truth (tile left the table by {LIFTED_MM:.0f} mm): lifted {results['lifted']['lifted']} of "
+          f"{len(lifts)}, the bench called {results['lifted']['picked']} picked, {results['lifted']['precarious']} "
+          f"precarious (lifted but called a miss, or the jaws {PRECARIOUS_Y_MM:.0f} mm+ off the tile's centre)")
+    odd = [f"{sp} {v[0]}/{v[2]} lifted, {v[1]} precarious" for sp, v in by_spot.items() if v[1] or v[0] < v[2]]
+    if odd:
+        print("  spots that aren't plain lifts: " + "; ".join(odd))
     (session_dir / "twin_report.json").write_text(json.dumps(results, indent=1) + "\n")
     print(f"\nwrote {session_dir / 'twin_report.json'}")
     return results
@@ -306,9 +359,12 @@ def main():
     parser.add_argument("path", type=Path, help="layout: the JSON to write; report: the twin's session folder")
     parser.add_argument("--sessions", type=Path, default=config.REPO / "sessions")
     parser.add_argument("--session", default=replay.SESSION, help="layout: the reference session it comes from")
+    parser.add_argument("--camera", default=True, help=f"layout: the wrist_camera.json model (default {CAMERA}; round 2: "
+                        "bench_frames_2026_12_04, which hides the sim's jaws and pastes the real ones; none: no camera, "
+                        "the server's older model)")
     args = parser.parse_args()
     if args.step == "layout":
-        layout(args.sessions, args.path, args.session)
+        layout(args.sessions, args.path, args.session, camera=False if args.camera == "none" else args.camera)
     else:
         report(args.path, args.sessions)
 
