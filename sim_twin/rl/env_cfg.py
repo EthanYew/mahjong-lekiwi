@@ -208,8 +208,10 @@ class RandomEventsCfg(EventsCfg):
 class RewardsCfg:
     approach = RewTerm(func=mdp.approach, weight=3.0, params={"scale": 0.005, "lineup_weight": 0.5})
     close_progress = RewTerm(func=mdp.close_progress, weight=5.0, params={"scale": 5.0})
-    # x6 from the tutorial's 10: at 10 the nominal teacher closed anywhere from -3 to +7 mm by the bench's measure
-    close_height = RewTerm(func=mdp.close_height, weight=60.0)
+    # x15 from the tutorial's 10, and falling over 4 mm over the band, not 7: at 10 the nominal teacher closed anywhere
+    # from -3 to +7 mm by the bench's measure; at 60 the randomised one still closed 1.5 mm over the band at the near
+    # spots, where scripted closes in the band were clean (20261211_153822_simrl_eval_random)
+    close_height = RewTerm(func=mdp.close_height, weight=150.0, params={"above_m": 0.004})
     milestones = RewTerm(func=mdp.milestones, weight=10.0)
     # the tile 55 mm up puts the tip at the success rule's 60 mm (FK of readings): pay a little past it
     lift = RewTerm(func=mdp.lift, weight=8.0, params={"scale": 0.005, "top": 0.080})
