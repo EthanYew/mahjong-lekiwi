@@ -26,7 +26,7 @@ from isaaclab.utils import configclass
 from isaaclab.utils.math import quat_apply, quat_from_euler_xyz
 
 from mahjong import config, kinematics
-from sim_twin import arm_asset, replay, servo, spec
+from sim_twin import arm_asset, servo, spec
 from sim_twin.rl import kin, layouts
 
 ASSETS = Path(__file__).resolve().parent / "assets"
@@ -48,7 +48,9 @@ LIFTED_M = 0.060                                # policy.LIFTED_M: the tip this 
 HOLD_STEPS = int(1.5 * FPS)                     # policy.HOLD_CONFIRM_S
 FLOOR_BELOW_M = config.TIP_FLOOR_BELOW_TABLE_M  # policy.tip_floor
 GRASP_ABOVE_TABLE_M = config.GRASP_POINT_ABOVE_TABLE_M
-ARM_CHECK_OFFSETS = replay.ARM_OFFSETS_DEG     # the arm check's, as the jaws fit has them (wrist_camera.json)
+# The arm as it is now: the arm check after the 2026-12-10 remount (20261210_100223_jointcheck; one standard error 0.3,
+# 0.3 and 0.5 deg). replay.py keeps the one before it, which its older sessions were recorded with.
+ARM_CHECK_OFFSETS = {"shoulder_lift": 1.9, "elbow_flex": -8.2, "wrist_flex": 0.5}
 COMMAND_LIMITS = {**kinematics.JOINT_LIMITS_DEG, "wrist_roll": (-170.0, 170.0), "gripper": (0.0, 100.0)}
 SIM_LIMIT_MARGIN_DEG = 15.0     # the sim's joints may go this far past the command limits (offsets, sag; twin's widen)
 

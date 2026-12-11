@@ -169,13 +169,23 @@ frame and the policies could learn it.
   (`_233909`, `_235703`, `20261212_001312`, `_002924`). model_1049 with its input shifted 4, 6 and 8 mm failed 4, 5
   and 11 (`_003037`, `_003142`, `_003250`): the far spots went low while near spots 4 and 6 stayed high. 100 more from
   the 4 mm shift (`20261212_003405_simrl_random`) failed 6 (`_010834`, `_010938`), spots 4 and 6 closing at 5.7-6.1 mm.
-- **It isn't the geometry.** Scripted straight-down closes on the new table (`check.py`, nominal): at a true 6.5 mm
-  13/14 clean, spot 4 reading 3.3 mm and spot 6 5.4; at a true 5 mm spot 6 clean at 4.0 and spots 2 and 4 pressing the
-  table. A close in band is there at each spot, about 1 mm wide at spot 6. Where the teacher closes at 4 and 6 the
-  bench reads only 1.2-1.7 mm under the truth (the scripted close at spot 4: 4.0 mm); why it stays there isn't known.
+- **At spots 4 and 6 it is the test, not the teacher** (corrected 2026-12-12: the first reading of the scripted closes
+  below took `check.py`'s copy numbers, which count from 0, for spots). Every near spot closes at about the same true
+  height, 6-6.5 mm, just above where spots 2 and 4 start pressing the table (a true ~5 mm). What differs is how far the
+  bench reads under the truth: 4.8 mm at spot 10, 1.2-1.6 at spots 6 and 4. Scripted closes under the spec's draws
+  (`check.py --random`, 20 a spot): at spot 4 the bench reads from 2 mm under the truth to 2 mm over it, so without
+  going under a true 5 mm at most 43% of closes could be in band (spot 6: 70%). No policy passes there.
+- **What spreads the reading:** at the arm check's measured offsets (±0.3°, below) scripted closes at spot 4 still read
+  1.5-7.7 mm; with the ±3 mm table draw off as well, 11 of 11 and 13 of 15 clean closes were in band (spot 6: 20/20,
+  17/20); with it at ±1 mm, 10/12 and 12/15 (spot 6: 18/20, 15/20). The table's draw is most of it.
 - **Every evaluation in this file ran with the table's tilt about the wrong point** (fixed after: `mdp.py`'s reset):
   at the randomised stage's slopes, up to 0.01, the true top sat up to 1.5 mm off the plane the tiles were laid on and
   the clearances measured from. How much that moved the scores isn't measured.
+- **The evaluation now draws the joint offsets as the arm measured them** (owner, 2026-12-12): within ±0.3° of the
+  arm check after the remount (`20261210_100223_jointcheck`: shoulder lift +1.9°, elbow −8.2°, wrist flex +0.5°),
+  where training keeps ±1°. `evaluation.json` records both. There, `model_1049_lower4mm` and the band-weighted
+  `model_1148` (`20261212_075619_simrl_random`, close height paid 300) fail only the band at spots 4 and 6, 57-67%
+  (`20261212_084726_simrl_eval_random`, `_084821`).
 - **Stopped there (owner, 2026-12-11):** the branch is handed back with the student passing over the table it was
   trained on and failing over main's; the teacher over the new table is the next branch's first task.
 

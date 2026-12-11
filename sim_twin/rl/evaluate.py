@@ -17,6 +17,10 @@ The pass marks, from the spec:
 - no spot where success needs a shove: at most 10% of a spot's clean picks shoved the tile past the 3 mm allowed;
 - a student: within 10 points of the teacher's clean rate at every spot (--teacher-result, the teacher's file).
 
+The joint offsets are drawn within env_cfg.EVAL_OFFSET_DEG of the arm check's fit (mdp.ARM_CHECK_OFFSETS), as the arm
+measured them, where training draws 1 deg; the file records both. Results written before 2026-12-12 drew 1 deg around the
+pre-remount fit.
+
 Writes `evaluation.json` to --out (default: a new `<time>_simrl_eval_<stage>` session in the main checkout).
 """
 import argparse
@@ -131,7 +135,7 @@ def main():
     from isaaclab_rl.rsl_rl import RslRlVecEnvWrapper, check_rsl_rl_version, create_rsl_rl_runner, \
         handle_deprecated_rsl_rl_cfg
     from isaaclab_tasks.utils.parse_cfg import load_cfg_from_registry
-    from sim_twin.rl import mdp
+    from sim_twin.rl import env_cfg, mdp
 
     task = TASKS[args.stage]
     cfg = load_cfg_from_registry(task, "env_cfg_entry_point")
@@ -139,6 +143,10 @@ def main():
     n_spots = mdp.N_TILES
     cfg.scene.num_envs = n_spots * args.copies_per_spot
     cfg.events.reset.params["split"] = "eval"
+    ranges = dict(cfg.events.reset.params.get("ranges") or {})
+    if ranges.get("offset_deg"):                        # the randomised stages; nominal draws none
+        ranges["offset_deg"] = env_cfg.EVAL_OFFSET_DEG
+        cfg.events.reset.params["ranges"] = ranges
     cfg.seed = args.seed
     teacher = json.loads(Path(args.teacher_result).read_text())["spots"] if args.teacher_result else None
     with launch_simulation(cfg, args):
@@ -183,6 +191,8 @@ def main():
         commit = subprocess.run(["git", "-C", str(REPO), "rev-parse", "HEAD"], capture_output=True, text=True).stdout
         result = {"checkpoint": str(Path(args.checkpoint).resolve()), "stage": args.stage, "task": task,
                   "seed": args.seed, "lone": args.lone, "per_spot": args.per_spot, "commit": commit.strip(),
+                  "offsets_deg": {"nominal": mdp.ARM_CHECK_OFFSETS, "within": ranges.get("offset_deg", 0.0)},
+                  "ranges": ranges,
                   "teacher_result": args.teacher_result, "seconds": round(time.time() - t0),
                   "marks": {"clean_min": CLEAN_MIN, "band_m": list(mdp.CLOSE_BAND_M), "band_share_min": BAND_SHARE_MIN,
                             "shove_free_m": mdp.SHOVE_FREE_M, "shoved_share_max": SHOVED_SHARE_MAX,
