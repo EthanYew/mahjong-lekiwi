@@ -9,12 +9,15 @@ Isaac renders a centred pinhole a little wider than the policy's view; `wrist_rg
 through the real lens's focal length and k1 with per-episode variation, and varies exposure, contrast, white balance,
 brightness, gamma and blur. The policy sees 128 x 96, the real 640 x 480 frame's fifth, two frames stacked.
 
-Appearance, per episode: each jaw's colour on its own (the printed parts' teal, light to dark), the tiles' backs and
-bodies, the mat (dark to pale; the Newton renderer draws no textures, so the real mat's print is a plain colour).
+Appearance, per episode: each jaw's colour on its own (a third of episodes the printed parts' teal, light to dark, a
+sixth a grey from white to black, half any colour: the owner's request, as a reprinted jaw may not match), the tiles'
+backs and bodies, the mat (dark to pale; the Newton renderer draws no textures, so the real mat's print is a plain colour).
 """
 from __future__ import annotations
 
 import math
+
+import torch
 
 import isaaclab.sim as sim_utils
 from isaaclab.assets import VisualMaterialCfg
@@ -135,8 +138,30 @@ def _colour(materials, lo, hi):
                      params={"materials": materials, "channels": {"color": (lo, hi)}})
 
 
+JAW_SHARES = (1 / 3, 1 / 6)                 # teal, grey; the rest any colour (docs/sim_rl_pickup.md, "Appearance")
+
+
+class jaw_colour(newton_mdp.randomize_visual_shape):
+    """Newton's per-link colour, drawn from the teal range, a grey or any colour (`JAW_SHARES`), so the student can't
+    count on the jaws being teal or matching each other."""
+
+    def __init__(self, cfg, env):
+        super().__init__(cfg, env)
+        dev = env.device
+        lo, hi = (torch.tensor(v, device=dev) for v in TEAL_RANGE)
+
+        def sample(shape):
+            pick = torch.rand(shape, device=dev)[..., None]
+            teal = lo + (hi - lo) * torch.rand((*shape, 3), device=dev)
+            grey = (0.03 + 0.92 * torch.rand(shape, device=dev))[..., None].expand(*shape, 3)
+            anything = torch.rand((*shape, 3), device=dev)
+            return torch.where(pick < JAW_SHARES[0], teal, torch.where(pick < sum(JAW_SHARES), grey, anything))
+
+        self._sample = sample
+
+
 def _jaw_colour(body):
-    return EventTerm(func=newton_mdp.randomize_visual_shape, mode="reset",
+    return EventTerm(func=jaw_colour, mode="reset",
                      params={"asset_cfg": SceneEntityCfg("robot", body_names=[body]), "channels": {"color": TEAL_RANGE}})
 
 
