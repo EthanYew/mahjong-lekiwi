@@ -153,10 +153,10 @@ The teacher's score each step: the sum of these terms.
 |---|---|---|
 | Approach | the jaws' centre moving toward the grasp point | gets learning started |
 | Line up | the jaws across the tile's short side | the tile only fits that way |
-| Close height | closing with the tip 0-10 mm above the grasp point | the arm's own evidence: under 10 mm, 127 of 130 picked; 20 mm or more, 3 of 25 |
+| Close height | closing with the tip 0-5 mm above the grasp point (5-10 mm above the table) | shallow grips seen on the arm. See "Grip quality" |
 | Grasp | the target between both jaws, both touching | |
 | Lift | the target's height off the table | |
-| Success | a one-off bonus for a clean pick | the task's definition |
+| Success | a one-off bonus for a clean pick, scaled by grip quality | the task's definition, and a solid grip over a marginal one |
 | Shove (cost) | the target moved more than 3 mm before the close | a sim where pushing a tile is easy is the first thing RL would exploit (twin step 5) |
 | Neighbour (cost) | any neighbour moving more than 1 mm or 1° | real bumps were contacts, not big pushes (twin step 4) |
 | Squeeze (cost) | jaw force on the tile above a cap | **proposed because the jaw has cracked twice.** The sim can measure grip force; the arm can't |
@@ -169,10 +169,38 @@ The teacher's score each step: the sum of these terms.
   half torque (LeRobot's follower setup: `Max_Torque_Limit` 500, `Protection_Current` 250), so the sim's gripper gets
   the same cap, and the squeeze cost keeps the policy well under it.
 
+### Grip quality
+
+The owner has seen policies trained on real demonstrations grip off the middle of the tile, toward its sides, or only
+near its top. Such a grip can drop the tile after the lift, or change where it is put back. Without this part, an edge
+pinch that stays up for 1.5 s would earn the same as a centred, deep grip.
+
+The success bonus is scaled by two measures, taken at the lift from the simulator's true positions:
+- **Along the tile:** how far the jaws' centre is from the middle of the tile's 35 mm side.
+- **Depth:** how much of the tile's 20 mm thickness the jaws cover.
+
+Each has a tolerance with full marks inside it and less outside, so the policy doesn't chase the last millimetre.
+Starting guesses, not measured: full marks within 5 mm of the middle and with at least 10 mm of depth. How fast the
+marks fall outside, and the least a poor but successful grip earns, are tuned on the nominal scene. It is paid once, at
+success, so it can't be collected by hovering over a good position.
+
+**The close-height band** was 0-10 mm. At 10 mm the tip is 15 mm above the table, leaving only the tile's top 5 mm below
+it. The 0-10 mm figure came from whether the arm picked at all (under 10 mm, 127 of 130; 20 mm or more, 3 of 25), not
+from how good the grip was. Before the band is fixed at 0-5 mm, check that the teacher can reach it among close
+neighbours without pressing the table or knocking them.
+
+**Test of the hold:** after the lift, during the 1.5 s, the arm is shaken slightly or the tile is pushed with small
+random forces, so a weak grip drops. The size of the shake is tuned so that centred, deep grips survive it. What it
+drops depends on the sim's friction between tile and jaw, which is assumed equal to the mat's 0.39 and not measured.
+The jaw tilt test ("Friction tilt test", item 2) was skipped and is now worth doing.
+
+The 2026-11-30 decision not to score shallow grips was about the real-arm reward, whose wrist-camera measure can't see
+depth (`mahjong/held_tile.py`). The simulator can, so it is scored here.
+
 ## Termination conditions
 
 An episode ends early on:
-- **Success:** held and lifted for 1.5 s.
+- **Success:** held and lifted for 1.5 s, through the test of the hold.
 - **Dropped:** after a lift.
 - **Shoved off:** the target moved more than 10 mm or tipped more than 20°.
 - **Knocked:** a neighbour moved more than 5 mm.
@@ -249,13 +277,15 @@ The student's steps store the student's observation and the teacher's action at 
 Evaluation runs in this order; each must pass before the next:
 
 1. **Teacher in sim:** held-out layouts and seeds, under randomisation. Clean ≥ 85% at every one of even-hand14's
-   spots. Closes inside the 0-10 mm band. No spot where success needs a shove.
+   spots. Closes inside the close-height band. No spot where success needs a shove. Grip quality reported per spot: the
+   offset from the tile's middle and the depth (no pass mark yet).
 2. **Student in sim:** the same test. It should be within 10 points of the teacher at every spot.
 3. **Student on real frames, open loop** (`paired.py`'s method, no arm): its actions on recorded bench frames beside the
    demos' and v13's. A diagnostic: a spot far off says where to look, it doesn't block.
 4. **On the arm,** after the new jaw and a camera re-sweep:
    - first a few supervised attempts at the middle spots;
-   - then `bench.py` paired against v13 across even-hand14, face down, in both lightings.
+   - then `bench.py` paired against v13 across even-hand14, face down, in both lightings, with grips marked at the
+     bench as they happen: `d` low, `u` high, `s` shallow.
    - Only the arm decides; the default changes only through `status.py --set-default`.
 
 **Kill rule:** three training rounds that don't raise step 3's agreement or step 4's clean rate end the route, and the
@@ -281,8 +311,8 @@ network trained on real wrist frames (labels from the bench's scans). Then no si
 ## Evidence of task success
 
 What will count, and where it will be kept:
-- **In sim:** per-spot clean rates and close heights from the simulator's own truth (where the tile really is), saved
-  with each run.
+- **In sim:** per-spot clean rates, close heights, grip offsets and depths from the simulator's own truth (where the
+  tile really is), saved with each run.
 - **On the arm:** paired bench sessions against v13, read with `session_report.py`. Clean is the scorecard's
   (`docs/scorecard.md`). The decision and its sessions are recorded through `status.py --set-default ... --evidence`
   and in ROADMAP.md.
@@ -311,6 +341,8 @@ Send the ten angles. `spec.TILE_FRICTION` takes the first (done, 2026-12-11); a 
   assumed unmoved by the new jaw.
 - Measured 2026-12-11, tile on mat (owner, five slides): 18.8, 22.3, 21.5, 21.1, 23.3 degrees. Mean 21.4 degrees, friction 0.39 (range 0.34-0.43).
   `spec.TILE_FRICTION` is set to it (it was a 0.5 guess). The twin's earlier replays and closed-loop runs used 0.5.
-- Skipped for now: the tile on jaw plastic test.
+- Skipped for now: the tile on jaw plastic test (now worth doing: the test of the hold depends on it).
+- Decided 2026-12-11: score grip quality, test the hold, tighten the close-height band to 0-5 mm (once checked among
+  neighbours), and report grip quality in evaluation. The tolerances are still guesses.
 - Owed: `setup_check.py` for the arm's new place on the plate, after the new jaw.
 - Later: deploying the student needs a new `Policy` wrapper (a different network from ACT), the owner's call then.
