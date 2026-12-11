@@ -208,13 +208,14 @@ class RandomEventsCfg(EventsCfg):
 class RewardsCfg:
     approach = RewTerm(func=mdp.approach, weight=3.0, params={"scale": 0.005, "lineup_weight": 0.5})
     close_progress = RewTerm(func=mdp.close_progress, weight=5.0, params={"scale": 5.0})
-    # x15 from the tutorial's 10, full marks only 1 mm inside the band and none 3 mm outside it: at 10 the nominal
-    # teacher closed anywhere from -3 to +7 mm by the bench's measure; at 60 the randomised one still closed 1.5 mm over
-    # the band at the near spots, where scripted closes in the band were clean (20261211_153822_simrl_eval_random);
-    # paid alike anywhere in the band, its medians all came inside but 15-45% a spot spilled over the edges
-    # (20261211_162043_simrl_eval_random)
+    # x15 from the tutorial's 10, and full marks only at the band's middle, 0.55 at its edges, none 3 mm outside: at 10
+    # the nominal teacher closed anywhere from -3 to +7 mm by the bench's measure; at 60 the randomised one still closed
+    # 1.5 mm over the band at the near spots, where scripted closes in the band were clean
+    # (20261211_153822_simrl_eval_random); paid alike anywhere in the band, its medians came inside but 15-45% a spot
+    # spilled over the edges (20261211_162043_simrl_eval_random); full marks from 1 to 4 mm, it settled at 4-5 mm with
+    # 2-45% over (20261211_180425_simrl_eval_random)
     close_height = RewTerm(func=mdp.close_height, weight=150.0,
-                           params={"below_m": 0.003, "above_m": 0.003, "margin_m": 0.001})
+                           params={"below_m": 0.003, "above_m": 0.003, "margin_m": 0.0025})
     # closing on the way down put a step's 1-4 mm of descent into the close height (20261211_164214_simrl_eval_random);
     # at 60 and 3 mm the descent at the close halved in 50 iterations but the band stopped at 65-98% a spot
     # (20261211_172425_simrl_eval_random), so as much as the close height, and none at 2 mm a step
