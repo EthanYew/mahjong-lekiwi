@@ -12,6 +12,7 @@ and config's table, as they do on the arm.
 """
 from __future__ import annotations
 
+import functools
 import json
 import math
 from collections.abc import Sequence
@@ -336,7 +337,7 @@ class reset_pickup(ManagerTermBase):
     `split` is train (anywhere) or eval (even-hand14's spots, each copy given one by `spot_of_env`).
 
     `low_share` (training): the shares of episodes that start low instead (the pool's low pose: the jaws over the tile,
-    the tip at the close), open and with the jaws at the tile. Only for a target turned under LOW_TURN_DEG, as the
+    the tip at the close), open and with the jaws at the tile, and part-way down (the pool's mid pose, 25 mm, narrowed). Only for a target turned under LOW_TURN_DEG, as the
     hover's roll squares the jaws to an unturned tile. The policy's reference stays the hover's command."""
 
     LOW_TURN_DEG = 8.0
@@ -357,7 +358,7 @@ class reset_pickup(ManagerTermBase):
         return torch.rand(*shape, device=self.device, generator=self.generator) * (hi - lo) + lo
 
     def __call__(self, env, env_ids, split: str = "train", ranges: dict | None = None,
-                 low_share: tuple[float, float] = (0.0, 0.0)):
+                 low_share: tuple[float, ...] = (0.0, 0.0, 0.0)):
         ids = _ids(env, env_ids)
         n, r = len(ids), ranges or {}
         ep, f = episode(env), frames(env)
@@ -386,11 +387,14 @@ class reset_pickup(ManagerTermBase):
         phase = torch.zeros(n, dtype=torch.long, device=self.device)
         if split != "eval" and sum(low_share) > 0:
             u = self._u(0, 1, n)
-            phase = torch.where(u < low_share[0], 1, torch.where(u < low_share[0] + low_share[1], 2, 0))
+            edges = torch.tensor(low_share, device=self.device).cumsum(0)
+            phase = torch.where(u < edges[-1], torch.searchsorted(edges, u.contiguous(), right=True) + 1, 0)
             turn = (laid[:, 0, 2] + 90.0) % 180.0 - 90.0
-            low_ok = torch.isfinite(pool[:, 10:15]).all(-1) & (turn.abs() < self.LOW_TURN_DEG)
-            phase = torch.where(low_ok, phase, torch.zeros_like(phase))
-        q_start = torch.where((phase > 0)[:, None], pool[:, 10:15].nan_to_num(0.0), q_true)
+            ok = turn.abs() < self.LOW_TURN_DEG
+            ok &= torch.where(phase == 3, torch.isfinite(pool[:, 15:20]).all(-1), torch.isfinite(pool[:, 10:15]).all(-1))
+            phase = torch.where(ok, phase, torch.zeros_like(phase))
+        q_start = torch.where((phase == 3)[:, None], pool[:, 15:20].nan_to_num(0.0),
+                              torch.where((phase > 0)[:, None], pool[:, 10:15].nan_to_num(0.0), q_true))
 
         # the draws
         nominal_off = torch.tensor([ARM_CHECK_OFFSETS.get(j, 0.0) for j in ARM], device=self.device)
@@ -407,7 +411,8 @@ class reset_pickup(ManagerTermBase):
         hover_grip = HOVER_GRIPPER + self._u(-1, 1, n) * r.get("hover_grip_pct", 0.0)
 
         # the arm: true joints at the hover (or the low start); the gripper at the hover opening (or the low start's)
-        grip = torch.where(phase == 1, LOW_OPEN_PCT, torch.where(phase == 2, LOW_AT_TILE_PCT, hover_grip))
+        grip = torch.where((phase == 1) | (phase == 3), LOW_OPEN_PCT,
+                           torch.where(phase == 2, LOW_AT_TILE_PCT, hover_grip))
         grip_rad = arm_asset.GRIPPER_RAD_AT_0 + arm_asset.GRIPPER_RAD_PER_PCT * (grip + ep.grip_shift[ids])
         q_rad = torch.cat([torch.deg2rad(q_start), grip_rad[:, None]], -1)
         joint_pos = _t(robot.data.default_joint_pos)[ids].clone()
@@ -882,3 +887,19 @@ def command_at_limit(env):
     over = torch.relu(a.command - (a.hi - 2.0)) + torch.relu((a.lo + 2.0) - a.command)
     return over[:, :5].sum(-1)
 
+
+
+# Every reward finite: a copy whose physics blew up (it ends "unstable" this step) can carry NaN geometry into a term,
+# and one NaN reward stops RSL-RL (session 20261211_134903_simrl_nominal, iteration 131).
+def _finite(fn):
+    @functools.wraps(fn)
+    def wrapped(*args, **kwargs):
+        return fn(*args, **kwargs).nan_to_num(0.0, posinf=0.0, neginf=0.0)
+    return wrapped
+
+
+for _name in ("close_height", "milestones", "success", "bumped", "squeeze", "table_press", "failed", "action_rate",
+              "joint_speed", "command_at_limit"):
+    globals()[_name] = _finite(globals()[_name])
+for _cls in (approach, close_progress, lift, growth):
+    _cls.__call__ = _finite(_cls.__call__)

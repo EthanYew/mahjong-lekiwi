@@ -38,16 +38,18 @@ X_RANGE, Y_RANGE, R_RANGE = (0.10, 0.28), (-0.27, 0.25), (0.125, 0.275)
 ROLL_RANGE_DEG = (-150.0, 155.0)    # the hover's own roll; the tile's turn adds to it (mdp keeps the sum inside +-165)
 LOW_CLEARANCE_M = 0.010        # the true tip over the grasp point: the bench's 0-5 mm by FK of readings (mdp.py)
 LOW_ERROR_M = 0.0025
+MID_CLEARANCE_M = 0.025        # a start between: the jaws' bottoms (7-9 mm under the tip) clear the tile tops (15 mm)
 GRIP_POINT_TOOL = np.array(json.loads((Path(__file__).resolve().parents[1] / "assets" / "jaw_centre.json").read_text())
                            ["centre_tool_m"])
-COLUMNS = ["x", "y", "ex", "ey", "ez", *config.ARM_JOINTS, *(f"low_{j}" for j in config.ARM_JOINTS)]
+COLUMNS = ["x", "y", "ex", "ey", "ez", *config.ARM_JOINTS, *(f"low_{j}" for j in config.ARM_JOINTS),
+           *(f"mid_{j}" for j in config.ARM_JOINTS)]
 
 
-def low_pose(x, y, roll, rng):
-    """The arm's true joints with the jaws' centre over (x, y) within LOW_ERROR_M and the tip LOW_CLEARANCE_M (+-2 mm)
+def low_pose(x, y, roll, rng, clearance=LOW_CLEARANCE_M):
+    """The arm's true joints with the jaws' centre over (x, y) within LOW_ERROR_M and the tip `clearance` (+-2 mm)
     over the grasp point, the wrist at `roll`; None if there's none."""
     want = np.array([x, y]) + rng.uniform(-LOW_ERROR_M, LOW_ERROR_M, 2)
-    height = LOW_CLEARANCE_M + rng.uniform(-0.002, 0.002)
+    height = clearance + rng.uniform(-0.002, 0.002)
     aim, q = want.copy(), None
     for _ in range(5):
         q, _ = kinematics.hover_command(float(aim[0]), float(aim[1]), height, 0.0)
@@ -72,8 +74,10 @@ def solve(row, low=True):
     for offset in (0.0, LIFT_CHECK_M):
         if kinematics.hover_command(x, y, offset, 0.0)[0] is None:
             return None
-    rest = low_pose(x, y, hover["wrist_roll"], np.random.default_rng(int(abs(x * 1e9 + y * 1e5)) % 2**32)) if low else None
-    return [x, y, ex, ey, ez, *(hover[j] for j in config.ARM_JOINTS), *(rest or [np.nan] * 5)]
+    rng = np.random.default_rng(int(abs(x * 1e9 + y * 1e5)) % 2**32)
+    rest = low_pose(x, y, hover["wrist_roll"], rng) if low else None
+    mid = low_pose(x, y, hover["wrist_roll"], rng, MID_CLEARANCE_M) if low else None
+    return [x, y, ex, ey, ez, *(hover[j] for j in config.ARM_JOINTS), *(rest or [np.nan] * 5), *(mid or [np.nan] * 5)]
 
 
 def solve_eval(row):
@@ -116,7 +120,7 @@ def main():
     np.savez_compressed(OUT, columns=np.array(COLUMNS), train=train, eval=ev, eval_spot=spot,
                         spot_ids=np.array([s["id"] for s in spec.spots()]),
                         hover_clearance_m=HOVER_CLEARANCE_M, hover_error_m=HOVER_ERROR_M)
-    print(f"{np.isfinite(train[:, 10]).sum()} with a low pose")
+    print(f"{np.isfinite(train[:, 10]).sum()} with a low pose, {np.isfinite(train[:, 15]).sum()} with a mid one")
     print(f"{len(train)} training starts (x {train[:, 0].min():.3f}-{train[:, 0].max():.3f}, "
           f"y {train[:, 1].min():.3f}-{train[:, 1].max():.3f}), {len(ev)} evaluation starts -> {OUT}")
 

@@ -47,7 +47,7 @@ def main():
     cfg.scene.num_envs = args.num_envs
     cfg.events.reset.params["split"] = "train" if args.low else "eval"
     if args.low:
-        cfg.events.reset.params["low_share"] = (1.0, 0.0) if args.low == "open" else (0.0, 1.0)
+        cfg.events.reset.params["low_share"] = (1.0, 0.0, 0.0) if args.low == "open" else (0.0, 1.0, 0.0)
     with launch_simulation(cfg, args):
         env = gym.make(task, cfg=cfg).unwrapped
         term = env.event_manager.get_term_cfg("reset").func
