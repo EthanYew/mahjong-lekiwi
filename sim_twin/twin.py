@@ -234,7 +234,8 @@ def lift_outcomes(attempts, offsets=None):
     (`arm.holds_tile`: a tile pinched off centre still lets the jaws close to their command, so the bench reads empty,
     as 20261204_131543_bench's S2 did while lifting the tile 67 mm). lifted: the target rose LIFTED_MM or more.
     precarious: lifted but called a miss, or the jaws' centre was PRECARIOUS_Y_MM or more off the tile's in y at the
-    first close (offsets: {spot: [(dx, dy) mm]} in attempt order from `close_offsets`; left out, only the first test)."""
+    first close (offsets: {spot: [(dx, dy) mm]} in attempt order from `close_offsets`, which keeps only the attempts
+    that closed; left out, only the first test)."""
     seen = {}
     out = []
     for a in attempts:
@@ -242,11 +243,12 @@ def lift_outcomes(attempts, offsets=None):
         if t is None:
             continue
         lifted = t["lifted_mm"] >= LIFTED_MM
-        k = seen.get(a.get("spot"), 0)
-        seen[a.get("spot")] = k + 1
         dy = None
-        if offsets and a.get("spot") in offsets and k < len(offsets[a["spot"]]):
-            dy = offsets[a["spot"]][k][1]
+        if a.get("grasp_step") is not None:            # close_offsets' attempts: the ones that closed
+            k = seen.get(a.get("spot"), 0)
+            seen[a.get("spot")] = k + 1
+            if offsets and a.get("spot") in offsets and k < len(offsets[a["spot"]]):
+                dy = offsets[a["spot"]][k][1]
         off_centre = dy is not None and abs(dy) >= PRECARIOUS_Y_MM
         picked = bool(a.get("success"))
         out.append({"spot": a.get("spot"), "picked": picked, "lifted": lifted,
@@ -358,10 +360,11 @@ def main():
     parser.add_argument("--sessions", type=Path, default=config.REPO / "sessions")
     parser.add_argument("--session", default=replay.SESSION, help="layout: the reference session it comes from")
     parser.add_argument("--camera", default=True, help=f"layout: the wrist_camera.json model (default {CAMERA}; round 2: "
-                        "bench_frames_2026_12_04, which hides the sim's jaws and pastes the real ones)")
+                        "bench_frames_2026_12_04, which hides the sim's jaws and pastes the real ones; none: no camera, "
+                        "the server's older model)")
     args = parser.parse_args()
     if args.step == "layout":
-        layout(args.sessions, args.path, args.session, camera=args.camera)
+        layout(args.sessions, args.path, args.session, camera=False if args.camera == "none" else args.camera)
     else:
         report(args.path, args.sessions)
 

@@ -43,12 +43,23 @@ def row(spot, phase, sim_mm, jitter_mm=2.0):
             "jitter": [{"tool_mm": jitter_mm, "grip_pct": 0.5}], "other_spot": None}
 
 
+def moments(spot, sim_mm, bad=None, bad_mm=9.0, leave_out=None):
+    return [row(spot, p, bad_mm if p == bad else sim_mm) for p in paired.ALWAYS if p != leave_out]
+
+
 def test_a_spot_passes_only_inside_the_jitter_at_every_moment_of_every_session():
-    day = [row("S1", "hover", 1.0), row("S1", "close", 1.0), row("S2", "hover", 1.0), row("S2", "close", 9.0)]
-    evening = [row("S1", "hover", 1.5), row("S2", "hover", 1.5)]
+    day = moments("S1", 1.0) + moments("S2", 1.0, bad="close")
+    evening = moments("S1", 1.5) + moments("S2", 1.5)
     assert paired.passing([paired.verdicts(day), paired.verdicts(evening)]) == ["S1"]
-    evening[0] = row("S1", "hover", 3.0)
+    evening = moments("S1", 1.5, bad="hover", bad_mm=3.0) + moments("S2", 1.5)
     assert paired.passing([paired.verdicts(day), paired.verdicts(evening)]) == []
+
+
+def test_a_spot_missing_from_a_session_or_a_moment_does_not_pass():
+    day = moments("S1", 1.0) + moments("S2", 1.0)
+    assert paired.passing([paired.verdicts(day), paired.verdicts(moments("S2", 1.0))]) == ["S2"]
+    evening = moments("S1", 1.0, leave_out="descent") + moments("S2", 1.0)
+    assert paired.passing([paired.verdicts(day), paired.verdicts(evening)]) == ["S2"]
 
 
 def test_the_wrong_frame_comes_from_the_next_spot_at_the_same_moment():

@@ -86,14 +86,19 @@ def jobs_for(sdir, layout_path, out, target_from_close=False):
     spots = spec.spots()
     centre = probe.jaw_centre_tool()
     rows = []
-    closed = [e for e in events if e["type"] == "attempt" and e.get("grasp_step") is not None]
-    held_reading = float(np.median([np.load(sdir / e["attempt_dir"] / "act_trace.npz")["state"][-1][GRIP] for e in closed]))
+    closed = [e for e in events if e["type"] == "attempt" and e.get("grasp_step") is not None
+              and e.get("policy") == probe.POLICY]
+    # held: the reading at the end of a pick (as replay.py has it); a miss ends with the jaws shut on nothing
+    picks = [e for e in closed if e.get("success")]
+    held_reading = (float(np.median([np.load(sdir / e["attempt_dir"] / "act_trace.npz")["state"][-1][GRIP]
+                                     for e in picks])) if picks else None)
     for e in closed:
-        if e.get("policy") != probe.POLICY:
-            continue
         name = e["attempt_dir"]
         state = np.load(sdir / name / "act_trace.npz")["state"]
         scan = wo.scan_before(events, name)
+        if e.get("detection_xy") is None or not scan:
+            print(f"{name}: no detection or no scan before it, left out")
+            continue
         tiles = wrist_sheet.mapped([[float(x), float(y), float(wrist_sheet.nearest_yaw((x, y), spots))] for x, y in scan],
                                    layout_path)
         target = int(np.argmin([np.hypot(x - e["detection_xy"][0], y - e["detection_xy"][1]) for x, y in scan]))
@@ -279,10 +284,19 @@ def verdicts(rows):
     return out
 
 
+ALWAYS = PHASES[:4]     # every attempt has these; `lift` only a pick
+
+
 def passing(sessions_verdicts):
-    """Spots that agree at every moment of every session, in both measures."""
+    """Spots that agree at every moment of every session, in both measures. A spot missing from a session, or without
+    one of the moments every attempt has there, doesn't pass: unchecked isn't agreeing."""
     spots = sorted({s for v in sessions_verdicts for s in v}, key=lambda s: int(s[1:]))
-    return [s for s in spots if all(ok for v in sessions_verdicts for ms in v.get(s, {}).values() for _, ok in ms.values())]
+
+    def agrees(v, s):
+        ms = v.get(s)
+        return (ms is not None and all(p in ms for p in ALWAYS)
+                and all(ok for m in ms.values() for _, ok in m.values()))
+    return [s for s in spots if all(agrees(v, s) for v in sessions_verdicts)]
 
 
 def report(results):
