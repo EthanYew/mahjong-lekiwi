@@ -1,0 +1,206 @@
+"""The sim evaluation of docs/sim_rl_pickup.md ("Evaluation", steps 1 and 2) for a teacher or student checkpoint.
+
+    ~/IsaacLabTutorial/.venv/bin/python -m sim_twin.rl.evaluate --checkpoint MODEL.pt [--stage random|nominal|student]
+        [--per-spot 128] [--seed 1001] [--teacher-result evaluation.json] [--lone]
+
+Every copy is given one of even-hand14's spots and starts from the hover pool's held-out rows (never trained on) with
+the even hand laid around it; the reset's draws are seeded with --seed, not the training's. Each copy's first episodes
+are kept until every spot has --per-spot of them. The policy acts deterministically (its mean action).
+
+Per spot: the clean rate and the other endings; the close height in the bench's measure (FK of readings) and the true
+one; how far off the tile's middle the jaws took it and how deep, and the grip-quality mark; how far the target was
+shoved before the jaws began to close.
+
+The pass marks, from the spec:
+- clean at least 85% at every spot;
+- closes inside the close-height band: 90% of a spot's clean picks closed inside it;
+- no spot where success needs a shove: at most 10% of a spot's clean picks shoved the tile past the 3 mm allowed;
+- a student: within 10 points of the teacher's clean rate at every spot (--teacher-result, the teacher's file).
+
+Writes `evaluation.json` to --out (default: a new `<time>_simrl_eval_<stage>` session in the main checkout).
+"""
+import argparse
+import json
+import math
+import os
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(REPO))
+SESSIONS = Path(os.environ.get("SIMRL_SESSIONS", Path.home() / "Projects" / "mahjong-lekiwi" / "sessions"))
+TASKS = {"nominal": "Mahjong-Pickup-FaceDown-SO101-Nominal", "random": "Mahjong-Pickup-FaceDown-SO101",
+         "student": "Mahjong-Pickup-FaceDown-SO101-Camera"}
+CLEAN_MIN = 0.85
+BAND_SHARE_MIN = 0.90
+SHOVED_SHARE_MAX = 0.10
+STUDENT_GAP_MAX = 0.10
+
+if __name__ == "__main__":
+    from isaaclab.app import add_launcher_args, launch_simulation
+
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--checkpoint", required=True, help="the model_*.pt to evaluate")
+    parser.add_argument("--stage", choices=list(TASKS), default="random",
+                        help="which task: random (the teacher's pass, under randomisation), nominal, student")
+    parser.add_argument("--per-spot", type=int, default=128, help="episodes kept at each spot")
+    parser.add_argument("--copies-per-spot", type=int, default=64)
+    parser.add_argument("--seed", type=int, default=1001, help="the reset draws' seed (training's is 42)")
+    parser.add_argument("--teacher-result", help="the teacher's evaluation.json, to hold a student to it")
+    parser.add_argument("--lone", action="store_true", help="the target alone, its neighbours parked off the table")
+    parser.add_argument("--out", help="folder for evaluation.json")
+    add_launcher_args(parser)
+    args = parser.parse_args()
+    if getattr(args, "visualizer", None) is None:
+        args.visualizer = "none"
+    if args.stage == "student":
+        args.enable_cameras = True
+
+
+def wilson_low(k, n, z=1.64):
+    """The lower end of the 90% Wilson interval of k in n."""
+    if n == 0:
+        return 0.0
+    p = k / n
+    d = 1 + z * z / n
+    return (p + z * z / (2 * n) - z * math.sqrt(p * (1 - p) / n + z * z / (4 * n * n))) / d
+
+
+def quantiles(values, qs=(0.1, 0.5, 0.9)):
+    v = sorted(x for x in values if x == x)
+    if not v:
+        return [None] * len(qs)
+    return [round(v[min(len(v) - 1, int(q * (len(v) - 1) + 0.5))], 4) for q in qs]
+
+
+def summarise(rows, outcomes, band, shove_free, n_spots, teacher=None):
+    """Per-spot figures and the pass marks from the kept episodes (dicts of the tracker's log fields)."""
+    spots, fails = [], []
+    for s in range(n_spots):
+        mine = [r for r in rows if r["spot"] == s]
+        clean = [r for r in mine if outcomes[r["outcome"]] == "clean"]
+        n, k = len(mine), len(clean)
+        in_band = [band[0] <= r["close_clearance"] <= band[1] for r in clean]
+        shoved = [r["shove"] > shove_free for r in clean]
+        spot = {
+            "spot": s + 1, "episodes": n, "clean": k, "clean_rate": round(k / n, 4) if n else None,
+            "clean_rate_low90": round(wilson_low(k, n), 4),
+            "endings": {o: sum(outcomes[r["outcome"]] == o for r in mine) for o in outcomes},
+            "close_mm_bench_p10_p50_p90": [None if x is None else round(x * 1000, 1)
+                                          for x in quantiles([r["close_clearance"] for r in clean])],
+            "close_mm_true_p10_p50_p90": [None if x is None else round(x * 1000, 1)
+                                         for x in quantiles([r["close_clearance_true"] for r in clean])],
+            "closes_in_band": round(sum(in_band) / k, 4) if k else None,
+            "grip_off_middle_mm_p50_p90": [None if x is None else round(x * 1000, 1)
+                                          for x in quantiles([r["along"] for r in clean], (0.5, 0.9))],
+            "grip_depth_mm_p10_p50": [None if x is None else round(x * 1000, 1)
+                                     for x in quantiles([r["depth"] for r in clean], (0.1, 0.5))],
+            "grip_quality_mean": round(sum(r["quality"] for r in clean) / k, 3) if k else None,
+            "clean_with_shove": round(sum(shoved) / k, 4) if k else None,
+            "squeeze_n_p50": quantiles([r["squeeze"] for r in clean], (0.5,))[0],
+        }
+        why = []
+        if not n or spot["clean_rate"] < CLEAN_MIN:
+            why.append(f"clean {spot['clean_rate']} < {CLEAN_MIN}")
+        if not k or spot["closes_in_band"] < BAND_SHARE_MIN:
+            why.append(f"closes in band {spot['closes_in_band']} < {BAND_SHARE_MIN}")
+        if k and spot["clean_with_shove"] > SHOVED_SHARE_MAX:
+            why.append(f"clean picks with a shove {spot['clean_with_shove']} > {SHOVED_SHARE_MAX}")
+        if teacher is not None:
+            t = teacher[s]["clean_rate"]
+            spot["teacher_clean_rate"] = t
+            if n and spot["clean_rate"] < t - STUDENT_GAP_MAX:
+                why.append(f"clean {spot['clean_rate']} more than {STUDENT_GAP_MAX} under the teacher's {t}")
+        spot["fails"] = why
+        if why:
+            fails.append(s + 1)
+        spots.append(spot)
+    total = len(rows)
+    overall = {"episodes": total, "clean_rate": round(sum(outcomes[r["outcome"]] == "clean" for r in rows) / total, 4)
+               if total else None, "spots_failing": fails, "passes": not fails}
+    return spots, overall
+
+
+def main():
+    import gymnasium as gym
+    import torch
+
+    import sim_twin.rl.tasks  # noqa: F401  (registers the tasks)
+    from isaaclab_rl.rsl_rl import RslRlVecEnvWrapper, check_rsl_rl_version, create_rsl_rl_runner, \
+        handle_deprecated_rsl_rl_cfg
+    from isaaclab_tasks.utils.parse_cfg import load_cfg_from_registry
+    from sim_twin.rl import mdp
+
+    task = TASKS[args.stage]
+    cfg = load_cfg_from_registry(task, "env_cfg_entry_point")
+    agent = handle_deprecated_rsl_rl_cfg(load_cfg_from_registry(task, "rsl_rl_cfg_entry_point"), check_rsl_rl_version())
+    n_spots = mdp.N_TILES
+    cfg.scene.num_envs = n_spots * args.copies_per_spot
+    cfg.events.reset.params["split"] = "eval"
+    cfg.seed = args.seed
+    teacher = json.loads(Path(args.teacher_result).read_text())["spots"] if args.teacher_result else None
+    with launch_simulation(cfg, args):
+        genv = gym.make(task, cfg=cfg)
+        env = genv.unwrapped
+        term = env.event_manager.get_term_cfg("reset").func
+        term.spot_of_env = torch.arange(env.num_envs, device=env.device) % n_spots
+        term.lone = args.lone
+        term.generator = torch.Generator(device=env.device).manual_seed(args.seed)
+        env._pickup_logging = True
+        wrapped = RslRlVecEnvWrapper(genv, clip_actions=agent.clip_actions)
+        runner = create_rsl_rl_runner(wrapped, agent)
+        runner.load(str(Path(args.checkpoint).resolve()))
+        policy = runner.get_inference_policy(device=env.device)
+        ep = mdp.episode(env)
+        ep.log.clear()
+        wrapped.reset()       # every copy starts on the seeded eval draws
+        ep.log.clear()
+        per_copy = math.ceil(args.per_spot / args.copies_per_spot)
+        kept, count = [], torch.zeros(env.num_envs, dtype=torch.long)
+        obs = wrapped.get_observations()
+        t0, steps = time.time(), 0
+        with torch.inference_mode():
+            while (count < per_copy).any():
+                obs, _, dones, _ = wrapped.step(policy(obs))
+                if hasattr(policy, "reset"):
+                    policy.reset(dones)
+                steps += 1
+                for e in ep.log:
+                    for j in range(len(e["env"])):
+                        k = int(e["env"][j])
+                        if count[k] < per_copy:
+                            count[k] += 1
+                            kept.append({key: (float(v[j]) if v.dtype.is_floating_point else int(v[j]))
+                                         for key, v in e.items()})
+                ep.log.clear()
+                if steps % 100 == 0:
+                    print(f"step {steps}: {int((count >= per_copy).sum())}/{env.num_envs} copies done", flush=True)
+        spots, overall = summarise(kept, mdp.OUTCOMES, mdp.CLOSE_BAND_M, mdp.SHOVE_FREE_M, n_spots, teacher)
+        out = Path(args.out) if args.out else SESSIONS / f"{time.strftime('%Y%m%d_%H%M%S')}_simrl_eval_{args.stage}"
+        out.mkdir(parents=True, exist_ok=True)
+        commit = subprocess.run(["git", "-C", str(REPO), "rev-parse", "HEAD"], capture_output=True, text=True).stdout
+        result = {"checkpoint": str(Path(args.checkpoint).resolve()), "stage": args.stage, "task": task,
+                  "seed": args.seed, "lone": args.lone, "per_spot": args.per_spot, "commit": commit.strip(),
+                  "teacher_result": args.teacher_result, "seconds": round(time.time() - t0),
+                  "marks": {"clean_min": CLEAN_MIN, "band_m": list(mdp.CLOSE_BAND_M), "band_share_min": BAND_SHARE_MIN,
+                            "shove_free_m": mdp.SHOVE_FREE_M, "shoved_share_max": SHOVED_SHARE_MAX,
+                            "student_gap_max": STUDENT_GAP_MAX},
+                  "overall": overall, "spots": spots, "episodes": kept}
+        (out / "evaluation.json").write_text(json.dumps(result, indent=1))
+        print(f"\n{'spot':>4} {'clean':>6} {'low90':>6} {'band':>5} {'shove':>5} {'close bench/true mm':>20} "
+              f"{'off/depth mm':>13} {'qual':>5}  fails")
+        for s in spots:
+            close = f"{s['close_mm_bench_p10_p50_p90'][1]}/{s['close_mm_true_p10_p50_p90'][1]}"
+            grip = f"{s['grip_off_middle_mm_p50_p90'][0]}/{s['grip_depth_mm_p10_p50'][1]}"
+            print(f"{s['spot']:>4} {s['clean_rate']:>6} {s['clean_rate_low90']:>6} {s['closes_in_band']!s:>5} "
+                  f"{s['clean_with_shove']!s:>5} {close:>20} {grip:>13} {s['grip_quality_mean']!s:>5}  "
+                  f"{'; '.join(s['fails'])}")
+        print(f"\noverall clean {overall['clean_rate']} over {overall['episodes']}; "
+              f"{'PASSES' if overall['passes'] else 'fails at spots ' + str(overall['spots_failing'])}")
+        print(f"written: {out / 'evaluation.json'}")
+
+
+if __name__ == "__main__":
+    main()

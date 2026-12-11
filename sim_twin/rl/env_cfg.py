@@ -206,7 +206,8 @@ class RandomEventsCfg(EventsCfg):
 
 @configclass
 class RewardsCfg:
-    approach = RewTerm(func=mdp.approach, weight=1.0, params={"scale": 0.005, "lineup_weight": 0.5})
+    approach = RewTerm(func=mdp.approach, weight=3.0, params={"scale": 0.005, "lineup_weight": 0.5})
+    close_progress = RewTerm(func=mdp.close_progress, weight=5.0, params={"scale": 5.0})
     close_height = RewTerm(func=mdp.close_height, weight=10.0)
     milestones = RewTerm(func=mdp.milestones, weight=10.0)
     lift = RewTerm(func=mdp.lift, weight=2.0)

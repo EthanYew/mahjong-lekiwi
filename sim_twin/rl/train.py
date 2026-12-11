@@ -38,6 +38,8 @@ def main():
     folder = SESSIONS / f"{time.strftime('%Y%m%d_%H%M%S')}_simrl_{stage}"
     folder.mkdir(parents=True)
     argv = ["--task", TASKS[stage], "--visualizer", "none", *rest]
+    if stage == "student" and "--enable_cameras" not in argv:
+        argv.append("--enable_cameras")            # the wrist camera
     (folder / "run.json").write_text(json.dumps({
         "stage": stage, "argv": argv, "commit": git("rev-parse", "HEAD"), "branch": git("branch", "--show-current"),
         "uncommitted": git("status", "--porcelain", "--", "sim_twin", "mahjong", "assets"),

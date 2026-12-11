@@ -37,6 +37,7 @@ TILE_H = spec.TILE_SIZE_M[2]
 # --- the bench's numbers ---
 FPS = config.FPS
 STEP_DEG = 4.5                                  # most a command moves a joint per step (the demos' fastest; rl_env's cap)
+GRIPPER_STEP_PCT = 10.0                         # ... and the gripper's: a close in 2 steps (the drive takes its own time)
 HOVER_GRIPPER = 20.6                            # v13's hover opening (data/policies.json)
 CLOSED_BELOW = config.GRIP_CLOSED_BELOW         # a command under this is a close (kinematics.grasp_frame)
 CLOSING_BELOW = 10.0                            # commanded narrower than a tile (held ones read 8-11): closing on it.
@@ -479,6 +480,7 @@ class ServoJointAction(ActionTerm):
         self.command = torch.zeros(self.num_envs, 6, device=self.device)       # readings' units
         self.setpoint = torch.zeros(self.num_envs, 5, device=self.device)      # the arm servos' (true degrees)
         self.floored = torch.zeros(self.num_envs, dtype=torch.bool, device=self.device)
+        self.step = torch.tensor([STEP_DEG] * 5 + [GRIPPER_STEP_PCT], device=self.device)
         self.lo = torch.tensor([COMMAND_LIMITS[j][0] for j in JOINTS], device=self.device)
         self.hi = torch.tensor([COMMAND_LIMITS[j][1] for j in JOINTS], device=self.device)
         robot = self._asset
@@ -511,7 +513,7 @@ class ServoJointAction(ActionTerm):
         self._raw[:] = actions
         ep = episode(self._env)
         last = self.command.clone()
-        cmd = torch.minimum(torch.maximum(last + actions.clamp(-1, 1) * STEP_DEG, self.lo), self.hi)
+        cmd = torch.minimum(torch.maximum(last + actions.clamp(-1, 1) * self.step, self.lo), self.hi)
         # policy.tip_floor: a step that would press the tip into the table is scaled back toward the last command
         below = self._below_floor(cmd)
         self.floored = below
@@ -757,6 +759,30 @@ class approach(ManagerTermBase):
         line_progress = ((line - self.previous_line) / 0.02).clamp(-1, 1).nan_to_num(0.0)
         self.previous_line = line
         return torch.where(ep.grasped, torch.zeros_like(d), progress + lineup_weight * line_progress)
+
+
+class close_progress(ManagerTermBase):
+    """The gripper command's fall while the jaws are in place to close (their centre within CLOSE_XY_M of the tile's,
+    the tip under the band's top + 3 mm by the bench's measure), before the close. Paid on new lows only, in
+    `scale`-point steps, so opening and closing again earns nothing."""
+
+    def __init__(self, cfg, env):
+        super().__init__(cfg, env)
+        self.lowest = torch.full((env.num_envs,), float("nan"), device=env.device)
+
+    def reset(self, env_ids=None):
+        self.lowest[slice(None) if env_ids is None else env_ids] = float("nan")
+
+    def __call__(self, env, scale: float = 5.0):
+        t, ep = tracker(env), episode(env)
+        g = t.geometry
+        cmd = action_term(env).command[:, 5]
+        in_place = (g.target_xy_error() < CLOSE_XY_M) & (g.tip_clearance_readings < CLOSE_BAND_M[1] + 0.003) \
+            & ~ep.grasped & (~ep.closed | t.just_closed)
+        gain = torch.relu(self.lowest - cmd).nan_to_num(0.0) / scale
+        self.lowest = torch.where(in_place, torch.fmin(self.lowest, cmd), self.lowest)
+        self.lowest = torch.where(in_place & self.lowest.isnan(), cmd, self.lowest)
+        return torch.where(in_place, gain.clamp(max=2.0), torch.zeros_like(gain))
 
 
 def close_height(env):

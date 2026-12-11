@@ -163,7 +163,7 @@ def main():
             advance = ((phase == 0) & reached) | (((phase == 1) | (phase == 2)) & settled) | ((phase == 3) & (since > 20))
             phase = phase + advance.long()
             since = torch.where(advance, torch.zeros_like(since), since + 1)
-            action = ((goal - cmd) / mdp.STEP_DEG).clamp(-1, 1)
+            action = ((goal - cmd) / mdp.action_term(env).step).clamp(-1, 1)
             finished = torch.zeros(n, dtype=torch.bool, device=env.device)
             for e in ep.log:
                 finished[e["env"].to(env.device)] = True
