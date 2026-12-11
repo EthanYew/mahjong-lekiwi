@@ -28,7 +28,8 @@ BACK_RGB = (100, 115, 60)       # sRGB, between the evening (98,110,77) and dayl
 FACE_RGB = (240, 238, 240)      # the body, seen at the sides: neutral white (real sides read R ≈ B, 2026-12-10; ivory rendered yellow-grey), as the reference tile set (mahjong_assets) has it
 TILE_EDGE_RADIUS_M = 0.0025      # rounded edges: the README's ~2 mm, a little more as the wrist frames show them
 TILE_ROUGHNESS = 0.2            # glossy: the real backs show highlights (step 5's 0.3-0.35 rendered them matt)
-TILE_FRICTION = 0.5             # tile on mat and on the jaws: a starting guess, tuned by the replays (step 4)
+TILE_FRICTION = 0.39            # tile on mat: the owner's tilt test, 2026-12-11 (five slides, 18.8-23.3 deg, mean 21.4).
+                                # The tile has one material, so its contact with the jaws takes it too (not measured)
 
 # --- the mat (the owner's straight-down photo, 2026-12-03; scaled by a second photo with a ruler) ---
 MAT_PHOTO_PX_PER_MM = 9.55      # the ruler photo is 11.44 px/mm; the plain photo matches it at 0.835x by stripe hue

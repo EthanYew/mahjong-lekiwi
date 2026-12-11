@@ -46,8 +46,7 @@ Terms used below:
   real cap).
 - **Out of scope:** finding the tile (the RealSense does that), carrying and placing it, face-up tiles (never pooled
   with face down), and the wall station.
-- **Decision 1:** keep this hover-to-lift scope (recommended: it keeps the deploy path and the comparison with v13),
-  or have the policy reach from further away.
+- **Decided (owner, 2026-12-11):** hover to lift. It keeps the deploy path and the comparison with v13.
 
 ## Environment configuration
 
@@ -72,8 +71,8 @@ An Isaac Lab `ManagerBasedRLEnv`, `Mahjong-Pickup-FaceDown-SO101`, packaged with
 - **The wrist camera** (student only): at the pose measured from the jaws (2026-12-10), through the real lens
   (`wrist_camera.Lens`).
 - **The lights** (student only): a key light and a fill, varied (`fit_lighting.py`'s form).
-- **The jaws:** after the replacement is fitted, the camera may sit differently. Re-run `scripts/jaw_sweep.py` and
-  `fit_jaw_camera.py` (about a minute on the arm) before the student trains.
+- **The replacement jaw:** assumed not to move the camera much (owner, 2026-12-11); the camera mount's randomisation
+  (±3 mm, ±3°) is there for small shifts.
 
 ## Observations
 
@@ -90,8 +89,11 @@ What each network is given at every step:
 | Contacts (jaws on tile, tile on neighbours), friction, true sag | no | yes | no |
 | Wrist camera picture | no | no | yes |
 
-- **Decision 2:** the student's picture size. The tutorial's student used 64 × 48; ACT uses 224 × 224. Proposed:
-  128 × 96. The tile's edge against the jaws is what the close turns on, and more pixels cost rendering time per copy.
+- **The student's picture size:** 128 × 96 to start. The target tile is about 124 px wide in the real 640 × 480 hover
+  frames (56 moments, 2026-12-11), so one pixel of a 128-wide picture is about 1 mm there (ACT's 224: 0.6 mm; the
+  tutorial's 64: 2 mm), finer as the arm comes down. Size matters to transfer both ways: too small and the close is
+  imprecise; larger and the picture carries more detail the sim gets wrong. If the sim student trails the teacher, go
+  larger; if it does well in sim but not on real frames, more pixels aren't the fix.
 
 ## Actions
 
@@ -104,7 +106,7 @@ What each network is given at every step:
 ## Reset events
 
 At every episode start, each copy gets new values. Values are measured or from the twin's fits where marked, otherwise
-proposed (**Decision 3:** the ranges).
+proposed (the ranges accepted by the owner, 2026-12-11).
 
 **The setup:**
 - The arm's place on the LeKiwi plate: ±30 mm forward and back, ±10 mm sideways, ±3° turn. The owner moved it forward
@@ -121,8 +123,8 @@ proposed (**Decision 3:** the ranges).
   hover opening ±2 points.
 
 **The physics:**
-- Friction, tile on mat and tile on jaw: ±30% around the owner's tilt test. **Owed: `spec.TILE_FRICTION` is still a 0.5
-  guess.** The tilt test needs no arm, so it can be done while waiting for the part.
+- Friction, tile on mat and tile on jaw: ±30% around 0.39 (`spec.TILE_FRICTION`, the owner's mat tilt test,
+  2026-12-11). The jaw side wasn't measured.
 - Tile mass: ±10%.
 - The joint zero offsets: ±1° around the arm check's (elbow −7.7°).
 - The gripper's zero: 4-6 points (it differs between sessions).
@@ -156,8 +158,9 @@ The teacher's score each step: the sum of these terms.
 
 - Weights start from the tutorial's (success 200, milestones 10, action rate −0.002) and are tuned on the nominal
   scene before randomisation.
-- **Decision 4:** what cracked the jaw: the squeeze, a hit on the table or a tile, or wear? That sets the squeeze term's
-  cap, or whether a contact-force term replaces it.
+- **Assumed (owner, 2026-12-11): squeezing the tile too hard cracked the jaw.** The arm already caps the gripper at
+  half torque (LeRobot's follower setup: `Max_Torque_Limit` 500, `Protection_Current` 250), so the sim's gripper gets
+  the same cap, and the squeeze cost keeps the policy well under it.
 
 ## Termination conditions
 
@@ -257,13 +260,26 @@ What will count, and where it will be kept:
 
 None of this exists yet.
 
+## Friction tilt test (owner; no arm)
+
+Friction is the angle at which something starts to slide: raise one end of a board slowly and note the angle when the
+tile first moves (a phone's level app lying on the board reads it). The friction value is the tangent of that angle.
+Five times each, from a flat start:
+
+1. **Tile on mat:** the mat flat and taped to the board, the tile face down (green back up), as it lies on the table.
+2. **Tile on jaw plastic:** the jaw piece taped to the board, gripping face up, and the tile resting on it on one of its
+   long white sides (the side the jaws grip), long edge pointing down the slope so it slides rather than tips. The
+   cracked moving jaw will do: only its surface matters. If it's too small to hold the tile steady, any flat print in
+   the same filament, printed the same way up, will.
+
+Send the ten angles. `spec.TILE_FRICTION` takes the first (done, 2026-12-11); a new jaw value would take the second.
+
 ## Owner decisions and inputs
 
-1. The scope: hover to lift (recommended).
-2. The student's picture size.
-3. The randomisation ranges, especially the arm's place on the plate.
-4. What cracked the jaw.
-5. The friction tilt test (no arm needed).
-6. After the jaw is replaced: the jaw sweep, and `setup_check.py` for the arm's new place.
-7. Deploying the student needs a new `Policy` wrapper (a different network from ACT): the owner's call when it gets
-   there.
+- Decided 2026-12-11: hover-to-lift scope; the randomisation ranges; squeeze assumed as the jaw's cause; the camera
+  assumed unmoved by the new jaw.
+- Measured 2026-12-11, tile on mat (owner, five slides): 18.8, 22.3, 21.5, 21.1, 23.3 degrees. Mean 21.4 degrees, friction 0.39 (range 0.34-0.43).
+  `spec.TILE_FRICTION` is set to it (it was a 0.5 guess). The twin's earlier replays and closed-loop runs used 0.5.
+- Skipped for now: the tile on jaw plastic test.
+- Owed: `setup_check.py` for the arm's new place on the plate, after the new jaw.
+- Later: deploying the student needs a new `Policy` wrapper (a different network from ACT), the owner's call then.

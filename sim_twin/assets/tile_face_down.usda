@@ -43,9 +43,9 @@ def Xform "Tile" (
             prepend apiSchemas = ["PhysicsMaterialAPI"]
         )
         {
-            float physics:dynamicFriction = 0.5
+            float physics:dynamicFriction = 0.39
             float physics:restitution = 0
-            float physics:staticFriction = 0.5
+            float physics:staticFriction = 0.39
         }
     }
 
