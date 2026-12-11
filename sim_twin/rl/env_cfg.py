@@ -208,12 +208,14 @@ class RandomEventsCfg(EventsCfg):
 class RewardsCfg:
     approach = RewTerm(func=mdp.approach, weight=3.0, params={"scale": 0.005, "lineup_weight": 0.5})
     close_progress = RewTerm(func=mdp.close_progress, weight=5.0, params={"scale": 5.0})
-    close_height = RewTerm(func=mdp.close_height, weight=10.0)
+    # x6 from the tutorial's 10: at 10 the nominal teacher closed anywhere from -3 to +7 mm by the bench's measure
+    close_height = RewTerm(func=mdp.close_height, weight=60.0)
     milestones = RewTerm(func=mdp.milestones, weight=10.0)
     # the tile 55 mm up puts the tip at the success rule's 60 mm (FK of readings): pay a little past it
     lift = RewTerm(func=mdp.lift, weight=8.0, params={"scale": 0.005, "top": 0.080})
     success = RewTerm(func=mdp.success, weight=200.0)
-    shove = RewTerm(func=mdp.growth, weight=-2.0, params={"what": "shove_m", "free_m": mdp.SHOVE_FREE_M})
+    # at -2 a sixth of the nominal teacher's clean picks shoved the tile past the 3 mm allowed (p90 3.6 mm)
+    shove = RewTerm(func=mdp.growth, weight=-30.0, params={"what": "shove_m", "free_m": mdp.SHOVE_FREE_M})
     neighbour = RewTerm(func=mdp.growth, weight=-2.0, params={"what": "neighbour_m", "free_m": mdp.NEIGHBOUR_FREE_M})
     bumped = RewTerm(func=mdp.bumped, weight=-10.0)
     # a close at half torque squeezes 20-35 N here: free to 20 N, then the cost rises to 40 (the policy may grip
