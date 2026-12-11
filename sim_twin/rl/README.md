@@ -22,6 +22,8 @@ $PY -m sim_twin.rl.evaluate --checkpoint <student run>/model_N.pt --stage studen
     --teacher-result <teacher's evaluation.json>
 # clips: one episode at each spot, the wrist view beside the arm (sessions/<time>_simrl_clips_<policy>/)
 $PY -m sim_twin.rl.clips --checkpoint MODEL.pt --policy teacher|student
+# a progress reel: the same spots from successive checkpoints' clips (same --seed), captioned
+$PY -m sim_twin.rl.reel CLIPS_1 CLIPS_2 ... --out reel.mp4 --spots 1 7 13
 # the starts (the repo's env): rebuilds assets/hover_pool.npz
 ~/miniforge3/envs/lerobot/bin/python -m sim_twin.rl.hover_pool
 ```
@@ -45,7 +47,7 @@ under `logs/rsl_rl/<teacher|student>/<run>/`.
 | `hover_pool.py` | the repo's env | The starts: the bench's hover over a tile (and, for training, a low pose), solved once |
 | `check.py` | Isaac | The scripted pick above |
 | `widen.py` | either | A new observation into a trained checkpoint, zero-weighted |
-| `train.py`, `evaluate.py`, `clips.py` | Isaac | Training in a session folder; the spec's evaluation; the clips |
+| `train.py`, `evaluate.py`, `clips.py`, `reel.py` | Isaac | Training in a session folder; the spec's evaluation; the clips; a progress reel from them |
 
 ## What the scripted pick found (2026-12-11)
 
