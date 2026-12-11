@@ -132,6 +132,13 @@ proposed (the ranges accepted by the owner, 2026-12-11).
 
 **Appearance** (student only):
 - The robot's printed colour (the owner's request), and the jaws' shade.
+- **Each jaw's colour on its own** (owner, 2026-12-11): a reprinted part may not match the rest of the arm. The moving
+  jaw, and the fixed jaw, each get their own colour, sometimes the arm's teal and often not, so the student can't rely
+  on the jaws matching each other or on teal. Over the whole range of hues, plus white, grey and black. The asset colours
+  every printed part through one material, so the jaws need materials of their own; not yet tried.
+- Two things outside the sim still look for teal, and need the new part's colour if it differs: the jaw outline in
+  `fit_jaw_camera.py`, and `--replace-mat`'s keep-the-jaws rule for real recordings (`mahjong/dataset.py`,
+  `KEEP_CYAN`).
 - The mat: the standard mat's texture, turned and shifted, plus other textures. Face-down data has only ever seen the
   standard mat.
 - The light: direction, hardness, fill and colour, spanning `fit_lighting.py`'s daylight and evening fits and beyond.
@@ -199,6 +206,30 @@ The student (distillation runner, `rsl_rl_distillation_cfg.py`):
    anchor on real data.
 
 Runs go in `sessions/<ts>_simrl/`, with their configs and the git commit. Isaac never runs during an arm session.
+
+## Video recordings
+
+So the owner can replay a run afterwards and see how the policy changed (requested 2026-12-11).
+
+**What is recorded:**
+- **During training:** a short clip (one episode, 16 s at most) every 50 iterations, the checkpoint interval. Isaac Lab
+  has this built in (`--video`, `--video_length`, `--video_interval`). It shows what the policy was doing then,
+  exploration noise included.
+- **After training, the comparison clips:** every saved checkpoint plays the **same fixed starting scenes** (same seed:
+  a near, a middle and a far tile, one alone and one in a full hand), without exploration noise. Only the policy differs
+  between clips, so progress can be compared.
+- **The student:** the same, with what its wrist camera sees beside the outside view.
+- **A progress reel:** the comparison clips joined in order, each labelled with its iteration, the scene and the result
+  (clean, dropped, shoved, knocked, out of time).
+
+**Where:** `sessions/<ts>_simrl/videos/`, with the run's config. They stay on this PC until the owner moves them.
+
+**Limits:**
+- The outside view is Isaac Lab's own viewer: flat colours, no mat texture. It's for watching movement, not for judging
+  how real the scene looks. The wrist view uses the `ovrtx` renderer.
+- Recording slows training. The tutorial recorded only play clips here, so recording during training with 4,096 copies
+  is untested on this PC; if it costs too much, only the after-training clips are made.
+- A clip shows one episode. Success rates come from the evaluation, not from watching.
 
 ## Collected experiences
 
