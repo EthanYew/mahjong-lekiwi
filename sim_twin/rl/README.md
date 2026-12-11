@@ -173,6 +173,9 @@ frame and the policies could learn it.
   13/14 clean, spot 4 reading 3.3 mm and spot 6 5.4; at a true 5 mm spot 6 clean at 4.0 and spots 2 and 4 pressing the
   table. A close in band is there at each spot, about 1 mm wide at spot 6. Where the teacher closes at 4 and 6 the
   bench reads only 1.2-1.7 mm under the truth (the scripted close at spot 4: 4.0 mm); why it stays there isn't known.
+- **Every evaluation in this file ran with the table's tilt about the wrong point** (fixed after: `mdp.py`'s reset):
+  at the randomised stage's slopes, up to 0.01, the true top sat up to 1.5 mm off the plane the tiles were laid on and
+  the clearances measured from. How much that moved the scores isn't measured.
 - **Stopped there (owner, 2026-12-11):** the branch is handed back with the student passing over the table it was
   trained on and failing over main's; the teacher over the new table is the next branch's first task.
 
