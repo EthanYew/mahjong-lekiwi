@@ -210,7 +210,8 @@ class RewardsCfg:
     close_progress = RewTerm(func=mdp.close_progress, weight=5.0, params={"scale": 5.0})
     close_height = RewTerm(func=mdp.close_height, weight=10.0)
     milestones = RewTerm(func=mdp.milestones, weight=10.0)
-    lift = RewTerm(func=mdp.lift, weight=10.0, params={"scale": 0.005, "top": 0.055})
+    # the tile 55 mm up puts the tip at the success rule's 60 mm (FK of readings): pay a little past it
+    lift = RewTerm(func=mdp.lift, weight=8.0, params={"scale": 0.005, "top": 0.080})
     success = RewTerm(func=mdp.success, weight=200.0)
     shove = RewTerm(func=mdp.growth, weight=-2.0, params={"what": "shove_m", "free_m": mdp.SHOVE_FREE_M})
     neighbour = RewTerm(func=mdp.growth, weight=-2.0, params={"what": "neighbour_m", "free_m": mdp.NEIGHBOUR_FREE_M})

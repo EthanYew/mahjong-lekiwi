@@ -145,6 +145,7 @@ class Episode:
         self.tiles0_w = z(N_TILES, 7)           # where every tile started (world pose, xyzw)
         self.present = b(N_TILES)
         self.spot = torch.full((n,), -1, dtype=torch.long, device=dev)     # even-hand14 spot in evaluation, else -1
+        self.start_phase = torch.zeros(n, dtype=torch.long, device=dev)    # 0 hover, 1 low open, 2 low at tile, 3 mid
         self.anchor = z(6)                      # the readings at the hover (the policy's deltas are from these)
         self.start = z(6)                       # the first command: the hover's, or a low start's (training only)
         self.hold_force = z(3)
@@ -422,6 +423,7 @@ class reset_pickup(ManagerTermBase):
         robot.set_joint_position_target_index(target=joint_pos, env_ids=ids)
         ep.anchor[ids] = torch.cat([q_true - ep.offsets[ids], hover_grip[:, None]], -1)
         ep.start[ids] = torch.cat([q_start - ep.offsets[ids], grip[:, None]], -1)
+        ep.start_phase[ids] = phase
 
         # the table (kinematic: its height and slope) and the LeKiwi's place against the arm
         origins = env.scene.env_origins[ids]
@@ -664,7 +666,9 @@ class track(ManagerTermBase):
                            "quality": ep.quality[ids, 2].cpu(), "shove": ep.shove_m[ids].cpu(),
                            "neighbour": ep.neighbour_m[ids].cpu(), "squeeze": ep.max_squeeze[ids].cpu(),
                            "steps": env.episode_length_buf[ids].cpu(),
-                           "lone": (~ep.present[ids, 1:]).all(-1).cpu()})
+                           "lone": (~ep.present[ids, 1:]).all(-1).cpu(), "start": ep.start_phase[ids].cpu(),
+                           "closed": ep.closed[ids].cpu(), "grasped": ep.grasped[ids].cpu(),
+                           "lifted": ep.lifted[ids].cpu()})
         return self.success
 
 
@@ -819,7 +823,7 @@ class lift(ManagerTermBase):
     def reset(self, env_ids=None):
         self.best[slice(None) if env_ids is None else env_ids] = 0.0
 
-    def __call__(self, env, scale: float = 0.005, top: float = 0.055):
+    def __call__(self, env, scale: float = 0.005, top: float = 0.080):
         t = tracker(env)
         f = t.forces
         touching = (f[:, 0] > TOUCH_N) & (f[:, 1] > TOUCH_N)
