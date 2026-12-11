@@ -141,7 +141,8 @@ class Episode:
         self.offsets = z(5)                     # true = reading + offset, arm joints (degrees)
         self.grip_shift = z()                   # sim percent = reading + shift
         self.band, self.lean, self.rate = z(5), z(5), z(5)
-        self.table = z(3)                       # world table: z = dz + sx * x + sy * y (copy's frame)
+        self.table = z(3)                       # the true table off the bench's: z = dz + sx * x + sy * y (world)
+        self.plane = z()                        # the bench's table (config's) moved up this far, the true one with it
         self.tiles0_w = z(N_TILES, 7)           # where every tile started (world pose, xyzw)
         self.present = b(N_TILES)
         self.spot = torch.full((n,), -1, dtype=torch.long, device=dev)     # even-hand14 spot in evaluation, else -1
@@ -207,9 +208,15 @@ def true_arm_deg(env):
 
 def table_z_w(env, xy_w):
     """The table's top under copy-frame world xy (n x ... x 2)."""
-    t = episode(env).table
+    ep = episode(env)
+    t = ep.table
     shape = [xy_w.shape[0]] + [1] * (xy_w.dim() - 2)
-    return t[:, 0].view(shape) + t[:, 1].view(shape) * xy_w[..., 0] + t[:, 2].view(shape) * xy_w[..., 1]
+    return (t[:, 0] + ep.plane).view(shape) + t[:, 1].view(shape) * xy_w[..., 0] + t[:, 2].view(shape) * xy_w[..., 1]
+
+
+def bench_table_z(env, xy):
+    """The bench's table under base-frame xy (n x 2): config's, moved by the episode's `plane`."""
+    return layouts.table_z_base(xy) + episode(env).plane
 
 
 def pads_w(env):
@@ -238,7 +245,7 @@ class Geometry:
             - GRASP_ABOVE_TABLE_M
         # the bench's view: FK of readings over config's table
         tip_r = kin.pincer_tip(self.reading[:, :5])
-        self.tip_clearance_readings = tip_r[:, 2] - layouts.table_z_base(tip_r[:, :2]) - GRASP_ABOVE_TABLE_M
+        self.tip_clearance_readings = tip_r[:, 2] - bench_table_z(env, tip_r[:, :2]) - GRASP_ABOVE_TABLE_M
         fixed, moving = pads_w(env)
         closing_w = moving - fixed
         self.jaw_gap = closing_w.norm(dim=-1)
@@ -384,6 +391,8 @@ class reset_pickup(ManagerTermBase):
             laid, present = layouts.training_layouts(pool[:, :2], generator=self.generator)
             ep.spot[ids] = -1
         q_true = pool[:, 5:10]
+        # the pool's rows are solved over config's table raised by `plane` (a pool built before it has none)
+        ep.plane[ids] = pool[:, 20] if pool.shape[1] > 20 else torch.zeros(n, device=self.device)
         ep.present[ids] = present
         phase = torch.zeros(n, dtype=torch.long, device=self.device)
         if split != "eval" and sum(low_share) > 0:
@@ -427,7 +436,9 @@ class reset_pickup(ManagerTermBase):
 
         # the table (kinematic: its height and slope) and the LeKiwi's place against the arm
         origins = env.scene.env_origins[ids]
-        t = ep.table[ids]
+        t = ep.table[ids].clone()
+        # the true table rides on the bench's, raised `plane` along base z: world z, to within 1% (the base's 8 deg tilt)
+        t[:, 0] += ep.plane[ids]
         table = env.scene["table"]
         pose = _t(table.data.default_root_pose)[ids].clone()
         pose[:, :3] += origins
@@ -442,7 +453,7 @@ class reset_pickup(ManagerTermBase):
         lekiwi.write_root_pose_to_sim_index(root_pose=pose, env_ids=ids)
 
         # the tiles: laid on the table, the absent ones parked far from the arm
-        xyz_b = torch.cat([laid[..., :2], layouts.table_z_base(laid[..., :2])[..., None]], -1)
+        xyz_b = torch.cat([laid[..., :2], (layouts.table_z_base(laid[..., :2]) + ep.plane[ids, None])[..., None]], -1)
         pos_w = layouts.base_to_world(xyz_b)                                    # on config's table, copy frame
         pos_w[..., 2] = t[:, :1] + t[:, 1:2] * pos_w[..., 0] + t[:, 2:3] * pos_w[..., 1] + TILE_H / 2 + 0.0002
         yaw_w = layouts.yaw_to_world_deg(laid[..., 2])
@@ -514,7 +525,7 @@ class ServoJointAction(ActionTerm):
 
     def _below_floor(self, cmd):
         tip = kin.pincer_tip(cmd[:, :5])
-        return tip[:, 2] < layouts.table_z_base(tip[:, :2]) - FLOOR_BELOW_M
+        return tip[:, 2] < bench_table_z(self._env, tip[:, :2]) - FLOOR_BELOW_M
 
     def process_actions(self, actions):
         self._raw[:] = actions

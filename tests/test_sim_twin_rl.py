@@ -88,13 +88,31 @@ def test_a_low_start_puts_the_jaws_centre_over_the_tile_at_the_close():
     assert tip_over_grasp == pytest.approx(hover_pool.LOW_CLEARANCE_M, abs=0.004)
 
 
+def test_a_start_over_a_raised_bench_table_hovers_and_closes_over_that_table():
+    """A row's `plane` raises config's table under it: the hover and the low pose keep their heights over the raised one."""
+    x, y, plane = 0.2, -0.05, 0.004
+    row = hover_pool.solve([x, y, 0.0, 0.0, 0.0, plane])
+    flat = hover_pool.solve([x, y, 0.0, 0.0, 0.0, 0.0])
+    assert row[-1] == plane and len(row) == len(hover_pool.COLUMNS)
+
+    def over(q):
+        tip = kinematics.pincer_tip(dict(zip(config.ARM_JOINTS, q, strict=True)))
+        return tip[2] - config.grasp_z(*tip[:2])
+
+    assert over(row[5:10]) == pytest.approx(over(flat[5:10]) + plane, abs=0.0005)
+    assert over(row[10:15]) == pytest.approx(hover_pool.LOW_CLEARANCE_M + plane, abs=0.004)
+    assert hover_pool.solve_eval([x, y, 0.0, 0.0, 0.0, 0.0])[-1] == 0.0
+
+
 @pytest.mark.skipif(not POOL.exists(), reason="the start pool isn't built")
 def test_the_start_pool_has_starts_everywhere_and_eval_starts_at_every_spot():
     d = np.load(POOL)
     assert list(d["columns"]) == hover_pool.COLUMNS
     train, ev = d["train"], d["eval"]
-    assert len(train) > 50000 and np.isfinite(train[:, 10:]).mean() > 0.9
-    assert np.isnan(ev[:, 10:]).all()                    # the evaluation always starts at the hover
+    assert len(train) > 50000 and np.isfinite(train[:, 10:20]).mean() > 0.9
+    assert np.isnan(ev[:, 10:20]).all()                  # the evaluation always starts at the hover
+    assert (ev[:, 20] == 0).all()                        # ... over config's table as it stands
+    assert np.abs(train[:, 20]).max() <= hover_pool.PLANE_M and train[:, 20].std() > hover_pool.PLANE_M / 3
     assert np.bincount(d["eval_spot"]).tolist() == [len(ev) // 14] * 14
     for s, spot in enumerate(spec.spots()):
         assert np.allclose(ev[d["eval_spot"] == s, :2], spot["base_xy"], atol=1e-6)

@@ -17,6 +17,11 @@ LOW_ERROR_M, the true tip LOW_CLEARANCE_M over the grasp point, the hover's roll
 open or with the jaws at the tile, as IsaacLabTutorial's grasp starts some of its episodes part-way through the task:
 from the hover alone PPO found that keeping still paid better than the failures on the way to a first grasp. NaN where
 there's no such pose. The evaluation always starts at the hover.
+
+`train` rows also carry `plane`: config's table moved this far up in the arm's base frame for that start, the true table
+and the tiles with it (mdp.py), and the hover, low and mid poses solved over it. The bench's table is a calibration:
+main's 2026-12-10 remount moved it 3.5 mm, and policies trained over one plane closed 1-2 mm higher over the moved one
+(sim_twin/rl/README.md). `eval` rows have it at 0: the evaluation is over config's table as it stands.
 """
 import argparse
 import json
@@ -38,11 +43,12 @@ X_RANGE, Y_RANGE, R_RANGE = (0.10, 0.28), (-0.27, 0.25), (0.125, 0.275)
 ROLL_RANGE_DEG = (-150.0, 155.0)    # the hover's own roll; the tile's turn adds to it (mdp keeps the sum inside +-165)
 LOW_CLEARANCE_M = 0.010        # the true tip over the grasp point: the bench's 0-5 mm by FK of readings (mdp.py)
 LOW_ERROR_M = 0.0025
+PLANE_M = 0.005                # the bench's table plane, +- this in the base frame (training rows)
 MID_CLEARANCE_M = 0.025        # a start between: the jaws' bottoms (7-9 mm under the tip) clear the tile tops (15 mm)
 GRIP_POINT_TOOL = np.array(json.loads((Path(__file__).resolve().parents[1] / "assets" / "jaw_centre.json").read_text())
                            ["centre_tool_m"])
 COLUMNS = ["x", "y", "ex", "ey", "ez", *config.ARM_JOINTS, *(f"low_{j}" for j in config.ARM_JOINTS),
-           *(f"mid_{j}" for j in config.ARM_JOINTS)]
+           *(f"mid_{j}" for j in config.ARM_JOINTS), "plane"]
 
 
 def low_pose(x, y, roll, rng, clearance=LOW_CLEARANCE_M):
@@ -65,19 +71,20 @@ def low_pose(x, y, roll, rng, clearance=LOW_CLEARANCE_M):
 
 
 def solve(row, low=True):
-    """One start (x, y, ex, ey, ez) -> the row with its hover and low joints, or None if the arm can't hover, close or
-    lift."""
-    x, y, ex, ey, ez = row
-    hover, _ = kinematics.hover_command(x + ex, y + ey, HOVER_CLEARANCE_M + ez, 0.0)
+    """One start (x, y, ex, ey, ez, plane) -> the row with its hover and low joints, or None if the arm can't hover,
+    close or lift. Heights are over config's table raised by `plane`, as hover_command's offset is over config's."""
+    x, y, ex, ey, ez, plane = row
+    hover, _ = kinematics.hover_command(x + ex, y + ey, HOVER_CLEARANCE_M + ez + plane, 0.0)
     if hover is None or not ROLL_RANGE_DEG[0] <= hover["wrist_roll"] <= ROLL_RANGE_DEG[1]:
         return None
     for offset in (0.0, LIFT_CHECK_M):
-        if kinematics.hover_command(x, y, offset, 0.0)[0] is None:
+        if kinematics.hover_command(x, y, offset + plane, 0.0)[0] is None:
             return None
     rng = np.random.default_rng(int(abs(x * 1e9 + y * 1e5)) % 2**32)
-    rest = low_pose(x, y, hover["wrist_roll"], rng) if low else None
-    mid = low_pose(x, y, hover["wrist_roll"], rng, MID_CLEARANCE_M) if low else None
-    return [x, y, ex, ey, ez, *(hover[j] for j in config.ARM_JOINTS), *(rest or [np.nan] * 5), *(mid or [np.nan] * 5)]
+    rest = low_pose(x, y, hover["wrist_roll"], rng, LOW_CLEARANCE_M + plane) if low else None
+    mid = low_pose(x, y, hover["wrist_roll"], rng, MID_CLEARANCE_M + plane) if low else None
+    return [x, y, ex, ey, ez, *(hover[j] for j in config.ARM_JOINTS), *(rest or [np.nan] * 5), *(mid or [np.nan] * 5),
+            plane]
 
 
 def solve_eval(row):
@@ -88,14 +95,15 @@ def draws(n, rng):
     x, y = rng.uniform(*X_RANGE, n), rng.uniform(*Y_RANGE, n)
     keep = (np.hypot(x, y) >= R_RANGE[0]) & (np.hypot(x, y) <= R_RANGE[1])
     err = rng.uniform(-HOVER_ERROR_M, HOVER_ERROR_M, (n, 3))
-    return np.column_stack([x, y, err])[keep]
+    plane = rng.uniform(-PLANE_M, PLANE_M, n)
+    return np.column_stack([x, y, err, plane])[keep]
 
 
 def eval_draws(per_spot, rng):
     rows = []
     for s in spec.spots():
         err = rng.uniform(-HOVER_ERROR_M, HOVER_ERROR_M, (per_spot, 3))
-        rows.append(np.column_stack([np.tile(s["base_xy"], (per_spot, 1)), err]))
+        rows.append(np.column_stack([np.tile(s["base_xy"], (per_spot, 1)), err, np.zeros(per_spot)]))
     return np.concatenate(rows)
 
 
