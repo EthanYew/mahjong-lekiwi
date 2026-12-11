@@ -44,8 +44,8 @@ Terms used below:
   `policy.py`). No neighbour moved, and no one helped. That is the scorecard's "clean" (`docs/scorecard.md`).
 - **Fails:** dropped, shoved off its place, a neighbour knocked, the tip pressed into the table, or 16 s passing (the
   real cap).
-- **Out of scope:** finding the tile (the RealSense does that), carrying and placing it, face-up tiles (never pooled
-  with face down), and the wall station.
+- **Out of scope:** finding the tile (the RealSense does that), carrying and placing it, face-up tiles (a planned
+  follow-on: "Next: face-up tiles" below), and the wall station.
 - **Decided (owner, 2026-12-11):** hover to lift. It keeps the deploy path and the comparison with v13.
 
 ## Environment configuration
@@ -358,6 +358,25 @@ departs from the plan above, and why:
   on its own: a third teal, a sixth grey, half any colour. The rest of the arm stays teal.
 - **No clips during training**; `clips.py` makes them afterwards from any checkpoint, one episode at each spot.
 
+## Next: face-up tiles (planned, not built)
+
+The owner chose on 2026-12-11 to add face-up pickups in a follow-on branch, once the face-down student passes on main's
+code. The plan, to be checked when that branch starts:
+
+- **The same tile turned over.** Shape, thickness, close band and lift don't change. The face may grip unlike the back;
+  the mat friction draw (±30%) probably covers it, a tilt test of the face would settle it.
+- **The teacher:** one input sees which side is up (`mdp.Geometry.tiles_in_jaws`, the tile's up axis along the
+  approach), and turns over with the tile. Made blind to the side, keeping face-down values as they are, the current
+  teacher should teach face-up picks as it is; an evaluation face up says whether it needs a short fine-tune.
+- **The student:** a share of training tiles (half to start) laid face up; the tile asset already has its back and
+  face as separate colours. The face's print is the hard part: Newton's renderer draws flat colours, so the face would
+  be plain ivory where the real one has high-contrast characters. First, random marks on the face (a few thin coloured
+  shapes, new each episode) so the student learns to ignore print; checked against real face-up wrist frames (the
+  ACT recordings have many), as step 3 checks face down. If that isn't enough, a renderer that draws the faces'
+  pictures, at more cost.
+- **Evaluation:** even-hand14 face up as its own run, the same marks; face up and face down are never added together,
+  as on the bench. One student trained on both and passing each; two students if one can't.
+
 ## Friction tilt test (owner; no arm)
 
 Friction is the angle at which something starts to slide: raise one end of a board slowly and note the angle when the
@@ -382,4 +401,5 @@ Send the ten angles. `spec.TILE_FRICTION` takes the first (done, 2026-12-11); a 
 - Decided 2026-12-11: score grip quality, test the hold, tighten the close-height band to 0-5 mm (once checked among
   neighbours), and report grip quality in evaluation. The tolerances are still guesses.
 - Owed: `setup_check.py` for the arm's new place on the plate, after the new jaw.
+- Decided 2026-12-11: face-up pickups, as a follow-on branch after this one ("Next: face-up tiles").
 - Later: deploying the student needs a new `Policy` wrapper (a different network from ACT), the owner's call then.
