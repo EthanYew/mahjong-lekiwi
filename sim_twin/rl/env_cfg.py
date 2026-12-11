@@ -215,8 +215,10 @@ class RewardsCfg:
     # (20261211_162043_simrl_eval_random)
     close_height = RewTerm(func=mdp.close_height, weight=150.0,
                            params={"below_m": 0.003, "above_m": 0.003, "margin_m": 0.001})
-    # closing on the way down put a step's 1-4 mm of descent into the close height (20261211_164214_simrl_eval_random)
-    close_still = RewTerm(func=mdp.close_still, weight=60.0, params={"speed_m": 0.003})
+    # closing on the way down put a step's 1-4 mm of descent into the close height (20261211_164214_simrl_eval_random);
+    # at 60 and 3 mm the descent at the close halved in 50 iterations but the band stopped at 65-98% a spot
+    # (20261211_172425_simrl_eval_random), so as much as the close height, and none at 2 mm a step
+    close_still = RewTerm(func=mdp.close_still, weight=150.0, params={"speed_m": 0.002})
     milestones = RewTerm(func=mdp.milestones, weight=10.0)
     # the tile 55 mm up puts the tip at the success rule's 60 mm (FK of readings): pay a little past it
     lift = RewTerm(func=mdp.lift, weight=8.0, params={"scale": 0.005, "top": 0.080})
