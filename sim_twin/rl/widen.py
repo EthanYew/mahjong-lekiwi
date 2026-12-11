@@ -1,7 +1,8 @@
-"""Change a trained teacher's inputs without starting over.
+"""Change a trained policy's inputs or learning rate without starting over.
 
     python -m sim_twin.rl.widen IN.pt OUT.pt --at 18 [--count 1]
     python -m sim_twin.rl.widen IN.pt OUT.pt --shift-at 18 --by 0.1
+    python -m sim_twin.rl.widen IN.pt OUT.pt --learning-rate 1e-4
 
 `--at`: inserts `count` zero-weighted inputs at index `at` into the actor's and the critic's first layer, their
 observation normalisers (mean 0, variance 1) and the optimiser's moments. The widened networks act exactly as before
@@ -10,7 +11,11 @@ in each.
 
 `--shift-at`: the actor acts as if input `shift_at` read `by` more (in observation units), folded into its first
 layer's bias; the critic is unchanged. Used to start training again from a policy that stopped short of where its
-reward pays most (sim_twin/rl/README.md). Runs in either env (torch only).
+reward pays most (sim_twin/rl/README.md).
+
+`--learning-rate`: the rate a run resumed from OUT trains at. rsl_rl restores the optimiser's state on --checkpoint,
+its rate with it, so the agent settings' learning_rate doesn't reach a resumed run. Used for the student's last,
+slower stage (sim_twin/rl/README.md). Teacher or student. Runs in either env (torch only).
 """
 import argparse
 
@@ -61,6 +66,11 @@ def shift_input(checkpoint: dict, at: int, by: float) -> dict:
     return out
 
 
+def set_learning_rate(checkpoint: dict, lr: float) -> dict:
+    opt = checkpoint["optimizer_state_dict"]
+    return {**checkpoint, "optimizer_state_dict": {**opt, "param_groups": [{**g, "lr": lr} for g in opt["param_groups"]]}}
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("src")
@@ -69,10 +79,15 @@ def main():
     p.add_argument("--count", type=int, default=1)
     p.add_argument("--shift-at", type=int)
     p.add_argument("--by", type=float)
+    p.add_argument("--learning-rate", type=float)
     a = p.parse_args()
-    if (a.at is None) == (a.shift_at is None):
-        p.error("give one of --at or --shift-at")
+    if sum(v is not None for v in (a.at, a.shift_at, a.learning_rate)) != 1:
+        p.error("give one of --at, --shift-at or --learning-rate")
     ck = torch.load(a.src, map_location="cpu", weights_only=False)
+    if a.learning_rate is not None:
+        torch.save(set_learning_rate(ck, a.learning_rate), a.dst)
+        print(f"{a.src} -> {a.dst}: a run resumed from it trains at {a.learning_rate:g}")
+        return
     if a.shift_at is not None:
         torch.save(shift_input(ck, a.shift_at, a.by), a.dst)
         print(f"{a.src} -> {a.dst}: the actor's input {a.shift_at} shifted by {a.by}")

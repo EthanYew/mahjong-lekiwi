@@ -153,6 +153,21 @@ def test_the_camera_fit_used_by_the_student_sees_its_own_jaws():
     assert fit["fits"]["jaws_2026_12_10"]["own_jaws"]
 
 
+def test_a_checkpoint_given_a_learning_rate_resumes_at_it():
+    """rsl_rl restores the optimiser's state, rate included, so the rate must be set in the checkpoint."""
+    net = torch.nn.Linear(3, 2)
+    opt = torch.optim.Adam(net.parameters(), lr=5e-4)
+    net(torch.ones(1, 3)).sum().backward()
+    opt.step()
+    ck = {"student_state_dict": net.state_dict(), "optimizer_state_dict": opt.state_dict(), "iter": 7}
+    out = widen.set_learning_rate(ck, 1e-4)
+    resumed = torch.optim.Adam(net.parameters(), lr=5e-4)
+    resumed.load_state_dict(out["optimizer_state_dict"])
+    assert [g["lr"] for g in resumed.param_groups] == [1e-4]
+    assert ck["optimizer_state_dict"]["param_groups"][0]["lr"] == 5e-4      # the input is left alone
+    assert out["iter"] == 7 and out["student_state_dict"] is ck["student_state_dict"]
+
+
 def test_a_widened_checkpoint_acts_as_before_on_the_old_inputs():
     torch.manual_seed(0)
 
