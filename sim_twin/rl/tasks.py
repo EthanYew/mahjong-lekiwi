@@ -11,10 +11,10 @@ _ENV = "sim_twin.rl.env_cfg"
 _CAMERA = "sim_twin.rl.camera_env_cfg"
 _AGENTS = "sim_twin.rl.agents"
 
-for task_id, cfg in (("Mahjong-Pickup-FaceDown-SO101-Nominal", f"{_ENV}:PickupEnvCfg"),
-                     ("Mahjong-Pickup-FaceDown-SO101", f"{_ENV}:PickupRandomEnvCfg")):
+for task_id, cfg, agent in (("Mahjong-Pickup-FaceDown-SO101-Nominal", f"{_ENV}:PickupEnvCfg", "TeacherPPOCfg"),
+                            ("Mahjong-Pickup-FaceDown-SO101", f"{_ENV}:PickupRandomEnvCfg", "TeacherRandomPPOCfg")):
     gym.register(id=task_id, entry_point="isaaclab.envs:ManagerBasedRLEnv", disable_env_checker=True,
-                 kwargs={"env_cfg_entry_point": cfg, "rsl_rl_cfg_entry_point": f"{_AGENTS}:TeacherPPOCfg",
+                 kwargs={"env_cfg_entry_point": cfg, "rsl_rl_cfg_entry_point": f"{_AGENTS}:{agent}",
                          "default_agent": "rsl_rl"})
 
 gym.register(id="Mahjong-Pickup-FaceDown-SO101-Camera", entry_point="isaaclab.envs:ManagerBasedRLEnv",

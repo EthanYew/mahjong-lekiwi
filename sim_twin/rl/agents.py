@@ -34,6 +34,23 @@ class TeacherPPOCfg(RslRlOnPolicyRunnerCfg):
         max_grad_norm=1.0)
 
 
+@configclass
+class TeacherRandomPPOCfg(TeacherPPOCfg):
+    """The randomised stage, which starts from the nominal teacher: less exploring, and no bonus for it.
+
+    With the tutorial's entropy bonus the actor's noise grew to 0.25 of a step (about 1.1° a joint a step, several mm at
+    the tip), and the deterministic teacher kept the safe margin the noisy one needed: it stopped 1-2 mm over the
+    close band's middle, and a teacher started 5 mm lower was trained straight back up (sim_twin/rl/README.md)."""
+
+    actor = RslRlMLPModelCfg(
+        hidden_dims=[256, 256, 128], activation="elu", obs_normalization=True,
+        distribution_cfg=RslRlMLPModelCfg.GaussianDistributionCfg(init_std=0.08, std_type="log", std_range=(0.03, 0.1)))
+    algorithm = RslRlPpoAlgorithmCfg(
+        value_loss_coef=1.0, use_clipped_value_loss=True, clip_param=0.2, entropy_coef=0.0, num_learning_epochs=5,
+        num_mini_batches=8, learning_rate=3.0e-4, schedule="adaptive", gamma=0.995, lam=0.95, desired_kl=0.01,
+        max_grad_norm=1.0)
+
+
 class BoundedTeacherDistillation(Distillation):
     """Distillation whose labels are the teacher's actions clipped to [-1, 1], as the env applies them."""
 
