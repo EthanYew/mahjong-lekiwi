@@ -110,6 +110,17 @@ Sessions are in the main checkout's `sessions/`. Each run's `run.json` has its c
 - **The teacher closed on the way down**: the bench's tip height fell 1-2 mm in the step before the close at the near
   spots and 3.5-4.4 mm at the far ones, the weakest in band. `close_still` pays for a still tip at the close
   (`20261211_164733_simrl_random`, from model_500).
+- **Settled, but stopping high.** With `close_still` at 150 the tip moved 0.2-0.5 mm in the last step, but stopped
+  at 4-5 mm (`20261211_172629_simrl_random`, model_700: 55-98% a spot in band). A close-height score peaking at the
+  band's middle didn't move it (model_750, `_182534_simrl_eval_random`).
+- **The noise kept it high.** Shifting model_750's bench-height input by 5 mm (it then stops about 1 mm lower)
+  passed the band at 11 of 14 spots, clean 99.3% (`_183347_simrl_eval_random`), and summing every reward term over the
+  same episodes the lower teacher earned more (19.5 against 19.2). Yet training from it brought the closes straight back
+  up within 50 iterations (`20261211_183539_simrl_random`, model_800). The actor's exploring noise had grown to 0.25 of
+  a step under the tutorial's entropy bonus, about 1.1° a joint a step, and the deterministic teacher kept the margin
+  the noisy one needed. The randomised stage now trains with the noise held to 0.03-0.1 and no entropy bonus
+  (`agents.TeacherRandomPPOCfg`). From the shifted model_750 (`widen.py --shift-at`), 50 iterations kept the closes
+  low: 10 of 14 spots in band (`20261211_190427_simrl_random`, model_800, `_192254_simrl_eval_random`).
 
 ## The student's camera
 

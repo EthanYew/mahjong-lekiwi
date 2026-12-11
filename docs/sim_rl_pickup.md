@@ -340,6 +340,10 @@ departs from the plan above, and why:
   8°, a fifth of training episodes start low and open, a fifth with the jaws at the tile and a fifth 25 mm up, as the
   tutorial's grasp starts part-way. The evaluation always starts at the hover.
 - **The gripper steps up to 10 points a step**, the arm joints 4.5°.
+- **The randomised stage explores less:** the actor's noise held to 0.03-0.1 (the tutorial's 0.05-0.3) and no entropy
+  bonus. With the tutorial's, the noise grew to 0.25 of a step and the teacher kept a margin over the close band's
+  middle that its deterministic self didn't need. That stage also started from a teacher told to stop 5 mm lower
+  (`widen.py --shift-at`), which training had stalled short of.
 - **Rewards added:** the gripper's progress to a close while the jaws are in place; the lift paid once per new
   5 mm high up to 80 mm (paid every step for the height, holding a tile at 30 mm all episode earned more than a clean
   pick); and a still tip at the close (the teacher closed on the way down, a step's 1-4 mm of descent landing in the
