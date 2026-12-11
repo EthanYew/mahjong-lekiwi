@@ -1,6 +1,7 @@
 # Training the pickup in simulation: what is trained, and how it is judged
 
-**Status (2026-12-11): built in `sim_twin/rl/` and trained in simulation; no arm.** "As built" below says where the
+**Status (2026-12-12): built in `sim_twin/rl/` and trained in simulation; no arm. The student passed every mark over
+the table it was trained on, and fails the close band at 5 spots over main's remounted one.** "As built" below says where the
 build departs from this plan. What's done and next lives in ROADMAP.md's sim-trained pickup row, not here.
 
 ## Why train in simulation
@@ -336,6 +337,11 @@ departs from the plan above, and why:
   the band's measure. The readings' tip height needs nothing the arm lacks.
 - **Contact settings:** MJWarp's data refreshed every step and an elliptic friction cone. With the tutorial's (every
   second step, pyramidal) squeezed tiles slid out of the jaws during the lift.
+- **config's table is drawn too.** The spec's ±3 mm moves the true table against the bench's; training now also
+  moves the bench's own table ±5 mm, after main's 3.5 mm recalibration put both policies 1-2 mm high
+  (`sim_twin/rl/README.md`). A recalibration moves the band in the arm's frame, and the policy mustn't learn it.
+- **The student's last stage trains at a fifth of the rate** (1e-4 from 5e-4): at the tutorial's rate its checkpoints
+  wandered between 5 and 8 spots failing the band.
 - **Episodes don't all start at the hover.** From the hover alone PPO learned to keep still. For targets turned under
   8°, a fifth of training episodes start low and open, a fifth with the jaws at the tile and a fifth 25 mm up, as the
   tutorial's grasp starts part-way. The evaluation always starts at the hover.

@@ -16,6 +16,10 @@ $PY -m sim_twin.rl.check --num_envs 4096 --speed 100 --visualizer none  # time o
 $PY -m sim_twin.rl.train nominal --num_envs 4096 --max_iterations 1500
 $PY -m sim_twin.rl.train random  --num_envs 4096 --checkpoint <nominal run>/model_N.pt
 $PY -m sim_twin.rl.train student --num_envs 512 --checkpoint <random run>/model_N.pt
+# a slower last stage: the rate goes in the checkpoint, since resuming restores the optimiser's own
+$PY -m sim_twin.rl.widen <student run>/model_N.pt model_N_lr1e-4.pt --learning-rate 1e-4
+$PY -m sim_twin.rl.train student --num_envs 512 --max_iterations 400 --checkpoint model_N_lr1e-4.pt \
+    agent.algorithm.learning_rate=1e-4
 # evaluate (writes sessions/<time>_simrl_eval_<stage>/evaluation.json)
 $PY -m sim_twin.rl.evaluate --checkpoint <random run>/model_N.pt --stage random
 $PY -m sim_twin.rl.evaluate --checkpoint <student run>/model_N.pt --stage student \
@@ -46,7 +50,7 @@ under `logs/rsl_rl/<teacher|student>/<run>/`.
 | `layouts.py` | either | The training hands and even-hand14, batched |
 | `hover_pool.py` | the repo's env | The starts: the bench's hover over a tile (and, for training, a low pose), solved once |
 | `check.py` | Isaac | The scripted pick above |
-| `widen.py` | either | A new observation into a trained checkpoint, zero-weighted |
+| `widen.py` | either | Edits a checkpoint: a new observation (zero-weighted), an input shifted, the learning rate a resumed run trains at |
 | `train.py`, `evaluate.py`, `clips.py`, `reel.py` | Isaac | Training in a session folder; the spec's evaluation; the clips; a progress reel from them |
 
 ## What the scripted pick found (2026-12-11)
@@ -130,6 +134,47 @@ Sessions are in the main checkout's `sessions/`. Each run's `run.json` has its c
   far corner, has 86%. **So the teacher fails the spec's pass on one mark at one spot.** At the far spots the bench's
   measure reads 8-10 mm under the truth, so a close in its band there is a true 10-12 mm: grips 9-11 mm deep against
   13-15 mm at the near spots.
+
+## What distilling the student found (2026-12-11)
+
+128 episodes a spot (1,792), held to the teacher's evaluation (`20261211_200317_simrl_eval_random`).
+
+- **At 5e-4 the student wandered.** 1,000 iterations (`20261211_200327_simrl_student`, behaviour loss 0.26 to 0.02):
+  model_999 clean 98.3%, within 10 points of the teacher everywhere, shoves within the mark, but the band failed at 6
+  spots (`_213816_simrl_eval_student`). 370 more (`20261211_214338_simrl_student`): model_1100, 1200 and 1300 failed 7,
+  5 and 7 spots (`_221748`, `_222037`, `_221358`). Its closes sat at the teacher's medians but spread 0.5-1 mm wider,
+  enough to cross the band's edge where the teacher has little room (spots 4, 13, 14).
+- **At 1e-4 it settled.** From model_1200, 400 iterations (`20261211_222126_simrl_student`; `widen.py --learning-rate`):
+  model_1300, 1400, 1500 failed 3, 1 and 4 spots (`_223404`, `_224352`, `_225359`). **model_1599 passed every mark**
+  (`_230229_simrl_eval_student`): clean 98.3% (90.6-100% a spot), the band 90.5-100% a spot, shoves within the mark.
+- **On a seed no checkpoint was chosen on** (2002) it passed again (`_230528_simrl_eval_student`, against the teacher's
+  `_230343_simrl_eval_random`): clean 98.1%, the band 90.6% at spot 13 and higher elsewhere. The teacher fails spot 13
+  there too (88.3%); the student is held to the teacher's clean rate, not its band. A narrow pass: spots 12 and 13 by
+  half a point at seed 1001, spot 13 at 2002.
+- **Clips:** `20261211_214427_simrl_clips_student` (model_999, 14/14 clean); a reel of the teacher at 300, 500 and 850
+  and the student at 999, spots 1, 7 and 13: `20261211_2150_simrl_reel/reel.mp4`.
+
+## Main's remount moved the table, and both policies closed high (2026-12-11)
+
+Main's 2026-12-10 remount lowered config's table 3.5 mm in the arm's frame (computed, not touched), and the twin lays its
+table there. Over it, with the starts rebuilt, the teacher and model_1599 closed 1-2 mm higher: the band failed at 11
+and 5 spots (`20261211_231007_simrl_eval_random`, `_231147_simrl_eval_student`); both still picked 98.9-99.9% clean.
+Training had moved the true table ±3 mm around config's but never config's, so the band sat at one height in the arm's
+frame and the policies could learn it.
+
+- **Now config's table moves too**, ±5 mm a training start (`hover_pool.PLANE_M`; the true table, tiles, the bench's
+  floor and readings ride on it). The evaluation stays at config's.
+- **The teacher hasn't come back into the band.** 200 iterations from model_850_lower3mm with the draw
+  (`20261211_231816_simrl_random`): models 900-1049 failed the band at 11-13 spots, clean 99.2-99.7%
+  (`_233909`, `_235703`, `20261212_001312`, `_002924`). model_1049 with its input shifted 4, 6 and 8 mm failed 4, 5
+  and 11 (`_003037`, `_003142`, `_003250`): the far spots went low while near spots 4 and 6 stayed high. 100 more from
+  the 4 mm shift (`20261212_003405_simrl_random`) failed 6 (`_010834`, `_010938`), spots 4 and 6 closing at 5.7-6.1 mm.
+- **It isn't the geometry.** Scripted straight-down closes on the new table (`check.py`, nominal): at a true 6.5 mm
+  13/14 clean, spot 4 reading 3.3 mm and spot 6 5.4; at a true 5 mm spot 6 clean at 4.0 and spots 2 and 4 pressing the
+  table. A close in band is there at each spot, about 1 mm wide at spot 6. Where the teacher closes at 4 and 6 the
+  bench reads only 1.2-1.7 mm under the truth (the scripted close at spot 4: 4.0 mm); why it stays there isn't known.
+- **Stopped there (owner, 2026-12-11):** the branch is handed back with the student passing over the table it was
+  trained on and failing over main's; the teacher over the new table is the next branch's first task.
 
 ## The student's camera
 
