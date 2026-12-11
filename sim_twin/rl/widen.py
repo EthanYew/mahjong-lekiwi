@@ -1,11 +1,16 @@
-"""Give a trained teacher a new observation without starting over: a zero-weighted input inserted into a checkpoint.
+"""Change a trained teacher's inputs without starting over.
 
     python -m sim_twin.rl.widen IN.pt OUT.pt --at 18 [--count 1]
+    python -m sim_twin.rl.widen IN.pt OUT.pt --shift-at 18 --by 0.1
 
-Inserts `count` inputs at index `at` into the actor's and the critic's first layer, their observation normalisers
-(mean 0, variance 1) and the optimiser's moments. The widened networks act exactly as before until training gives the
-new inputs weight. Both groups start with the policy's observation, so the index is the same in each. Runs in either
-env (torch only).
+`--at`: inserts `count` zero-weighted inputs at index `at` into the actor's and the critic's first layer, their
+observation normalisers (mean 0, variance 1) and the optimiser's moments. The widened networks act exactly as before
+until training gives the new inputs weight. Both groups start with the policy's observation, so the index is the same
+in each.
+
+`--shift-at`: the actor acts as if input `shift_at` read `by` more (in observation units), folded into its first
+layer's bias; the critic is unchanged. Used to start training again from a policy that stopped short of where its
+reward pays most (sim_twin/rl/README.md). Runs in either env (torch only).
 """
 import argparse
 
@@ -44,14 +49,34 @@ def widen(checkpoint: dict, at: int, count: int = 1) -> dict:
     return out
 
 
+NORMALIZER_EPS = 1e-2       # rsl_rl's EmpiricalNormalization: (x - mean) / (std + eps)
+
+
+def shift_input(checkpoint: dict, at: int, by: float) -> dict:
+    out = dict(checkpoint)
+    sd = dict(checkpoint["actor_state_dict"])
+    w = sd["mlp.0.weight"]
+    sd["mlp.0.bias"] = sd["mlp.0.bias"] + w[:, at] * (by / (sd["obs_normalizer._std"][0, at] + NORMALIZER_EPS))
+    out["actor_state_dict"] = sd
+    return out
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("src")
     p.add_argument("dst")
-    p.add_argument("--at", type=int, required=True)
+    p.add_argument("--at", type=int)
     p.add_argument("--count", type=int, default=1)
+    p.add_argument("--shift-at", type=int)
+    p.add_argument("--by", type=float)
     a = p.parse_args()
+    if (a.at is None) == (a.shift_at is None):
+        p.error("give one of --at or --shift-at")
     ck = torch.load(a.src, map_location="cpu", weights_only=False)
+    if a.shift_at is not None:
+        torch.save(shift_input(ck, a.shift_at, a.by), a.dst)
+        print(f"{a.src} -> {a.dst}: the actor's input {a.shift_at} shifted by {a.by}")
+        return
     torch.save(widen(ck, a.at, a.count), a.dst)
     print(f"{a.src} -> {a.dst}: {a.count} input(s) at {a.at}; actor "
           f"{tuple(ck['actor_state_dict']['mlp.0.weight'].shape)} -> "

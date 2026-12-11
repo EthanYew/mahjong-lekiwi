@@ -181,3 +181,21 @@ def test_a_widened_checkpoint_acts_as_before_on_the_old_inputs():
     st = w["optimizer_state_dict"]["state"]
     assert st[0]["exp_avg"].shape == (8, 6) and st[3]["exp_avg_sq"].shape == (8, 8)
     assert torch.equal(st[0]["exp_avg"][:, 2], torch.zeros(8)) and st[2]["exp_avg"].shape == (3, 8)
+
+
+def test_a_shifted_input_acts_as_the_input_moved_by_that_much():
+    torch.manual_seed(1)
+    sd = {"obs_normalizer._mean": torch.randn(1, 5), "obs_normalizer._std": torch.rand(1, 5) + 0.5,
+          "mlp.0.weight": torch.randn(8, 5), "mlp.0.bias": torch.randn(8)}
+    ck = {"actor_state_dict": sd, "critic_state_dict": {"mlp.0.bias": torch.zeros(3)}}
+    out = widen.shift_input(ck, at=3, by=0.1)
+
+    def first_layer(s, x):
+        return ((x - s["obs_normalizer._mean"]) / (s["obs_normalizer._std"] + widen.NORMALIZER_EPS)) \
+            @ s["mlp.0.weight"].T + s["mlp.0.bias"]
+
+    x = torch.randn(4, 5)
+    moved = x.clone()
+    moved[:, 3] += 0.1
+    assert torch.allclose(first_layer(out["actor_state_dict"], x), first_layer(sd, moved), atol=1e-5)
+    assert out["critic_state_dict"] is ck["critic_state_dict"]
