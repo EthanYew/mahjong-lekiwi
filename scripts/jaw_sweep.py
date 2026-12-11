@@ -120,7 +120,10 @@ def main(argv=None, ask=input):
     openings = parse_openings(args.openings)
     if args.backgrounds < 1 or args.frames < 1:
         sys.exit("--backgrounds and --frames must be at least 1")
-    xy = tuple(float(v) for v in args.xy.split(",")) if args.xy else DEFAULT_XY      # a malformed value stops before the arm moves
+    try:                                                # a malformed value stops before the arm moves
+        xy = tuple(float(v) for v in args.xy.split(",")) if args.xy else DEFAULT_XY
+    except ValueError:
+        sys.exit("--xy wants X,Y")
     if len(xy) != 2:
         sys.exit("--xy wants X,Y")
     if args.sim:

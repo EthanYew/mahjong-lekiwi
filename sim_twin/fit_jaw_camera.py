@@ -51,6 +51,10 @@ def real_masks(session):
                     for _, _, f in rows)
         rough = filled(((votes > len(rows) * 0.7) * 255).astype(np.uint8))
         refined = 0
+        missing = [bg for bg in PLAIN_BACKGROUNDS if not any(k == bg for k, _, _ in rows)]
+        if missing:
+            sys.exit(f"{session}: opening {command} has no frame on background(s) {missing}; the fit needs "
+                     f"{list(PLAIN_BACKGROUNDS)} (jaw_sweep.py --backgrounds 3 or more)")
         for bg in PLAIN_BACKGROUNDS:
             img = cv2.imread(str(next(f for k, _, f in rows if k == bg)))
             g = np.full(rough.shape, cv2.GC_BGD, np.uint8)

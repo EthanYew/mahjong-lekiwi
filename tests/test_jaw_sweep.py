@@ -56,5 +56,6 @@ def test_a_hover_out_of_reach_ends_the_run_and_still_rests(tmp_path, monkeypatch
 
 def test_a_malformed_hover_stops_before_the_arm_moves():
     import jaw_sweep
-    with pytest.raises(SystemExit):
-        jaw_sweep.main(["--sim", "--xy", "0.17"])
+    for xy in ("0.17", "0.2,abc"):
+        with pytest.raises(SystemExit, match="--xy wants X,Y"):
+            jaw_sweep.main(["--sim", "--xy", xy])

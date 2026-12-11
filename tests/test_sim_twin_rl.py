@@ -171,6 +171,12 @@ def test_the_camera_fit_used_by_the_student_sees_its_own_jaws():
     assert fit["fits"]["jaws_2026_12_10"]["own_jaws"]
 
 
+def test_a_shift_without_its_size_is_refused(monkeypatch, tmp_path):
+    monkeypatch.setattr(sys, "argv", ["widen", str(tmp_path / "in.pt"), str(tmp_path / "out.pt"), "--shift-at", "18"])
+    with pytest.raises(SystemExit):
+        widen.main()
+
+
 def test_a_checkpoint_given_a_learning_rate_resumes_at_it():
     """rsl_rl restores the optimiser's state, rate included, so the rate must be set in the checkpoint."""
     net = torch.nn.Linear(3, 2)

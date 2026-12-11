@@ -83,6 +83,8 @@ def main():
     a = p.parse_args()
     if sum(v is not None for v in (a.at, a.shift_at, a.learning_rate)) != 1:
         p.error("give one of --at, --shift-at or --learning-rate")
+    if (a.shift_at is None) != (a.by is None):
+        p.error("--shift-at and --by go together")
     ck = torch.load(a.src, map_location="cpu", weights_only=False)
     if a.learning_rate is not None:
         torch.save(set_learning_rate(ck, a.learning_rate), a.dst)
