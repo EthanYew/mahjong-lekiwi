@@ -121,6 +121,15 @@ Sessions are in the main checkout's `sessions/`. Each run's `run.json` has its c
   the noisy one needed. The randomised stage now trains with the noise held to 0.03-0.1 and no entropy bonus
   (`agents.TeacherRandomPPOCfg`). From the shifted model_750 (`widen.py --shift-at`), 50 iterations kept the closes
   low: 10 of 14 spots in band (`20261211_190427_simrl_random`, model_800, `_192254_simrl_eval_random`).
+- **Training still drifts the closes up, only slower.** model_850 passed 9 spots; told to stop 3 mm lower it passed
+  13 (`model_850_lower3mm`); 50 more iterations from that brought it back to 8 (`20261211_194152_simrl_random`,
+  model_900, `_200158_simrl_eval_random`). Training stopped there.
+- **The teacher the student learns from: `model_850_lower3mm`** (`20261211_190427_simrl_random`). 1,792 episodes,
+  128 a spot (`20261211_200317_simrl_eval_random`): clean 99.3% (93.8-100% a spot), shoves within the mark everywhere,
+  grip 3-7 mm off the tile's middle and 9-15 mm deep (medians). The close band passes at 13 spots (93-100% in it); spot 13, the
+  far corner, has 86%. **So the teacher fails the spec's pass on one mark at one spot.** At the far spots the bench's
+  measure reads 8-10 mm under the truth, so a close in its band there is a true 10-12 mm: grips 9-11 mm deep against
+  13-15 mm at the near spots.
 
 ## The student's camera
 
