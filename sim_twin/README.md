@@ -93,7 +93,7 @@ ovphysx`; list every extra already in use, so none is removed). `rtx` needs Isaa
 - **Arm:** Isaac Lab's SO-101 (`so101_new_calib`, the same model as `mahjong/kinematics.py`). Lerobot degrees are the
   asset's joint angles. `--fk-check` puts its wrist within 0.6 mm of `mahjong.kinematics`, with its axes consistent to
   0.12° across poses (2026-12-03). That needed two fixes found by the check: the asset's root is the URDF base turned
-  90° about z and shifted (-15.7, +21.0, +32.6) mm (`scene.ASSET_YAW_TO_URDF`, `ASSET_ROOT_OFFSET_BASE`). The gripper's
+  90° about z and shifted (-15.7, +21.0, +32.6) mm (`arm_asset.ASSET_YAW_TO_URDF`, `ASSET_ROOT_OFFSET_BASE`). The gripper's
   percent-to-radians map is IsaacLabTutorial's example. It isn't checked on this arm yet.
 - **Base over the table:** `config.TABLE_Z0` and its slopes put the table 67 mm below the base, pitched 8.1°. The
   twin keeps the table level and pitches the arm instead. Part of that slope may be arm sag, not tilt
