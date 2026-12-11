@@ -26,7 +26,7 @@ from isaaclab.utils import configclass
 from isaaclab.utils.math import quat_apply, quat_from_euler_xyz
 
 from mahjong import config, kinematics
-from sim_twin import arm_asset, servo, spec
+from sim_twin import arm_asset, replay, servo, spec
 from sim_twin.rl import kin, layouts
 
 ASSETS = Path(__file__).resolve().parent / "assets"
@@ -48,7 +48,7 @@ LIFTED_M = 0.060                                # policy.LIFTED_M: the tip this 
 HOLD_STEPS = int(1.5 * FPS)                     # policy.HOLD_CONFIRM_S
 FLOOR_BELOW_M = config.TIP_FLOOR_BELOW_TABLE_M  # policy.tip_floor
 GRASP_ABOVE_TABLE_M = config.GRASP_POINT_ABOVE_TABLE_M
-ARM_CHECK_OFFSETS = {"shoulder_lift": 1.84, "elbow_flex": -7.66, "wrist_flex": -0.13}   # wrist_camera jaws_2026_12_10
+ARM_CHECK_OFFSETS = replay.ARM_OFFSETS_DEG     # the arm check's, as the jaws fit has them (wrist_camera.json)
 COMMAND_LIMITS = {**kinematics.JOINT_LIMITS_DEG, "wrist_roll": (-170.0, 170.0), "gripper": (0.0, 100.0)}
 SIM_LIMIT_MARGIN_DEG = 15.0     # the sim's joints may go this far past the command limits (offsets, sag; twin's widen)
 
@@ -441,8 +441,10 @@ class reset_pickup(ManagerTermBase):
         t[:, 0] += ep.plane[ids]
         table = env.scene["table"]
         pose = _t(table.data.default_root_pose)[ids].clone()
+        # it tilts about its centre (x 0.15 m), so the centre goes up by the slope there: the top then passes through
+        # dz at the copy's origin, as the tiles and table_z_w have it (else up to 1.5 mm off at a 0.01 slope)
+        pose[:, 2] += t[:, 0] + t[:, 1] * pose[:, 0] + t[:, 2] * pose[:, 1]
         pose[:, :3] += origins
-        pose[:, 2] += t[:, 0]
         pose[:, 3:] = quat_from_euler_xyz(torch.atan(t[:, 2]), -torch.atan(t[:, 1]), torch.zeros_like(t[:, 0]))
         table.write_root_pose_to_sim_index(root_pose=pose, env_ids=ids)
         lekiwi = env.scene["lekiwi"]

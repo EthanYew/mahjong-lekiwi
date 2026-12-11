@@ -24,6 +24,9 @@ ASSET_YAW_TO_URDF = np.array([[0.0, -1.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]
 
 # And its root sits this far from the URDF base's origin, in the base frame (fk check, 2026-12-03: the same offset at
 # every pose tried, so it is the root, not a link). The asset is spawned shifted back by it.
+# The asset's gripper link is turned this far about the wrist roll's axis from mahjong.kinematics' (--fk-check,
+# 2026-12-10: the same at every pose). Unnoticed while the jaws were pasted; seen by its own jaws the camera has it.
+ASSET_ROLL_DEG = 2.8
 ASSET_ROOT_OFFSET_BASE = np.array([-0.0157, 0.0210, 0.0326])
 
 

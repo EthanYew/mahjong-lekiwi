@@ -339,9 +339,7 @@ def dress_gripper():
     print(f"printed parts coloured {JAW_COLOUR}; hidden from view: {mount.GetPath()}")
 
 
-# The asset's gripper link is turned this far about the wrist roll's axis from mahjong.kinematics' (--fk-check,
-# 2026-12-10: the same at every pose). Unnoticed while the jaws were pasted; seen by its own jaws the camera has it.
-ASSET_ROLL_DEG = 2.8
+from sim_twin.arm_asset import ASSET_ROLL_DEG  # noqa: E402  the asset's gripper turn against kinematics' tool
 
 
 # The moving jaw as drawn, turned this far closed at its hinge: the sim's joint at a given reading (which the physics'

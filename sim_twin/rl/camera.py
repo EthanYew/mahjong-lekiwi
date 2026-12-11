@@ -2,7 +2,7 @@
 
 The camera is the jaws fit's (`sim_twin/assets/wrist_camera.json`, `jaws_2026_12_10`): its pose against
 mahjong.kinematics' tool frame (T_tool_cam) and its lens (K, k1). The asset's gripper link is turned
-sim_twin/scene.py's ASSET_ROLL_DEG about the wrist roll from kinematics' tool frame, so the camera is placed against
+sim_twin/arm_asset.py's ASSET_ROLL_DEG about the wrist roll from kinematics' tool frame, so the camera is placed against
 kinematics' tool at the sim's roll plus that turn: then it sees the asset's jaws as the real camera sees the real ones.
 """
 from __future__ import annotations
@@ -18,6 +18,7 @@ from isaaclab.utils.math import combine_frame_transforms, quat_from_euler_xyz, q
 from isaaclab_tutorial.tasks.place_vial.mdp.observations import camera_sampling_grid
 from isaaclab_tutorial.tasks.place_vial.mdp.observations import wrist_rgb as _tutorial_wrist_rgb
 
+from sim_twin.arm_asset import ASSET_ROLL_DEG
 from sim_twin.rl import kin, mdp
 
 FIT = json.loads((Path(__file__).resolve().parents[1] / "assets" / "wrist_camera.json").read_text())["fits"]["jaws_2026_12_10"]
@@ -25,7 +26,6 @@ K = np.array(FIT["K"], float)
 K1 = float(FIT["dist"][0])
 T_TOOL_CAM = np.array(FIT["T_tool_cam"], float)
 FOCAL_PX_640 = float(K[0, 0])
-ASSET_ROLL_DEG = 2.8            # sim_twin/scene.py's (scene.py parses arguments on import)
 assert FIT["own_jaws"], "the student's camera must be one fitted against the jaws"
 
 
