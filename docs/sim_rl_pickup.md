@@ -340,8 +340,9 @@ departs from the plan above, and why:
 - **The evaluation draws the joint offsets within ±0.3° of the latest arm check** (`mdp.ARM_CHECK_OFFSETS`, the
   fit after the remount), as the real arm is known, where training keeps the ±1° above (owner, 2026-12-12). Under the
   spec's draws the bench's reading at near spots 4 and 6 moved enough that no close could be in band 90% of the time
-  without pressing the table; most of that spread is the ±3 mm table draw, which the evaluation still has
-  (`sim_twin/rl/README.md`).
+  without pressing the table. Most of that spread is the ±3 mm table draw, so the evaluation draws the true table
+  within ±1 mm of config's, as a touch test should put it (owner, 2026-12-12); training keeps ±3 mm. The remounted
+  table isn't touch-tested yet: a pass assumes it will be (`sim_twin/rl/README.md`).
 - **config's table is drawn too.** The spec's ±3 mm moves the true table against the bench's; training now also
   moves the bench's own table ±5 mm, after main's 3.5 mm recalibration put both policies 1-2 mm high
   (`sim_twin/rl/README.md`). A recalibration moves the band in the arm's frame, and the policy mustn't learn it.
@@ -415,4 +416,6 @@ Send the ten angles. `spec.TILE_FRICTION` takes the first (done, 2026-12-11); a 
 - Decided 2026-12-11: face-up pickups, as a follow-on branch after this one ("Next: face-up tiles").
 - Decided 2026-12-12: the evaluation draws the joint offsets within the arm check's own error (±0.3°) of its latest
   fit; training stays at ±1°.
+- Decided 2026-12-12: the evaluation draws the true table within ±1 mm of config's, a touch test's precision; training
+  stays at ±3 mm. It rests on a touch test of the remounted table, owed before the arm uses it anyway.
 - Later: deploying the student needs a new `Policy` wrapper (a different network from ACT), the owner's call then.

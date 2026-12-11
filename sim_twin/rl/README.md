@@ -186,6 +186,9 @@ frame and the policies could learn it.
   where training keeps ±1°. `evaluation.json` records both. There, `model_1049_lower4mm` and the band-weighted
   `model_1148` (`20261212_075619_simrl_random`, close height paid 300) fail only the band at spots 4 and 6, 57-67%
   (`20261212_084726_simrl_eval_random`, `_084821`).
+- **And the true table within ±1 mm of config's** (owner, 2026-12-12), as a touch test should put it; training keeps
+  ±3 mm. Scripted closes then reach the band 75-90% of the time at spots 4 and 6, where at ±3 mm no close could. The
+  remounted table isn't touch-tested yet, and a pass here assumes it will be.
 - **Stopped there (owner, 2026-12-11):** the branch is handed back with the student passing over the table it was
   trained on and failing over main's; the teacher over the new table is the next branch's first task.
 

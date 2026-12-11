@@ -18,8 +18,9 @@ The pass marks, from the spec:
 - a student: within 10 points of the teacher's clean rate at every spot (--teacher-result, the teacher's file).
 
 The joint offsets are drawn within env_cfg.EVAL_OFFSET_DEG of the arm check's fit (mdp.ARM_CHECK_OFFSETS), as the arm
-measured them, where training draws 1 deg; the file records both. Results written before 2026-12-12 drew 1 deg around the
-pre-remount fit.
+measured them, and the true table within env_cfg.EVAL_TABLE_DZ_M of config's, as a touch test should put it, where
+training draws 1 deg and 3 mm; the file records the draws. Results written before 2026-12-12 drew 1 deg around the
+pre-remount fit and 3 mm.
 
 Writes `evaluation.json` to --out (default: a new `<time>_simrl_eval_<stage>` session in the main checkout).
 """
@@ -146,6 +147,7 @@ def main():
     ranges = dict(cfg.events.reset.params.get("ranges") or {})
     if ranges.get("offset_deg"):                        # the randomised stages; nominal draws none
         ranges["offset_deg"] = env_cfg.EVAL_OFFSET_DEG
+        ranges["table_dz_m"] = env_cfg.EVAL_TABLE_DZ_M
         cfg.events.reset.params["ranges"] = ranges
     cfg.seed = args.seed
     teacher = json.loads(Path(args.teacher_result).read_text())["spots"] if args.teacher_result else None
