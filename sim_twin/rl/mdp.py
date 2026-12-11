@@ -812,6 +812,26 @@ def close_height(env, below_m: float = 0.003, above_m: float = 0.007, margin_m: 
     return torch.where(t.just_closed & over, score.nan_to_num(0.0), torch.zeros_like(c))
 
 
+class close_still(ManagerTermBase):
+    """Paid once, at the close: 1 with the tip still by the bench's measure (FK of the readings), falling to 0 at
+    `speed_m` a step; 0 if the jaws aren't over the tile. The teacher closed on the way down, 1-4 mm a step, so a step
+    early or late moved its close by as much (model_500, 20261211_164214_simrl_eval_random); the bench settles first."""
+
+    def __init__(self, cfg, env):
+        super().__init__(cfg, env)
+        self.previous = torch.full((env.num_envs,), float("nan"), device=env.device)
+
+    def reset(self, env_ids=None):
+        self.previous[slice(None) if env_ids is None else env_ids] = float("nan")
+
+    def __call__(self, env, speed_m: float = 0.003):
+        t, ep = tracker(env), episode(env)
+        h = t.geometry.tip_clearance_readings
+        score = (1 - (h - self.previous).abs() / speed_m).clamp(0, 1).nan_to_num(0.0)
+        self.previous = h.clone()
+        return torch.where(t.just_closed & (ep.close_xy_err < CLOSE_XY_M), score, torch.zeros_like(score))
+
+
 def milestones(env):
     """Grasp (1) and lift (2), once each."""
     t = tracker(env)
@@ -912,5 +932,5 @@ def _finite(fn):
 for _name in ("close_height", "milestones", "success", "bumped", "squeeze", "table_press", "failed", "action_rate",
               "joint_speed", "command_at_limit"):
     globals()[_name] = _finite(globals()[_name])
-for _cls in (approach, close_progress, lift, growth):
+for _cls in (approach, close_progress, close_still, lift, growth):
     _cls.__call__ = _finite(_cls.__call__)
