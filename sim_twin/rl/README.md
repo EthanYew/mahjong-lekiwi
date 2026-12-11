@@ -99,6 +99,17 @@ Sessions are in the main checkout's `sessions/`. Each run's `run.json` has its c
   height stayed within 4-5 mm (p10-p90) at each spot while the bench's measure of it spread over 6-8 mm, the readings'
   error under the zero offsets' ±1°. The policy saw only the true height. `obs_joints` now carries the bench's, and
   `widen.py` gave the trained network the input (`20261211_151951_simrl_random`, from model_300 widened).
+- **The near spots stayed over the band** (model_350, `_153822_simrl_eval_random`: spots 4 and 6 at 9% and 16% in
+  band). A close 1.5 mm over the band cost about 0.4 against a success's 6.7. Scripted closes at a true 6 mm there read
+  2-4.5 mm and were clean, so the band was reachable. Close height ×2.5, its score falling over 4 mm, not 7
+  (`20261211_154410_simrl_random`): at model_400 every spot's median close was inside the band
+  (`_160258_simrl_eval_random`), 59-86% of closes in it, and model_450 no better.
+- **Paid alike anywhere in the band, closes spilled over its edges.** Full marks now only 1 mm inside it
+  (`20261211_162334_simrl_random`); model_500 passed the band at spots 8 and 10, the others 62-89%
+  (`_164214_simrl_eval_random`).
+- **The teacher closed on the way down**: the bench's tip height fell 1-2 mm in the step before the close at the near
+  spots and 3.5-4.4 mm at the far ones, the weakest in band. `close_still` pays for a still tip at the close
+  (`20261211_164733_simrl_random`, from model_500).
 
 ## The student's camera
 
