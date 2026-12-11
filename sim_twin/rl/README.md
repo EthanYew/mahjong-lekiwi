@@ -15,10 +15,10 @@ $PY -m sim_twin.rl.check --num_envs 4096 --speed 100 --visualizer none  # time o
 # train (each run makes sessions/<time>_simrl_<stage>/ in the main checkout)
 $PY -m sim_twin.rl.train nominal --num_envs 4096 --max_iterations 1500
 $PY -m sim_twin.rl.train random  --num_envs 4096 --checkpoint <nominal run>/model_N.pt
-$PY -m sim_twin.rl.train student --num_envs 512  --enable_cameras --checkpoint <random run>/model_N.pt
+$PY -m sim_twin.rl.train student --num_envs 512 --checkpoint <random run>/model_N.pt
 # evaluate (writes sessions/<time>_simrl_eval_<stage>/evaluation.json)
 $PY -m sim_twin.rl.evaluate --checkpoint <random run>/model_N.pt --stage random
-$PY -m sim_twin.rl.evaluate --checkpoint <student run>/model_N.pt --stage student --enable_cameras \
+$PY -m sim_twin.rl.evaluate --checkpoint <student run>/model_N.pt --stage student \
     --teacher-result <teacher's evaluation.json>
 # clips: one episode at each spot, the wrist view beside the arm (sessions/<time>_simrl_clips_<policy>/)
 $PY -m sim_twin.rl.clips --checkpoint MODEL.pt --policy teacher|student

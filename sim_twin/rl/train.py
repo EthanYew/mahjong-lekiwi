@@ -38,8 +38,6 @@ def main():
     folder = SESSIONS / f"{time.strftime('%Y%m%d_%H%M%S')}_simrl_{stage}"
     folder.mkdir(parents=True)
     argv = ["--task", TASKS[stage], "--visualizer", "none", *rest]
-    if stage == "student" and "--enable_cameras" not in argv:
-        argv.append("--enable_cameras")            # the wrist camera
     (folder / "run.json").write_text(json.dumps({
         "stage": stage, "argv": argv, "commit": git("rev-parse", "HEAD"), "branch": git("branch", "--show-current"),
         "uncommitted": git("status", "--porcelain", "--", "sim_twin", "mahjong", "assets"),
@@ -66,6 +64,16 @@ def main():
     sys.stdout = Tee(sys.stdout)
     import sim_twin.rl.tasks  # noqa: F401  (registers the tasks)
     from isaaclab_rl.entrypoints.backends import train_rsl_rl
+    if stage == "student":
+        # the wrist camera renders only with the launcher's enable_cameras, which Isaac Lab 3's trainer sets for
+        # --video alone (it takes no --enable_cameras option)
+        for_video = train_rsl_rl.enable_cameras_for_video
+
+        def enable_cameras(args_cli):
+            for_video(args_cli)
+            args_cli.enable_cameras = True
+
+        train_rsl_rl.enable_cameras_for_video = enable_cameras
     train_rsl_rl.run(argv)
 
 
