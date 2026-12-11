@@ -17,6 +17,7 @@ loop to 13-17 Hz.
 | `tile_mesh.py` | either | The tile's visible shape: a box with rounded edges, in two layers |
 | `fit_mat.py` | the repo's env | Which way round and where the mat's stripes lie, fitted to real wrist frames (writes `assets/standard_mat.json`) |
 | `servo.py` | either | The real arm's readings for its commands: a deadband per joint, fitted to v13's traces (writes `assets/servo.json`) |
+| `arm_asset.py` | either | How Isaac Lab's SO-101 asset sits against `mahjong.kinematics`: its root, its gripper's units, its joint limits; shared by `scene.py` and `rl/` |
 | `scene.py` | Isaac Lab's venv | The scene, with checks `--fk-check`, `--drop-test`, `--overview`, and `--wrist-jobs` (wrist frames at logged joints) |
 | `fit_wrist_camera.py` | the repo's env | The wrist camera's model (joint offsets, lens, mount) from checkerboard runs at bench poses |
 | `wrist_camera.py` | either | That model in use: the camera's pose for given joints, and the lens (distort a pinhole render; paste the jaws, older models) |
@@ -29,6 +30,7 @@ loop to 13-17 Hz.
 | `twin.py` | the repo's env | Step 5: `layout` (what the server needs from a reference session), `report` (a twin session against the real ones) |
 | `probe.py` | the repo's env (GPU) | Step 5's diagnosis: `mat` (what v13 plans from real and twin frame 0s, mats swapped), `loop` (a closed loop without Isaac: frame 0 warped as a simple arm moves), `jobs` (the twin's frame 0s to render again, for `loop --twin-frames`) |
 | `../mahjong/isaac_twin.py` | the repo's env | Step 5: the bench's arm, wrist camera, mat and policy wrapper, as a client of `scene.py --serve` |
+| `rl/` | Isaac Lab's venv, mostly | The sim-trained pickup (`docs/sim_rl_pickup.md`): its own README |
 | `assets/` | | What `make_mat.py`, `build_usd.py`, the camera fits and `jaw_layer.py` wrote |
 
 ## Running

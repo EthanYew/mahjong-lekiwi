@@ -44,6 +44,7 @@ under `logs/rsl_rl/<teacher|student>/<run>/`.
 | `layouts.py` | either | The training hands and even-hand14, batched |
 | `hover_pool.py` | the repo's env | The starts: the bench's hover over a tile (and, for training, a low pose), solved once |
 | `check.py` | Isaac | The scripted pick above |
+| `widen.py` | either | A new observation into a trained checkpoint, zero-weighted |
 | `train.py`, `evaluate.py`, `clips.py` | Isaac | Training in a session folder; the spec's evaluation; the clips |
 
 ## What the scripted pick found (2026-12-11)
@@ -64,13 +65,38 @@ Also:
 - **The hover misses.** A command solved through the readings misses by 10-15 mm sideways under the servo model, as
   on the arm, so the script corrects at the hover's height before going down, as the bench's measured correction does.
   Correcting lower put the fixed jaw on the tile's top.
-- **From the hover alone PPO learned to keep still** (session `20261211_125819_simrl_nominal`, stopped at iteration
-  40: 99% timed out, mean reward 0). A shove or knock on the way down cost more than the approach shaping paid. 30% of
-  training episodes now start low and open, and 30% with the jaws at the tile, for targets turned under 8°, as
-  IsaacLabTutorial's grasp starts episodes part-way through. A straight close from those starts was clean every time.
-  The policy's reference is still the hover, and the evaluation always starts there.
-- **Speed:** 4096 copies step at 44,000 steps a second on the RTX 5080 laptop; a PPO iteration (64 steps a copy)
-  takes about 10 s.
+- **Speed:** 4096 copies step at 44,000 steps a second with zero actions on the RTX 5080 laptop, but train at
+  16,000 (nominal) and 13,000 (randomised): a PPO iteration (64 steps a copy) takes 16-20 s.
+
+## What training found (2026-12-11)
+
+Sessions are in the main checkout's `sessions/`. Each run's `run.json` has its command and commit.
+
+- **From the hover alone PPO learned to keep still** (`20261211_125819_simrl_nominal`, stopped at iteration 40: 99%
+  timed out, mean reward 0). A shove or knock on the way down cost more than the approach paid. Training episodes now
+  start part-way, as IsaacLabTutorial's grasp does: for targets turned under 8°, a fifth start low and open, a fifth
+  with the jaws at the tile and a fifth 25 mm up (`env_cfg.LOW_SHARE`). The policy's reference is still the hover, and
+  the evaluation always starts there.
+- **Still keeping still with the low starts** (`_131257`): nothing paid for closing until the grasp. The gripper now
+  steps up to 10 points a step (it stepped 4.5, as the joints do), `close_progress` pays each new low of the gripper's
+  command while the jaws are in place, and the approach weighs ×3.
+- **Grasping cost more than it paid** (`_132004`, found by `check.py --trace`): the squeeze cost was a full −5 a step
+  above 10 N, and every close squeezes 20-35 N. It now starts at 20 N and grows over 20 N (`_132742` then grasped).
+- **The lift reward was farmed** (`_132742`): paid every step for the tile's height, holding a tile at 30 mm all
+  episode earned more than a clean pick, which ends the episode. It now pays each new 5 mm high once.
+- **A NaN reward crashed the trainer** at iteration 131 (`_134903`); every reward is now made finite.
+- **Grasped and lifted, then timed out** (`_141303`, resumed from `_132742`'s model_100): 68% of episodes from the hover
+  grasped and lifted, but the lift paid only up to 55 mm, about the success height, so nothing pulled the tile on to
+  60 mm. Paid up to 80 mm, it picked 71% at iteration 200 and 92% at 250.
+- **Nominal teacher, model_200** (`20261211_144023_simrl_eval_nominal`, 896 episodes): 99.7% clean, but closing at
+  −3 to +7 mm by the bench's measure (band 0-5) and with up to 39% of a spot's clean picks shoving the tile past 3 mm.
+  Close height weighed ×6 and shoves ×15.
+- **Randomised, from the nominal model_250**: 99.9% clean straight away (`_145618_simrl_eval_random`), still out of
+  the band and shoving. 50 iterations with the new weights (`20261211_145221_simrl_random`, model_300,
+  `_151246_simrl_eval_random`) brought shoves under the mark at every spot. The band didn't follow: the true close
+  height stayed within 4-5 mm (p10-p90) at each spot while the bench's measure of it spread over 6-8 mm, the readings'
+  error under the zero offsets' ±1°. The policy saw only the true height. `obs_joints` now carries the bench's, and
+  `widen.py` gave the trained network the input (`20261211_151951_simrl_random`, from model_300 widened).
 
 ## The student's camera
 

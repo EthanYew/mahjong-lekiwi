@@ -1,7 +1,7 @@
 # Training the pickup in simulation: what is trained, and how it is judged
 
-**Status (2026-12-11): a proposal. Nothing here is built or trained yet.** Open decisions are marked **Decision**.
-What's done and next lives in ROADMAP.md's sim twin row, not here.
+**Status (2026-12-11): built in `sim_twin/rl/` and trained in simulation; no arm.** "As built" below says where the
+build departs from this plan. What's done and next lives in ROADMAP.md's sim-trained pickup row, not here.
 
 ## Why train in simulation
 
@@ -319,7 +319,39 @@ What will count, and where it will be kept:
 - **Robustness**, the point of the exercise: the same student run with the arm at its new place on the plate, under
   both lightings, and with a non-standard mat. None of these has been possible for ACT without new recordings.
 
-None of this exists yet.
+The sim's part exists: each evaluation's `evaluation.json`, in its session.
+
+## As built (2026-12-11)
+
+`sim_twin/rl/README.md` has the commands, the files and every training run with what it taught. Where the build
+departs from the plan above, and why:
+
+- **The close band is scored in the bench's measure**, FK of the joint readings over the standard table, not the
+  simulator's truth. The asset's jaws reach 7-9 mm below `kinematics.pincer_tip`, so a true 0-5 mm puts them on the
+  table, and the 0-10 mm the band came from was the bench's measure in the first place. FK of the readings puts the tip
+  4-7 mm under its true place at the nominal joint offsets; the true height is logged beside it. Scripted closes at a
+  true 6 mm read 2-4.5 mm and were clean, so the band is reachable.
+- **The policies see that measure.** Under the joint offsets' ±1° the bench's reading of a close moves by several mm
+  while the true height doesn't; a teacher given only the truth closed steadily in it and spread over 6-8 mm a spot in
+  the band's measure. The readings' tip height needs nothing the arm lacks.
+- **Contact settings:** MJWarp's data refreshed every step and an elliptic friction cone. With the tutorial's (every
+  second step, pyramidal) squeezed tiles slid out of the jaws during the lift.
+- **Episodes don't all start at the hover.** From the hover alone PPO learned to keep still. For targets turned under
+  8°, a fifth of training episodes start low and open, a fifth with the jaws at the tile and a fifth 25 mm up, as the
+  tutorial's grasp starts part-way. The evaluation always starts at the hover.
+- **The gripper steps up to 10 points a step**, the arm joints 4.5°.
+- **Rewards added:** the gripper's progress to a close while the jaws are in place, and the lift paid once per new
+  5 mm high up to 80 mm (paid every step for the height, holding a tile at 30 mm all episode earned more than a clean
+  pick). The weights moved from the tutorial's: close height 150 (falling to 0 over 4 mm above the band), shove −30,
+  squeeze −2 from 20 N over 20 N.
+- **Squeeze:** closes squeeze about 30 N in the sim (median) under the half-torque cap; the cost starting at 10 N made
+  every grasp cost more than it paid. How far 30 N is under the cap, and what force cracked the jaw, aren't known.
+- **The test of the hold** is a push of 0.15 N on the tile (about 40% of its weight) in a new direction every 0.3 s,
+  during the 1.5 s hold.
+- **Appearance:** Newton's renderer draws flat colours, so the mat is a plain colour from black to pale, with no print.
+  The light isn't varied; exposure, contrast, white balance, brightness, gamma and blur are. Each jaw's colour is drawn
+  on its own: a third teal, a sixth grey, half any colour. The rest of the arm stays teal.
+- **No clips during training**; `clips.py` makes them afterwards from any checkpoint, one episode at each spot.
 
 ## Friction tilt test (owner; no arm)
 
