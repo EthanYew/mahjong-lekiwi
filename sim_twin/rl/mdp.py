@@ -144,6 +144,7 @@ class Episode:
         self.present = b(N_TILES)
         self.spot = torch.full((n,), -1, dtype=torch.long, device=dev)     # even-hand14 spot in evaluation, else -1
         self.anchor = z(6)                      # the readings at the hover (the policy's deltas are from these)
+        self.start = z(6)                       # the first command: the hover's, or a low start's (training only)
         self.hold_force = z(3)
         # what happened
         self.closing = b()                      # the gripper has been commanded narrower than a tile
@@ -325,10 +326,19 @@ def _yaw_quat_deg(deg):
     return quat_from_euler_xyz(z, z, torch.deg2rad(deg))
 
 
+LOW_OPEN_PCT, LOW_AT_TILE_PCT = 15.0, 12.0     # a low start's gripper: narrowed as the demos do, or at the tile
+
+
 class reset_pickup(ManagerTermBase):
     """Each copy's start: a target and its neighbours laid on the table, the arm at the bench's hover over the target
     (hover_pool.npz), and this episode's draws. `ranges` widen the draws from nominal (docs: "Reset events");
-    `split` is train (anywhere) or eval (even-hand14's spots, each copy given one by `spot_of_env`)."""
+    `split` is train (anywhere) or eval (even-hand14's spots, each copy given one by `spot_of_env`).
+
+    `low_share` (training): the shares of episodes that start low instead (the pool's low pose: the jaws over the tile,
+    the tip at the close), open and with the jaws at the tile. Only for a target turned under LOW_TURN_DEG, as the
+    hover's roll squares the jaws to an unturned tile. The policy's reference stays the hover's command."""
+
+    LOW_TURN_DEG = 8.0
 
     def __init__(self, cfg, env):
         super().__init__(cfg, env)
@@ -345,7 +355,8 @@ class reset_pickup(ManagerTermBase):
     def _u(self, lo, hi, *shape):
         return torch.rand(*shape, device=self.device, generator=self.generator) * (hi - lo) + lo
 
-    def __call__(self, env, env_ids, split: str = "train", ranges: dict | None = None):
+    def __call__(self, env, env_ids, split: str = "train", ranges: dict | None = None,
+                 low_share: tuple[float, float] = (0.0, 0.0)):
         ids = _ids(env, env_ids)
         n, r = len(ids), ranges or {}
         ep, f = episode(env), frames(env)
@@ -371,6 +382,14 @@ class reset_pickup(ManagerTermBase):
             ep.spot[ids] = -1
         q_true = pool[:, 5:10]
         ep.present[ids] = present
+        phase = torch.zeros(n, dtype=torch.long, device=self.device)
+        if split != "eval" and sum(low_share) > 0:
+            u = self._u(0, 1, n)
+            phase = torch.where(u < low_share[0], 1, torch.where(u < low_share[0] + low_share[1], 2, 0))
+            turn = (laid[:, 0, 2] + 90.0) % 180.0 - 90.0
+            low_ok = torch.isfinite(pool[:, 10:15]).all(-1) & (turn.abs() < self.LOW_TURN_DEG)
+            phase = torch.where(low_ok, phase, torch.zeros_like(phase))
+        q_start = torch.where((phase > 0)[:, None], pool[:, 10:15].nan_to_num(0.0), q_true)
 
         # the draws
         nominal_off = torch.tensor([ARM_CHECK_OFFSETS.get(j, 0.0) for j in ARM], device=self.device)
@@ -386,15 +405,17 @@ class reset_pickup(ManagerTermBase):
         ep.table[ids] = torch.stack([self._u(-dz, dz, n), self._u(-slope, slope, n), self._u(-slope, slope, n)], -1)
         hover_grip = HOVER_GRIPPER + self._u(-1, 1, n) * r.get("hover_grip_pct", 0.0)
 
-        # the arm: true joints at the hover; the gripper at the hover opening
-        grip_rad = arm_asset.GRIPPER_RAD_AT_0 + arm_asset.GRIPPER_RAD_PER_PCT * (hover_grip + ep.grip_shift[ids])
-        q_rad = torch.cat([torch.deg2rad(q_true), grip_rad[:, None]], -1)
+        # the arm: true joints at the hover (or the low start); the gripper at the hover opening (or the low start's)
+        grip = torch.where(phase == 1, LOW_OPEN_PCT, torch.where(phase == 2, LOW_AT_TILE_PCT, hover_grip))
+        grip_rad = arm_asset.GRIPPER_RAD_AT_0 + arm_asset.GRIPPER_RAD_PER_PCT * (grip + ep.grip_shift[ids])
+        q_rad = torch.cat([torch.deg2rad(q_start), grip_rad[:, None]], -1)
         joint_pos = _t(robot.data.default_joint_pos)[ids].clone()
         joint_pos[:, f.joint_ids] = q_rad
         robot.write_joint_position_to_sim_index(position=joint_pos, env_ids=ids)
         robot.write_joint_velocity_to_sim_index(velocity=torch.zeros_like(joint_pos), env_ids=ids)
         robot.set_joint_position_target_index(target=joint_pos, env_ids=ids)
         ep.anchor[ids] = torch.cat([q_true - ep.offsets[ids], hover_grip[:, None]], -1)
+        ep.start[ids] = torch.cat([q_start - ep.offsets[ids], grip[:, None]], -1)
 
         # the table (kinematic: its height and slope) and the LeKiwi's place against the arm
         origins = env.scene.env_origins[ids]
@@ -524,8 +545,8 @@ class ServoJointAction(ActionTerm):
         ids = _ids(self._env, env_ids)
         ep = episode(self._env)
         self._raw[ids] = 0.0
-        self.command[ids] = ep.anchor[ids]                  # the policy's first command is the hover's reading
-        self.setpoint[ids] = ep.anchor[ids, :5] + ep.offsets[ids]
+        self.command[ids] = ep.start[ids]                   # the policy's first command: the start's reading
+        self.setpoint[ids] = ep.start[ids, :5] + ep.offsets[ids]
         self.floored[ids] = False
 
 

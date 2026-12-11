@@ -25,6 +25,8 @@ parser.add_argument("--aim", type=float, default=0.004, help="aim the tile this 
 parser.add_argument("--trace", type=int, help="print this copy's every step")
 parser.add_argument("--narrow", type=float, default=12.0, help="the gripper reading to narrow to before going down")
 parser.add_argument("--close-at", type=float, default=0.010, help="the tip's height above the grasp point to close at")
+parser.add_argument("--low", choices=["open", "tile"],
+                    help="start every copy at a training low start (open, or the jaws at the tile) and just close and lift")
 parser.add_argument("--speed", type=int, default=0, help="time only: this many steps of zero actions, no script")
 parser.add_argument("--jaws", action="store_true", help="where each jaw collider's lowest point is against the tip")
 add_launcher_args(parser)
@@ -43,7 +45,9 @@ def main():
     task = "Mahjong-Pickup-FaceDown-SO101" if args.random else "Mahjong-Pickup-FaceDown-SO101-Nominal"
     cfg = (cfgs.PickupRandomEnvCfg if args.random else cfgs.PickupEnvCfg)()
     cfg.scene.num_envs = args.num_envs
-    cfg.events.reset.params["split"] = "eval"
+    cfg.events.reset.params["split"] = "train" if args.low else "eval"
+    if args.low:
+        cfg.events.reset.params["low_share"] = (1.0, 0.0) if args.low == "open" else (0.0, 1.0)
     with launch_simulation(cfg, args):
         env = gym.make(task, cfg=cfg).unwrapped
         term = env.event_manager.get_term_cfg("reset").func
@@ -119,6 +123,9 @@ def main():
         # per copy: 0 narrow the jaws at the hover (the real DAgger demos do, for the neighbours), 1 to the hover height
         # correcting what the grip point misses there, 2 straight down, 3 close, 4 up
         phase = torch.zeros(n, dtype=torch.long, device=env.device)
+        if args.low:
+            down = ep.start.clone()
+            phase[:] = 3
         since = torch.zeros(n, dtype=torch.long, device=env.device)
         names = ["narrow", "stage", "down", "close", "up"]
         down_fixes = [0] * n

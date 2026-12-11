@@ -11,8 +11,15 @@ readings the policy sees are these less the offsets (sim_twin/rl/mdp.py).
 `train` rows have the target anywhere the arm can hover over, close at and lift from (docs/sim_rl_pickup.md, "Reset
 events"); `eval` rows have it at even-hand14's spots, with their own errors (another seed), for the evaluation.
 Solving in Isaac's loop would cost ~2 ms a copy at every reset, so it's done once here.
+
+`train` rows also carry a low pose (`low_*`): the jaws' centre (assets/jaw_centre.json) over the tile within
+LOW_ERROR_M, the true tip LOW_CLEARANCE_M over the grasp point, the hover's roll. Some training episodes start there,
+open or with the jaws at the tile, as IsaacLabTutorial's grasp starts some of its episodes part-way through the task:
+from the hover alone PPO found that keeping still paid better than the failures on the way to a first grasp. NaN where
+there's no such pose. The evaluation always starts at the hover.
 """
 import argparse
+import json
 import sys
 from multiprocessing import Pool
 from pathlib import Path
@@ -29,11 +36,35 @@ HOVER_ERROR_M = 0.006
 LIFT_CHECK_M = 0.070            # the success rule lifts the tip 60 mm; the pose 70 mm up must be reachable too
 X_RANGE, Y_RANGE, R_RANGE = (0.10, 0.28), (-0.27, 0.25), (0.125, 0.275)
 ROLL_RANGE_DEG = (-150.0, 155.0)    # the hover's own roll; the tile's turn adds to it (mdp keeps the sum inside +-165)
-COLUMNS = ["x", "y", "ex", "ey", "ez", *config.ARM_JOINTS]
+LOW_CLEARANCE_M = 0.010        # the true tip over the grasp point: the bench's 0-5 mm by FK of readings (mdp.py)
+LOW_ERROR_M = 0.0025
+GRIP_POINT_TOOL = np.array(json.loads((Path(__file__).resolve().parents[1] / "assets" / "jaw_centre.json").read_text())
+                           ["centre_tool_m"])
+COLUMNS = ["x", "y", "ex", "ey", "ez", *config.ARM_JOINTS, *(f"low_{j}" for j in config.ARM_JOINTS)]
 
 
-def solve(row):
-    """One start (x, y, ex, ey, ez) -> the row with its hover joints, or None if the arm can't hover, close or lift."""
+def low_pose(x, y, roll, rng):
+    """The arm's true joints with the jaws' centre over (x, y) within LOW_ERROR_M and the tip LOW_CLEARANCE_M (+-2 mm)
+    over the grasp point, the wrist at `roll`; None if there's none."""
+    want = np.array([x, y]) + rng.uniform(-LOW_ERROR_M, LOW_ERROR_M, 2)
+    height = LOW_CLEARANCE_M + rng.uniform(-0.002, 0.002)
+    aim, q = want.copy(), None
+    for _ in range(5):
+        q, _ = kinematics.hover_command(float(aim[0]), float(aim[1]), height, 0.0)
+        if q is None:
+            return None
+        q = {**q, "wrist_roll": roll}
+        p, R = kinematics.forward(q)
+        aim = aim + (want - (p + R @ GRIP_POINT_TOOL)[:2])
+    p, R = kinematics.forward(q)
+    if np.hypot(*(want - (p + R @ GRIP_POINT_TOOL)[:2])) > 0.0005:
+        return None
+    return [q[j] for j in config.ARM_JOINTS]
+
+
+def solve(row, low=True):
+    """One start (x, y, ex, ey, ez) -> the row with its hover and low joints, or None if the arm can't hover, close or
+    lift."""
     x, y, ex, ey, ez = row
     hover, _ = kinematics.hover_command(x + ex, y + ey, HOVER_CLEARANCE_M + ez, 0.0)
     if hover is None or not ROLL_RANGE_DEG[0] <= hover["wrist_roll"] <= ROLL_RANGE_DEG[1]:
@@ -41,7 +72,12 @@ def solve(row):
     for offset in (0.0, LIFT_CHECK_M):
         if kinematics.hover_command(x, y, offset, 0.0)[0] is None:
             return None
-    return [x, y, ex, ey, ez, *(hover[j] for j in config.ARM_JOINTS)]
+    rest = low_pose(x, y, hover["wrist_roll"], np.random.default_rng(int(abs(x * 1e9 + y * 1e5)) % 2**32)) if low else None
+    return [x, y, ex, ey, ez, *(hover[j] for j in config.ARM_JOINTS), *(rest or [np.nan] * 5)]
+
+
+def solve_eval(row):
+    return solve(row, low=False)
 
 
 def draws(n, rng):
@@ -62,7 +98,7 @@ def eval_draws(per_spot, rng):
 def build(n_train, per_spot, workers):
     with Pool(workers) as pool:
         train = [r for r in pool.map(solve, draws(n_train, np.random.default_rng(0)), chunksize=256) if r is not None]
-        ev = pool.map(solve, eval_draws(per_spot, np.random.default_rng(1)), chunksize=64)
+        ev = pool.map(solve_eval, eval_draws(per_spot, np.random.default_rng(1)), chunksize=64)
     if any(r is None for r in ev):
         raise RuntimeError("an even-hand14 spot's hover isn't reachable with the error added")
     spot = np.repeat(np.arange(len(spec.spots())), per_spot)
@@ -80,6 +116,7 @@ def main():
     np.savez_compressed(OUT, columns=np.array(COLUMNS), train=train, eval=ev, eval_spot=spot,
                         spot_ids=np.array([s["id"] for s in spec.spots()]),
                         hover_clearance_m=HOVER_CLEARANCE_M, hover_error_m=HOVER_ERROR_M)
+    print(f"{np.isfinite(train[:, 10]).sum()} with a low pose")
     print(f"{len(train)} training starts (x {train[:, 0].min():.3f}-{train[:, 0].max():.3f}, "
           f"y {train[:, 1].min():.3f}-{train[:, 1].max():.3f}), {len(ev)} evaluation starts -> {OUT}")
 

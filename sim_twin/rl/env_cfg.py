@@ -154,6 +154,8 @@ class ObservationsCfg:
 
 
 NOMINAL_RANGES = {"lay_m": 0.0015, "lay_deg": 2.0}
+# training episodes starting low (open, at the tile) instead of at the hover: mdp.reset_pickup, hover_pool.py
+LOW_SHARE = (0.3, 0.3)       # of which those with the target turned under 8 degrees (about 45%) do
 # docs/sim_rl_pickup.md "Reset events", accepted by the owner 2026-12-11
 RANDOM_RANGES = {**NOMINAL_RANGES, "offset_deg": 1.0, "grip_shift": (4.0, 6.0), "servo_scale": 0.3,
                  "table_dz_m": 0.003, "table_slope": 0.01, "hover_grip_pct": 2.0, "plate_x_m": 0.030, "plate_y_m": 0.010}
@@ -170,7 +172,8 @@ def _material(asset_cfg, lo, hi, mode="reset"):
 class EventsCfg:
     """Nominal: the target and its neighbours vary (that is the task), the physics doesn't."""
 
-    reset = EventTerm(func=mdp.reset_pickup, mode="reset", params={"split": "train", "ranges": NOMINAL_RANGES})
+    reset = EventTerm(func=mdp.reset_pickup, mode="reset",
+                      params={"split": "train", "ranges": NOMINAL_RANGES, "low_share": LOW_SHARE})
     jaw_friction = _material(SceneEntityCfg("robot", body_names=["gripper", "moving_jaw_so101_v1"]), FRICTION, FRICTION,
                              mode="startup")
     mat_friction = _material(SceneEntityCfg("table"), FRICTION, FRICTION, mode="startup")
