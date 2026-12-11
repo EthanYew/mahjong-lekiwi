@@ -1,0 +1,71 @@
+"""Train the pickup's teacher or student in a session folder of the main checkout.
+
+    ~/IsaacLabTutorial/.venv/bin/python -m sim_twin.rl.train STAGE [isaaclab train options]
+
+STAGE is `nominal` (the teacher, nominal scene), `random` (the teacher under randomisation; pass --checkpoint the
+nominal model to start from it) or `student` (distilled from the wrist camera; --checkpoint the teacher). Everything
+after STAGE goes to Isaac Lab's RSL-RL trainer (--num_envs, --max_iterations, --checkpoint, --video ...).
+
+The run lands in `~/Projects/mahjong-lekiwi/sessions/<time>_simrl_<stage>/`: `run.json` (the command, the git commit
+and whether the tree had changes), `train.log`, and the trainer's own `logs/rsl_rl/<experiment>/<run>/` (checkpoints,
+the env and agent configs, tensorboard). Sessions go to the main checkout because a worktree's are deleted with it.
+"""
+import json
+import os
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[2]
+SESSIONS = Path(os.environ.get("SIMRL_SESSIONS", Path.home() / "Projects" / "mahjong-lekiwi" / "sessions"))
+TASKS = {"nominal": "Mahjong-Pickup-FaceDown-SO101-Nominal", "random": "Mahjong-Pickup-FaceDown-SO101",
+         "student": "Mahjong-Pickup-FaceDown-SO101-Camera"}
+
+
+def git(*args):
+    return subprocess.run(["git", "-C", str(REPO), *args], capture_output=True, text=True).stdout.strip()
+
+
+def main():
+    if len(sys.argv) < 2 or sys.argv[1] not in TASKS:
+        sys.exit(f"usage: python -m sim_twin.rl.train {{{'|'.join(TASKS)}}} [isaaclab train options]")
+    stage, rest = sys.argv[1], sys.argv[2:]
+    # a checkpoint given relative to where the command was typed still points there after the move
+    for i, a in enumerate(rest[:-1]):
+        if a == "--checkpoint" and not os.path.isabs(rest[i + 1]):
+            rest[i + 1] = str(Path(rest[i + 1]).resolve())
+    folder = SESSIONS / f"{time.strftime('%Y%m%d_%H%M%S')}_simrl_{stage}"
+    folder.mkdir(parents=True)
+    argv = ["--task", TASKS[stage], "--visualizer", "none", *rest]
+    (folder / "run.json").write_text(json.dumps({
+        "stage": stage, "argv": argv, "commit": git("rev-parse", "HEAD"), "branch": git("branch", "--show-current"),
+        "uncommitted": git("status", "--porcelain", "--", "sim_twin", "mahjong", "assets"),
+        "started": time.strftime("%Y-%m-%d %H:%M:%S")}, indent=2))
+    print(f"session: {folder}", flush=True)
+    os.chdir(folder)
+    sys.path.insert(0, str(REPO))
+    log = open(folder / "train.log", "w", buffering=1)
+
+    class Tee:
+        def __init__(self, stream):
+            self.stream = stream
+
+        def write(self, s):
+            self.stream.write(s)
+            log.write(s)
+
+        def flush(self):
+            self.stream.flush()
+
+        def __getattr__(self, name):
+            return getattr(self.stream, name)
+
+    sys.stdout = Tee(sys.stdout)
+    import sim_twin.rl.tasks  # noqa: F401  (registers the tasks)
+    from isaaclab_rl.entrypoints.backends import train_rsl_rl
+    train_rsl_rl.run(argv)
+
+
+if __name__ == "__main__":
+    main()
