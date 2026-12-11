@@ -802,12 +802,26 @@ def milestones(env):
     return t.newly_grasped.float() + 2 * t.newly_lifted.float()
 
 
-def lift(env):
-    """While both jaws hold the target: its height off the table, up to 30 mm."""
-    t = tracker(env)
-    f = t.forces
-    touching = (f[:, 0] > TOUCH_N) & (f[:, 1] > TOUCH_N)
-    return torch.where(touching, (t.geometry.tile_lift[:, 0] / 0.03).clamp(0, 1), torch.zeros_like(f[:, 0]))
+class lift(ManagerTermBase):
+    """While both jaws hold the target: its new highs off the table, in `scale` steps, up to `top`. Paid once per
+    height: paid every step for the height (the first version), holding a tile at 30 mm all episode earned more than a
+    clean pick, which ends the episode (session 20261211_132742_simrl_nominal)."""
+
+    def __init__(self, cfg, env):
+        super().__init__(cfg, env)
+        self.best = torch.zeros(env.num_envs, device=env.device)
+
+    def reset(self, env_ids=None):
+        self.best[slice(None) if env_ids is None else env_ids] = 0.0
+
+    def __call__(self, env, scale: float = 0.005, top: float = 0.055):
+        t = tracker(env)
+        f = t.forces
+        touching = (f[:, 0] > TOUCH_N) & (f[:, 1] > TOUCH_N)
+        h = torch.where(touching, t.geometry.tile_lift[:, 0].clamp(0, top), torch.zeros_like(self.best))
+        gain = torch.relu(h - self.best) / scale
+        self.best = torch.maximum(self.best, h)
+        return gain.clamp(max=2.0)
 
 
 def success(env):
