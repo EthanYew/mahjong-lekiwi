@@ -215,7 +215,9 @@ class RewardsCfg:
     shove = RewTerm(func=mdp.growth, weight=-2.0, params={"what": "shove_m", "free_m": mdp.SHOVE_FREE_M})
     neighbour = RewTerm(func=mdp.growth, weight=-2.0, params={"what": "neighbour_m", "free_m": mdp.NEIGHBOUR_FREE_M})
     bumped = RewTerm(func=mdp.bumped, weight=-10.0)
-    squeeze = RewTerm(func=mdp.squeeze, weight=-5.0, params={"cap_n": 10.0, "span_n": 10.0})
+    # a close at half torque squeezes 20-35 N here: free to 20 N, then the cost rises to 40 (the policy may grip
+    # lighter); at -5 from 10 N a grasp cost more than a success paid, and the teacher learned not to close
+    squeeze = RewTerm(func=mdp.squeeze, weight=-2.0, params={"cap_n": 20.0, "span_n": 20.0})
     table = RewTerm(func=mdp.table_press, weight=-8.0)
     failed = RewTerm(func=mdp.failed, weight=-50.0)
     action_rate = RewTerm(func=mdp.action_rate, weight=-0.002)

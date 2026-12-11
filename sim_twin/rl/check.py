@@ -52,6 +52,7 @@ def main():
         env = gym.make(task, cfg=cfg).unwrapped
         term = env.event_manager.get_term_cfg("reset").func
         term.spot_of_env = torch.arange(env.num_envs, device=env.device) % mdp.N_TILES
+        term.generator = torch.Generator(device=env.device).manual_seed(0)      # the same draws every run
         env._pickup_logging = True
         robot = env.scene["robot"]
         print("joints", robot.joint_names, "bodies", robot.body_names)
@@ -123,10 +124,11 @@ def main():
         # per copy: 0 narrow the jaws at the hover (the real DAgger demos do, for the neighbours), 1 to the hover height
         # correcting what the grip point misses there, 2 straight down, 3 close, 4 up
         phase = torch.zeros(n, dtype=torch.long, device=env.device)
+        since = torch.zeros(n, dtype=torch.long, device=env.device)
         if args.low:
             down = ep.start.clone()
             phase[:] = 3
-        since = torch.zeros(n, dtype=torch.long, device=env.device)
+            print("low starts:", torch.nonzero((ep.start - ep.anchor).abs().amax(-1) > 0.5).flatten().tolist())
         names = ["narrow", "stage", "down", "close", "up"]
         down_fixes = [0] * n
         t0 = time.time()
@@ -177,6 +179,10 @@ def main():
                       f"lift {gk.tile_lift[k, 0] * 1000:5.1f} moved {gk.tile_moved[k, 0] * 1000:4.1f} "
                       f"tilt {gk.tile_tilt_deg[k, 0]:4.1f} in jaws {(gk.target_in_jaws()[k] * 1000).round().tolist()} "
                       f"held {int(ep.held_steps[k])}")
+                rm = env.reward_manager
+                terms = {nm: round(float(rm._step_reward[k, i]), 2) for i, nm in enumerate(rm._term_names)
+                         if float(rm._step_reward[k, i]) != 0.0}
+                print(f"       rewards {terms} tip_r {gk.tip_clearance_readings[k] * 1000:.1f} xy {gk.target_xy_error()[k] * 1000:.1f}")
             if args.trace is None and (step % 10 == 0 or term_.any()):
                 t = mdp.tracker(env)
                 print(f"step {step:3d} {[names[int(p)] for p in phase[:4]]} tip {t.geometry.tip_clearance[:4].mul(1000).round().tolist()} mm "
