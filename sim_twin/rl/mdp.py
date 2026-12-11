@@ -800,13 +800,14 @@ class close_progress(ManagerTermBase):
         return torch.where(in_place, gain.clamp(max=2.0), torch.zeros_like(gain))
 
 
-def close_height(env, below_m: float = 0.003, above_m: float = 0.007):
-    """Paid once, at the close: 1 with the tip in the band over the tile, falling to 0 `below_m` under it or `above_m`
-    over it, 0 if the jaws aren't over the tile."""
+def close_height(env, below_m: float = 0.003, above_m: float = 0.007, margin_m: float = 0.0):
+    """Paid once, at the close: 1 with the tip `margin_m` inside the band over the tile, falling to 0 `below_m` under
+    the band or `above_m` over it, 0 if the jaws aren't over the tile."""
     t, ep = tracker(env), episode(env)
     c = ep.close_clearance
     lo, hi = CLOSE_BAND_M
-    score = (1 - torch.relu(lo - c) / below_m - torch.relu(c - hi) / above_m).clamp(0, 1)
+    lo_full, hi_full = lo + margin_m, hi - margin_m
+    score = (1 - torch.relu(lo_full - c) / (below_m + margin_m) - torch.relu(c - hi_full) / (above_m + margin_m)).clamp(0, 1)
     over = ep.close_xy_err < CLOSE_XY_M
     return torch.where(t.just_closed & over, score.nan_to_num(0.0), torch.zeros_like(c))
 
