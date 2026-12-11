@@ -1,0 +1,269 @@
+# Training the pickup in simulation: what is trained, and how it is judged
+
+**Status (2026-12-11): a proposal. Nothing here is built or trained yet.** Open decisions are marked **Decision**.
+What's done and next lives in ROADMAP.md's sim twin row, not here.
+
+## Why train in simulation
+
+- Policies trained on real demonstrations (ACT, v1 to v17) have been brittle: each change to the setup (light, mat, a
+  lone tile, the arm's place on the base) needed new recordings. Every demo costs the owner's time at the arm. The
+  moving jaw has also cracked again, which stops all arm work until a replacement arrives.
+- The simulator (the Isaac Lab twin, `sim_twin/`) can show a policy far more variation than a person can record:
+  tiles anywhere in reach, the arm moved on the LeKiwi, other colours, other light.
+- The real-against-sim check (`sim_twin/paired.py`, 2026-12-10 and 12-11) says the twin's pictures still move v13's
+  plan 3-10 mm more than brightness alone does (`sim_twin/README.md`, "Real against twin"). The owner chose not to wait
+  on it: the twin's pictures are randomised widely instead of being matched exactly, and only the arm judges the result.
+  That check stays as a diagnostic.
+
+## How it works, in one paragraph
+
+Two policies are trained, as in `~/IsaacLabTutorial`'s SO-101 vial task. First a **teacher** learns by trial and error
+(reinforcement learning, below), in thousands of copies of the scene at once. It is given the exact positions of the
+tiles, which no real sensor provides, so it learns quickly and needs no pictures. Then a **student** learns to copy the
+teacher using only what the real arm has: the wrist camera and the joint readings. The student is what would run on the
+arm.
+
+Terms used below:
+- **Episode:** one attempt, from the hover to a lift or a failure.
+- **Step:** one control tick, 1/30 s, as on the arm.
+- **Privileged:** information only the simulator has, like a tile's true position.
+- **PPO** (proximal policy optimisation): the trial-and-error method. Run many episodes, score them with the reward, and
+  nudge the policy toward what scored better. Each nudge is kept small so learning doesn't collapse.
+- **Distillation:** training the student to copy the teacher. It is done DAgger-style: the student drives, and the
+  teacher says what it would have done in each state the student reached. The student thus learns to recover from its
+  own mistakes, not only the teacher's clean paths.
+
+## Task definition
+
+**Pick up one face-down tile, starting from the hover above it, and lift it, without disturbing its neighbours.**
+
+- **Starts:** at the hover the bench already uses (RealSense detection, then closed-loop IK above the tile; v13's hover:
+  45 mm offset, 40 mm clearance, gripper 20.6). The policy's first frame is the same as ACT's, so a trained student
+  drops into `bench.py` in ACT's place.
+- **Succeeds:** the target is held between the jaws and lifted, and stays lifted for 1.5 s (the real stop rule,
+  `policy.py`). No neighbour moved, and no one helped. That is the scorecard's "clean" (`docs/scorecard.md`).
+- **Fails:** dropped, shoved off its place, a neighbour knocked, the tip pressed into the table, or 16 s passing (the
+  real cap).
+- **Out of scope:** finding the tile (the RealSense does that), carrying and placing it, face-up tiles (never pooled
+  with face down), and the wall station.
+- **Decision 1:** keep this hover-to-lift scope (recommended: it keeps the deploy path and the comparison with v13),
+  or have the policy reach from further away.
+
+## Environment configuration
+
+An Isaac Lab `ManagerBasedRLEnv`, `Mahjong-Pickup-FaceDown-SO101`, packaged with `sim_twin` and run in
+`~/IsaacLabTutorial/.venv`.
+- Newton physics at 120 Hz. The policy acts every 4th physics step, so 30 Hz, as on the arm.
+- Episodes last at most 16 s (480 steps).
+- The teacher runs 4,096 copies of the scene with no cameras; the student runs fewer, with cameras.
+- Starts from `sim_twin/scene.py`'s scene (made per-copy) and its measured pieces: the arm matched to
+  `mahjong.kinematics` to 0.6 mm, the tile, the mat, the joint zero offsets, the servo response (`servo.py`), and the
+  wrist camera on the gripper (`fit_jaw_camera.py`).
+
+## Scene
+
+- **The arm:** the SO-101 asset, its printed parts recoloured. Joints are driven with the servo deadband and sag
+  fitted to the arm's traces (`servo.py`).
+- **The LeKiwi:** the collision body, plus the dark body and front wheels the wrist camera sees at the near row
+  (`fit_base.py`; crude). The arm's place on the plate varies (Reset events).
+- **The table and mat:** the standard mat's texture, its stripes lined up (`fit_mat.py`).
+- **The tiles:** 35 × 26 × 20 mm, 40 g, rounded edges, a green back over a white body (`spec.py`). One target, and 0 to
+  13 neighbours.
+- **The wrist camera** (student only): at the pose measured from the jaws (2026-12-10), through the real lens
+  (`wrist_camera.Lens`).
+- **The lights** (student only): a key light and a fill, varied (`fit_lighting.py`'s form).
+- **The jaws:** after the replacement is fitted, the camera may sit differently. Re-run `scripts/jaw_sweep.py` and
+  `fit_jaw_camera.py` (about a minute on the arm) before the student trains.
+
+## Observations
+
+What each network is given at every step:
+
+| | Teacher (privileged) | Critic (scores the teacher's states; training only) | Student (runs on the arm) |
+|---|---|---|---|
+| Joint readings, as the arm's bus reports them (zero offsets included) | yes | yes | yes, as deltas from the hover, as ACT's are |
+| The last action | yes | yes | yes |
+| Gripper reading | yes | yes | yes |
+| Tool pose | yes | yes | no |
+| Target tile's pose relative to the jaws | yes | yes | no |
+| The 4 nearest neighbours' poses relative to the jaws | yes | yes | no |
+| Contacts (jaws on tile, tile on neighbours), friction, true sag | no | yes | no |
+| Wrist camera picture | no | no | yes |
+
+- **Decision 2:** the student's picture size. The tutorial's student used 64 × 48; ACT uses 224 × 224. Proposed:
+  128 × 96. The tile's edge against the jaws is what the close turns on, and more pixels cost rendering time per copy.
+
+## Actions
+
+- Each step, a change to each of the five arm joints' targets and to the gripper's, scaled to at most 4.5° a step.
+- The same kind of command `Policy.run` sends today, through the same safety steps (`tip_floor`, joint limits).
+- In joint space, not tool-point steps through inverse kinematics, so the deploy path needs no IK solver.
+- Small commands stall on the real servos. The sim drives through the fitted deadband, so the policy learns to command
+  past it, as the tutorial's sim-to-real preset found it had to.
+
+## Reset events
+
+At every episode start, each copy gets new values. Values are measured or from the twin's fits where marked, otherwise
+proposed (**Decision 3:** the ranges).
+
+**The setup:**
+- The arm's place on the LeKiwi plate: ±30 mm forward and back, ±10 mm sideways, ±3° turn. The owner moved it forward
+  after the recordings, and wants its place varied. Proposed range; the new position is measured with
+  `setup_check.py` before the arm trial.
+- The table's height and slope: ±3 mm.
+- The target anywhere on the mat that the arm can hover over and close at within its joint limits (the owner's
+  request), not only the 14 spots. Turned square to the arm ±15°, and sometimes sideways (about 90°, as the
+  `mahjong_facedown_daytime` demos have).
+- Neighbours: none, a few, or a full hand around the target, at least 4 mm apart. A lone tile closes higher than one in
+  a full layout (`.claude/rules/policy_data.md`), so both kinds are needed.
+- Eval layouts are never trained on (`data/eval_split.json`, `data/layouts.json`).
+- The hover: the real hover error added (`hover_sag_xyz_m` from sessions; recordings use ±6 mm), and the gripper at the
+  hover opening ±2 points.
+
+**The physics:**
+- Friction, tile on mat and tile on jaw: ±30% around the owner's tilt test. **Owed: `spec.TILE_FRICTION` is still a 0.5
+  guess.** The tilt test needs no arm, so it can be done while waiting for the part.
+- Tile mass: ±10%.
+- The joint zero offsets: ±1° around the arm check's (elbow −7.7°).
+- The gripper's zero: 4-6 points (it differs between sessions).
+- The servo deadband, drive strength and sag: around `servo.py`'s fit.
+
+**Appearance** (student only):
+- The robot's printed colour (the owner's request), and the jaws' shade.
+- The mat: the standard mat's texture, turned and shifted, plus other textures. Face-down data has only ever seen the
+  standard mat.
+- The light: direction, hardness, fill and colour, spanning `fit_lighting.py`'s daylight and evening fits and beyond.
+- The camera: its mount ±3 mm and ±3°, the lens' focal length ±5%, and exposure, contrast, white balance and blur.
+- Tile shading: the body's white and the back's green, ±.
+
+## Rewards
+
+The teacher's score each step: the sum of these terms.
+
+| Term | What it pays for | Why |
+|---|---|---|
+| Approach | the jaws' centre moving toward the grasp point | gets learning started |
+| Line up | the jaws across the tile's short side | the tile only fits that way |
+| Close height | closing with the tip 0-10 mm above the grasp point | the arm's own evidence: under 10 mm, 127 of 130 picked; 20 mm or more, 3 of 25 |
+| Grasp | the target between both jaws, both touching | |
+| Lift | the target's height off the table | |
+| Success | a one-off bonus for a clean pick | the task's definition |
+| Shove (cost) | the target moved more than 3 mm before the close | a sim where pushing a tile is easy is the first thing RL would exploit (twin step 5) |
+| Neighbour (cost) | any neighbour moving more than 1 mm or 1° | real bumps were contacts, not big pushes (twin step 4) |
+| Squeeze (cost) | jaw force on the tile above a cap | **proposed because the jaw has cracked twice.** The sim can measure grip force; the arm can't |
+| Table (cost) | the tip more than 5 mm under the table | the base is light enough that pressing lifts the robot |
+| Smoothness (cost) | big changes between actions, fast joints, joint limits | jerky policies don't transfer |
+
+- Weights start from the tutorial's (success 200, milestones 10, action rate −0.002) and are tuned on the nominal
+  scene before randomisation.
+- **Decision 4:** what cracked the jaw: the squeeze, a hit on the table or a tile, or wear? That sets the squeeze term's
+  cap, or whether a contact-force term replaces it.
+
+## Termination conditions
+
+An episode ends early on:
+- **Success:** held and lifted for 1.5 s.
+- **Dropped:** after a lift.
+- **Shoved off:** the target moved more than 10 mm or tipped more than 20°.
+- **Knocked:** a neighbour moved more than 5 mm.
+- **Pressed:** the tip more than 5 mm into the table.
+- **Unstable:** the simulation went unstable.
+- **Out of time:** 16 s (counted as cut short, not as failure, for learning).
+
+## Learning configuration (PPO runner)
+
+From the tutorial's `rsl_rl_ppo_cfg.py`, which trained its SO-101 vial teacher on this PC:
+- **Networks:** the actor (the policy) and the critic (which estimates how good a state is) are each three layers of
+  256, 256 and 128.
+- **Exploration:** the actor's randomness starts at 0.2 and is kept between 0.05 and 0.3.
+- **Rollouts:** 64 steps per copy between updates.
+- **PPO settings:** clip 0.2, discount 0.995, GAE λ 0.95, entropy 0.005, learning rate 3e-4 adapted to a KL of 0.01,
+  5 passes over each batch in 8 mini-batches.
+
+The student (distillation runner, `rsl_rl_distillation_cfg.py`):
+- A small convolutional encoder (16, 32, 32 channels) on the picture, then 256 and 128.
+- The teacher's actions as labels, clipped as the environment applies them.
+
+## Training
+
+1. **The teacher on the nominal scene** (no randomisation) until it picks cleanly. The tutorial's teacher took 800
+   iterations in 24 minutes here (2026-12-01); this task has more contacts, so expect hours, not minutes.
+2. **The teacher again, under the physics and setup randomisation.**
+3. **The student by distillation, under all the randomisation, appearance included.**
+   - Mat textures need the `ovrtx` renderer; Newton's own renderer draws flat colours only.
+   - About 16-32 copies fit in 16 GB at the real resolution, more at 128 × 96.
+4. **Optional, later:** fine-tune the student on real face-down demos. Not planned, given the owner's choice not to
+   anchor on real data.
+
+Runs go in `sessions/<ts>_simrl/`, with their configs and the git commit. Isaac never runs during an arm session.
+
+## Collected experiences
+
+Each teacher iteration collects 4,096 copies × 64 steps = 262,144 steps: about 2.4 hours of arm time at 30 Hz. 800
+iterations are about 210 million steps, some 1,900 hours. For comparison, v13 trained on 97,446 real frames, about 54
+minutes. Simulated steps aren't worth as much as real ones, but they cover far more of the space.
+
+Each step stores:
+- the observations (the teacher's and the critic's);
+- the action and its probability under the policy;
+- the reward and whether the episode ended.
+
+The student's steps store the student's observation and the teacher's action at that state.
+
+## Evaluation
+
+Evaluation runs in this order; each must pass before the next:
+
+1. **Teacher in sim:** held-out layouts and seeds, under randomisation. Clean ≥ 85% at every one of even-hand14's
+   spots. Closes inside the 0-10 mm band. No spot where success needs a shove.
+2. **Student in sim:** the same test. It should be within 10 points of the teacher at every spot.
+3. **Student on real frames, open loop** (`paired.py`'s method, no arm): its actions on recorded bench frames beside the
+   demos' and v13's. A diagnostic: a spot far off says where to look, it doesn't block.
+4. **On the arm,** after the new jaw and a camera re-sweep:
+   - first a few supervised attempts at the middle spots;
+   - then `bench.py` paired against v13 across even-hand14, face down, in both lightings.
+   - Only the arm decides; the default changes only through `status.py --set-default`.
+
+**Kill rule:** three training rounds that don't raise step 3's agreement or step 4's clean rate end the route, and the
+fallback below is taken.
+
+## Updates
+
+Each PPO iteration:
+- Collect the rollouts.
+- The critic scores every state.
+- Each action is credited with how much better its outcome was than the critic expected.
+- The actor and critic take 5 passes of gradient steps over the batch.
+- Any step that would move the policy too far is cut back (the clip and the KL target).
+
+Distillation iterations do the same collecting, then one step of copying the teacher's actions on what the student saw.
+
+Checkpoints are saved every 50 iterations (teacher) or 100 (student). The one taken to the arm is chosen by step 1-3's
+scores, not the last.
+
+**Fallback (route B):** if the student doesn't transfer, keep the teacher and give it its tile poses from a small
+network trained on real wrist frames (labels from the bench's scans). Then no simulated pixel reaches the controller.
+
+## Evidence of task success
+
+What will count, and where it will be kept:
+- **In sim:** per-spot clean rates and close heights from the simulator's own truth (where the tile really is), saved
+  with each run.
+- **On the arm:** paired bench sessions against v13, read with `session_report.py`. Clean is the scorecard's
+  (`docs/scorecard.md`). The decision and its sessions are recorded through `status.py --set-default ... --evidence`
+  and in ROADMAP.md.
+- **Robustness**, the point of the exercise: the same student run with the arm at its new place on the plate, under
+  both lightings, and with a non-standard mat. None of these has been possible for ACT without new recordings.
+
+None of this exists yet.
+
+## Owner decisions and inputs
+
+1. The scope: hover to lift (recommended).
+2. The student's picture size.
+3. The randomisation ranges, especially the arm's place on the plate.
+4. What cracked the jaw.
+5. The friction tilt test (no arm needed).
+6. After the jaw is replaced: the jaw sweep, and `setup_check.py` for the arm's new place.
+7. Deploying the student needs a new `Policy` wrapper (a different network from ACT): the owner's call when it gets
+   there.
