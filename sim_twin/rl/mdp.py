@@ -343,6 +343,58 @@ def _yaw_quat_deg(deg):
 LOW_OPEN_PCT, LOW_AT_TILE_PCT = 15.0, 12.0     # a low start's gripper: narrowed as the demos do, or at the tile
 
 
+def place_arm(env, ids, q_true_deg, grip_pct):
+    """The arm still at true joints (n x 5, degrees) and the gripper at `grip_pct` (the sim's own opening: a reading
+    plus the episode's grip_shift)."""
+    robot, f = env.scene["robot"], frames(env)
+    grip_rad = arm_asset.GRIPPER_RAD_AT_0 + arm_asset.GRIPPER_RAD_PER_PCT * grip_pct
+    q_rad = torch.cat([torch.deg2rad(q_true_deg), grip_rad[:, None]], -1)
+    joint_pos = _t(robot.data.default_joint_pos)[ids].clone()
+    joint_pos[:, f.joint_ids] = q_rad
+    robot.write_joint_position_to_sim_index(position=joint_pos, env_ids=ids)
+    robot.write_joint_velocity_to_sim_index(velocity=torch.zeros_like(joint_pos), env_ids=ids)
+    robot.set_joint_position_target_index(target=joint_pos, env_ids=ids)
+
+
+def place_table(env, ids, t):
+    """The true table (kinematic) at t = (dz, slope x, slope y) off config's, n x 3: world z, at each copy's origin."""
+    origins = env.scene.env_origins[ids]
+    table = env.scene["table"]
+    pose = _t(table.data.default_root_pose)[ids].clone()
+    # it tilts about its centre (x 0.15 m), so the centre goes up by the slope there: the top then passes through
+    # dz at the copy's origin, as the tiles and table_z_w have it (else up to 1.5 mm off at a 0.01 slope)
+    pose[:, 2] += t[:, 0] + t[:, 1] * pose[:, 0] + t[:, 2] * pose[:, 1]
+    pose[:, :3] += origins
+    pose[:, 3:] = quat_from_euler_xyz(torch.atan(t[:, 2]), -torch.atan(t[:, 1]), torch.zeros_like(t[:, 0]))
+    table.write_root_pose_to_sim_index(root_pose=pose, env_ids=ids)
+
+
+def place_tiles(env, ids, laid, present, t, plane):
+    """The tiles (n x N_TILES x [x, y, yaw_deg], base frame) lying on the true table t, the absent ones parked far from
+    the arm; their world poses (n x N_TILES x 7). plane: n, the bench's table raised by it (the pool's)."""
+    device = laid.device
+    origins = env.scene.env_origins[ids]
+    n = len(ids)
+    xyz_b = torch.cat([laid[..., :2], (layouts.table_z_base(laid[..., :2]) + plane[:, None])[..., None]], -1)
+    pos_w = layouts.base_to_world(xyz_b)                                    # on config's table, copy frame
+    pos_w[..., 2] = t[:, :1] + t[:, 1:2] * pos_w[..., 0] + t[:, 2:3] * pos_w[..., 1] + TILE_H / 2 + 0.0002
+    yaw_w = layouts.yaw_to_world_deg(laid[..., 2])
+    k = torch.arange(N_TILES, device=device)
+    park = torch.stack([0.55 + 0.045 * (k % 4), 0.25 + 0.04 * (k // 4), torch.full_like(k, 0.0, dtype=torch.float)],
+                       -1).float()
+    park[:, 2] = TILE_H / 2 + 0.0002
+    pos_w = torch.where(present[..., None], pos_w, park[None] + torch.zeros_like(pos_w))
+    pos_w[..., 2] = torch.where(present, pos_w[..., 2],
+                                t[:, :1] + t[:, 1:2] * pos_w[..., 0] + t[:, 2:3] * pos_w[..., 1] + TILE_H / 2 + 0.0002)
+    quat = _yaw_quat_deg(yaw_w)
+    start = torch.cat([pos_w + origins[:, None], quat], -1)
+    for j, tile in enumerate(tiles(env)):
+        tile.write_root_pose_to_sim_index(root_pose=start[:, j], env_ids=ids)
+        tile.write_root_velocity_to_sim_index(root_velocity=torch.zeros(n, 6, device=device), env_ids=ids)
+        tile.permanent_wrench_composer.reset(env_ids=ids)
+    return start
+
+
 class reset_pickup(ManagerTermBase):
     """Each copy's start: a target and its neighbours laid on the table, the arm at the bench's hover over the target
     (hover_pool.npz), and this episode's draws. `ranges` widen the draws from nominal (docs: "Reset events");
@@ -373,8 +425,7 @@ class reset_pickup(ManagerTermBase):
                  low_share: tuple[float, ...] = (0.0, 0.0, 0.0)):
         ids = _ids(env, env_ids)
         n, r = len(ids), ranges or {}
-        ep, f = episode(env), frames(env)
-        robot = env.scene["robot"]
+        ep = episode(env)
 
         # where: the pool's row (target xy and the hover over it), and the layout around it
         if split == "eval":
@@ -427,13 +478,7 @@ class reset_pickup(ManagerTermBase):
         # the arm: true joints at the hover (or the low start); the gripper at the hover opening (or the low start's)
         grip = torch.where((phase == 1) | (phase == 3), LOW_OPEN_PCT,
                            torch.where(phase == 2, LOW_AT_TILE_PCT, hover_grip))
-        grip_rad = arm_asset.GRIPPER_RAD_AT_0 + arm_asset.GRIPPER_RAD_PER_PCT * (grip + ep.grip_shift[ids])
-        q_rad = torch.cat([torch.deg2rad(q_start), grip_rad[:, None]], -1)
-        joint_pos = _t(robot.data.default_joint_pos)[ids].clone()
-        joint_pos[:, f.joint_ids] = q_rad
-        robot.write_joint_position_to_sim_index(position=joint_pos, env_ids=ids)
-        robot.write_joint_velocity_to_sim_index(velocity=torch.zeros_like(joint_pos), env_ids=ids)
-        robot.set_joint_position_target_index(target=joint_pos, env_ids=ids)
+        place_arm(env, ids, q_start, grip + ep.grip_shift[ids])
         ep.anchor[ids] = torch.cat([q_true - ep.offsets[ids], hover_grip[:, None]], -1)
         ep.start[ids] = torch.cat([q_start - ep.offsets[ids], grip[:, None]], -1)
         ep.start_phase[ids] = phase
@@ -443,14 +488,7 @@ class reset_pickup(ManagerTermBase):
         t = ep.table[ids].clone()
         # the true table rides on the bench's, raised `plane` along base z: world z, to within 1% (the base's 8 deg tilt)
         t[:, 0] += ep.plane[ids]
-        table = env.scene["table"]
-        pose = _t(table.data.default_root_pose)[ids].clone()
-        # it tilts about its centre (x 0.15 m), so the centre goes up by the slope there: the top then passes through
-        # dz at the copy's origin, as the tiles and table_z_w have it (else up to 1.5 mm off at a 0.01 slope)
-        pose[:, 2] += t[:, 0] + t[:, 1] * pose[:, 0] + t[:, 2] * pose[:, 1]
-        pose[:, :3] += origins
-        pose[:, 3:] = quat_from_euler_xyz(torch.atan(t[:, 2]), -torch.atan(t[:, 1]), torch.zeros_like(t[:, 0]))
-        table.write_root_pose_to_sim_index(root_pose=pose, env_ids=ids)
+        place_table(env, ids, t)
         lekiwi = env.scene["lekiwi"]
         pose = _t(lekiwi.data.default_root_pose)[ids].clone()
         pose[:, :3] += origins
@@ -459,24 +497,7 @@ class reset_pickup(ManagerTermBase):
         lekiwi.write_root_pose_to_sim_index(root_pose=pose, env_ids=ids)
 
         # the tiles: laid on the table, the absent ones parked far from the arm
-        xyz_b = torch.cat([laid[..., :2], (layouts.table_z_base(laid[..., :2]) + ep.plane[ids, None])[..., None]], -1)
-        pos_w = layouts.base_to_world(xyz_b)                                    # on config's table, copy frame
-        pos_w[..., 2] = t[:, :1] + t[:, 1:2] * pos_w[..., 0] + t[:, 2:3] * pos_w[..., 1] + TILE_H / 2 + 0.0002
-        yaw_w = layouts.yaw_to_world_deg(laid[..., 2])
-        k = torch.arange(N_TILES, device=self.device)
-        park = torch.stack([0.55 + 0.045 * (k % 4), 0.25 + 0.04 * (k // 4), torch.full_like(k, 0.0, dtype=torch.float)],
-                           -1).float()
-        park[:, 2] = TILE_H / 2 + 0.0002
-        pos_w = torch.where(present[..., None], pos_w, park[None] + torch.zeros_like(pos_w))
-        pos_w[..., 2] = torch.where(present, pos_w[..., 2],
-                                    t[:, :1] + t[:, 1:2] * pos_w[..., 0] + t[:, 2:3] * pos_w[..., 1] + TILE_H / 2 + 0.0002)
-        quat = _yaw_quat_deg(yaw_w)
-        start = torch.cat([pos_w + origins[:, None], quat], -1)
-        ep.tiles0_w[ids] = start
-        for j, tile in enumerate(tiles(env)):
-            tile.write_root_pose_to_sim_index(root_pose=start[:, j], env_ids=ids)
-            tile.write_root_velocity_to_sim_index(root_velocity=torch.zeros(n, 6, device=self.device), env_ids=ids)
-            tile.permanent_wrench_composer.reset(env_ids=ids)
+        ep.tiles0_w[ids] = place_tiles(env, ids, laid, present, t, ep.plane[ids])
 
         ep.reset(ids)
         env.sim.forward()
