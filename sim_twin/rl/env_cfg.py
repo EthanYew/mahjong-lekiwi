@@ -159,6 +159,12 @@ LOW_SHARE = (0.2, 0.2, 0.2)  # low open, low at the tile, mid; for targets turne
 # docs/sim_rl_pickup.md "Reset events", accepted by the owner 2026-12-11
 RANDOM_RANGES = {**NOMINAL_RANGES, "offset_deg": 1.0, "grip_shift": (4.0, 6.0), "servo_scale": 0.3,
                  "table_dz_m": 0.003, "table_slope": 0.01, "hover_grip_pct": 2.0, "plate_x_m": 0.030, "plate_y_m": 0.010}
+# The evaluation draws the joint offsets within the arm check's own error of its fit (mdp.ARM_CHECK_OFFSETS), as the
+# real arm is; training keeps RANDOM_RANGES' 1 deg so the policy is robust past it (owner, 2026-12-12)
+EVAL_OFFSET_DEG = 0.3
+# ... and the true table within 1 mm of config's, as a touch test should put it; training keeps RANDOM_RANGES' 3 mm.
+# The remounted table isn't touch-tested yet: a pass here assumes it will be (owner, 2026-12-12)
+EVAL_TABLE_DZ_M = 0.001
 FRICTION = spec.TILE_FRICTION
 
 
