@@ -192,6 +192,23 @@ def test_a_checkpoint_given_a_learning_rate_resumes_at_it():
     assert out["iter"] == 7 and out["student_state_dict"] is ck["student_state_dict"]
 
 
+def test_a_student_given_a_new_teacher_keeps_its_own_weights():
+    student = {"student_state_dict": {"w": torch.ones(2)}, "teacher_state_dict": {"w": torch.zeros(2)}, "iter": 5}
+    teacher = {"actor_state_dict": {"w": torch.full((2,), 3.0)}, "critic_state_dict": {}}
+    out = widen.with_teacher(student, teacher)
+    assert out["teacher_state_dict"] is teacher["actor_state_dict"]
+    assert out["student_state_dict"] is student["student_state_dict"] and out["iter"] == 5
+
+
+def test_an_averaged_student_is_the_mean_of_its_checkpoints_and_keeps_the_first_ones_rest():
+    def ck(v, it):
+        return {"student_state_dict": {"w": torch.full((2,), v), "obs_normalizer.count": torch.tensor(it)},
+                "teacher_state_dict": {"w": torch.zeros(2)}, "iter": it}
+    out = widen.average([ck(1.0, 9), ck(2.0, 7), ck(6.0, 8)])
+    assert torch.equal(out["student_state_dict"]["w"], torch.full((2,), 3.0))
+    assert int(out["student_state_dict"]["obs_normalizer.count"]) == 9 and out["iter"] == 9
+
+
 def test_a_widened_checkpoint_acts_as_before_on_the_old_inputs():
     torch.manual_seed(0)
 
