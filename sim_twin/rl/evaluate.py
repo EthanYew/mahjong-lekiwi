@@ -15,7 +15,8 @@ The pass marks, from the spec:
 - clean at least 85% at every spot;
 - closes inside the close-height band: 90% of a spot's clean picks closed inside it;
 - no spot where success needs a shove: at most 10% of a spot's clean picks shoved the tile past the 3 mm allowed;
-- a student: within 10 points of the teacher's clean rate at every spot (--teacher-result, the teacher's file).
+- a student: within 10 points of the teacher's clean rate at every spot (--teacher-result, the teacher's file, scored
+  with the same seed and draws; another is refused).
 
 The joint offsets are drawn within env_cfg.EVAL_OFFSET_DEG of the arm check's fit (mdp.ARM_CHECK_OFFSETS), as the arm
 measured them, and the true table within env_cfg.EVAL_TABLE_DZ_M of config's, as a touch test should put it, where
@@ -128,6 +129,25 @@ def summarise(rows, outcomes, band, shove_free, n_spots, teacher=None):
     return spots, overall
 
 
+def eval_ranges(ranges: dict | None, offset_deg: float, table_dz_m: float) -> dict:
+    """The stage's randomisation as evaluated: each of the offset and table draws narrowed to what the arm is known to
+    within, where the stage draws it at all (nominal draws neither). A new dict; the stage's is left alone."""
+    out = dict(ranges or {})
+    for key, value in (("offset_deg", offset_deg), ("table_dz_m", table_dz_m)):
+        if out.get(key):
+            out[key] = value
+    return out
+
+
+SAME_AS_TEACHER = ("seed", "lone", "ranges", "offsets_deg")
+
+
+def teacher_mismatch(teacher: dict, run: dict) -> list[str]:
+    """What a teacher's evaluation.json was scored under that this run isn't: a student is held to its teacher only
+    over the same draws. A file from before the evaluation recorded its draws (2026-12-12) has none to compare."""
+    return [k for k in SAME_AS_TEACHER if teacher.get(k) != run[k]]
+
+
 def main():
     import gymnasium as gym
     import torch
@@ -144,13 +164,20 @@ def main():
     n_spots = mdp.N_TILES
     cfg.scene.num_envs = n_spots * args.copies_per_spot
     cfg.events.reset.params["split"] = "eval"
-    ranges = dict(cfg.events.reset.params.get("ranges") or {})
-    if ranges.get("offset_deg"):                        # the randomised stages; nominal draws none
-        ranges["offset_deg"] = env_cfg.EVAL_OFFSET_DEG
-        ranges["table_dz_m"] = env_cfg.EVAL_TABLE_DZ_M
+    ranges = eval_ranges(cfg.events.reset.params.get("ranges"), env_cfg.EVAL_OFFSET_DEG, env_cfg.EVAL_TABLE_DZ_M)
+    if ranges:
         cfg.events.reset.params["ranges"] = ranges
     cfg.seed = args.seed
-    teacher = json.loads(Path(args.teacher_result).read_text())["spots"] if args.teacher_result else None
+    offsets = {"nominal": mdp.ARM_CHECK_OFFSETS, "within": ranges.get("offset_deg", 0.0)}
+    teacher = None
+    if args.teacher_result:
+        t = json.loads(Path(args.teacher_result).read_text())
+        # through json, as the teacher's file went, so tuples and lists compare alike
+        run = json.loads(json.dumps({"seed": args.seed, "lone": args.lone, "ranges": ranges, "offsets_deg": offsets}))
+        if bad := teacher_mismatch(t, run):
+            sys.exit(f"{args.teacher_result} was scored under a different {', '.join(bad)}: evaluate the teacher "
+                     f"with this run's --seed (and --lone) on this code first")
+        teacher = t["spots"]
     with launch_simulation(cfg, args):
         genv = gym.make(task, cfg=cfg)
         env = genv.unwrapped
@@ -193,7 +220,7 @@ def main():
         commit = subprocess.run(["git", "-C", str(REPO), "rev-parse", "HEAD"], capture_output=True, text=True).stdout
         result = {"checkpoint": str(Path(args.checkpoint).resolve()), "stage": args.stage, "task": task,
                   "seed": args.seed, "lone": args.lone, "per_spot": args.per_spot, "commit": commit.strip(),
-                  "offsets_deg": {"nominal": mdp.ARM_CHECK_OFFSETS, "within": ranges.get("offset_deg", 0.0)},
+                  "offsets_deg": offsets,
                   "ranges": ranges,
                   "teacher_result": args.teacher_result, "seconds": round(time.time() - t0),
                   "marks": {"clean_min": CLEAN_MIN, "band_m": list(mdp.CLOSE_BAND_M), "band_share_min": BAND_SHARE_MIN,

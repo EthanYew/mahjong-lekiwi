@@ -200,6 +200,27 @@ def test_a_student_given_a_new_teacher_keeps_its_own_weights():
     assert out["student_state_dict"] is student["student_state_dict"] and out["iter"] == 5
 
 
+def test_a_teacher_of_another_shape_is_refused():
+    student = {"student_state_dict": {}, "teacher_state_dict": {"mlp.0.weight": torch.zeros(4, 74)}}
+    with pytest.raises(ValueError):
+        widen.with_teacher(student, {"actor_state_dict": {"mlp.0.weight": torch.zeros(4, 75)}})
+
+
+def test_the_evaluation_narrows_each_draw_on_its_own_and_leaves_nominal_and_the_stage_alone():
+    stage = {"offset_deg": 1.0, "table_dz_m": 0.003, "lay_m": 0.0015}
+    assert evaluate.eval_ranges(stage, 0.3, 0.001) == {"offset_deg": 0.3, "table_dz_m": 0.001, "lay_m": 0.0015}
+    assert stage["offset_deg"] == 1.0
+    assert evaluate.eval_ranges({"offset_deg": 0.0, "table_dz_m": 0.003}, 0.3, 0.001)["table_dz_m"] == 0.001
+    assert evaluate.eval_ranges(None, 0.3, 0.001) == {}
+
+
+def test_a_student_is_held_only_to_a_teacher_scored_over_the_same_draws():
+    run = {"seed": 1001, "lone": False, "ranges": {"offset_deg": 0.3}, "offsets_deg": {"within": 0.3}}
+    assert evaluate.teacher_mismatch(dict(run, spots=[]), run) == []
+    assert evaluate.teacher_mismatch(dict(run, seed=2002), run) == ["seed"]
+    assert evaluate.teacher_mismatch({"seed": 1001, "lone": False, "spots": []}, run) == ["ranges", "offsets_deg"]
+
+
 def test_an_averaged_student_is_the_mean_of_its_checkpoints_and_keeps_the_first_ones_rest():
     def ck(v, it):
         return {"student_state_dict": {"w": torch.full((2,), v), "obs_normalizer.count": torch.tensor(it)},
