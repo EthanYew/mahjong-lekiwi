@@ -231,15 +231,32 @@ def moment_steps(n):
     return out
 
 
-def layout_spots(commit):
-    """even-hand14's spots [(x, y, yaw_deg)] in data/layouts.json at a commit (a session's own), or now's."""
+def layout_spots(commit, layout=LAYOUT):
+    """A layout's spots [(x, y, yaw_deg)] in data/layouts.json at a commit (a session's own; now's if this clone hasn't
+    it), or [] if it has no such layout."""
     import subprocess
+    text = ""
     if commit:
         text = subprocess.run(["git", "-C", str(Path(__file__).resolve().parents[2]), "show",
                                f"{commit.removesuffix('-dirty')}:data/layouts.json"], capture_output=True, text=True).stdout
-    else:
-        text = (config.DATA / "layouts.json").read_text()
-    return [(*s["xy"], float(s.get("yaw_deg", 0.0))) for s in json.loads(text)[LAYOUT]["spots"]]
+        if not text:
+            print(f"  no data/layouts.json at {commit}: now's")
+    text = text or (config.DATA / "layouts.json").read_text()
+    spots = json.loads(text).get(layout, {}).get("spots", [])
+    if not spots:
+        print(f"  no layout {layout!r}: tiles laid unturned")
+    return [(*s["xy"], float(s.get("yaw_deg", 0.0))) for s in spots]
+
+
+def commits_at_attempts(events):
+    """{attempt_dir: the commit in force when it ran} (the last session_start or session_reopened before it)."""
+    out, commit = {}, None
+    for e in events:
+        if e.get("type") in ("session_start", "session_reopened"):
+            commit = e.get("commit")
+        elif e.get("type") == "attempt":
+            out[e.get("attempt_dir")] = commit
+    return out
 
 
 def laid_tiles(scan_xy, target_xy, spots, rs_to_sim=None, n_max=14):
@@ -265,17 +282,21 @@ def moments(out, root=None):
     from sim_twin import wrist_overlay as wo
     root = Path(root) if root else sessions_dir()
     rows = json.loads((out / "samples.json").read_text())
-    sessions, jobs, maps = {}, [], {}
+    sessions, jobs, maps, spots_at = {}, [], {}, {}
     for r in rows:
         if r["session"] not in sessions:
             events = [json.loads(line) for line in open(root / r["session"] / "events.jsonl")]
             lay = twin.layout(root, None, session=r["session"])
-            sessions[r["session"]] = (events, layout_spots(events[0].get("commit")), lay)
+            sessions[r["session"]] = (events, commits_at_attempts(events), lay)
             maps[r["session"]] = {k: lay[k] for k in ("realsense_to_sim", "map_fit_mm", "table_plane", "arm_offsets_deg",
                                                       "tile_shift_m")}
             print(f"{r['session']}: scan map fits the closes to {lay['map_fit_mm']['median']} mm (median)")
-        events, spots, lay = sessions[r["session"]]
+        events, commits, lay = sessions[r["session"]]
         name = r["key"].split("/", 1)[1]
+        where = (commits.get(name), r.get("layout") or LAYOUT)
+        if where not in spots_at:
+            spots_at[where] = layout_spots(*where)
+        spots = spots_at[where]
         e = next(e for e in events if e.get("type") == "attempt" and e.get("attempt_dir") == name)
         scan = wo.scan_before(events, name)
         target = e.get("detection_xy") or e.get("spot_xy")
@@ -360,15 +381,23 @@ def act(out, checkpoint, batch=256):
         print(f"{r['key']}: {len(frames)} steps")
     drawn = out / "drawn.npz"
     if drawn.exists():           # real_render's pictures: the student on each, with the real moment's other inputs
-        jobs = json.loads((out / "moments.json").read_text())
         pics = np.load(drawn)["pictures"]                # moments x draws x 6 x H x W, uint8
-        answers = np.zeros((len(jobs), pics.shape[1], 6), np.float32)
-        for d in range(pics.shape[1]):
-            proprio = np.stack([data[[r["key"] for r in rows if r["file"] == j["file"]][0]]["proprio"][j["steps"][1]]
-                                for j in jobs])
-            answers[:, d] = run(pics[:, d].astype(np.float32) / 255.0, proprio)
-        np.save(out / "act_drawn.npy", answers)
+        jobs = json.loads((out / "moments.json").read_text())[: len(pics)]     # a --limit render drew the first
+        proprio = np.stack([data[j["key"]]["proprio"][j["steps"][1]] for j in jobs])
+
+        def answers(pictures):
+            out_ = np.zeros((len(jobs), pictures.shape[1], 6), np.float32)
+            for d in range(pictures.shape[1]):
+                out_[:, d] = run(pictures[:, d].astype(np.float32) / 255.0, proprio)
+            return out_
+
+        np.save(out / "act_drawn.npy", answers(pics))
         print(f"the student on {pics.shape[0]} moments x {pics.shape[1]} drawn pictures")
+        shifted = out / "drawn_shift.npz"
+        if shifted.exists():
+            moved = np.load(shifted)["pictures"]           # 2 (out, in) x moments x draws x ...
+            np.save(out / "act_drawn_shift.npy", np.stack([answers(m) for m in moved]))
+            print(f"the student on them with the tiles moved: {moved.shape[2]} looks")
     (out / "act.json").write_text(json.dumps({"checkpoint": str(Path(checkpoint).resolve())}, indent=1) + "\n")
 
 
@@ -425,10 +454,12 @@ def phase_rows(rows, out):
 
 def paired_rows(out):
     """Per drawn moment: the student's tip move on the real picture against its moves on the drawn ones (mm a step)."""
-    jobs = json.loads((out / "moments.json").read_text())
     answers = np.load(out / "act_drawn.npy")             # moments x draws x 6
+    jobs = json.loads((out / "moments.json").read_text())[: len(answers)]
+    shift_file = out / "act_drawn_shift.npy"
+    shifted = np.load(shift_file) if shift_file.exists() else None    # 2 x moments x draws x 6
     cache, rows = {}, []
-    for j, drawn in zip(jobs, answers, strict=True):
+    for i, (j, drawn) in enumerate(zip(jobs, answers, strict=True)):
         if j["file"] not in cache:
             cache[j["file"]] = (np.load(out / j["file"]), dict(np.load(out / f"act__{j['file']}")))
         d, acts = cache[j["file"]]
@@ -438,10 +469,14 @@ def paired_rows(out):
         real = move(acts["real"][k])
         sim = np.array([move(a) for a in drawn])
         pairs = [np.linalg.norm(sim[a] - sim[b]) for a in range(len(sim)) for b in range(a + 1, len(sim))]
+        # the tiles moved out and in, under the same looks: each against its own look's unmoved answer
+        shift = (float(np.mean([np.median([np.linalg.norm(move(shifted[s, i, d]) - sim[d])
+                                           for d in range(shifted.shape[2])]) for s in range(2)]))
+                 if shifted is not None else float("nan"))
         rows.append({"key": j["key"], "spot": j["spot"], "moment": j["moment"], "step": k,
                      "real_down": float(real[2]), "sim_down": float(np.median(sim[:, 2])),
                      "real_to_sim": float(np.median(np.linalg.norm(sim - real, axis=1))),
-                     "sim_spread": float(np.median(pairs)) if pairs else float("nan"),
+                     "sim_spread": float(np.median(pairs)) if pairs else float("nan"), "shift": shift,
                      "bright": float(np.mean([np.linalg.norm(move(acts[f"bright_{b}"][k]) - real) for b in BRIGHTNESS])),
                      "other": float(np.linalg.norm(move(acts["other"][k]) - real)) if "other" in acts else float("nan"),
                      "real_goes_down": bool(real[2] < 0), "sim_goes_down": float(np.mean(sim[:, 2] < 0))})
@@ -453,26 +488,30 @@ def paired_report(out):
     med = lambda xs: float(np.nanmedian(xs)) if len(xs) else float("nan")  # noqa: E731
     print(f"\nThe side-by-side: {len(rows)} moments, each drawn by the sim "
           f"{np.load(out / 'act_drawn.npy').shape[1]} times. mm a step, medians over moments.\n")
-    print(f"{'moment':9s} {'real down':>9s} {'sim down':>8s} {'real-sim':>8s} {'sim-sim':>7s} {'bright':>6s} {'other':>6s}"
-          f"  {'goes down: real, sim (most looks), both'}")
+    print(f"{'moment':9s} {'real down':>9s} {'sim down':>8s} {'real-sim':>8s} {'sim-sim':>7s} {'shift':>6s} {'bright':>6s}"
+          f" {'other':>6s}  {'goes down: real, sim (most looks), both'}")
     summary = {}
     for m in MOMENTS:
         xs = [r for r in rows if r["moment"] == m]
-        s = {k: med([x[k] for x in xs]) for k in ("real_down", "sim_down", "real_to_sim", "sim_spread", "bright", "other")}
+        s = {k: med([x[k] for x in xs]) for k in ("real_down", "sim_down", "real_to_sim", "sim_spread", "shift", "bright",
+                                                    "other")}
         s["n"] = len(xs)
         s["real_goes_down"] = sum(x["real_goes_down"] for x in xs)
         s["sim_goes_down"] = sum(x["sim_goes_down"] > 0.5 for x in xs)
         s["both_go_down"] = sum(x["real_goes_down"] and x["sim_goes_down"] > 0.5 for x in xs)
         summary[m] = s
         print(f"{m:9s} {s['real_down']:9.2f} {s['sim_down']:8.2f} {s['real_to_sim']:8.2f} {s['sim_spread']:7.2f} "
-              f"{s['bright']:6.2f} {s['other']:6.2f}  {s['real_goes_down']}/{len(xs)}, {s['sim_goes_down']}/{len(xs)}, "
+              f"{s['shift']:6.2f} {s['bright']:6.2f} {s['other']:6.2f}  {s['real_goes_down']}/{len(xs)}, "
+              f"{s['sim_goes_down']}/{len(xs)}, "
               f"{s['both_go_down']}/{len(xs)}")
     print("\nreal/sim down: the student's vertical move on the real picture / on the drawn ones (negative = down);"
           "\nreal-sim: how far its move on the real picture is from its moves on the drawn ones; sim-sim: how far apart"
-          "\nits moves on the drawn pictures are (training's looks); bright, other: as above, at the same steps."
+          "\nits moves on the drawn pictures are (training's looks); shift: how far its move goes when every tile is"
+          "\nmoved (drawn_shift.npz: out and in along base x), the scan map's error's size; bright, other: as above."
           "\nreal-sim near sim-sim: the real picture reads to it as a drawn one does.")
     (out / "paired_report.json").write_text(json.dumps({"moments": summary, "rows": rows}, indent=1) + "\n")
-    drawn_sheet(out, json.loads((out / "moments.json").read_text()), np.load(out / "drawn.npz")["pictures"])
+    pictures = np.load(out / "drawn.npz")["pictures"]
+    drawn_sheet(out, json.loads((out / "moments.json").read_text())[: len(pictures)], pictures)
     return summary
 
 
@@ -523,6 +562,8 @@ def sheet(rows, out, per=6):
 def drawn_sheet(out, jobs, pictures, per=8, drawn=3):
     """Rows of moments: the real picture, then the first drawn ones of the same moment, enlarged."""
     import cv2
+    if not jobs:
+        return
     rows = []
     k = len(MOMENTS)
     picks = sorted({min(len(jobs) - 1, (a * max(1, len(jobs) // per)) // k * k + a % k) for a in range(per)})

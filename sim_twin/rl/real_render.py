@@ -6,13 +6,18 @@
 For every moment in OUT/moments.json the student's task (camera_env_cfg) is reset with a seeded draw of training's
 random looks and then put where the real arm was: the true joints are the readings plus the session's offsets, the
 gripper the reading plus the episode's grip_shift, the table the session's own (config's at its commit) and the tiles
-where the scan before the attempt found them. Nothing is stepped: the camera draws the arm standing there.
+where the scan before the attempt found them, on the table the session's scan map finds (moments.json's `plane`:
+the true table, as the sim's own). The student's other inputs stay the real moment's, whose tip height is over the
+table the bench believed then (config's at the session's commit), as the sim's are over the bench's table, not the
+true one. Nothing is stepped: the camera draws the arm standing there.
 
 The student sees two pictures, the step before and the step. Each moment is drawn twice under the same seed, once at
 each step's readings, and the newer picture of each kept: the same look, lens and mount in both, as within an episode.
 
-Writes OUT/drawn.npz (pictures: moments x draws x 6 x 96 x 128, uint8, the student's input times 255). `real_frames
-report` puts a few beside the real ones (drawn_sheet.png).
+Writes OUT/drawn.npz (pictures: moments x draws x 6 x 96 x 128, uint8, the student's input times 255) and
+OUT/drawn_shift.npz: the first --shift-draws looks again with every tile moved --shift-mm out and then in along base x
+(2 x moments x draws x ...), a yardstick for the scan map's error (`real_frames report`'s `shift`). `real_frames
+report` puts a few drawn pictures beside the real ones (drawn_sheet.png).
 """
 import argparse
 import json
@@ -30,6 +35,8 @@ if __name__ == "__main__":
     parser.add_argument("--seed", type=int, default=5005, help="the looks' first seed (one per draw)")
     parser.add_argument("--limit", type=int, help="only the first moments (a quick look)")
     parser.add_argument("--where", action="store_true", help="print where the camera, tip and target ended up")
+    parser.add_argument("--shift-mm", type=float, default=5.0, help="the tiles' move for the yardstick (0: none)")
+    parser.add_argument("--shift-draws", type=int, default=4, help="looks drawn with the tiles moved")
     add_launcher_args(parser)
     args = parser.parse_args()
     if getattr(args, "visualizer", None) is None:
@@ -57,8 +64,9 @@ def main():
     now = np.array([config.TABLE_Z0, config.TABLE_SLOPE_X, config.TABLE_SLOPE_Y])
     arm = list(mdp.ARM)
 
-    def moment_tensors(device, which):
-        """The sim's state for every moment at its `which` step (0 the step before, 1 the step)."""
+    def moment_tensors(device, which, dx_m=0.0):
+        """The sim's state for every moment at its `which` step (0 the step before, 1 the step), the tiles moved dx_m
+        along base x."""
         q = np.array([[r["readings"][which][config.JOINTS.index(j)] + r["offsets_deg"].get(j, 0.0) for j in arm]
                       for r in jobs])
         grip = np.array([r["readings"][which][config.GRIPPER] for r in jobs])
@@ -68,6 +76,7 @@ def main():
         for i, r in enumerate(jobs):
             t = np.asarray(r["tiles"], float)[: mdp.N_TILES]
             laid[i, : len(t)], present[i, : len(t)] = t, True
+        laid[..., 0] += dx_m
         f = lambda a: torch.as_tensor(a, dtype=torch.float32, device=device)  # noqa: E731
         return {"q": f(q), "grip": f(grip), "table": f(table), "laid": f(laid),
                 "present": torch.as_tensor(present, device=device)}
@@ -91,27 +100,39 @@ def main():
 
     with launch_simulation(cfg, args):
         env = gym.make(task, cfg=cfg).unwrapped
+
+        def draw(states, draws, label):
+            pictures = np.zeros((len(jobs), draws, 6, *mdp_size(env)), np.uint8)
+            for d in range(draws):
+                newest = []
+                for w in (0, 1):
+                    env._real_moment = states[w]
+                    obs, _ = env.reset(seed=args.seed + d)
+                    img = obs["wrist_rgb"]
+                    if img.shape[1] != 6:
+                        sys.exit(f"the student's picture came as {tuple(img.shape)}, not n x 6 x H x W")
+                    newest.append(img[:, 3:].clamp(0, 1).cpu().numpy())
+                    if args.where:
+                        where(env, mdp)
+                pictures[:, d] = np.round(np.concatenate(newest, 1) * 255).astype(np.uint8)
+                print(f"{label} draw {d + 1}/{draws}: {len(jobs)} moments")
+            return pictures
+
         states = [moment_tensors(env.device, w) for w in (0, 1)]
-        pictures = np.zeros((len(jobs), args.draws, 6, *mdp_size(env)), np.uint8)
-        for d in range(args.draws):
-            newest = []
-            for w in (0, 1):
-                env._real_moment = states[w]
-                obs, _ = env.reset(seed=args.seed + d)
-                img = obs["wrist_rgb"]
-                if img.shape[1] != 6:
-                    sys.exit(f"the student's picture came as {tuple(img.shape)}, not n x 6 x H x W")
-                newest.append(img[:, 3:].clamp(0, 1).cpu().numpy())
-                if args.where:
-                    where(env, mdp)
-            pictures[:, d] = np.round(np.concatenate(newest, 1) * 255).astype(np.uint8)
-            print(f"draw {d + 1}/{args.draws}: {len(jobs)} moments")
+        pictures = draw(states, args.draws, "")
         # the same seed twice must give the same picture, or the two steps' looks differ
         env._real_moment = states[1]
         again = env.reset(seed=args.seed)[0]["wrist_rgb"][:, 3:].clamp(0, 1).cpu().numpy()
         same = float(np.abs(np.round(again * 255) - pictures[:, 0, 3:]).mean())
         print(f"redrawn under the first seed: mean difference {same:.2f} of 255")
-        np.savez_compressed(out / "drawn.npz", pictures=pictures, seed=args.seed, redraw_diff=same)
+        np.savez_compressed(out / "drawn.npz", pictures=pictures, seed=args.seed, redraw_diff=same,
+                            moments=len(jobs))
+        if args.shift_mm > 0:
+            n = min(args.shift_draws, args.draws)
+            moved = [draw([moment_tensors(env.device, w, sign * args.shift_mm / 1000) for w in (0, 1)], n,
+                          f"tiles {sign * args.shift_mm:+g} mm") for sign in (1, -1)]
+            np.savez_compressed(out / "drawn_shift.npz", pictures=np.stack(moved), shift_m=args.shift_mm / 1000,
+                                seed=args.seed, moments=len(jobs))
         env.close()
 
 

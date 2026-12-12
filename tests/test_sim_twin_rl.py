@@ -352,7 +352,7 @@ def test_a_last_action_is_never_more_than_one_step():
 def _session(root, name, kind="bench", takeover=-1, steps=14):
     import cv2
     sdir = root / name
-    adir = sdir / "001_back"
+    adir = sdir / "001_100352_back"
     adir.mkdir(parents=True)
     state = np.array([[0.0, 30.0, 20.0, 50.0, -100.0, 21.0]] * steps, dtype=np.float32)
     state[:, 1] += np.arange(steps) * 0.5
@@ -364,14 +364,16 @@ def _session(root, name, kind="bench", takeover=-1, steps=14):
     for i in range(steps):
         video.write(np.full((480, 640, 3), 10 * i, np.uint8))
     video.release()
-    events = [{"type": "session_start", "kind": kind, "commit": None},
-              {"type": "attempt", "attempt_dir": "001_back", "spot": "S01", "policy": "pickup_mat_cl_v13",
-               "success": True, "layout": "even-hand14"}]
+    events = [{"time": "2026-11-29T10:00:00", "type": "session_start", "kind": kind, "commit": None},
+              {"time": "2026-11-29T10:01:00", "type": "detections",
+               "tiles": [{"xy": [0.10, 0.00]}, {"xy": [0.19, 0.14]}, {"xy": [0.14, 0.14]}]},
+              {"type": "attempt", "attempt_dir": "001_100352_back", "spot": "S01", "policy": "pickup_mat_cl_v13",
+               "success": True, "layout": "even-hand14", "detection_xy": [0.191, 0.141]}]
     (sdir / "events.jsonl").write_text("".join(json.dumps(e) + "\n" for e in events))
     return state
 
 
-def test_prepare_and_report_run_end_to_end_on_the_policys_own_attempts(tmp_path, capsys):
+def test_prepare_and_report_run_end_to_end_on_the_policys_own_attempts(tmp_path, capsys, monkeypatch):
     pytest.importorskip("cv2")
     root, out = tmp_path / "sessions", tmp_path / "out"
     out.mkdir()
@@ -402,24 +404,43 @@ def test_prepare_and_report_run_end_to_end_on_the_policys_own_attempts(tmp_path,
     assert (out / "sheet.png").exists()
     assert not (out / "paired_report.json").exists()     # no drawn pictures yet: no side-by-side
 
-    # the side-by-side, as real_render and act would leave it: the drawn pictures' answers go down, the real one's not
-    jobs = []
-    for r in rows:
-        d = np.load(out / r["file"])
-        for moment, (k0, k) in real_frames.moment_steps(len(d["state"])).items():
-            jobs.append({"key": r["key"], "file": r["file"], "spot": r["spot"], "moment": moment, "steps": [k0, k]})
-    (out / "moments.json").write_text(json.dumps(jobs))
+    # the side-by-side: the moments, from each session's scan map (stood in for here: twin.layout needs real closes)
+    from sim_twin import twin
+    plane = [config.TABLE_Z0 + 0.002, config.TABLE_SLOPE_X, config.TABLE_SLOPE_Y]
+    monkeypatch.setattr(twin, "layout", lambda root, out, session: {
+        "realsense_to_sim": {"R": [[1.0, 0.0], [0.0, 1.0]], "t": [0.05, 0.0]}, "map_fit_mm": {"median": 4.0},
+        "table_plane": plane, "arm_offsets_deg": {"elbow_flex": -7.66}, "tile_shift_m": [0.0, 0.0, 0.0]})
+    real_frames.moments(out, root)
+    jobs = json.loads((out / "moments.json").read_text())
+    assert len(jobs) == 2 * len(real_frames.MOMENTS)
+    first = jobs[0]
+    assert first["moment"] == "hover" and first["steps"] == list(real_frames.moment_steps(13)["hover"])
+    assert first["tiles"][0][:2] == pytest.approx([0.24, 0.14])        # the target, first, carried 5 cm out
+    assert first["plane"] == plane and first["offsets_deg"] == {"elbow_flex": -7.66}
+    assert first["readings"][1] == pytest.approx(state[first["steps"][1]].tolist())
+
+    # as real_render and act would leave it: the drawn pictures' answers go down, the real one's not
     draws = 3
     np.savez(out / "drawn.npz", pictures=np.zeros((len(jobs), draws, 6, 96, 128), np.uint8))
     answers = np.zeros((len(jobs), draws, 6), np.float32)
     answers[:, :, 1] = 0.5                                  # the shoulder lowers on every drawn picture
     np.save(out / "act_drawn.npy", answers)
+    moved = np.repeat(answers[None, :, :2], 2, 0)
+    moved[..., 1] = 0.6                                     # with the tiles moved it lowers a little more
+    np.save(out / "act_drawn_shift.npy", moved)
     real_frames.report(out)
     paired = json.loads((out / "paired_report.json").read_text())
     hover = paired["moments"]["hover"]
     assert hover["n"] == len(rows) and hover["sim_goes_down"] == len(rows) and hover["real_goes_down"] == 0
-    assert hover["sim_spread"] == pytest.approx(0.0, abs=1e-6) and hover["real_to_sim"] > 1.0
+    assert hover["sim_spread"] == pytest.approx(0.0, abs=1e-6) and hover["real_to_sim"] > hover["shift"] > 0.0
     assert (out / "drawn_sheet.png").exists()
+
+    # a --limit render drew only the first moments: the report takes those
+    np.save(out / "act_drawn.npy", answers[:2])
+    np.save(out / "act_drawn_shift.npy", moved[:, :2])
+    np.savez(out / "drawn.npz", pictures=np.zeros((2, draws, 6, 96, 128), np.uint8))
+    real_frames.report(out)
+    assert sum(m["n"] for m in json.loads((out / "paired_report.json").read_text())["moments"].values()) == 2
 
 
 def test_the_moments_are_the_phases_middles_each_with_the_step_before():
@@ -441,6 +462,14 @@ def test_the_scans_tiles_are_laid_target_first_turned_as_their_spot_and_carried_
     assert moved[0] == pytest.approx([0.05 - 0.04, 0.01 + 0.19, 120.0])
 
 
-def test_the_layout_spots_are_even_hand14s():
+def test_the_layout_spots_are_even_hand14s_and_a_missing_commit_or_layout_falls_back():
     spots = real_frames.layout_spots(None)
     assert len(spots) == 14 and all(len(s) == 3 for s in spots)
+    assert real_frames.layout_spots("0000000") == spots     # a commit this clone hasn't: now's
+    assert real_frames.layout_spots(None, "no-such-layout") == []
+
+
+def test_each_attempt_takes_the_commit_in_force_when_it_ran():
+    events = [{"type": "session_start", "commit": "a"}, {"type": "attempt", "attempt_dir": "001"},
+              {"type": "session_reopened", "commit": "b"}, {"type": "attempt", "attempt_dir": "002"}]
+    assert real_frames.commits_at_attempts(events) == {"001": "a", "002": "b"}
