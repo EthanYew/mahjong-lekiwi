@@ -38,6 +38,9 @@ OUT=~/Projects/mahjong-lekiwi/sessions/$(date +%Y%m%d_%H%M%S)_simrl_realframes
 ~/miniforge3/envs/lerobot/bin/python -m sim_twin.rl.real_frames prepare $OUT      # [--sessions S ...]
 $PY -m sim_twin.rl.real_frames act $OUT --checkpoint <student>.pt
 ~/miniforge3/envs/lerobot/bin/python -m sim_twin.rl.real_frames report $OUT
+# the side-by-side: the same moments drawn by the student's own sim camera (the simulator), then act and report again
+~/miniforge3/envs/lerobot/bin/python -m sim_twin.rl.real_frames moments $OUT
+$PY -m sim_twin.rl.real_render $OUT       # [--draws 8] [--shift-mm 5 --shift-draws 4] [--limit N] [--where]
 ```
 
 Everything after the stage in `train` goes to Isaac Lab's RSL-RL trainer (`--seed`, `--max_iterations`, `--video` ...).
@@ -61,6 +64,7 @@ under `logs/rsl_rl/<teacher|student>/<run>/`.
 | `widen.py` | either | Edits a checkpoint: a new observation (zero-weighted), an input shifted, the learning rate a resumed run trains at |
 | `train.py`, `evaluate.py`, `clips.py`, `reel.py` | Isaac | Training in a session folder; the spec's evaluation; the clips; a progress reel from them |
 | `real_frames.py` | both, by step | Step 3: the student on recorded real attempts, open loop (inputs and report in the repo's env, the student in Isaac's, no simulator) |
+| `real_render.py` | Isaac | Step 3's side-by-side: each real moment drawn by the student's own camera, under training's random looks |
 
 ## What the scripted pick found (2026-12-11)
 
@@ -270,14 +274,37 @@ person take over).
   there and found one at the hover in every attempt; that was this, and the count is gone.
 - **The pictures differ plainly** (`sheet.png`): the real mat has bold blue, yellow and white stripes and the sim's is
   one flat colour; the real jaws are teal, the sim's any colour.
-- **Next:** paired.py's method for the student: its own camera (camera_env_cfg's renderer and lens) rendered at each
-  real moment's joints with the tiles where the real ones lay, so the same student runs on the real and the sim
-  picture of one state, and the gap between its answers is the picture's alone. A sim picture taken from a clip at the
-  same nominal spot isn't that: its tile is 4-6 cm closer than the real joints put it.
+- **The side-by-side** (same folder, `paired_report.json`, `drawn_sheet.png`): at three moments of each attempt the
+  student's own sim camera (`real_render.py`) draws the arm at the real readings plus the arm check's offsets of the
+  time, the tiles where the scan before the attempt found them and the table as each session's map has them
+  (`twin.layout`: the scan against where the arm's closes took the tiles, 4.1 and 4.9 mm median fit; it puts the tiles
+  about 5 cm farther out than the RealSense did, and without it the drawn tiles sat about 100 px of 640 low). Eight of
+  training's random looks a moment (seeds 5005-5012); a moment redrawn under its seed is identical. The student then
+  answers from each drawn picture with the real moment's other inputs:
+
+  | moment | goes down: real, drawn (most looks), both | real to drawn | drawn among themselves | a 5 mm tile shift | another attempt's frames |
+  |---|---|---|---|---|---|
+  | hover | 110, 112, 110 of 112 | 15.7 mm | 3.4 mm | 4.5 mm | 11.8 mm |
+  | descent | 101, 112, 101 of 112 | 20.3 mm | 3.2 mm | 3.7 mm | 13.5 mm |
+  | preclose | 40, 72, 40 of 112 | 15.3 mm | 4.4 mm | 5.6 mm | 13.7 mm |
+
+  (Medians over moments of how far apart the student's tip moves are, mm a step. The 5 mm shift: every tile moved 5 mm
+  out and 5 mm in along base x under the first four looks (`drawn_shift.npz`), each against its own look unmoved.)
+  - **It goes the same way on both.** Where it goes down on the real picture it goes down on the drawn ones.
+  - **But not as far.** Most of the gap is along base x, toward the tile from the hover (which sat 4.5 cm past it):
+    medians of 33, 33 and 24 mm a step at the three moments on the drawn pictures, 17, 15 and 9 on the real; sideways
+    6-9 mm apart, the real and drawn going opposite ways; vertical 2-4 mm apart. The gripper agrees until just before the close.
+  - **It's the picture's look, not where the tiles were put.** A real picture's answer is 3-6 times as far from the
+    drawn ones as training's looks spread them, as far as another attempt's picture is, and 3-5 times what moving the
+    tiles 5 mm does (the map's own error). Which part of the look (the striped mat, the jaws, the light) isn't measured.
+- **Next:** which part of the look: paste parts of the real picture into the drawn one (the mat, the jaws, the tiles),
+  as paired.py's `why` does for v13, and see which closes the gap. Or train with the look it's missing.
 - **The evaluation isn't exactly repeatable.** The same student, seed and code gave clean 97.5%, 97.9% and 97.7% and a
   lowest band of 91.4%, 90.8% and 94.1% (`20261212_122239`, `20261212_143407`, `20261212_143601_simrl_eval_student`; the
   last two after `kin.joint_inputs` took over `mdp.obs_joints`' formula unchanged). The seed fixes the draws; the GPU's
-  physics varies a few tenths of a point from run to run. All three pass.
+  physics varies a few tenths of a point from run to run. All three pass. A fourth, after the reset's arm, table and
+  tile placement moved into `mdp.place_arm`, `place_table` and `place_tiles` for the side-by-side
+  (`20261212_163225_simrl_eval_student`): clean 98.4%, lowest band 92.2%, passes.
 
 ## The student's camera
 
