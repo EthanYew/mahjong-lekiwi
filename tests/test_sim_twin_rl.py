@@ -400,3 +400,47 @@ def test_prepare_and_report_run_end_to_end_on_the_policys_own_attempts(tmp_path,
     assert set(rep["phases"]) == set(real_frames.PHASES)
     assert rep["phases"]["hover"]["grey_went_down"] == 0
     assert (out / "sheet.png").exists()
+    assert not (out / "paired_report.json").exists()     # no drawn pictures yet: no side-by-side
+
+    # the side-by-side, as real_render and act would leave it: the drawn pictures' answers go down, the real one's not
+    jobs = []
+    for r in rows:
+        d = np.load(out / r["file"])
+        for moment, (k0, k) in real_frames.moment_steps(len(d["state"])).items():
+            jobs.append({"key": r["key"], "file": r["file"], "spot": r["spot"], "moment": moment, "steps": [k0, k]})
+    (out / "moments.json").write_text(json.dumps(jobs))
+    draws = 3
+    np.savez(out / "drawn.npz", pictures=np.zeros((len(jobs), draws, 6, 96, 128), np.uint8))
+    answers = np.zeros((len(jobs), draws, 6), np.float32)
+    answers[:, :, 1] = 0.5                                  # the shoulder lowers on every drawn picture
+    np.save(out / "act_drawn.npy", answers)
+    real_frames.report(out)
+    paired = json.loads((out / "paired_report.json").read_text())
+    hover = paired["moments"]["hover"]
+    assert hover["n"] == len(rows) and hover["sim_goes_down"] == len(rows) and hover["real_goes_down"] == 0
+    assert hover["sim_spread"] == pytest.approx(0.0, abs=1e-6) and hover["real_to_sim"] > 1.0
+    assert (out / "drawn_sheet.png").exists()
+
+
+def test_the_moments_are_the_phases_middles_each_with_the_step_before():
+    steps = real_frames.moment_steps(101)
+    assert steps == {"hover": (4, 5), "descent": (49, 50), "preclose": (91, 92)}
+    assert real_frames.moment_steps(2)["hover"] == (0, 0)  # at the start the step before is the step, as a reset has it
+
+
+def test_the_scans_tiles_are_laid_target_first_turned_as_their_spot_and_carried_by_the_sessions_map():
+    scan = [[0.10, 0.00], [0.20, 0.05], [0.19, 0.04]]
+    spots = [(0.10, 0.00, 0.0), (0.19, 0.04, 30.0)]
+    laid = real_frames.laid_tiles(scan, (0.191, 0.041), spots)
+    assert [t[:2] for t in laid] == [[0.19, 0.04], [0.20, 0.05], [0.10, 0.00]]
+    assert [t[2] for t in laid] == [30.0, 30.0, 0.0]
+    turn = np.radians(90.0)
+    rs = {"R": [[np.cos(turn), -np.sin(turn)], [np.sin(turn), np.cos(turn)]], "t": [0.05, 0.01]}
+    moved = real_frames.laid_tiles(scan, (0.191, 0.041), spots, rs, n_max=1)
+    assert len(moved) == 1
+    assert moved[0] == pytest.approx([0.05 - 0.04, 0.01 + 0.19, 120.0])
+
+
+def test_the_layout_spots_are_even_hand14s():
+    spots = real_frames.layout_spots(None)
+    assert len(spots) == 14 and all(len(s) == 3 for s in spots)

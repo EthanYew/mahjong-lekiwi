@@ -4,6 +4,12 @@
     ~/IsaacLabTutorial/.venv/bin/python -m sim_twin.rl.real_frames act OUT --checkpoint MODEL.pt   # Isaac's env, no sim
     python -m sim_twin.rl.real_frames report OUT                              # repo env: the tables and a picture sheet
 
+The side-by-side (the same moment as the real camera saw it and as the student's own sim camera draws it):
+
+    python -m sim_twin.rl.real_frames moments OUT [--sessions-dir D]          # repo env: the moments to draw
+    ~/IsaacLabTutorial/.venv/bin/python -m sim_twin.rl.real_render OUT        # Isaac, the simulator: draws them
+    then `act` and `report` again: they take the drawn pictures too
+
 Each sample is one step of a real attempt at the bench, up to the step its own policy (v13 or v17) commanded the jaws
 shut. The student gets what it would have had there, built as the sim builds it (`kin.joint_inputs`): the frame and the
 one before it (640 x 480 shrunk to 128 x 96, RGB, 0-1), the readings, the hover's readings (the gripper's at the
@@ -24,8 +30,21 @@ Open loop can't say where the student would close: each of its narrowing steps l
 
 First run (2026-12-12, `sessions/20261212_145051_simrl_realframes`): the picture steers it (another attempt's frames
 move its answer 3-7 times as much as the brightness does; on a flat grey picture it goes up in every attempt at the
-hover, on the real frames down in 109 of 112), and the open-loop numbers can't say more. The next piece is paired.py's: the student's own camera rendered at each real moment, so the same
-student can be run on the real and the sim picture of one state (sim_twin/rl/README.md).
+hover, on the real frames down in 109 of 112), and the open-loop numbers can't say more. The side-by-side (same
+folder): on the real picture the student goes the way it goes on the drawn ones, but about half as far toward the
+tile, a gap 3-6 times the spread training's looks give (sim_twin/rl/README.md).
+
+The side-by-side: at three moments of each attempt (MOMENTS) the sim is put where the real arm was (the readings plus
+the arm check's offsets of the time), its tiles where the RealSense scan before the attempt found them, carried into
+the frame the camera's fit is in by the session's own map (sim_twin/twin.py `layout`: the scan's tiles against where
+the arm's closes took them, as paired.py places them; about 5 cm farther out than the RealSense put them), on the table
+that map finds, and the student's camera draws it `DRAWS` times, each with another of training's random looks (jaw, mat and
+tile colours, lens, exposure, the camera's mount). The student then answers from each drawn picture with the real
+moment's other inputs, so only the picture differs. Its answer on the real picture is set against:
+- its answers on the drawn pictures of that moment (how far apart, and do they go the same way);
+- how far apart the drawn pictures' answers are among themselves: the spread training's looks make;
+- the brightness and other-attempt yardsticks above, at the same step.
+A real answer as close to the drawn ones as they are to each other: the real picture reads to it as the sim's do.
 
 A diagnostic, as the spec says: a moment or a spot far off says where to look; it blocks nothing.
 
@@ -56,6 +75,9 @@ GREY = 90                           # the flat picture: camera_env_cfg's backgro
 PHASES = {"hover": (0.0, 0.1), "descent": (0.45, 0.55), "preclose": (0.85, 1.0)}   # shares of the way to the close
 # rows of the student's input, as the sim lays them out (camera_env_cfg.ProprioceptionCfg): joint_inputs, last_action
 PROPRIO = 6 * 3 + 1 + 6
+MOMENTS = {"hover": 0.05, "descent": 0.5, "preclose": 0.925}     # the middles of PHASES' windows
+DRAWS = 8
+LAYOUT = "even-hand14"
 
 
 # --- inputs (repo env) -------------------------------------------------------------------------------------------
@@ -200,6 +222,77 @@ def prepare(out, sessions, root=None):
     print(f"{len(rows)} attempts from {len(sessions)} sessions -> {out}")
 
 
+def moment_steps(n):
+    """{moment: (step before, step)} for an attempt of n steps up to its close: the student's two pictures."""
+    out = {}
+    for name, share in MOMENTS.items():
+        k = int(round(share * (n - 1)))
+        out[name] = (max(k - 1, 0), k)
+    return out
+
+
+def layout_spots(commit):
+    """even-hand14's spots [(x, y, yaw_deg)] in data/layouts.json at a commit (a session's own), or now's."""
+    import subprocess
+    if commit:
+        text = subprocess.run(["git", "-C", str(Path(__file__).resolve().parents[2]), "show",
+                               f"{commit.removesuffix('-dirty')}:data/layouts.json"], capture_output=True, text=True).stdout
+    else:
+        text = (config.DATA / "layouts.json").read_text()
+    return [(*s["xy"], float(s.get("yaw_deg", 0.0))) for s in json.loads(text)[LAYOUT]["spots"]]
+
+
+def laid_tiles(scan_xy, target_xy, spots, rs_to_sim=None, n_max=14):
+    """The tiles the scan found [x, y, yaw_deg], the one nearest the attempt's target first, then the rest by distance
+    from it (at most n_max): each turned as the layout's nearest spot is, then carried by `rs_to_sim` ({R, t}: twin
+    layout's realsense_to_sim), if given."""
+    scan = np.asarray(scan_xy, float).reshape(-1, 2)
+    target = np.asarray(target_xy, float)
+    order = np.argsort(np.linalg.norm(scan - target, axis=1))[:n_max]
+    sp = np.asarray(spots, float).reshape(-1, 3)
+    R, t = (np.asarray(rs_to_sim["R"], float), np.asarray(rs_to_sim["t"], float)) if rs_to_sim else (np.eye(2), np.zeros(2))
+    turn = float(np.degrees(np.arctan2(R[1, 0], R[0, 0])))
+    out = []
+    for xy in scan[order]:
+        yaw = sp[np.argmin(np.hypot(sp[:, 0] - xy[0], sp[:, 1] - xy[1])), 2] if len(sp) else 0.0
+        out.append([*(R @ xy + t).tolist(), float(yaw + turn)])
+    return out
+
+
+def moments(out, root=None):
+    """moments.json: per prepared attempt and moment, what real_render puts in the sim."""
+    from sim_twin import twin
+    from sim_twin import wrist_overlay as wo
+    root = Path(root) if root else sessions_dir()
+    rows = json.loads((out / "samples.json").read_text())
+    sessions, jobs, maps = {}, [], {}
+    for r in rows:
+        if r["session"] not in sessions:
+            events = [json.loads(line) for line in open(root / r["session"] / "events.jsonl")]
+            lay = twin.layout(root, None, session=r["session"])
+            sessions[r["session"]] = (events, layout_spots(events[0].get("commit")), lay)
+            maps[r["session"]] = {k: lay[k] for k in ("realsense_to_sim", "map_fit_mm", "table_plane", "arm_offsets_deg",
+                                                      "tile_shift_m")}
+            print(f"{r['session']}: scan map fits the closes to {lay['map_fit_mm']['median']} mm (median)")
+        events, spots, lay = sessions[r["session"]]
+        name = r["key"].split("/", 1)[1]
+        e = next(e for e in events if e.get("type") == "attempt" and e.get("attempt_dir") == name)
+        scan = wo.scan_before(events, name)
+        target = e.get("detection_xy") or e.get("spot_xy")
+        if not scan or target is None:
+            print(f"{r['key']}: no scan or target before it, left out")
+            continue
+        d = np.load(out / r["file"])
+        for moment, (k0, k) in moment_steps(len(d["state"])).items():
+            jobs.append({"key": r["key"], "file": r["file"], "spot": r["spot"], "moment": moment, "steps": [k0, k],
+                         "readings": [d["state"][k0].tolist(), d["state"][k].tolist()],
+                         "tiles": laid_tiles(scan, target, spots, lay["realsense_to_sim"]),
+                         "plane": [float(v) for v in lay["table_plane"]], "offsets_deg": lay["arm_offsets_deg"]})
+    (out / "moments.json").write_text(json.dumps(jobs) + "\n")
+    (out / "moments_maps.json").write_text(json.dumps(maps, indent=1) + "\n")
+    print(f"{len(jobs)} moments of {len(rows)} attempts -> {out / 'moments.json'}")
+
+
 # --- the student (Isaac's env: rsl_rl and torch, no simulator) --------------------------------------------------
 
 def load_student(checkpoint):
@@ -265,6 +358,17 @@ def act(out, checkpoint, batch=256):
         result["grey"] = run(stacked(np.full_like(frames, GREY)), proprio)
         np.savez(out / f"act__{r['file']}", **result)
         print(f"{r['key']}: {len(frames)} steps")
+    drawn = out / "drawn.npz"
+    if drawn.exists():           # real_render's pictures: the student on each, with the real moment's other inputs
+        jobs = json.loads((out / "moments.json").read_text())
+        pics = np.load(drawn)["pictures"]                # moments x draws x 6 x H x W, uint8
+        answers = np.zeros((len(jobs), pics.shape[1], 6), np.float32)
+        for d in range(pics.shape[1]):
+            proprio = np.stack([data[[r["key"] for r in rows if r["file"] == j["file"]][0]]["proprio"][j["steps"][1]]
+                                for j in jobs])
+            answers[:, d] = run(pics[:, d].astype(np.float32) / 255.0, proprio)
+        np.save(out / "act_drawn.npy", answers)
+        print(f"the student on {pics.shape[0]} moments x {pics.shape[1]} drawn pictures")
     (out / "act.json").write_text(json.dumps({"checkpoint": str(Path(checkpoint).resolve())}, indent=1) + "\n")
 
 
@@ -319,6 +423,59 @@ def phase_rows(rows, out):
     return by_phase
 
 
+def paired_rows(out):
+    """Per drawn moment: the student's tip move on the real picture against its moves on the drawn ones (mm a step)."""
+    jobs = json.loads((out / "moments.json").read_text())
+    answers = np.load(out / "act_drawn.npy")             # moments x draws x 6
+    cache, rows = {}, []
+    for j, drawn in zip(jobs, answers, strict=True):
+        if j["file"] not in cache:
+            cache[j["file"]] = (np.load(out / j["file"]), dict(np.load(out / f"act__{j['file']}")))
+        d, acts = cache[j["file"]]
+        k = j["steps"][1]
+        before = d["before"][k:k + 1]
+        move = lambda a, b=before: tip_moves(b, commanded(b, np.asarray(a)[None]))[0]  # noqa: E731
+        real = move(acts["real"][k])
+        sim = np.array([move(a) for a in drawn])
+        pairs = [np.linalg.norm(sim[a] - sim[b]) for a in range(len(sim)) for b in range(a + 1, len(sim))]
+        rows.append({"key": j["key"], "spot": j["spot"], "moment": j["moment"], "step": k,
+                     "real_down": float(real[2]), "sim_down": float(np.median(sim[:, 2])),
+                     "real_to_sim": float(np.median(np.linalg.norm(sim - real, axis=1))),
+                     "sim_spread": float(np.median(pairs)) if pairs else float("nan"),
+                     "bright": float(np.mean([np.linalg.norm(move(acts[f"bright_{b}"][k]) - real) for b in BRIGHTNESS])),
+                     "other": float(np.linalg.norm(move(acts["other"][k]) - real)) if "other" in acts else float("nan"),
+                     "real_goes_down": bool(real[2] < 0), "sim_goes_down": float(np.mean(sim[:, 2] < 0))})
+    return rows
+
+
+def paired_report(out):
+    rows = paired_rows(out)
+    med = lambda xs: float(np.nanmedian(xs)) if len(xs) else float("nan")  # noqa: E731
+    print(f"\nThe side-by-side: {len(rows)} moments, each drawn by the sim "
+          f"{np.load(out / 'act_drawn.npy').shape[1]} times. mm a step, medians over moments.\n")
+    print(f"{'moment':9s} {'real down':>9s} {'sim down':>8s} {'real-sim':>8s} {'sim-sim':>7s} {'bright':>6s} {'other':>6s}"
+          f"  {'goes down: real, sim (most looks), both'}")
+    summary = {}
+    for m in MOMENTS:
+        xs = [r for r in rows if r["moment"] == m]
+        s = {k: med([x[k] for x in xs]) for k in ("real_down", "sim_down", "real_to_sim", "sim_spread", "bright", "other")}
+        s["n"] = len(xs)
+        s["real_goes_down"] = sum(x["real_goes_down"] for x in xs)
+        s["sim_goes_down"] = sum(x["sim_goes_down"] > 0.5 for x in xs)
+        s["both_go_down"] = sum(x["real_goes_down"] and x["sim_goes_down"] > 0.5 for x in xs)
+        summary[m] = s
+        print(f"{m:9s} {s['real_down']:9.2f} {s['sim_down']:8.2f} {s['real_to_sim']:8.2f} {s['sim_spread']:7.2f} "
+              f"{s['bright']:6.2f} {s['other']:6.2f}  {s['real_goes_down']}/{len(xs)}, {s['sim_goes_down']}/{len(xs)}, "
+              f"{s['both_go_down']}/{len(xs)}")
+    print("\nreal/sim down: the student's vertical move on the real picture / on the drawn ones (negative = down);"
+          "\nreal-sim: how far its move on the real picture is from its moves on the drawn ones; sim-sim: how far apart"
+          "\nits moves on the drawn pictures are (training's looks); bright, other: as above, at the same steps."
+          "\nreal-sim near sim-sim: the real picture reads to it as a drawn one does.")
+    (out / "paired_report.json").write_text(json.dumps({"moments": summary, "rows": rows}, indent=1) + "\n")
+    drawn_sheet(out, json.loads((out / "moments.json").read_text()), np.load(out / "drawn.npz")["pictures"])
+    return summary
+
+
 def report(out):
     rows = json.loads((out / "samples.json").read_text())
     by_phase = phase_rows(rows, out)
@@ -342,6 +499,8 @@ def report(out):
           "\nother/bright well over 1: the picture is steering it.")
     (out / "report.json").write_text(json.dumps({"phases": summary, "by_phase": by_phase}, indent=1) + "\n")
     sheet(rows, out)
+    if (out / "act_drawn.npy").exists():
+        paired_report(out)
 
 
 def sheet(rows, out, per=6):
@@ -361,9 +520,27 @@ def sheet(rows, out, per=6):
         cv2.imwrite(str(out / "sheet.png"), np.concatenate(tiles, 0))
 
 
+def drawn_sheet(out, jobs, pictures, per=8, drawn=3):
+    """Rows of moments: the real picture, then the first drawn ones of the same moment, enlarged."""
+    import cv2
+    rows = []
+    k = len(MOMENTS)
+    picks = sorted({min(len(jobs) - 1, (a * max(1, len(jobs) // per)) // k * k + a % k) for a in range(per)})
+    for i in picks:                     # attempts spread over the list, the moments taken in turn
+        j = jobs[i]
+        real = np.load(out / j["file"])["frames"][j["steps"][1]]
+        cells = [real] + [pictures[i, d, 3:].transpose(1, 2, 0) for d in range(min(drawn, pictures.shape[1]))]
+        row = np.concatenate([cv2.resize(cv2.cvtColor(np.ascontiguousarray(c), cv2.COLOR_RGB2BGR), (256, 192),
+                                         interpolation=cv2.INTER_NEAREST) for c in cells], 1)
+        cv2.putText(row, f"{j['spot']} {j['moment']}", (6, 20), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255, 255, 255), 2)
+        rows.append(row)
+    if rows:
+        cv2.imwrite(str(out / "drawn_sheet.png"), np.concatenate(rows, 0))
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("what", choices=("prepare", "act", "report"))
+    p.add_argument("what", choices=("prepare", "moments", "act", "report"))
     p.add_argument("out")
     p.add_argument("--sessions", nargs="+", default=list(FACE_DOWN))
     p.add_argument("--sessions-dir", help="where the sessions are (default: the main checkout's sessions/)")
@@ -373,6 +550,8 @@ def main():
     if a.what == "prepare":
         out.mkdir(parents=True, exist_ok=True)
         prepare(out, a.sessions, a.sessions_dir)
+    elif a.what == "moments":
+        moments(out, a.sessions_dir)
     elif a.what == "act":
         if not a.checkpoint:
             p.error("act needs --checkpoint")
