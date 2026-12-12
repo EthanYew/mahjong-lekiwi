@@ -40,7 +40,7 @@ $PY -m sim_twin.rl.real_frames act $OUT --checkpoint <student>.pt
 ~/miniforge3/envs/lerobot/bin/python -m sim_twin.rl.real_frames report $OUT
 # the side-by-side: the same moments drawn by the student's own sim camera (the simulator), then act and report again
 ~/miniforge3/envs/lerobot/bin/python -m sim_twin.rl.real_frames moments $OUT
-$PY -m sim_twin.rl.real_render $OUT                  # [--draws 8] [--limit N] [--where]
+$PY -m sim_twin.rl.real_render $OUT       # [--draws 8] [--shift-mm 5 --shift-draws 4] [--limit N] [--where]
 ```
 
 Everything after the stage in `train` goes to Isaac Lab's RSL-RL trainer (`--seed`, `--max_iterations`, `--video` ...).
@@ -284,18 +284,18 @@ person take over).
 
   | moment | goes down: real, drawn (most looks), both | real to drawn | drawn among themselves | a 5 mm tile shift | another attempt's frames |
   |---|---|---|---|---|---|
-  | hover | 110, 112, 110 of 112 | 15.7 mm | 3.4 mm | 3-5 mm | 11.8 mm |
-  | descent | 101, 112, 101 of 112 | 20.3 mm | 3.2 mm | 3 mm | 13.5 mm |
-  | preclose | 40, 72, 40 of 112 | 15.3 mm | 4.4 mm | 4-6 mm | 13.7 mm |
+  | hover | 110, 112, 110 of 112 | 15.7 mm | 3.4 mm | 4.5 mm | 11.8 mm |
+  | descent | 101, 112, 101 of 112 | 20.3 mm | 3.2 mm | 3.7 mm | 13.5 mm |
+  | preclose | 40, 72, 40 of 112 | 15.3 mm | 4.4 mm | 5.6 mm | 13.7 mm |
 
   (Medians over moments of how far apart the student's tip moves are, mm a step. The 5 mm shift: every tile moved 5 mm
-  out and 5 mm in along base x, under the first four looks, in scratch copies of the folder.)
+  out and 5 mm in along base x under the first four looks (`drawn_shift.npz`), each against its own look unmoved.)
   - **It goes the same way on both.** Where it goes down on the real picture it goes down on the drawn ones.
   - **But not as far.** Most of the gap is along base x, toward the tile from the hover (which sat 4.5 cm past it):
     medians of 33, 33 and 24 mm a step at the three moments on the drawn pictures, 17, 15 and 9 on the real; sideways
     6-9 mm apart, the real and drawn going opposite ways; vertical 2-4 mm apart. The gripper agrees until just before the close.
   - **It's the picture's look, not where the tiles were put.** A real picture's answer is 3-6 times as far from the
-    drawn ones as training's looks spread them, as far as another attempt's picture is, and 3-6 times what moving the
+    drawn ones as training's looks spread them, as far as another attempt's picture is, and 3-5 times what moving the
     tiles 5 mm does (the map's own error). Which part of the look (the striped mat, the jaws, the light) isn't measured.
 - **Next:** which part of the look: paste parts of the real picture into the drawn one (the mat, the jaws, the tiles),
   as paired.py's `why` does for v13, and see which closes the gap. Or train with the look it's missing.

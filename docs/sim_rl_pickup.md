@@ -287,7 +287,7 @@ Evaluation runs in this order; each must pass before the next:
    (`sim_twin/rl/real_frames.py`; findings in `sim_twin/rl/README.md`): the picture steers the student (on a flat grey one it rises where on the real frames it goes down), the only
    face-down recordings predate the remount. The side-by-side (`sim_twin/rl/real_render.py`: each real moment drawn by
    the student's own camera) found the student goes the same way on a real picture as on the sim's of the same moment,
-   but about half as far toward the tile: the gap is 3-6 times the spread training's looks give and 3-6 times what
+   but about half as far toward the tile: the gap is 3-6 times the spread training's looks give and 3-5 times what
    misplacing the tiles by 5 mm does. Which part of the look causes it is the next question.
 4. **On the arm,** after the new jaw and a camera re-sweep:
    - first a few supervised attempts at the middle spots;
