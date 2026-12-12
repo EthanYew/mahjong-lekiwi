@@ -226,7 +226,7 @@ over main's remounted table, with the table-tilt fix in.
   | 2002 | 98.5% | 94.2% (13) | 94.5% (13) | `20261212_121941_simrl_eval_student` |
   | 3003 | 97.5% | 91.4% (13) | 90.6% (13) | `20261212_122239_simrl_eval_student` |
 
-  Within 10 points of the teacher's clean rate at every spot, shoved picks at most 3.2% (the mark is 10%). Each seed is
+  Within 10 points of the teacher's clean rate at every spot, shoved picks at most 4.0% of a spot's clean picks (seed 2002; 3.2% on the others; the mark is 10%). Each seed is
   compared with the teacher's evaluation on the same seed.
 - **Training's draws moved with the evaluation's centre:** the reset draws every offset around
   `mdp.ARM_CHECK_OFFSETS`, so from 67cf1aa training's ±1° sits around the post-remount fit, not the pre-remount one
