@@ -283,7 +283,9 @@ Evaluation runs in this order; each must pass before the next:
    offset from the tile's middle and the depth (no pass mark yet).
 2. **Student in sim:** the same test. It should be within 10 points of the teacher at every spot.
 3. **Student on real frames, open loop** (`paired.py`'s method, no arm): its actions on recorded bench frames beside the
-   demos' and v13's. A diagnostic: a spot far off says where to look, it doesn't block.
+   demos' and v13's. A diagnostic: a spot far off says where to look, it doesn't block. Started 2026-12-12
+   (`sim_twin/rl/real_frames.py`; findings in `sim_twin/rl/README.md`): the picture steers the student (on a flat grey one it rises where on the real frames it goes down), the only
+   face-down recordings predate the remount, and the paired sim render of each real moment is the piece still to build.
 4. **On the arm,** after the new jaw and a camera re-sweep:
    - first a few supervised attempts at the middle spots;
    - then `bench.py` paired against v13 across even-hand14, face down, in both lightings, with grips marked at the

@@ -33,6 +33,11 @@ $PY -m sim_twin.rl.clips --checkpoint MODEL.pt --policy teacher|student
 $PY -m sim_twin.rl.reel CLIPS_1 CLIPS_2 ... --out reel.mp4 --spots 1 7 13
 # the starts (the repo's env): rebuilds assets/hover_pool.npz
 ~/miniforge3/envs/lerobot/bin/python -m sim_twin.rl.hover_pool
+# step 3, the student on real wrist frames, open loop (no arm): inputs, the student, the table and a picture sheet
+OUT=~/Projects/mahjong-lekiwi/sessions/$(date +%Y%m%d_%H%M%S)_simrl_realframes
+~/miniforge3/envs/lerobot/bin/python -m sim_twin.rl.real_frames prepare $OUT      # [--sessions S ...]
+$PY -m sim_twin.rl.real_frames act $OUT --checkpoint <student>.pt
+~/miniforge3/envs/lerobot/bin/python -m sim_twin.rl.real_frames report $OUT
 ```
 
 Everything after the stage in `train` goes to Isaac Lab's RSL-RL trainer (`--seed`, `--max_iterations`, `--video` ...).
@@ -49,12 +54,13 @@ under `logs/rsl_rl/<teacher|student>/<run>/`.
 | `mdp.py` | Isaac | The task's terms: the episode's draws, the servo model as the action, the tracker that decides how an episode ends, the rewards |
 | `camera.py` | Isaac | The wrist camera's mount and image for the student |
 | `agents.py` | Isaac | PPO (teacher) and distillation (student) settings, the tutorial's |
-| `kin.py` | either | `mahjong.kinematics` batched in torch |
+| `kin.py` | either | `mahjong.kinematics` batched in torch; the command's step and the joint inputs both policies see |
 | `layouts.py` | either | The training hands and even-hand14, batched |
 | `hover_pool.py` | the repo's env | The starts: the bench's hover over a tile (and, for training, a low pose), solved once |
 | `check.py` | Isaac | The scripted pick above |
 | `widen.py` | either | Edits a checkpoint: a new observation (zero-weighted), an input shifted, the learning rate a resumed run trains at |
 | `train.py`, `evaluate.py`, `clips.py`, `reel.py` | Isaac | Training in a session folder; the spec's evaluation; the clips; a progress reel from them |
+| `real_frames.py` | both, by step | Step 3: the student on recorded real attempts, open loop (inputs and report in the repo's env, the student in Isaac's, no simulator) |
 
 ## What the scripted pick found (2026-12-11)
 
@@ -236,6 +242,41 @@ over main's remounted table, with the table-tilt fix in.
 - **What the pass rests on:** the owner's measured draws (a touch test of the remounted table is owed before the arm
   uses it); the band scored in the bench's measure (my reading of the spec); and the sim twin, which models neither
   the new layouts nor the LeKiwi base's new place. Nothing has run on the arm.
+
+## The student on real frames, step 3 (2026-12-12, first run)
+
+`real_frames.py` gives the student what it would have had at each step of a real bench attempt, built as the sim
+builds it, and reads its answer as the tip's move over one step. Run on `model_avg2400-2796`
+(`sessions/20261212_142657_simrl_realframes`, 112 attempts, every step up to each attempt's own close).
+
+- **Which recordings.** Every bench session since the 2026-12-10 remount laid its tiles face up (white faces, printed
+  characters), which the student never saw: a first run on them (`20261212_142409_simrl_realframes`, 45 attempts) was
+  out of its scope. The face-down ones are from before the remount: paired.py's two, bright daylight (`20261129_100338`)
+  and the ceiling light (`20261120_181225`), v13 with v17 and v14. Their tiles sat 40-75 mm farther from the arm than the
+  twin's even-hand14 spots (FK of the hovers' readings against the pool's), inside the training starts' reach (a fifth
+  are at x >= 0.22 m); the tip heights are over the table config had then (3.5 mm higher).
+- **The inputs look like the sim's.** Every joint input's mean on real steps is within about 2 standard deviations of
+  the student's own normaliser (the sim's statistics). The real hover's wrist sits flatter than the sim's average.
+- **The picture steers it.** Another attempt's frames, at the same point of its descent with every other input
+  unchanged, move the student's answer 3.4 (hover), 4.3 (descent) and 6.9 (just before the close) times as much as
+  making the frames 20% darker or brighter does. With a flat grey picture, every other input unchanged, it goes up
+  (median 7 mm a step at the hover): down in 0 of 112 attempts at the hover and 10 of 112 in the descent, where with
+  the real frames it goes down in 109 and 103. What sends it down is what it sees in the real camera.
+- **Open loop can't say much more.** The attempt's own policy drove, so every input but the picture is its
+  trajectory; the student commands well ahead of the servo model, where ACT's commands sit near the readings, so their
+  step sizes don't compare (median 25 mm a step apart at the hover). And it can't show where the student would close:
+  each of its narrowing steps lands on the other policy's opening. A first version of the report counted a close
+  there and found one at the hover in every attempt; that was this, and the count is gone.
+- **The pictures differ plainly** (`sheet.png`): the real mat has bold blue, yellow and white stripes and the sim's is
+  one flat colour; the real jaws are teal, the sim's any colour.
+- **Next:** paired.py's method for the student: its own camera (camera_env_cfg's renderer and lens) rendered at each
+  real moment's joints with the tiles where the real ones lay, so the same student runs on the real and the sim
+  picture of one state, and the gap between its answers is the picture's alone. A sim picture taken from a clip at the
+  same nominal spot isn't that: its tile is 4-6 cm closer than the real joints put it.
+- **The evaluation isn't exactly repeatable.** The same student, seed and code gave clean 97.5%, 97.9% and 97.7% and a
+  lowest band of 91.4%, 90.8% and 94.1% (`20261212_122239`, `20261212_143407`, `20261212_143601_simrl_eval_student`; the
+  last two after `kin.joint_inputs` took over `mdp.obs_joints`' formula unchanged). The seed fixes the draws; the GPU's
+  physics varies a few tenths of a point from run to run. All three pass.
 
 ## The student's camera
 
