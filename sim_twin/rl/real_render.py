@@ -133,6 +133,8 @@ def main():
                           f"tiles {sign * args.shift_mm:+g} mm") for sign in (1, -1)]
             np.savez_compressed(out / "drawn_shift.npz", pictures=np.stack(moved), shift_m=args.shift_mm / 1000,
                                 seed=args.seed, moments=len(jobs))
+        else:                     # an earlier run's would be scored against these pictures
+            (out / "drawn_shift.npz").unlink(missing_ok=True)
         env.close()
 
 

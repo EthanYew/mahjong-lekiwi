@@ -394,7 +394,10 @@ def act(out, checkpoint, batch=256):
         np.save(out / "act_drawn.npy", answers(pics))
         print(f"the student on {pics.shape[0]} moments x {pics.shape[1]} drawn pictures")
         shifted = out / "drawn_shift.npz"
-        if shifted.exists():
+        (out / "act_drawn_shift.npy").unlink(missing_ok=True)
+        if shifted.exists() and np.load(shifted)["pictures"].shape[1] != len(pics):
+            print("drawn_shift.npz is from another render (its moments differ): left out")
+        elif shifted.exists():
             moved = np.load(shifted)["pictures"]           # 2 (out, in) x moments x draws x ...
             np.save(out / "act_drawn_shift.npy", np.stack([answers(m) for m in moved]))
             print(f"the student on them with the tiles moved: {moved.shape[2]} looks")
@@ -458,6 +461,8 @@ def paired_rows(out):
     jobs = json.loads((out / "moments.json").read_text())[: len(answers)]
     shift_file = out / "act_drawn_shift.npy"
     shifted = np.load(shift_file) if shift_file.exists() else None    # 2 x moments x draws x 6
+    if shifted is not None and shifted.shape[1] != len(answers):
+        shifted = None                                    # from another render: not these moments
     cache, rows = {}, []
     for i, (j, drawn) in enumerate(zip(jobs, answers, strict=True)):
         if j["file"] not in cache:
