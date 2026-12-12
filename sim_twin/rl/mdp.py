@@ -49,7 +49,9 @@ HOLD_STEPS = int(1.5 * FPS)                     # policy.HOLD_CONFIRM_S
 FLOOR_BELOW_M = config.TIP_FLOOR_BELOW_TABLE_M  # policy.tip_floor
 GRASP_ABOVE_TABLE_M = config.GRASP_POINT_ABOVE_TABLE_M
 # The arm as it is now: the arm check after the 2026-12-10 remount (20261210_100223_jointcheck; one standard error 0.3,
-# 0.3 and 0.5 deg). replay.py keeps the one before it, which its older sessions were recorded with.
+# 0.3 and 0.5 deg). replay.py keeps the one before it, which its older sessions were recorded with. Training's ±1 deg
+# draws centre here too, as the evaluation's ±0.3 do: since 67cf1aa (2026-12-12), before it the pre-remount fit
+# (shoulder lift +1.84, elbow -7.66, wrist flex -0.13), which every earlier run trained around.
 ARM_CHECK_OFFSETS = {"shoulder_lift": 1.9, "elbow_flex": -8.2, "wrist_flex": 0.5}
 COMMAND_LIMITS = {**kinematics.JOINT_LIMITS_DEG, "wrist_roll": (-170.0, 170.0), "gripper": (0.0, 100.0)}
 SIM_LIMIT_MARGIN_DEG = 15.0     # the sim's joints may go this far past the command limits (offsets, sag; twin's widen)

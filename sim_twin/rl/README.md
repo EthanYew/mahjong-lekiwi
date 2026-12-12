@@ -228,6 +228,10 @@ over main's remounted table, with the table-tilt fix in.
 
   Within 10 points of the teacher's clean rate at every spot, shoved picks at most 3.2% (the mark is 10%). Each seed is
   compared with the teacher's evaluation on the same seed.
+- **Training's draws moved with the evaluation's centre:** the reset draws every offset around
+  `mdp.ARM_CHECK_OFFSETS`, so from 67cf1aa training's ±1° sits around the post-remount fit, not the pre-remount one
+  (wrist flex 0.6° and elbow 0.5° apart). The teacher (`20261212_075619_simrl_random`, started before it) trained
+  around the old fit; the three student runs above around the new.
 - **What the pass rests on:** the owner's measured draws (a touch test of the remounted table is owed before the arm
   uses it); the band scored in the bench's measure (my reading of the spec); and the sim twin, which models neither
   the new layouts nor the LeKiwi base's new place. Nothing has run on the arm.
