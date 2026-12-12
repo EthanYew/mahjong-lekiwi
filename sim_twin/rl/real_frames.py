@@ -1,14 +1,15 @@
 """Step 3 of docs/sim_rl_pickup.md: the sim-trained student on real wrist frames, open loop. No arm moves.
 
-    python -m sim_twin.rl.real_frames prepare OUT [--sessions S ...]          # repo env: the inputs, from real attempts
+    python -m sim_twin.rl.real_frames prepare OUT [--sessions S ...] [--sessions-dir D]   # repo env: the inputs
     ~/IsaacLabTutorial/.venv/bin/python -m sim_twin.rl.real_frames act OUT --checkpoint MODEL.pt   # Isaac's env, no sim
     python -m sim_twin.rl.real_frames report OUT                              # repo env: the tables and a picture sheet
 
 Each sample is one step of a real attempt at the bench, up to the step its own policy (v13 or v17) commanded the jaws
 shut. The student gets what it would have had there, built as the sim builds it (`kin.joint_inputs`): the frame and the
-one before it (640 x 480 shrunk to 128 x 96, RGB, 0-1), the readings, the hover's readings, the command the bench had
-sent, the tip's height over the grasp point as the bench measures it (`kinematics.tip_clearance`), and as its last
-action the bench's last command change in action units. What it would do next is read as the tip's move over one step
+one before it (640 x 480 shrunk to 128 x 96, RGB, 0-1), the readings, the hover's readings (the gripper's at the
+policy's hover opening, as the sim's anchor has it), the command before the step, the tip's height over the grasp point as the bench measures it (`kinematics.tip_clearance`), and as its last
+action the bench's last command change in action units (clipped to ±1, the most an action moves a command).
+Only bench sessions, and only attempts the policy drove to its close: one a person took over is left out. What it would do next is read as the tip's move over one step
 (FK of the command, the bench's) and compared with:
 - the student on the same frames 20% darker and 20% brighter, inside the exposure it trained under (0.7-1.3): how much
   its answer moves for nothing that matters;
@@ -21,7 +22,7 @@ action the bench's last command change in action units. What it would do next is
   last actions there spread 0.3-0.7 of a step), where ACT's commands sit near the readings. A gap to it says little.
 Open loop can't say where the student would close: each of its narrowing steps lands on the other policy's opening.
 
-First run (2026-12-12, `sessions/20261212_142657_simrl_realframes`): the picture steers it (another attempt's frames
+First run (2026-12-12, `sessions/20261212_145051_simrl_realframes`): the picture steers it (another attempt's frames
 move its answer 3-7 times as much as the brightness does; on a flat grey picture it goes up in every attempt at the
 hover, on the real frames down in 109 of 112), and the open-loop numbers can't say more. The next piece is paired.py's: the student's own camera rendered at each real moment, so the same
 student can be run on the real and the sim picture of one state (sim_twin/rl/README.md).
@@ -47,7 +48,6 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from mahjong import config, kinematics  # noqa: E402
 
-SESSIONS = Path.home() / "Projects" / "mahjong-lekiwi" / "sessions"
 FACE_DOWN = ("20261129_100338_bench", "20261120_181225_bench")
 FACE_UP_AFTER_REMOUNT = ("20261210_123822_bench", "20261211_093609_bench", "20261211_094157_bench")  # the face-up branch's
 SIZE = (128, 96)                    # width, height: the student's picture (camera_env_cfg.POLICY_SIZE)
@@ -59,6 +59,20 @@ PROPRIO = 6 * 3 + 1 + 6
 
 
 # --- inputs (repo env) -------------------------------------------------------------------------------------------
+
+def sessions_dir():
+    """The main checkout's sessions/ (per-checkout, gitignored: hardware runs are made from the main checkout)."""
+    import subprocess
+    common = subprocess.run(["git", "-C", str(Path(__file__).resolve().parents[2]), "rev-parse", "--path-format=absolute",
+                             "--git-common-dir"], capture_output=True, text=True, check=True).stdout.strip()
+    return Path(common).parent / "sessions"
+
+
+def hover_opening(policy):
+    """The gripper opening a policy hovers at (data/policies.json), or None."""
+    entry = json.loads(config.POLICIES.read_text())["policies"].get(policy or "", {})
+    return entry.get("hover", {}).get("gripper")
+
 
 def picture(frame_bgr):
     """One recorded wrist frame (BGR, as cv2 reads it) as the student's picture: SIZE, RGB, uint8."""
@@ -73,8 +87,9 @@ def step_vector():
 
 
 def commands_before(state, command):
-    """The command the bench had sent before each step's decision: the start's reading at step 0, as the sim's command
-    starts there (mdp.ServoJointAction.reset)."""
+    """The command before each step's decision: the bench's previous command, and at step 0 the start's reading, as
+    the sim's command starts there (mdp.ServoJointAction.reset). The bench's own was the hover command, which the trace
+    doesn't keep: step 0's command input and step 1's last action are the sim's convention, not the bench's."""
     return np.concatenate([state[:1], command[:-1]]).astype(np.float32)
 
 
@@ -84,7 +99,7 @@ def last_actions(state, command):
     before = commands_before(state, command)
     out = np.zeros_like(before)
     out[1:] = (before[1:] - before[:-1]) / step_vector()
-    return out
+    return np.clip(out, -1.0, 1.0)
 
 
 def table_plane(commit):
@@ -130,19 +145,36 @@ def close_step(command):
     return kinematics.grasp_frame(command)
 
 
-def prepare(out, sessions):
+def prepare(out, sessions, root=None):
     import cv2
-    rows = []
+    root = Path(root) if root else sessions_dir()
+    rows, planes = [], {}
     for name in sessions:
-        sdir = SESSIONS / name
+        sdir = root / name
         events = [json.loads(line) for line in open(sdir / "events.jsonl")]
-        plane = table_plane(events[0].get("commit"))
-        for e in (e for e in events if e.get("type") == "attempt"):
+        if events[0].get("kind") != "bench":
+            print(f"{name}: not a bench session ({events[0].get('kind')}), left out")
+            continue
+        commit = None
+        for e in events:
+            if e.get("type") in ("session_start", "session_reopened"):
+                commit = e.get("commit")         # the code in force from here on: a reopening may have moved the table
+                continue
+            if e.get("type") != "attempt":
+                continue
+            plane = planes.setdefault(commit, table_plane(commit))
             adir = sdir / e["attempt_dir"]
             if not (adir / "act_trace.npz").exists() or not (adir / "wrist.mp4").exists():
                 continue
             tr = np.load(adir / "act_trace.npz")
-            state, command, anchor = tr["state"], tr["action"].astype(np.float32), tr["anchor"]
+            if "takeover_step" in tr.files and int(tr["takeover_step"]) >= 0:
+                print(f"{name}/{e['attempt_dir']}: a person took over at step {int(tr['takeover_step'])}, left out")
+                continue
+            state, command, anchor = tr["state"], tr["action"].astype(np.float32), tr["anchor"].astype(np.float32)
+            opening = hover_opening(e.get("policy"))
+            if opening is not None:
+                anchor = anchor.copy()
+                anchor[config.GRIPPER] = opening   # the sim's anchor holds the hover opening commanded, not a reading
             k = close_step(command)
             if k is None or k < 10:
                 print(f"{name}/{e['attempt_dir']}: no close (or one at once), left out")
@@ -187,18 +219,18 @@ def load_student(checkpoint):
     return model.eval()
 
 
-def stacked(frames):
+def stacked(frames, idx=None):
     """Each step's picture with the one before it, oldest first (the sim's history of 2; a reset repeats the first),
-    channel-first floats 0-1: steps x 6 x H x W."""
+    channel-first floats 0-1: steps x 6 x H x W. idx: the frames to take (default all, in order); each is paired
+    with its own frame before it, so the history is always one real step."""
+    idx = np.arange(len(frames)) if idx is None else np.asarray(idx)
     f = frames.astype(np.float32) / 255.0
-    prev = np.concatenate([f[:1], f[:-1]])
-    return np.concatenate([prev, f], -1).transpose(0, 3, 1, 2)
+    return np.concatenate([f[np.maximum(idx - 1, 0)], f[idx]], -1).transpose(0, 3, 1, 2)
 
 
 def matched(frames, n):
-    """Another attempt's frames at the same shares of its way to the close, for n steps."""
-    idx = np.round(np.linspace(0, len(frames) - 1, n)).astype(int)
-    return frames[idx]
+    """Indices of another attempt's frames at the same shares of its way to the close, for n steps."""
+    return np.round(np.linspace(0, len(frames) - 1, n)).astype(int)
 
 
 def act(out, checkpoint, batch=256):
@@ -208,11 +240,11 @@ def act(out, checkpoint, batch=256):
     rows = json.loads((out / "samples.json").read_text())
     data = {r["key"]: np.load(out / r["file"]) for r in rows}
 
-    def run(frames, proprio):
+    def run(pictures, proprio):
         acts = []
         with torch.no_grad():
             for i in range(0, len(proprio), batch):
-                obs = TensorDict({"wrist_rgb": torch.as_tensor(stacked(frames)[i:i + batch]),
+                obs = TensorDict({"wrist_rgb": torch.as_tensor(pictures[i:i + batch]),
                                   "proprioception": torch.as_tensor(proprio[i:i + batch])},
                                  batch_size=[len(proprio[i:i + batch])])
                 acts.append(model(obs).numpy())
@@ -223,12 +255,14 @@ def act(out, checkpoint, batch=256):
         frames, proprio = d["frames"], d["proprio"]
         # the next attempt in the list at another spot (paired.py's "other spot"), its frames matched by progress
         other = next((o for o in rows[i + 1:] + rows[:i] if o["spot"] != r["spot"]), None)
-        result = {"real": run(frames, proprio)}
+        pictures = stacked(frames)
+        result = {"real": run(pictures, proprio)}
         for b in BRIGHTNESS:
-            result[f"bright_{b}"] = run(np.clip(frames.astype(np.float32) * b, 0, 255).astype(np.uint8), proprio)
+            result[f"bright_{b}"] = run(np.clip(pictures * b, 0, 1), proprio)   # exposure on 0-1, as the sim's
         if other is not None:
-            result["other"] = run(matched(data[other["key"]]["frames"], len(frames)), proprio)
-        result["grey"] = run(np.full_like(frames, GREY), proprio)
+            theirs = data[other["key"]]["frames"]
+            result["other"] = run(stacked(theirs, matched(theirs, len(frames))), proprio)
+        result["grey"] = run(stacked(np.full_like(frames, GREY)), proprio)
         np.savez(out / f"act__{r['file']}", **result)
         print(f"{r['key']}: {len(frames)} steps")
     (out / "act.json").write_text(json.dumps({"checkpoint": str(Path(checkpoint).resolve())}, indent=1) + "\n")
@@ -332,12 +366,13 @@ def main():
     p.add_argument("what", choices=("prepare", "act", "report"))
     p.add_argument("out")
     p.add_argument("--sessions", nargs="+", default=list(FACE_DOWN))
+    p.add_argument("--sessions-dir", help="where the sessions are (default: the main checkout's sessions/)")
     p.add_argument("--checkpoint")
     a = p.parse_args()
     out = Path(a.out)
     if a.what == "prepare":
         out.mkdir(parents=True, exist_ok=True)
-        prepare(out, a.sessions)
+        prepare(out, a.sessions, a.sessions_dir)
     elif a.what == "act":
         if not a.checkpoint:
             p.error("act needs --checkpoint")

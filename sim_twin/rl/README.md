@@ -247,7 +247,8 @@ over main's remounted table, with the table-tilt fix in.
 
 `real_frames.py` gives the student what it would have had at each step of a real bench attempt, built as the sim
 builds it, and reads its answer as the tip's move over one step. Run on `model_avg2400-2796`
-(`sessions/20261212_142657_simrl_realframes`, 112 attempts, every step up to each attempt's own close).
+(`sessions/20261212_145051_simrl_realframes`, 112 attempts, every step up to each attempt's own close; none had a
+person take over).
 
 - **Which recordings.** Every bench session since the 2026-12-10 remount laid its tiles face up (white faces, printed
   characters), which the student never saw: a first run on them (`20261212_142409_simrl_realframes`, 45 attempts) was
@@ -260,7 +261,7 @@ builds it, and reads its answer as the tip's move over one step. Run on `model_a
 - **The picture steers it.** Another attempt's frames, at the same point of its descent with every other input
   unchanged, move the student's answer 3.4 (hover), 4.3 (descent) and 6.9 (just before the close) times as much as
   making the frames 20% darker or brighter does. With a flat grey picture, every other input unchanged, it goes up
-  (median 7 mm a step at the hover): down in 0 of 112 attempts at the hover and 10 of 112 in the descent, where with
+  (median 7 mm a step at the hover): down in 0 of 112 attempts at the hover and 12 of 112 in the descent, where with
   the real frames it goes down in 109 and 103. What sends it down is what it sees in the real camera.
 - **Open loop can't say much more.** The attempt's own policy drove, so every input but the picture is its
   trajectory; the student commands well ahead of the servo model, where ACT's commands sit near the readings, so their

@@ -332,3 +332,71 @@ def test_a_wrist_frame_becomes_the_students_picture_with_the_one_before_it_oldes
     assert s.shape == (2, 6, 96, 128)
     assert s[0].max() == 0.0                                # the first step repeats its own frame
     assert s[1, :3].max() == 0.0 and s[1, 3:].min() == 1.0  # then the older frame first
+
+
+def test_another_attempts_frame_comes_with_its_own_frame_before_it():
+    frames = np.stack([np.full((2, 2, 3), v, np.uint8) for v in range(0, 250, 25)])   # 10 steps
+    idx = real_frames.matched(frames, 4)
+    assert idx.tolist() == [0, 3, 6, 9]
+    s = real_frames.stacked(frames, idx) * 255
+    assert [round(float(x)) for x in s[:, 0, 0, 0]] == [0, 50, 125, 200]   # one real step back, not the last pick
+    assert [round(float(x)) for x in s[:, 3, 0, 0]] == [0, 75, 150, 225]
+
+
+def test_a_last_action_is_never_more_than_one_step():
+    state, command = _attempt()
+    command[2, 5] -= 40.0                                   # the jaws narrowed 40 points in one step
+    assert real_frames.last_actions(state, command)[3, 5] == -1.0
+
+
+def _session(root, name, kind="bench", takeover=-1, steps=14):
+    import cv2
+    sdir = root / name
+    adir = sdir / "001_back"
+    adir.mkdir(parents=True)
+    state = np.array([[0.0, 30.0, 20.0, 50.0, -100.0, 21.0]] * steps, dtype=np.float32)
+    state[:, 1] += np.arange(steps) * 0.5
+    command = state.copy()
+    command[12:, 5] = 0.0                                   # the policy shuts the jaws at step 12
+    np.savez(adir / "act_trace.npz", state=state, action=command, anchor=state[0], joints=np.array(config.JOINTS),
+             takeover_step=np.array(takeover))
+    video = cv2.VideoWriter(str(adir / "wrist.mp4"), cv2.VideoWriter_fourcc(*"mp4v"), config.FPS, (640, 480))
+    for i in range(steps):
+        video.write(np.full((480, 640, 3), 10 * i, np.uint8))
+    video.release()
+    events = [{"type": "session_start", "kind": kind, "commit": None},
+              {"type": "attempt", "attempt_dir": "001_back", "spot": "S01", "policy": "pickup_mat_cl_v13",
+               "success": True, "layout": "even-hand14"}]
+    (sdir / "events.jsonl").write_text("".join(json.dumps(e) + "\n" for e in events))
+    return state
+
+
+def test_prepare_and_report_run_end_to_end_on_the_policys_own_attempts(tmp_path, capsys):
+    pytest.importorskip("cv2")
+    root, out = tmp_path / "sessions", tmp_path / "out"
+    out.mkdir()
+    state = _session(root, "a_bench")
+    _session(root, "b_bench")
+    _session(root, "c_bench", takeover=5)
+    _session(root, "d_rl", kind="rl")
+    real_frames.prepare(out, ["a_bench", "b_bench", "c_bench", "d_rl"], root)
+    said = capsys.readouterr().out
+    assert "took over at step 5, left out" in said and "not a bench session (rl), left out" in said
+    rows = json.loads((out / "samples.json").read_text())
+    assert [r["session"] for r in rows] == ["a_bench", "b_bench"]
+    assert rows[0]["close_step"] == 12
+    d = np.load(out / rows[0]["file"])
+    assert d["frames"].shape == (13, 96, 128, 3) and d["proprio"].shape == (13, real_frames.PROPRIO)
+    hover = json.loads(config.POLICIES.read_text())["policies"]["pickup_mat_cl_v13"]["hover"]["gripper"]
+    assert d["proprio"][0, 6 + 5] == pytest.approx((state[0, 5] - hover) / 10.0)   # the anchor's opening: the hover's
+    for r in rows:                                          # what act writes, without the student
+        n = r["close_step"] + 1
+        moves = {k: np.zeros((n, 6), np.float32) for k in ("real", "other", "grey")}
+        moves.update({f"bright_{b}": np.zeros((n, 6), np.float32) for b in real_frames.BRIGHTNESS})
+        moves["grey"][:, 1] = -1.0                          # on grey the shoulder lifts
+        np.savez(out / f"act__{r['file']}", **moves)
+    real_frames.report(out)
+    rep = json.loads((out / "report.json").read_text())
+    assert set(rep["phases"]) == set(real_frames.PHASES)
+    assert rep["phases"]["hover"]["grey_went_down"] == 0
+    assert (out / "sheet.png").exists()
