@@ -51,8 +51,9 @@ two policies:
 Only the student can ever run on the real robot, because the real robot has no way to know a tile's exact position.
 
 **How it's tested.** Each test is 1,792 pickup attempts: 128 at each of the 14 places where tiles sit in a standard
-layout. The variations in each test are set by a number called a *seed*: re-run with the same seed and you get exactly
-the same test; change the seed and you get a different but equally fair test. To pass, at every one of the 14
+layout. The variations in each test are set by a number called a *seed*: re-run with the same seed and you get the same
+variations, though the simulated physics differs by a few tenths of a point from run to run; change the seed and you
+get a different but equally fair test. To pass, at every one of the 14
 places the robot must:
 
 1. pick the tile up cleanly at least 85 times in 100;

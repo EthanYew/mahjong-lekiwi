@@ -25,7 +25,7 @@ from isaaclab.managers import ActionTerm, ActionTermCfg, ManagerTermBase
 from isaaclab.utils import configclass
 from isaaclab.utils.math import quat_apply, quat_from_euler_xyz
 
-from mahjong import config, kinematics
+from mahjong import config
 from sim_twin import arm_asset, servo, spec
 from sim_twin.rl import kin, layouts
 
@@ -37,11 +37,11 @@ TILE_H = spec.TILE_SIZE_M[2]
 
 # --- the bench's numbers ---
 FPS = config.FPS
-STEP_DEG = 4.5                                  # most a command moves a joint per step (the demos' fastest; rl_env's cap)
-GRIPPER_STEP_PCT = 10.0                         # ... and the gripper's: a close in 2 steps (the drive takes its own time)
+STEP_DEG = kin.STEP_DEG                         # most a command moves a joint per step
+GRIPPER_STEP_PCT = kin.GRIPPER_STEP_PCT         # ... and the gripper's
 HOVER_GRIPPER = 20.6                            # v13's hover opening (data/policies.json)
 CLOSED_BELOW = config.GRIP_CLOSED_BELOW         # a command under this is a close (kinematics.grasp_frame)
-CLOSING_BELOW = 10.0                            # commanded narrower than a tile (held ones read 8-11): closing on it.
+CLOSING_BELOW = kin.CLOSING_BELOW               # commanded narrower than a tile (held ones read 8-11): closing on it.
 # The moving jaw slides the tile onto the fixed one as it closes, so the shove rule stops counting here. Narrowing the
 # jaws above it (for the neighbours, as the DAgger demos do) isn't closing.
 LIFTED_M = 0.060                                # policy.LIFTED_M: the tip this far above the grasp point, by FK of readings
@@ -53,7 +53,7 @@ GRASP_ABOVE_TABLE_M = config.GRASP_POINT_ABOVE_TABLE_M
 # draws centre here too, as the evaluation's ±0.3 do: since 67cf1aa (2026-12-12), before it the pre-remount fit
 # (shoulder lift +1.84, elbow -7.66, wrist flex -0.13), which every earlier run trained around.
 ARM_CHECK_OFFSETS = {"shoulder_lift": 1.9, "elbow_flex": -8.2, "wrist_flex": 0.5}
-COMMAND_LIMITS = {**kinematics.JOINT_LIMITS_DEG, "wrist_roll": (-170.0, 170.0), "gripper": (0.0, 100.0)}
+COMMAND_LIMITS = kin.COMMAND_LIMITS
 SIM_LIMIT_MARGIN_DEG = 15.0     # the sim's joints may go this far past the command limits (offsets, sag; twin's widen)
 
 # --- the task's numbers (docs/sim_rl_pickup.md, "Rewards" and "Termination conditions") ---
@@ -718,11 +718,8 @@ def obs_joints(env):
     The last is the close band's measure and needs nothing the arm lacks. Without it the randomised teacher closed at a
     steady true height while the bench's measure of it spread over 6-8 mm a spot, the readings' error under the zero
     offsets' ±1° (session 20261211_151246_simrl_eval_random)."""
-    r = readings(env)
-    ep = episode(env)
-    cmd = action_term(env).command
-    return torch.cat([r / 90.0, (r - ep.anchor) / 10.0, (cmd - ep.anchor) / 10.0,
-                      _geometry_now(env).tip_clearance_readings[:, None] / 0.05], -1)
+    return kin.joint_inputs(readings(env), episode(env).anchor, action_term(env).command,
+                            _geometry_now(env).tip_clearance_readings)
 
 
 def obs_tool(env):
