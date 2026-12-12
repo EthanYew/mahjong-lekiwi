@@ -23,7 +23,8 @@ slower stage (sim_twin/rl/README.md). Teacher or student.
 student checkpoint's own teacher on resume). Used to carry a trained student over to a retrained teacher.
 
 `--average-with`: the student's weights averaged, input by input, with the other checkpoints' (its normaliser's
-statistics too); everything else is IN's. Checkpoints of one run late in its slowest stage swing a few points in the
+statistics too, so its std isn't exactly the root of the averaged variance: the evaluated student was made
+so); everything else is IN's. Checkpoints of one run late in its slowest stage swing a few points in the
 close band from one to the next; their average held steadier (sim_twin/rl/README.md). Runs in either env (torch only).
 """
 import argparse
@@ -80,12 +81,20 @@ def set_learning_rate(checkpoint: dict, lr: float) -> dict:
     return {**checkpoint, "optimizer_state_dict": {**opt, "param_groups": [{**g, "lr": lr} for g in opt["param_groups"]]}}
 
 
+def _same_shapes(a: dict, b: dict, what: str):
+    if {k: tuple(v.shape) for k, v in a.items()} != {k: tuple(v.shape) for k, v in b.items()}:
+        raise ValueError(f"{what} doesn't have the same networks' shapes (a widened policy, or another task's?)")
+
+
 def with_teacher(student: dict, teacher: dict) -> dict:
+    _same_shapes(student["teacher_state_dict"], teacher["actor_state_dict"], "the teacher")
     return {**student, "teacher_state_dict": teacher["actor_state_dict"]}
 
 
 def average(checkpoints: list[dict]) -> dict:
     first = checkpoints[0]["student_state_dict"]
+    for c in checkpoints[1:]:
+        _same_shapes(first, c["student_state_dict"], "a checkpoint to average")
     sd = {k: (sum(c["student_state_dict"][k] for c in checkpoints) / len(checkpoints) if v.is_floating_point() else v)
           for k, v in first.items()}
     return {**checkpoints[0], "student_state_dict": sd}
@@ -113,12 +122,20 @@ def main():
         print(f"{a.src} -> {a.dst}: a run resumed from it trains at {a.learning_rate:g}")
         return
     if a.teacher is not None:
-        torch.save(with_teacher(ck, torch.load(a.teacher, map_location="cpu", weights_only=False)), a.dst)
+        try:
+            out = with_teacher(ck, torch.load(a.teacher, map_location="cpu", weights_only=False))
+        except ValueError as e:
+            p.error(str(e))
+        torch.save(out, a.dst)
         print(f"{a.src} -> {a.dst}: the student learns from {a.teacher}")
         return
     if a.average_with is not None:
         others = [torch.load(f, map_location="cpu", weights_only=False) for f in a.average_with]
-        torch.save(average([ck, *others]), a.dst)
+        try:
+            out = average([ck, *others])
+        except ValueError as e:
+            p.error(str(e))
+        torch.save(out, a.dst)
         print(f"{a.src} -> {a.dst}: the student averaged over {1 + len(others)} checkpoints")
         return
     if a.shift_at is not None:
