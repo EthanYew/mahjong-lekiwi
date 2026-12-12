@@ -1,7 +1,8 @@
 # Training the pickup in simulation: what is trained, and how it is judged
 
-**Status (2026-12-12): built in `sim_twin/rl/` and trained in simulation; no arm. The student passed every mark over
-the table it was trained on, and fails the close band at 5 spots over main's remounted one.** "As built" below says where the
+**Status (2026-12-12): built in `sim_twin/rl/` and trained in simulation; no arm. Over main's remounted table the
+camera student passes every mark on three seeds, under the evaluation's measured draws (owner, 2026-12-12; see "As
+built").** "As built" below says where the
 build departs from this plan. What's done and next lives in ROADMAP.md's sim-trained pickup row, not here.
 
 ## Why train in simulation
