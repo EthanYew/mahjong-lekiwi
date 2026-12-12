@@ -3,11 +3,20 @@ the same tool pose, pincer tip and table floor the bench computes from its readi
 
 Angles are lerobot degrees, joints in config.ARM_JOINTS order (a tensor ... x 5). Frames are the arm's base frame.
 Checked against mahjong.kinematics in tests/test_sim_twin_rl.py.
+
+Also the policies' command step and the joint inputs both policies see, so the sim (mdp.py, which needs Isaac) and the
+student on real frames (real_frames.py, which doesn't) build them one way.
 """
 import numpy as np
 import torch
 
 from mahjong import config, kinematics
+
+STEP_DEG = 4.5                  # most a command moves a joint per step (the demos' fastest; rl_env's cap)
+GRIPPER_STEP_PCT = 10.0         # ... and the gripper's: a close in 2 steps (the drive takes its own time)
+STEP = (STEP_DEG,) * 5 + (GRIPPER_STEP_PCT,)       # an action of 1 moves each command this far (readings' units)
+COMMAND_LIMITS = {**kinematics.JOINT_LIMITS_DEG, "wrist_roll": (-170.0, 170.0), "gripper": (0.0, 100.0)}
+CLOSING_BELOW = 10.0            # a gripper command narrower than a tile (held ones read 8-11): closing on it
 
 _MOUNT_T = np.stack([kinematics._pose(kinematics._MOUNTS[j], kinematics._JOINT_FRAMES[j][1])
                      for j in config.ARM_JOINTS])          # 5 x 4 x 4: each joint's fixed frame before its Rz
@@ -42,3 +51,11 @@ def point_in_tool(q, offset):
 def pincer_tip(q):
     """The pincer tip (kinematics.pincer_tip): what the table floor and the lift are measured on."""
     return point_in_tool(q, PINCER)
+
+
+def joint_inputs(reading, anchor, command, clearance_m):
+    """The joint part of both policies' input (mdp.obs_joints): the readings (degrees and percent, /90), their change
+    from the hover's (/10), the command's (/10), and the tip's height over the grasp point as the bench measures it
+    (FK of the readings, /0.05 m). reading, anchor, command: ... x 6; clearance_m: ..."""
+    return torch.cat([reading / 90.0, (reading - anchor) / 10.0, (command - anchor) / 10.0,
+                      clearance_m[..., None] / 0.05], -1)
