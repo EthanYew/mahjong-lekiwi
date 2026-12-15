@@ -292,8 +292,9 @@ Evaluation runs in this order; each must pass before the next:
    teacher sides with the sim picture's answer, so the real one falls short; the mat and the tiles together are about
    nine tenths of the gap, the mat's stripes the larger part at the hover and descent, the tiles near the close; the
    jaws, colour and sharpness don't matter. The drawn tiles were about 4 mm
-   out of place (the side-by-side's own error, fixed); the gap is the same without it. Next: one training round with a
-   printed mat. Training's gripper is rolled 2.8° off the real one at the
+   out of place (the side-by-side's own error, fixed); the gap is the same without it. The made looks (`look.py`, a
+   printed mat and a varied light) showed it moves short on any print and hard light it hasn't seen, wrong ones too, so
+   the next training round varies both rather than copying this mat. Training's gripper is rolled 2.8° off the real one at the
    same reading; scored with that taken out, the student does as well.
 4. **On the arm,** after the new jaw and a camera re-sweep:
    - first a few supervised attempts at the middle spots;

@@ -57,10 +57,14 @@ if __name__ == "__main__":
     parser.add_argument("--teacher-result", help="the teacher's evaluation.json, to hold a student to it")
     parser.add_argument("--lone", action="store_true", help="the target alone, its neighbours parked off the table")
     parser.add_argument("--out", help="folder for evaluation.json")
+    parser.add_argument("--look", choices=("train", "newton"), help="a student's pictures with the look made again "
+                        "(look.py): training's random ones, or as Newton draws them")
     add_launcher_args(parser)
     args = parser.parse_args()
     if getattr(args, "visualizer", None) is None:
         args.visualizer = "none"
+    if args.look and args.stage != "student":
+        parser.error("--look is the student's")
     if args.stage == "student":
         args.enable_cameras = True
 
@@ -161,6 +165,9 @@ def main():
     task = TASKS[args.stage]
     cfg = load_cfg_from_registry(task, "env_cfg_entry_point")
     agent = handle_deprecated_rsl_rl_cfg(load_cfg_from_registry(task, "rsl_rl_cfg_entry_point"), check_rsl_rl_version())
+    if args.look:
+        from sim_twin.rl import camera_env_cfg
+        camera_env_cfg.with_look(cfg, args.look)
     n_spots = mdp.N_TILES
     cfg.scene.num_envs = n_spots * args.copies_per_spot
     cfg.events.reset.params["split"] = "eval"
@@ -219,7 +226,7 @@ def main():
         out.mkdir(parents=True, exist_ok=True)
         commit = subprocess.run(["git", "-C", str(REPO), "rev-parse", "HEAD"], capture_output=True, text=True).stdout
         result = {"checkpoint": str(Path(args.checkpoint).resolve()), "stage": args.stage, "task": task,
-                  "seed": args.seed, "lone": args.lone, "per_spot": args.per_spot, "commit": commit.strip(),
+                  "seed": args.seed, "lone": args.lone, "look": args.look, "per_spot": args.per_spot, "commit": commit.strip(),
                   "offsets_deg": offsets,
                   "ranges": ranges,
                   "teacher_result": args.teacher_result, "seconds": round(time.time() - t0),
