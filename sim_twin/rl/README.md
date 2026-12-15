@@ -20,8 +20,9 @@ $PY -m sim_twin.rl.train student --num_envs 512 --checkpoint <random run>/model_
 $PY -m sim_twin.rl.widen <student run>/model_N.pt model_N_lr1e-4.pt --learning-rate 1e-4
 $PY -m sim_twin.rl.train student --num_envs 512 --max_iterations 400 --checkpoint model_N_lr1e-4.pt \
     agent.algorithm.learning_rate=1e-4
-# a student carried on under random prints and lights (look.py)
-$PY -m sim_twin.rl.train student_looks --num_envs 512 --max_iterations 400 --checkpoint <student>.pt \
+# a student carried on under random prints and lights (look.py); widen sets the rate, the checkpoint's own wins otherwise
+$PY -m sim_twin.rl.widen <student>.pt student_lr5e-4.pt --learning-rate 5e-4
+$PY -m sim_twin.rl.train student_looks --num_envs 512 --max_iterations 400 --checkpoint student_lr5e-4.pt \
   agent.algorithm.learning_rate=5e-4
 # a student carried to a retrained teacher; the average of a run's last checkpoints
 $PY -m sim_twin.rl.widen <student>/model_N.pt model_N_tNEW.pt --teacher <random run>/model_M.pt
