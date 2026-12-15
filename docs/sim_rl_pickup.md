@@ -294,7 +294,8 @@ Evaluation runs in this order; each must pass before the next:
    jaws, colour and sharpness don't matter. The drawn tiles were about 4 mm
    out of place (the side-by-side's own error, fixed); the gap is the same without it. The made looks (`look.py`, a
    printed mat and a varied light) showed it moves short on any print and hard light it hasn't seen, wrong ones too, so
-   the next training round varies both rather than copying this mat. Training's gripper is rolled 2.8° off the real one at the
+   training varies both rather than copying this mat. Round 1 of that closed most of the gap at the hover and
+   descent, and missed two other gates (README, "Round 1 under the looks"). Training's gripper is rolled 2.8° off the real one at the
    same reading; scored with that taken out, the student does as well.
 4. **On the arm,** after the new jaw and a camera re-sweep:
    - first a few supervised attempts at the middle spots;

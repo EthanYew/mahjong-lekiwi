@@ -407,6 +407,35 @@ picture change in its answer. For scale, the real mat and tiles pasted in togeth
   looks, where it asked for about 3-5. That is this student's unfamiliarity, which the round is for, but it is a bigger
   step than the earlier stages': start from a lower share of printed copies if it doesn't hold its clean rate.
 
+### Round 1 under the looks: real pictures agree, two sim gates missed (2026-12-15)
+
+`model_avg2400-2796` carried on with `train student_looks`: 400 iterations at 5e-4, 800 at 1e-4, the last five
+checkpoints averaged (`model_avg.pt`, `round.sh` and every result in `sessions/20261215_201850_simrl_looks_round1`; the
+runs `20261215_201856` and `20261215_210326_simrl_student_looks`). The three gates set before it:
+
+- **Real pictures (passed).** On the same 336 moments and the same drawn looks as before training, all offline:
+
+  | moment | real move / drawn (looks), before | after | real to drawn, before | after | between looks, before | after |
+  |---|---|---|---|---|---|---|
+  | hover | 0.61 | **0.90** | 13.1 mm | 6.7 | 8.7 | 4.5 |
+  | descent | 0.53 | **0.91** | 15.9 mm | 7.5 | 10.2 | 4.7 |
+  | preclose | 0.55 | 0.68 | 13.4 mm | 10.8 | 12.3 | 6.8 |
+
+  The marks were 0.8 at hover and descent and a gap within twice the spread. The ceiling-light session gained most (hover
+  0.33 to 0.84, descent 0.29 to 0.83), though its descent gap, 10.1 mm, is just over twice its spread (4.6). Just before the
+  close it still moves a third short. It improved, so it isn't one of the kill rule's three.
+- **Sim evaluation (missed, narrowly).** Clean 96.8 / 96.5 / 95.9% under the looks on seeds 1001 / 2002 / 3003 (the first
+  two were 84.1 and 90.3) and 96.4 / 97.1 / 96.3% plain (97.8 / 98.5 / 97.5 before). Only seed 1001 under the looks passes: spots 4 and 6
+  close in the band 81-89% of the time in the other five, mark 90%. Every miss there is too high: the median close is
+  4.0-4.3 mm in a band that ends at 5, where the teacher's own is 4.0. Plain, it is also up to 12.5 points behind the
+  teacher's clean rate at a spot (11, seed 3003), mark 10.
+- **The picture steers it (half missed).** Another attempt's frames move it 6.9 / 9.5 / 7.4 times what brightness does
+  (mark 3; 3.4 / 4.3 / 6.9 before). But on a flat grey picture it now goes down: at the hover in 112 of 112 attempts, 3.4 mm
+  a step against 9.7 with the real picture, and 72 of 112 in the descent, where before it went up. It has learned a
+  slow descent for when the picture tells it nothing. It doesn't just before the close (0 of 112).
+
+Open loop on recorded pictures only, from before the remount; nothing has run on the arm.
+
 ### The drawn tiles were out of place (2026-12-15)
 
 The real tiles' tops sat about 5 px (of 128 x 96) below the drawn ones in daylight. Neither the scan map nor the
