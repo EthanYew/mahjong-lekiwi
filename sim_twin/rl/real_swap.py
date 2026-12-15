@@ -16,7 +16,8 @@ OUT is a real_frames folder whose moments.json the masks were drawn for (`real_f
 The parts, at the student's 128 x 96, for each of the two pictures it sees (the step before and the step):
 - jaws: the sim's jaw mask at that step, grown 2 px (the real jaws fall within a few pixels of the sim's, and the
   11-29 session's tips were taped);
-- tiles: the sim's tile mask or the real picture's green backs (probe.tile_mask's colours), off the jaws;
+- tiles: the sim's tile mask or the real picture's tiles (real_tiles: green tops, grown up over the white side the
+  camera sees, and the dark pixels by a drawn tile, for the evening's shadows), off the jaws;
 - mat: everything else (mostly the mat; the LeKiwi's edge and the background where they show).
 
 The teacher (its weights are in the student's checkpoint) answers each drawn moment too, from the sim's tile poses
@@ -39,31 +40,43 @@ from sim_twin.rl import real_frames  # noqa: E402
 JAW, TILE, MAT = 1, 2, 3                    # camera_env_cfg.MASK_CODES (that module needs Isaac)
 JAW_GROW_PX = 2
 TILE_MIN_PX = 60                            # probe.TILE_MIN_PX at 640 x 480, over 25
+SIDE_PX = 5                                 # how far a tile's white side shows above its top: ~4 px (hover) to ~9 (close)
+DARK_V = 30                                 # darker than this the colour says nothing: the evening session's shadows
+NEAR_PX = 4
 FEATHER_PX = 0.7
 MIN_GAP_MM = 3.0
 # name: (picture to start from, picture to paste from, the part pasted), or a function of (real, drawn, parts)
 VARIANTS = ("drawn", "real",
             "drawn + real mat", "drawn + real jaws", "drawn + real tiles", "drawn + real jaws and tiles",
+            "drawn + real mat and jaws", "drawn + real mat and tiles", "drawn + real tiles, no real mat",
             "drawn + real mat's pattern", "drawn, real's colour", "drawn, tiles in real tiles' colours",
-            "real + drawn mat", "real + drawn jaws", "real + drawn tiles", "real, mat flattened", "real, blurred")
-# the questions each pair of variants answers, in the report
-FORWARD = ("drawn + real mat", "drawn + real jaws", "drawn + real tiles", "drawn + real jaws and tiles",
-           "drawn + real mat's pattern", "drawn, real's colour", "drawn, tiles in real tiles' colours")
-REVERSE = {"drawn + real mat": "real + drawn mat", "drawn + real jaws": "real + drawn jaws",
-           "drawn + real tiles": "real + drawn tiles", "drawn + real mat's pattern": "real, mat flattened"}
+            "real, mat flattened", "real, blurred")
+SINGLES = ("drawn + real mat", "drawn + real jaws", "drawn + real tiles")
+# The parts cover the picture once, so the real picture with the sim's X pasted in IS the sim picture with the real
+# everything-but-X: one picture, not a second piece of evidence. Each single part's reverse, under that name:
+REVERSE = {"drawn + real mat": "drawn + real jaws and tiles", "drawn + real jaws": "drawn + real mat and tiles",
+           "drawn + real tiles": "drawn + real mat and jaws"}
 
 
 # --- pictures (repo env) -----------------------------------------------------------------------------------------
 
-def real_tiles(rgb):
-    """1 on the real picture's face-down tiles: probe.tile_mask's green, at the student's size."""
+def real_tiles(rgb, near=None):
+    """True on the real picture's face-down tiles, at the student's size: the green tops (probe.tile_mask's colours,
+    and the warmer, darker green of sunlit tops, which the ochre stripe is too bright for), grown up over the white
+    side. `near` (the sim's tiles): dark pixels by one are a tile in shadow, dark ones elsewhere are not."""
     import cv2
-    hsv = cv2.cvtColor(cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR), cv2.COLOR_BGR2HSV).astype(int)
+    hsv = cv2.cvtColor(rgb, cv2.COLOR_RGB2HSV).astype(int)
     h, s, v = hsv[..., 0], hsv[..., 1], hsv[..., 2]
-    green = ((h >= 27) & (h <= 50) & (s > 70) & (v < 150)).astype(np.uint8)
+    green = (s > 70) & (v >= DARK_V) & (((h >= 27) & (h <= 50) & (v < 150)) | ((h >= 23) & (h < 27) & (v < 115)))
+    if near is not None:
+        green |= (v < DARK_V) & cv2.dilate(near.astype(np.uint8), np.ones((2 * NEAR_PX + 1,) * 2, np.uint8)).astype(bool)
+    green = cv2.morphologyEx(green.astype(np.uint8), cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
     n, labels, stats, _ = cv2.connectedComponentsWithStats(green)
-    keep = np.isin(labels, [i for i in range(1, n) if stats[i, cv2.CC_STAT_AREA] > TILE_MIN_PX]).astype(np.uint8)
-    return cv2.dilate(keep, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (3, 7))).astype(bool)
+    keep = np.isin(labels, [i for i in range(1, n) if stats[i, cv2.CC_STAT_AREA] > TILE_MIN_PX])
+    out = cv2.dilate(keep.astype(np.uint8), cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (3, 3))).astype(bool)
+    for up in range(1, SIDE_PX + 1):
+        out[:-up] |= keep[up:]
+    return out
 
 
 def parts(mask, real_rgb):
@@ -72,7 +85,8 @@ def parts(mask, real_rgb):
     import cv2
     k = 2 * JAW_GROW_PX + 1
     jaws = cv2.dilate((mask == JAW).astype(np.uint8), cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (k, k))).astype(bool)
-    sim_tiles, real = (mask == TILE) & ~jaws, real_tiles(real_rgb) & ~jaws
+    sim_tiles = (mask == TILE) & ~jaws
+    real = real_tiles(real_rgb, sim_tiles) & ~jaws
     tiles = sim_tiles | real
     return {"jaws": jaws, "tiles": tiles, "mat": ~(jaws | tiles), "sim_tiles": sim_tiles, "real_tiles": real}
 
@@ -140,10 +154,22 @@ def variant(name, real, drawn, p):
         return flattened(real, p["mat"])
     if name == "real, blurred":
         return cv2.GaussianBlur(real, (0, 0), 0.8)
-    start, rest = name.split(" + ")
-    part = {"mat": p["mat"], "jaws": p["jaws"], "tiles": p["tiles"], "jaws and tiles": p["jaws"] | p["tiles"]}[
-        rest.split(" ", 1)[1]]
-    return pasted(drawn, real, part) if start == "drawn" else pasted(real, drawn, part)
+    if name == "drawn + real tiles, no real mat":
+        # where only the sim has a tile, the real picture shows its striped mat: there, the sim mat's own colour
+        plain = drawn.copy()
+        if p["mat"].any():
+            plain[p["sim_tiles"]] = np.median(drawn[p["mat"]], 0).astype(np.uint8)
+        return pasted(pasted(drawn, plain, p["sim_tiles"]), real, p["real_tiles"])
+    which = name.removeprefix("drawn + real ").split(" and ")
+    return pasted(drawn, real, np.any([p[x] for x in which], 0))
+
+
+def jobs_of(out, saved, name, redo):
+    """moments.json's rows that `saved` (an npz of this folder) was made for; stops if moments.json changed since."""
+    jobs = json.loads((Path(out) / "moments.json").read_text())[: int(saved["moments"])]
+    if "moments_id" not in saved or str(saved["moments_id"]) != real_frames.moments_id(jobs):
+        raise SystemExit(f"{name} was made for other moments than moments.json has now: run {redo} again")
+    return jobs
 
 
 def build(out):
@@ -151,7 +177,7 @@ def build(out):
     out = Path(out)
     m = np.load(out / "drawn_masks.npz")
     drawn, masks = m["pictures"], m["masks"]                 # moments x 6 x H x W; moments x 2 x H x W
-    jobs = json.loads((out / "moments.json").read_text())[: len(drawn)]
+    jobs = jobs_of(out, m, "drawn_masks.npz", "real_render --masks")
     frames = {}
     pictures = np.zeros((len(jobs), len(VARIANTS), *drawn.shape[1:]), np.uint8)
     shares = np.zeros((len(jobs), 2, 3), np.float32)
@@ -165,7 +191,9 @@ def build(out):
             shares[i, w] = [p[x].mean() for x in ("jaws", "tiles", "mat")]
             for v, name in enumerate(VARIANTS):
                 pictures[i, v, 3 * w:3 * w + 3] = variant(name, real, sim, p).transpose(2, 0, 1)
-    np.savez_compressed(out / "swaps.npz", pictures=pictures, variants=np.array(VARIANTS), part_shares=shares)
+    np.savez_compressed(out / "swaps.npz", pictures=pictures, variants=np.array(VARIANTS), part_shares=shares,
+                        moments=len(jobs), moments_id=real_frames.moments_id(jobs))
+    (out / "act_swap.npz").unlink(missing_ok=True)           # the answers to the pictures before these
     print(f"swaps.npz: {len(jobs)} moments x {len(VARIANTS)} pictures; median share of the picture: jaws "
           f"{np.median(shares[..., 0]):.2f}, tiles {np.median(shares[..., 1]):.2f}, mat {np.median(shares[..., 2]):.2f}")
     sheet(out, jobs, pictures)
@@ -224,8 +252,9 @@ def act(out, checkpoint):
     from tensordict import TensorDict
     out = Path(out)
     student, teacher = real_frames.load_student(checkpoint), load_teacher(checkpoint)
-    pics = np.load(out / "swaps.npz")["pictures"]
-    jobs = json.loads((out / "moments.json").read_text())[: len(pics)]
+    swaps, drawn = np.load(out / "swaps.npz"), np.load(out / "drawn_masks.npz")
+    pics, jobs = swaps["pictures"], jobs_of(out, swaps, "swaps.npz", "real_swap build")
+    jobs_of(out, drawn, "drawn_masks.npz", "real_render --masks")
     cache = {}
     proprio = []
     for j in jobs:
@@ -239,9 +268,10 @@ def act(out, checkpoint):
             obs = TensorDict({"wrist_rgb": torch.as_tensor(pics[:, v].astype(np.float32) / 255.0),
                               "proprioception": torch.as_tensor(proprio)}, batch_size=[len(jobs)])
             answers[:, v] = student(obs).numpy()
-        t_obs = teacher_inputs(np.load(out / "drawn_masks.npz")["teacher_obs"][: len(jobs)], proprio)
+        t_obs = teacher_inputs(drawn["teacher_obs"][: len(jobs)], proprio)
         teach = teacher(TensorDict({"policy": torch.as_tensor(t_obs)}, batch_size=[len(jobs)])).numpy()
-    np.savez(out / "act_swap.npz", student=answers, teacher=teach, variants=np.array(VARIANTS))
+    np.savez(out / "act_swap.npz", student=answers, teacher=teach, variants=swaps["variants"], moments=len(jobs),
+             moments_id=swaps["moments_id"])
     (out / "act_swap.json").write_text(json.dumps({"checkpoint": str(Path(checkpoint).resolve())}, indent=1) + "\n")
     print(f"the student on {len(jobs)} moments x {pics.shape[1]} pictures; the teacher on each drawn moment")
 
@@ -259,7 +289,7 @@ def moves(out):
     """moments x variants x 3 (the student's tip move, mm, base frame) and moments x 3 (the teacher's)."""
     out = Path(out)
     a = np.load(out / "act_swap.npz")
-    jobs = json.loads((out / "moments.json").read_text())[: len(a["student"])]
+    jobs = jobs_of(out, a, "act_swap.npz", "real_swap act")
     cache = {}
     student = np.zeros((*a["student"].shape[:2], 3))
     teacher = np.zeros((len(jobs), 3))
@@ -309,7 +339,7 @@ def verdict(table):
     if whole["teacher_to_real"] < whole["teacher_to_drawn"]:
         lines.append("The teacher's move is nearer the real picture's answer than the drawn one's: check the side-by-side's "
                      "tile placement before any training.")
-    causes = [n for n in ("drawn + real mat", "drawn + real jaws", "drawn + real tiles")
+    causes = [n for n in SINGLES
               if all(r["variants"][n]["closed"] >= 0.5 for r in rows)
               and all(r["variants"][REVERSE[n]]["closed"] <= 0.5 for r in rows)]
     image = [n for n in ("drawn, real's colour",) if all(r["variants"][n]["closed"] >= 0.5 for r in rows)]
@@ -318,8 +348,8 @@ def verdict(table):
                      "most of the move back. Part B targets it.")
     elif image:
         lines.append("Colour alone closes most of the gap: part B widens the image augmentation, no scene change.")
-    elif all(r["variants"]["drawn + real jaws and tiles"]["closed"] >= 0.5 or r["variants"]["drawn + real mat"]["closed"]
-             >= 0.5 for r in rows) and not any(r["variants"][n]["closed"] > 0.3 for r in rows for n in FORWARD[:3]):
+    elif any(all(r["variants"][n]["closed"] >= 0.5 for r in rows) for n in REVERSE.values()) \
+            and not any(r["variants"][n]["closed"] > 0.3 for r in rows for n in SINGLES):
         lines.append("No part alone closes more than 0.3, but together they do: several parts add up; part B is the broad "
                      "version.")
     else:

@@ -504,10 +504,60 @@ def test_the_plain_variants_are_their_pictures_and_a_paste_changes_only_its_part
     jaws = real_swap.variant("drawn + real jaws", real, drawn, p)
     assert (jaws[80, 20] == real[80, 20]).all()                 # inside the jaws: the real picture's
     assert (jaws[10, 100] == drawn[10, 100]).all()              # far from them: the drawn one's
-    back = real_swap.variant("real + drawn jaws", real, drawn, p)
+    back = real_swap.variant("drawn + real mat and tiles", real, drawn, p)       # the jaws' reverse
     assert (back[80, 20] == drawn[80, 20]).all() and (back[10, 100] == real[10, 100]).all()
     for name in real_swap.VARIANTS:
         assert real_swap.variant(name, real, drawn, p).shape == real.shape
+
+
+def test_a_real_tile_is_its_top_and_side_not_the_ochre_stripe_or_a_far_shadow():
+    import cv2
+    hsv = np.full((96, 128, 3), (100, 30, 200), np.uint8)
+    hsv[40:60, 20:40] = (25, 200, 80)        # a sunlit top, warmer than probe.tile_mask's green
+    hsv[:, 60:70] = (21, 180, 150)           # the ochre stripe
+    hsv[70:90, 80:100] = (32, 255, 12)       # black: a tile in shadow or the gripper's, by where it is
+    rgb = cv2.cvtColor(hsv, cv2.COLOR_HSV2RGB)
+    t = real_swap.real_tiles(rgb)
+    assert t[50, 30] and t[40 - real_swap.SIDE_PX, 30] and not t[30, 30]
+    assert not t[:, 60:70].any() and not t[80, 90]
+    near = np.zeros((96, 128), bool)
+    near[72:88, 82:98] = True
+    assert real_swap.real_tiles(rgb, near)[80, 90]
+
+
+def test_real_tiles_without_the_real_mat_leave_the_sims_colour_where_only_the_sim_has_a_tile():
+    real, drawn, mask = _swap_pair()
+    drawn[:] = (90, 90, 90)
+    drawn[20:40, 50:80] = (10, 120, 10)
+    real[:] = (200, 10, 10)
+    p = real_swap.parts(mask, real)
+    assert not p["real_tiles"].any()
+    assert (real_swap.variant("drawn + real tiles", real, drawn, p)[30, 65] == (200, 10, 10)).all()
+    assert (real_swap.variant("drawn + real tiles, no real mat", real, drawn, p)[30, 65] == (90, 90, 90)).all()
+
+
+def test_the_swap_test_refuses_files_made_for_other_moments(tmp_path):
+    jobs = [{"key": "s/001", "steps": [0, 1]}, {"key": "s/002", "steps": [0, 1]}]
+    (tmp_path / "moments.json").write_text(json.dumps(jobs))
+    saved = {"moments": 1, "moments_id": real_frames.moments_id(jobs[:1])}
+    assert real_swap.jobs_of(tmp_path, saved, "x.npz", "y") == jobs[:1]
+    (tmp_path / "moments.json").write_text(json.dumps(jobs[::-1]))
+    with pytest.raises(SystemExit):
+        real_swap.jobs_of(tmp_path, saved, "x.npz", "y")
+
+
+def _swap_table(**closed):
+    v = {n: {"closed": closed.get(n, 0.0)} for n in real_swap.VARIANTS}
+    row = {"variants": v, "teacher_to_real": 20, "teacher_to_drawn": 7}
+    return {"all | all": row, "all | a": row, "all | b": row}
+
+
+def test_the_swap_rule_names_a_cause_or_says_the_parts_add_up():
+    one = real_swap.verdict(_swap_table(**{"drawn + real mat": 0.7, "drawn + real jaws and tiles": 0.2}))
+    assert one[0].startswith("Cause: drawn + real mat")
+    many = real_swap.verdict(_swap_table(**{"drawn + real mat": 0.28, "drawn + real tiles": 0.25,
+                                            "drawn + real mat and tiles": 0.8}))
+    assert "several parts add up" in many[0]
 
 
 def test_a_part_recoloured_keeps_its_place_and_takes_the_other_pictures_colours():

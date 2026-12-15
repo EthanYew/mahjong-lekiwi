@@ -289,10 +289,10 @@ Evaluation runs in this order; each must pass before the next:
    the student's own camera) found the student goes the same way on a real picture as on the sim's of the same moment,
    but about half as far toward the tile: the gap is 3-6 times the spread training's looks give and 3-5 times what
    misplacing the tiles by 5 mm does. The swap test (`sim_twin/rl/real_swap.py`, 2026-12-15) found which part: the
-   teacher sides with the sim picture's answer, so the real one falls short; the mat's stripes are the largest part at
-   the hover and descent (half the gap at the hover, and taking them away brings back three quarters of the missing move);
-   near the close, where the tiles appear (3-7 px off the drawn ones) matters more; the jaws, colour and sharpness
-   don't. Next: one training round with a printed mat.
+   teacher sides with the sim picture's answer, so the real one falls short; the mat and the tiles together are about
+   nine tenths of the gap, the mat's stripes the larger part at the hover and descent, the tiles near the close; the
+   jaws, colour and sharpness don't matter. In daylight the real tiles sit about 5 px below the drawn ones. Next: where
+   that offset comes from, then one training round with a printed mat.
 4. **On the arm,** after the new jaw and a camera re-sweep:
    - first a few supervised attempts at the middle spots;
    - then `bench.py` paired against v13 across even-hand14, face down, in both lightings, with grips marked at the

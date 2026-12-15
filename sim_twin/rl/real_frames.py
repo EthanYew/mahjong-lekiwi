@@ -276,6 +276,12 @@ def laid_tiles(scan_xy, target_xy, spots, rs_to_sim=None, n_max=14):
     return out
 
 
+def moments_id(jobs):
+    """Which moments a file was made for: a hash of moments.json's rows, saved with whatever pairs to them by place."""
+    import hashlib
+    return hashlib.sha256(json.dumps(jobs).encode()).hexdigest()[:16]
+
+
 def moments(out, root=None):
     """moments.json: per prepared attempt and moment, what real_render puts in the sim."""
     from sim_twin import twin

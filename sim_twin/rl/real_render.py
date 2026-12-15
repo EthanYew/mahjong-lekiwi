@@ -129,7 +129,7 @@ def main():
 
         states = [moment_tensors(env.device, w) for w in (0, 1)]
         if args.masks:
-            draw_masks(env, states, out, len(jobs))
+            draw_masks(env, states, out, jobs)
             env.close()
             return
         pictures = draw(states, args.draws, "")
@@ -151,11 +151,11 @@ def main():
         env.close()
 
 
-def draw_masks(env, states, out, n):
+def draw_masks(env, states, out, jobs):
     """drawn_masks.npz: one look (--seed) a moment, its picture, each step's mask and the teacher's input."""
     import numpy as np
     import torch
-    from sim_twin.rl import camera_env_cfg, mdp
+    from sim_twin.rl import camera_env_cfg, mdp, real_frames
 
     cam = env.scene.sensors["wrist_camera"]
     term = env.observation_manager._group_obs_term_cfgs["wrist_rgb"][0].func     # the lens grid, per episode
@@ -182,9 +182,12 @@ def draw_masks(env, states, out, n):
     pictures = np.round(np.concatenate(newest, 1) * 255).astype(np.uint8)
     masks = np.stack(masks, 1)
     share = {name: float(np.mean(masks == c)) for name, c in camera_env_cfg.MASK_CODES.items()}
-    print(f"drawn_masks: {n} moments; share of pixels {share}")
+    print(f"drawn_masks: {len(jobs)} moments; share of pixels {share}")
     np.savez_compressed(out / "drawn_masks.npz", pictures=pictures, masks=masks, teacher_obs=teacher, seed=args.seed,
-                        moments=n, codes=json.dumps(camera_env_cfg.MASK_CODES))
+                        moments=len(jobs), moments_id=real_frames.moments_id(jobs),
+                        codes=json.dumps(camera_env_cfg.MASK_CODES))
+    for old in ("swaps.npz", "act_swap.npz"):                # made from the masks before these
+        (out / old).unlink(missing_ok=True)
 
 
 def where(env, mdp):
