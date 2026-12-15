@@ -20,6 +20,10 @@ $PY -m sim_twin.rl.train student --num_envs 512 --checkpoint <random run>/model_
 $PY -m sim_twin.rl.widen <student run>/model_N.pt model_N_lr1e-4.pt --learning-rate 1e-4
 $PY -m sim_twin.rl.train student --num_envs 512 --max_iterations 400 --checkpoint model_N_lr1e-4.pt \
     agent.algorithm.learning_rate=1e-4
+# a student carried on under random prints and lights (look.py); widen sets the rate, the checkpoint's own wins otherwise
+$PY -m sim_twin.rl.widen <student>.pt student_lr5e-4.pt --learning-rate 5e-4
+$PY -m sim_twin.rl.train student_looks --num_envs 512 --max_iterations 400 --checkpoint student_lr5e-4.pt \
+  agent.algorithm.learning_rate=5e-4
 # a student carried to a retrained teacher; the average of a run's last checkpoints
 $PY -m sim_twin.rl.widen <student>/model_N.pt model_N_tNEW.pt --teacher <random run>/model_M.pt
 $PY -m sim_twin.rl.widen <run>/model_2796.pt model_avg.pt --average-with <run>/model_2400.pt <run>/model_2500.pt ...
@@ -46,6 +50,11 @@ $PY -m sim_twin.rl.real_render $OUT --masks       # [--nominal: a geometry check
 ~/miniforge3/envs/lerobot/bin/python -m sim_twin.rl.real_swap build $OUT
 $PY -m sim_twin.rl.real_swap act $OUT --checkpoint <student>.pt     # the teacher in the same checkpoint answers too
 ~/miniforge3/envs/lerobot/bin/python -m sim_twin.rl.real_swap report $OUT
+# the made looks (the mat's print, the light): do they move the student as the real picture does?
+$PY -m sim_twin.rl.real_render $OUT --looks
+$PY -m sim_twin.rl.real_look act $OUT --checkpoint <student>.pt
+~/miniforge3/envs/lerobot/bin/python -m sim_twin.rl.real_look report $OUT
+$PY -m sim_twin.rl.evaluate --checkpoint <student>.pt --stage student --look train     # closed loop under them
 ```
 
 Everything after the stage in `train` goes to Isaac Lab's RSL-RL trainer (`--seed`, `--max_iterations`, `--video` ...).
@@ -56,7 +65,7 @@ under `logs/rsl_rl/<teacher|student>/<run>/`.
 
 | File | Runs in | What |
 |---|---|---|
-| `tasks.py` | Isaac | The three tasks, registered with gymnasium: `-Nominal`, the randomised teacher's, `-Camera` (the student's) |
+| `tasks.py` | Isaac | The tasks, registered with gymnasium: `-Nominal`, the randomised teacher's, `-Camera` (the student's), `-Camera-Looks` (the student's under `look.py`'s random looks) |
 | `env_cfg.py` | Isaac | The scene (the arm with its jaw colliders only, a kinematic table and LeKiwi, 14 tiles), observations, events, rewards, terminations, physics |
 | `camera_env_cfg.py` | Isaac | The student's task: the jaws fit's wrist camera on the gripper, the appearance randomised |
 | `mdp.py` | Isaac | The task's terms: the episode's draws, the servo model as the action, the tracker that decides how an episode ends, the rewards |
@@ -70,6 +79,8 @@ under `logs/rsl_rl/<teacher|student>/<run>/`.
 | `train.py`, `evaluate.py`, `clips.py`, `reel.py` | Isaac | Training in a session folder; the spec's evaluation; the clips; a progress reel from them |
 | `real_frames.py` | both, by step | Step 3: the student on recorded real attempts, open loop (inputs and report in the repo's env, the student in Isaac's, no simulator) |
 | `real_render.py` | Isaac | Step 3's side-by-side: each real moment drawn by the student's own camera, under training's random looks |
+| `look.py` | no Isaac | The picture's look made again from the renderer's parts: the mat's print, the light's balance and shadows, the tiles' gloss (`camera.relit_wrist_rgb`, `camera_env_cfg.with_look`; the task `-Camera-Looks`) |
+| `real_look.py` | both, by step | Whether a made look moves the student as the real picture does, with two looks wrong on purpose |
 | `real_swap.py` | both, by step | Step 3's swap test: the real and drawn pictures with one part (mat, jaws, tiles) taken from the other, and the teacher's answer at each drawn moment |
 
 ## What the scripted pick found (2026-12-11)
@@ -359,9 +370,42 @@ sim's part) is the same picture as the drawn one with the real other two: one ro
 - **Two earlier runs are superseded.** `20261215_122035_simrl_swap` masked the real tiles badly (green tops only,
   sunlit ones missed, black shadows taken for tiles). `20261215_140127_simrl_swap` had the masks right and the drawn
   tiles out of place. The findings are the same in all three.
-- **Next:** part B, one training round (the kill rule's first): the student fine-tuned with a printed mat. Newton draws
-  no textures, so stripes and crops of the real mat (`assets/standard_mat.jpg`) composited onto the mat's mask before
-  the lens warp, a third of episodes plain. The mat alone closes about 0.4, so the tiles' shading belongs in the round too.
+- **Next:** part B, one training round (the kill rule's first), on the looks below.
+
+### The made looks, before any training (2026-12-15)
+
+`look.py` makes the student's picture again with a printed mat and another light; `real_look.py` asks the student, not
+trained on any of it, about the same 336 moments (`sessions/20261215_165909_simrl_look`, `look_sheet.png`). `closed` is
+the swap test's share of the gap; `alike` the correlation, moment by moment, between what the look and what the real
+picture change in its answer. For scale, the real mat and tiles pasted in together score 0.91 and 0.93.
+
+| look | closed | alike |
+|---|---|---|
+| the real mat's photo in its place | 0.12 | 0.46 |
+| each session's light (its direction, dark shadows) and a gloss on the tiles | 0.33 | 0.30 |
+| both | 0.58 | 0.56 |
+| both, the photo 90 mm across its stripes (wrong on purpose) | 0.65 | 0.40 |
+| both, the light from the other side (wrong on purpose) | 0.82 | 0.55 |
+
+- **The student moves short on any print and hard light it hasn't seen, not on this mat's.** The wrong looks close as
+  much of the gap as the right one, or more. So `closed` mostly says that a look unsettles it, and the swap test's shares
+  are to be read that way too: which parts unsettle it, not what this mat's stripes tell it. The right print does agree
+  better moment by moment than the wrong one (0.56 against 0.40); the right light no better than the wrong one.
+- **The light matters beside the print.** The photo alone closes 0.12 where the real mat pasted in closed 0.41: the
+  pasted one brings the real shadows on it. Training has had one light, from one side.
+- **So train on many looks, not on this mat copied.** `with_look(cfg)` ("train") draws a third of episodes plain, a
+  third the photo (moved, turned up to 10 degrees, tinted) and a third random stripes, with the light's level, share, shadow
+  depth and side, and the tiles' gloss, varied. The light's side is one for all copies (Newton has one light), turned
+  every 3-6 s.
+- **Closed loop in the sim the student drops, but far less than its moves suggest:** 84.1% and 90.3% clean under
+  training's looks (seeds 1001 and 2002, 1,792 episodes each, `eval_train_fixedlight_<seed>` there) against 97.4% with the
+  picture as Newton draws it (1001, `eval_newton`), mostly shoving the tile; it fails a mark at 14 and 7 of 14 spots.
+  Those are the round's starting point. The seeds differ that much because all copies share each light, so one
+  evaluation sees only a handful: score this look on several seeds. (`eval_train`'s 91.0% is void: its first seconds
+  were under the old light.)
+- **The plan's check on the looks' spread isn't met:** one moment's answers are a median 10 mm apart across training's
+  looks, where it asked for about 3-5. That is this student's unfamiliarity, which the round is for, but it is a bigger
+  step than the earlier stages': start from a lower share of printed copies if it doesn't hold its clean rate.
 
 ### The drawn tiles were out of place (2026-12-15)
 

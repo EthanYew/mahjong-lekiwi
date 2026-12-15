@@ -598,3 +598,74 @@ def test_the_teacher_sees_the_real_moments_joints_and_last_action_and_the_sims_t
     assert (t[:, :real_swap.JOINT_INPUTS][:, joints] == -1).all() and (t[:, -6:] == -1).all()
     assert t[:, real_swap.ROLL_INPUT] * 90 == pytest.approx(-90 - real_swap.ASSET_ROLL_DEG)   # turned as the sim's joint
     assert (t[:, real_swap.JOINT_INPUTS:-6] == sim[:, real_swap.JOINT_INPUTS:-6]).all()
+
+
+# --- the look (look.py): the mat's print and the light ---
+
+def _lit_scene(n=2):
+    """A level mat with a tile's side on it, as Newton shades them, half in a shadow."""
+    from sim_twin.rl import look
+    normals = torch.zeros(n, 4, 6, 3)
+    normals[..., 2] = 1.0
+    normals[:, :, 4:] = torch.tensor([0.6, 0.0, 0.8])
+    albedo = torch.full((n, 4, 6, 3), 0.3) * torch.tensor([1.0, 0.8, 0.5])
+    travel = torch.tensor(look.NEWTON_LIGHT)
+    facing = (normals * -travel).sum(-1).clamp_min(0)
+    seen = torch.ones(n, 4, 6)
+    seen[:, 2:] = look.SHADOW_LEFT
+    return look, normals, albedo, travel, facing * seen, albedo * (look.ambient(normals) + (facing * seen)[..., None])
+
+
+def test_the_light_comes_apart_from_the_colour_and_goes_back_as_newton_drew_it():
+    look, normals, albedo, travel, direct, hdr = _lit_scene()
+    found = look.direct_light(hdr, albedo, normals)
+    assert torch.allclose(found, direct, atol=1e-4)
+    d = look.fixed(2, "cpu", printed=False, lit=False)
+    view = torch.tensor([0.0, 0.0, -1.0]).expand(2, 4, 6, 3)
+    again = look.relight(d, albedo, normals, found, travel, view, torch.zeros(2, 4, 6))
+    assert torch.allclose(again, look.to_srgb(hdr), atol=0.02)
+
+
+def test_a_darker_shadow_darkens_only_the_shadow():
+    look, normals, albedo, travel, direct, _ = _lit_scene()
+    view = torch.tensor([0.0, 0.0, -1.0]).expand(2, 4, 6, 3)
+    d = look.fixed(2, "cpu", printed=False, lit=False)
+    before = look.relight(d, albedo, normals, direct, travel, view, torch.zeros(2, 4, 6))
+    d.shadow[:] = 0.0
+    after = look.relight(d, albedo, normals, direct, travel, view, torch.zeros(2, 4, 6))
+    assert torch.allclose(before[:, :2], after[:, :2], atol=1e-5) and (after[:, 2:] < before[:, 2:] - 0.02).all()
+
+
+def test_the_printed_photo_lies_as_the_twins_mat_does():
+    import cv2
+    from sim_twin import fit_mat
+    from sim_twin.rl import look
+    meta = json.loads((look.ASSETS / "standard_mat.json").read_text())
+    y = np.linspace(-0.25, 0.25, 41)
+    xy = torch.stack([torch.full((41,), 0.2), torch.as_tensor(y, dtype=torch.float32)], -1)[None, None]
+    got = look.to_srgb(look.printed(look.fixed(1, "cpu"), look.MatPhoto("cpu"), xy))[0, 0].numpy()
+    texture = cv2.cvtColor(cv2.imread(str(look.ASSETS / "standard_mat.jpg")), cv2.COLOR_BGR2RGB)
+    v = fit_mat.v_of(y, meta["size_m"][1], meta["y_offset_m"], meta["y_flip"])
+    want = texture[np.clip(((1 - v) * len(texture)).astype(int), 0, len(texture) - 1), 900:1100].mean(1) / 255
+    assert np.median(np.abs(got - want)) < 0.04
+
+
+def test_training_looks_draw_every_print_and_a_reset_changes_only_its_copies():
+    from sim_twin.rl import look
+    g = torch.Generator().manual_seed(0)
+    d = look.draw(600, "cpu", g)
+    assert all(0.25 < float((d.kind == k).float().mean()) < 0.42 for k in (look.PLAIN, look.PHOTO, look.STRIPES))
+    assert float(d.edges[:, -1].min()) > 1.0                        # the stripes reach across the table
+    before = d.level.clone()
+    d.put(torch.tensor([3, 5]), look.draw(2, "cpu", g))
+    assert ((d.level != before).nonzero().flatten() == torch.tensor([3, 5])).all()
+
+
+def test_alike_asks_for_the_same_moments_not_the_same_mean():
+    from sim_twin.rl import real_look
+    rng = np.random.default_rng(0)
+    b = rng.normal(size=(60, 3))
+    phase, session = np.repeat(["hover", "descent"], 30), np.tile(["a", "b"], 30)
+    assert real_look.alike(2 * b + 5, b, phase, session) == pytest.approx(1.0)
+    assert abs(real_look.alike(rng.normal(size=(60, 3)) + 5, b + 5, phase, session)) < 0.3      # both move, not together
+    assert np.isnan(real_look.alike(np.zeros((60, 3)), b, phase, session))

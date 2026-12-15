@@ -3,7 +3,8 @@
     ~/IsaacLabTutorial/.venv/bin/python -m sim_twin.rl.train STAGE [isaaclab train options]
 
 STAGE is `nominal` (the teacher, nominal scene), `random` (the teacher under randomisation; pass --checkpoint the
-nominal model to start from it) or `student` (distilled from the wrist camera; --checkpoint the teacher). Everything
+nominal model to start from it), `student` (distilled from the wrist camera; --checkpoint the teacher) or `student_looks`
+(the same under look.py's random prints and lights; --checkpoint a student carries on from it). Everything
 after STAGE goes to Isaac Lab's RSL-RL trainer (--num_envs, --max_iterations, --checkpoint, --video ...).
 
 The run lands in `~/Projects/mahjong-lekiwi/sessions/<time>_simrl_<stage>/`: `run.json` (the command, the git commit
@@ -20,7 +21,8 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[2]
 SESSIONS = Path(os.environ.get("SIMRL_SESSIONS", Path.home() / "Projects" / "mahjong-lekiwi" / "sessions"))
 TASKS = {"nominal": "Mahjong-Pickup-FaceDown-SO101-Nominal", "random": "Mahjong-Pickup-FaceDown-SO101",
-         "student": "Mahjong-Pickup-FaceDown-SO101-Camera"}
+         "student": "Mahjong-Pickup-FaceDown-SO101-Camera",
+         "student_looks": "Mahjong-Pickup-FaceDown-SO101-Camera-Looks"}
 
 
 def git(*args):
@@ -64,7 +66,7 @@ def main():
     sys.stdout = Tee(sys.stdout)
     import sim_twin.rl.tasks  # noqa: F401  (registers the tasks)
     from isaaclab_rl.entrypoints.backends import train_rsl_rl
-    if stage == "student":
+    if stage.startswith("student"):
         # the wrist camera renders only with the launcher's enable_cameras, which Isaac Lab 3's trainer sets for
         # --video alone (it takes no --enable_cameras option)
         for_video = train_rsl_rl.enable_cameras_for_video

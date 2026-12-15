@@ -19,6 +19,9 @@ OUT/drawn_shift.npz: the first --shift-draws looks again with every tile moved -
 (2 x moments x draws x ...), a yardstick for the scan map's error (`real_frames report`'s `shift`). `real_frames
 report` puts a few drawn pictures beside the real ones (drawn_sheet.png).
 
+--looks draws the moments with the look made again (look.py: the mat's print and the light) and writes
+OUT/drawn_looks.npz for real_look.py.
+
 --masks draws instead one look (--seed) a moment with the scene labelled (camera_env_cfg.with_masks) and writes
 OUT/drawn_masks.npz for the swap test (sim_twin/rl/real_swap.py): the pictures as above (moments x 6 x 96 x 128),
 each step's mask through the same lens (moments x 2 x 96 x 128, camera_env_cfg.MASK_CODES; 0 the background) and the
@@ -46,10 +49,13 @@ if __name__ == "__main__":
     parser.add_argument("--masks", action="store_true", help="one look, labelled: drawn_masks.npz for real_swap")
     parser.add_argument("--nominal", action="store_true", help="the fit's camera and lens, no random draw of either: one look to check the geometry on, "
                         "written to drawn_masks_nominal.npz (with --masks only), which nothing else reads")
+    parser.add_argument("--looks", action="store_true", help="the looks of look.py: drawn_looks.npz for real_look")
     add_launcher_args(parser)
     args = parser.parse_args()
     if args.nominal and not args.masks:
         parser.error("--nominal goes with --masks")
+    if args.looks and args.masks:
+        parser.error("--looks and --masks are separate renders")
     if getattr(args, "visualizer", None) is None:
         args.visualizer = "none"
     args.enable_cameras = True
@@ -65,7 +71,7 @@ def main():
     from isaaclab_tasks.utils.parse_cfg import load_cfg_from_registry
     from mahjong import config
     from sim_twin.arm_asset import ASSET_ROLL_DEG
-    from sim_twin.rl import camera_env_cfg, layouts, mdp
+    from sim_twin.rl import camera, camera_env_cfg, layouts, look, mdp
 
     out = Path(args.out)
     jobs = json.loads((out / "moments.json").read_text())[: args.limit]
@@ -77,6 +83,8 @@ def main():
         camera_env_cfg.with_masks(cfg)
     if args.nominal:
         camera_env_cfg.nominal_camera(cfg)
+    if args.looks:
+        camera_env_cfg.with_look(cfg)
     now = np.array([config.TABLE_Z0, config.TABLE_SLOPE_X, config.TABLE_SLOPE_Y])
     arm = list(mdp.ARM)
 
@@ -120,11 +128,17 @@ def main():
     with launch_simulation(cfg, args):
         env = gym.make(task, cfg=cfg).unwrapped
 
-        def draw(states, draws, label):
+        def draw(states, draws, label, lit_anyhow=False):
+            """lit_anyhow: each draw its own light and look (--looks), the two steps of a draw the same."""
             pictures = np.zeros((len(jobs), draws, 6, *mdp_size(env)), np.uint8)
             for d in range(draws):
                 newest = []
+                if lit_anyhow:
+                    u = np.random.default_rng(args.seed + d).random(2)
+                    camera.set_light(env, look.light_travel(360 * u[0], 25 + 50 * u[1]))
                 for w in (0, 1):
+                    if lit_anyhow:
+                        env.observation_manager._group_obs_term_cfgs["wrist_rgb"][0].func.generator.manual_seed(args.seed + d)
                     env._real_moment = states[w]
                     obs, _ = env.reset(seed=args.seed + d)
                     img = obs["wrist_rgb"]
@@ -140,6 +154,10 @@ def main():
         states = [moment_tensors(env.device, w) for w in (0, 1)]
         if args.masks:
             draw_masks(env, states, out, jobs)
+            env.close()
+            return
+        if args.looks:
+            draw_looks(env, states, out, jobs, draw)
             env.close()
             return
         pictures = draw(states, args.draws, "")
@@ -159,6 +177,44 @@ def main():
         else:                     # an earlier run's would be scored against these pictures
             (out / "drawn_shift.npz").unlink(missing_ok=True)
         env.close()
+
+
+# The light of each bench session, the way it shines from (world azimuth, elevation, degrees): fit_lighting.py's fits for
+# daylight and for the ceiling light (fitted on 20261118_221723_bench, the same light as 20261120_181225_bench)
+SESSION_LIGHT = {"20261129_100338_bench": (0, 30), "20261120_181225_bench": (270, 30)}
+
+
+def draw_looks(env, states, out, jobs, draw):
+    """drawn_looks.npz: the first look's moments (--seed) with the picture made again (camera.relit_wrist_rgb), one
+    array a look: `newton` as Newton draws it, `print` the real mat's photo in its place, `light` each session's light
+    and a gloss on the tiles, `bench` both, `wrong print` and `wrong light` the bench's with the photo moved across its
+    stripes or the light from the other side (is it this look, or any odd one?), and `train` --draws of training's random ones, the light's way drawn too."""
+    import numpy as np
+    from sim_twin.rl import camera, look, real_frames, real_look
+    params = env.observation_manager._group_obs_term_cfgs["wrist_rgb"][0].params
+    sessions = [j["key"].split("/")[0] for j in jobs]
+    if missing := set(sessions) - set(SESSION_LIGHT):
+        sys.exit(f"no light for {', '.join(sorted(missing))}: add it to SESSION_LIGHT (fit_lighting.py)")
+    looks = {}
+    for name in real_look.LOOKS:
+        params["look"] = "bench" if name.startswith("wrong") else name
+        params["print_shift_m"] = real_look.WRONG_SHIFT_M if name == "wrong print" else 0.0
+        if name in ("newton", "print"):
+            camera.set_light(env, look.NEWTON_LIGHT)
+            looks[name] = draw(states, 1, name)[:, 0]
+            continue
+        looks[name] = np.zeros_like(looks["newton"])
+        for s in sorted(set(sessions)):                      # the light is every copy's, so a session at a time
+            azimuth, elevation = SESSION_LIGHT[s]
+            camera.set_light(env, look.light_travel(azimuth + 180 * (name == "wrong light"), elevation))
+            mine = np.array([x == s for x in sessions])
+            looks[name][mine] = draw(states, 1, f"{name}, {s}'s light")[mine, 0]
+    params.update(look="train", print_shift_m=0.0)
+    looks["train"] = draw(states, args.draws, "train", lit_anyhow=True)
+    np.savez_compressed(out / "drawn_looks.npz", **looks, seed=args.seed, moments=len(jobs),
+                        moments_id=real_frames.moments_id(jobs))
+    for old in ("act_looks.npz", "act_looks.json", "look_report.json"):      # answers to the pictures before these
+        (out / old).unlink(missing_ok=True)
 
 
 def draw_masks(env, states, out, jobs):

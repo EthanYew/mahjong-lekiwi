@@ -215,6 +215,32 @@ def with_masks(cfg):
     return cfg
 
 
+LIGHT_TURNS_S = (3.0, 6.0)                  # about an episode: the light is every copy's, so it can't turn at each one's reset
+
+
+def with_look(cfg, look="train"):
+    """The student's picture with its look made again (camera.relit_wrist_rgb): the mat's print and the light."""
+    with_masks(cfg)
+    cfg.scene.wrist_camera.data_types = ["rgb", "rgb_hdr", "albedo", "normals", "distance_to_camera",
+                                         "semantic_segmentation"]
+    cfg.observations.wrist_rgb.image.func = camera.relit_wrist_rgb
+    cfg.observations.wrist_rgb.image.params["look"] = look
+    if look == "train":
+        cfg.events.turn_light = EventTerm(func=camera.turn_light, mode="interval", is_global_time=True,
+                                          interval_range_s=LIGHT_TURNS_S,
+                                          params={"azimuth_deg": (0.0, 360.0), "elevation_deg": (25.0, 75.0)})
+    return cfg
+
+
+@configclass
+class PickupCameraLooksEnvCfg(PickupCameraEnvCfg):
+    """The student's task under training's random looks (look.py)."""
+
+    def __post_init__(self):
+        super().__post_init__()
+        with_look(self)
+
+
 def nominal_camera(cfg):
     """The camera at the fit's place with the fit's lens, nothing of either drawn: for checking the picture's geometry."""
     cfg.events.camera_mount.params.update(position_m=0.0, rotation_rad=0.0)
