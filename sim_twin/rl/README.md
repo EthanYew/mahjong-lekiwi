@@ -379,8 +379,12 @@ camera's fit was the cause: the side-by-side laid the tiles wrong (`20261215_141
 - **It wasn't why the student moves short.** Redrawn with both put right, the gap is 16-21 mm a step (15-20 before),
   against 3-5 between training's looks and 3-5 for a 5 mm tile shift.
 - **Not changed: training.** Its tiles are placed at random and its teacher knows where they are, so the first doesn't
-  matter there. The roll might: the sim's gripper is 2.8 degrees off what the arm's has at the same reading, more than
-  training's joint-offset draws (+-1 degree) cover. Unmeasured; settle it before the student goes on the arm.
+  matter there. Nor does the roll, in the sim: training's gripper is 2.8 degrees off what the arm's has at the same
+  reading, so the student and the teacher were scored again with it taken out of the true joint and the start, the
+  readings as they were (`20261215_154831_simrl_roll`, `eval_roll.py`; seeds 1001/2002/3003, 5376 episodes each way).
+  Student clean 97.8% with it out against 97.9% as trained, closes in the band 98.2% against 97.9%; teacher 98.4%
+  against 98.7%, and 98.4% against 97.2%. With it out every run passes every mark. As trained, spot 13 misses the band
+  (86-89% against 90%) in one student run and two teacher runs: it is at the edge of that mark, as seed 2002 showed before.
 
 ## The student's camera
 
