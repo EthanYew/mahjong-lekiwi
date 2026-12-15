@@ -61,7 +61,9 @@ def test_the_same_function_added_on_both_sides_is_reported_though_git_merges_it_
     assert files == ["scripts/bench.py"] and names == ["--hover-jitter-mm", "held_check"]
 
 
-def test_a_merged_branch_is_closed_and_its_sessions_kept_but_an_unmerged_one_is_left(repo):
+def test_a_merged_branch_is_closed_and_its_sessions_kept_but_an_unmerged_one_is_left(repo, monkeypatch):
+    asked = []
+    monkeypatch.setattr(merge_pr, "gh", lambda *args: asked.append(args) or "[]")    # no GitHub: no PRs built on it
     tree = branch_in_worktree(repo, "done", "mahjong/x.py", "X = 1\n")
     (tree / "sessions" / "20261029_120000_bench").mkdir(parents=True)
     (tree / "sessions" / "20261029_120000_bench" / "events.jsonl").write_text("{}\n")
@@ -78,6 +80,7 @@ def test_a_merged_branch_is_closed_and_its_sessions_kept_but_an_unmerged_one_is_
     git(repo, "fetch", "-q", "--prune", "origin")
     assert "done" not in checkout.remote_branches(repo) and "wip" in checkout.remote_branches(repo)
     assert checkout.leftovers(repo=repo) == []
+    assert asked == [("pr", "list", "--base", "done", "--json", "number")]       # PRs built on it were looked for
 
 
 def test_a_worktree_with_uncommitted_code_is_not_removed(repo):

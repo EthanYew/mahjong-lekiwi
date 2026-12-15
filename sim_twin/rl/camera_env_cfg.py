@@ -15,6 +15,7 @@ backs and bodies, the mat (dark to pale; the Newton renderer draws no textures, 
 """
 from __future__ import annotations
 
+import json
 import math
 
 import torch
@@ -42,6 +43,10 @@ _FOCAL_MM = 1.93                            # any: the aperture follows it so th
 _APERTURE_MM = _FOCAL_MM * RENDER_SIZE[1] / FOCAL_PX
 JAW_TEAL = (0.20, 0.90, 0.95)               # sim_twin/scene.py JAW_COLOUR
 TEAL_RANGE = ((0.08, 0.45, 0.45), (0.50, 1.0, 1.0))
+JAW_LINKS = ("gripper", "moving_jaw_so101_v1")
+# `with_masks`' labels, and the codes a mask gives each (0: nothing labelled, the background)
+MASK_JAW, MASK_TILE, MASK_MAT, MASK_ARM, MASK_BASE = "jaw", "tile", "mat", "arm", "base"
+MASK_CODES = {MASK_JAW: 1, MASK_TILE: 2, MASK_MAT: 3, MASK_ARM: 4, MASK_BASE: 5}
 
 
 def _renderer():
@@ -65,6 +70,12 @@ def _spawn_so101_dressed(prim_path, cfg, translation=None, orientation=None, **k
     for p in Usd.PrimRange(prim):
         if p.GetName() == "Shader" and "material_a_d_printed" in str(p.GetPath()):
             UsdShade.Shader(p).GetInput("diffuse_color_constant").Set(Gf.Vec3f(*JAW_TEAL))
+    if cfg.semantic_tags:                   # `with_masks`: the jaws labelled apart from the rest of the arm
+        for link in JAW_LINKS:
+            jaw = stage.GetPrimAtPath(root.AppendPath(link))
+            if not jaw:
+                raise RuntimeError(f"no {link} under {root}")
+            sim_utils.add_labels(jaw, [MASK_JAW])
     return prim
 
 
@@ -186,3 +197,29 @@ class PickupCameraEnvCfg(env_cfg.PickupRandomEnvCfg):
     scene: PickupCameraSceneCfg = PickupCameraSceneCfg(num_envs=512, env_spacing=1.5, replicate_physics=True)
     observations: CameraObservationsCfg = CameraObservationsCfg()
     events: CameraEventsCfg = CameraEventsCfg()
+
+
+def with_masks(cfg):
+    """The task's scene labelled (jaws, tiles, mat, the rest of the arm, the LeKiwi) and the wrist camera asked for a
+    semantic mask beside its picture: `cam.data.output["semantic_segmentation"]`, ids, with `mask_codes` to read
+    them. Labels don't change the picture."""
+    s = cfg.scene
+    s.robot = s.robot.replace(spawn=s.robot.spawn.replace(semantic_tags=[("class", MASK_ARM)]))
+    s.table = s.table.replace(spawn=s.table.spawn.replace(semantic_tags=[("class", MASK_MAT)]))
+    s.lekiwi = s.lekiwi.replace(spawn=s.lekiwi.spawn.replace(semantic_tags=[("class", MASK_BASE)]))
+    for k in range(mdp.N_TILES):
+        t = getattr(s, f"tile_{k}")
+        setattr(s, f"tile_{k}", t.replace(spawn=t.spawn.replace(semantic_tags=[("class", MASK_TILE)])))
+    s.wrist_camera.data_types = ["rgb", "semantic_segmentation"]
+    s.wrist_camera.renderer_cfg.colorize_semantic_segmentation = False
+    return cfg
+
+
+def mask_codes(id_to_labels):
+    """{segmentation id: MASK_CODES' code} from the camera's idToLabels (each id's labels, e.g. {"class": "jaw"})."""
+    codes = {}
+    for k, labels in id_to_labels.items():
+        text = json.dumps(labels) if not isinstance(labels, str) else labels
+        hits = [c for name, c in MASK_CODES.items() if f'"{name}"' in text or text == name]
+        codes[int(k)] = hits[0] if len(hits) == 1 else 0
+    return codes

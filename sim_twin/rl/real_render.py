@@ -18,6 +18,12 @@ Writes OUT/drawn.npz (pictures: moments x draws x 6 x 96 x 128, uint8, the stude
 OUT/drawn_shift.npz: the first --shift-draws looks again with every tile moved --shift-mm out and then in along base x
 (2 x moments x draws x ...), a yardstick for the scan map's error (`real_frames report`'s `shift`). `real_frames
 report` puts a few drawn pictures beside the real ones (drawn_sheet.png).
+
+--masks draws instead one look (--seed) a moment with the scene labelled (camera_env_cfg.with_masks) and writes
+OUT/drawn_masks.npz for the swap test (sim_twin/rl/real_swap.py): the pictures as above (moments x 6 x 96 x 128),
+each step's mask through the same lens (moments x 2 x 96 x 128, camera_env_cfg.MASK_CODES; 0 the background) and the
+teacher's input at the step (moments x 74, obs["policy"]: its joint inputs and last action are the sim's, which
+real_swap replaces with the real moment's). drawn.npz is left as it is.
 """
 import argparse
 import json
@@ -37,6 +43,7 @@ if __name__ == "__main__":
     parser.add_argument("--where", action="store_true", help="print where the camera, tip and target ended up")
     parser.add_argument("--shift-mm", type=float, default=5.0, help="the tiles' move for the yardstick (0: none)")
     parser.add_argument("--shift-draws", type=int, default=4, help="looks drawn with the tiles moved")
+    parser.add_argument("--masks", action="store_true", help="one look, labelled: drawn_masks.npz for real_swap")
     add_launcher_args(parser)
     args = parser.parse_args()
     if getattr(args, "visualizer", None) is None:
@@ -53,7 +60,7 @@ def main():
     import sim_twin.rl.tasks  # noqa: F401  (registers the tasks)
     from isaaclab_tasks.utils.parse_cfg import load_cfg_from_registry
     from mahjong import config
-    from sim_twin.rl import mdp
+    from sim_twin.rl import camera_env_cfg, mdp
 
     out = Path(args.out)
     jobs = json.loads((out / "moments.json").read_text())[: args.limit]
@@ -61,6 +68,8 @@ def main():
     cfg = load_cfg_from_registry(task, "env_cfg_entry_point")
     cfg.scene.num_envs = len(jobs)
     cfg.seed = args.seed
+    if args.masks:
+        camera_env_cfg.with_masks(cfg)
     now = np.array([config.TABLE_Z0, config.TABLE_SLOPE_X, config.TABLE_SLOPE_Y])
     arm = list(mdp.ARM)
 
@@ -119,6 +128,10 @@ def main():
             return pictures
 
         states = [moment_tensors(env.device, w) for w in (0, 1)]
+        if args.masks:
+            draw_masks(env, states, out, jobs)
+            env.close()
+            return
         pictures = draw(states, args.draws, "")
         # the same seed twice must give the same picture, or the two steps' looks differ
         env._real_moment = states[1]
@@ -136,6 +149,45 @@ def main():
         else:                     # an earlier run's would be scored against these pictures
             (out / "drawn_shift.npz").unlink(missing_ok=True)
         env.close()
+
+
+def draw_masks(env, states, out, jobs):
+    """drawn_masks.npz: one look (--seed) a moment, its picture, each step's mask and the teacher's input."""
+    import numpy as np
+    import torch
+    from sim_twin.rl import camera_env_cfg, mdp, real_frames
+
+    cam = env.scene.sensors["wrist_camera"]
+    term = env.observation_manager._group_obs_term_cfgs["wrist_rgb"][0].func     # the lens grid, per episode
+    masks, newest = [], []
+    for w in (0, 1):
+        env._real_moment = states[w]
+        obs, _ = env.reset(seed=args.seed)
+        newest.append(obs["wrist_rgb"][:, 3:].clamp(0, 1).cpu().numpy())
+        ids = mdp._t(cam.data.output["semantic_segmentation"])[..., 0]
+        info = cam.data.info
+        info = (info[0] if isinstance(info, list) else info)["semantic_segmentation"]
+        codes = camera_env_cfg.mask_codes(info["idToLabels"])
+        lut = torch.zeros(max(codes, default=0) + 1, dtype=torch.uint8, device=ids.device)
+        for k, c in codes.items():
+            lut[k] = c
+        coded = lut[ids.long().clamp(0, len(lut) - 1)] * (ids >= 0) * (ids < len(lut))
+        lens = torch.nn.functional.grid_sample(coded[:, None].float(), term.grid, mode="nearest",
+                                               padding_mode="border", align_corners=False)
+        masks.append(lens[:, 0].round().to(torch.uint8).cpu().numpy())
+        if w == 0:
+            print(f"labels: {info['idToLabels']} -> {codes}")
+        else:
+            teacher = obs["policy"].cpu().numpy()
+    pictures = np.round(np.concatenate(newest, 1) * 255).astype(np.uint8)
+    masks = np.stack(masks, 1)
+    share = {name: float(np.mean(masks == c)) for name, c in camera_env_cfg.MASK_CODES.items()}
+    print(f"drawn_masks: {len(jobs)} moments; share of pixels {share}")
+    np.savez_compressed(out / "drawn_masks.npz", pictures=pictures, masks=masks, teacher_obs=teacher, seed=args.seed,
+                        moments=len(jobs), moments_id=real_frames.moments_id(jobs),
+                        codes=json.dumps(camera_env_cfg.MASK_CODES))
+    for old in ("swaps.npz", "act_swap.npz"):                # made from the masks before these
+        (out / old).unlink(missing_ok=True)
 
 
 def where(env, mdp):
