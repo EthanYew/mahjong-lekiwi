@@ -41,6 +41,11 @@ $PY -m sim_twin.rl.real_frames act $OUT --checkpoint <student>.pt
 # the side-by-side: the same moments drawn by the student's own sim camera (the simulator), then act and report again
 ~/miniforge3/envs/lerobot/bin/python -m sim_twin.rl.real_frames moments $OUT
 $PY -m sim_twin.rl.real_render $OUT       # [--draws 8] [--shift-mm 5 --shift-draws 4] [--limit N] [--where]
+# the swap test: one part of the picture at a time taken from the other (the sim's masks first, one look)
+$PY -m sim_twin.rl.real_render $OUT --masks
+~/miniforge3/envs/lerobot/bin/python -m sim_twin.rl.real_swap build $OUT
+$PY -m sim_twin.rl.real_swap act $OUT --checkpoint <student>.pt     # the teacher in the same checkpoint answers too
+~/miniforge3/envs/lerobot/bin/python -m sim_twin.rl.real_swap report $OUT
 ```
 
 Everything after the stage in `train` goes to Isaac Lab's RSL-RL trainer (`--seed`, `--max_iterations`, `--video` ...).
@@ -65,6 +70,7 @@ under `logs/rsl_rl/<teacher|student>/<run>/`.
 | `train.py`, `evaluate.py`, `clips.py`, `reel.py` | Isaac | Training in a session folder; the spec's evaluation; the clips; a progress reel from them |
 | `real_frames.py` | both, by step | Step 3: the student on recorded real attempts, open loop (inputs and report in the repo's env, the student in Isaac's, no simulator) |
 | `real_render.py` | Isaac | Step 3's side-by-side: each real moment drawn by the student's own camera, under training's random looks |
+| `real_swap.py` | both, by step | Step 3's swap test: the real and drawn pictures with one part (mat, jaws, tiles) taken from the other, and the teacher's answer at each drawn moment |
 
 ## What the scripted pick found (2026-12-11)
 
@@ -297,14 +303,66 @@ person take over).
   - **It's the picture's look, not where the tiles were put.** A real picture's answer is 3-6 times as far from the
     drawn ones as training's looks spread them, as far as another attempt's picture is, and 3-5 times what moving the
     tiles 5 mm does (the map's own error). Which part of the look (the striped mat, the jaws, the light) isn't measured.
-- **Next:** which part of the look: paste parts of the real picture into the drawn one (the mat, the jaws, the tiles),
-  as paired.py's `why` does for v13, and see which closes the gap. Or train with the look it's missing.
+- **Next (done 2026-12-15):** which part of the look, by swapping parts of the pictures: "The swap test" below.
 - **The evaluation isn't exactly repeatable.** The same student, seed and code gave clean 97.5%, 97.9% and 97.7% and a
   lowest band of 91.4%, 90.8% and 94.1% (`20261212_122239`, `20261212_143407`, `20261212_143601_simrl_eval_student`; the
   last two after `kin.joint_inputs` took over `mdp.obs_joints`' formula unchanged). The seed fixes the draws; the GPU's
   physics varies a few tenths of a point from run to run. All three pass. A fourth, after the reset's arm, table and
   tile placement moved into `mdp.place_arm`, `place_table` and `place_tiles` for the side-by-side
   (`20261212_163225_simrl_eval_student`): clean 98.4%, lowest band 92.2%, passes.
+
+## The swap test: which part of the look (2026-12-15)
+
+`real_swap.py` on the side-by-side's 336 moments (`sessions/20261215_122035_simrl_swap`, the inputs linked from
+`20261212_145051_simrl_realframes`; student `model_avg2400-2796`). `real_render --masks` draws one of training's looks
+(seed 5005) with the scene labelled, so each drawn picture has a mask of its jaws, tiles and mat through the same lens
+(they sit on the parts in `swap_sheet.png`; the pictures are those of the side-by-side's first look to within the
+image noise, 1.1 of 255). The jaws are the sim's mask grown 2 px, the tiles the sim's or the real picture's green
+backs, the mat the rest. Each part is pasted from one picture into the other, the seam feathered, and the student
+answers with the real moment's other inputs. The teacher, whose weights are in the student's checkpoint, answers
+each drawn moment from the sim's tile poses and the real joint inputs. `swap_report.json` has every row.
+
+Share of the real-to-drawn gap closed along base x (0: the drawn picture's answer, 1: the real one's; medians over
+moments at least 3 mm apart; the reverse rows are the real picture with the sim's part, so a low number there means
+the sim's part brings the move back):
+
+| picture | hover | descent | preclose | all |
+|---|---|---|---|---|
+| drawn + real mat | 0.55 | 0.30 | 0.28 | 0.36 |
+| drawn + real mat's pattern (its stripes at the sim mat's colour) | 0.55 | 0.33 | 0.25 | 0.37 |
+| drawn + real tiles (their place and look) | 0.13 | 0.20 | 0.54 | 0.25 |
+| drawn + real jaws and tiles | 0.21 | 0.24 | 0.76 | 0.37 |
+| drawn + real jaws | 0.03 | 0.06 | 0.05 | 0.04 |
+| drawn, tiles in real tiles' colours (no move) | -0.02 | -0.01 | 0.03 | -0.01 |
+| drawn, real's colour (whole picture) | 0.03 | 0.00 | -0.01 | 0.01 |
+| real + drawn mat | 0.21 | 0.24 | 0.76 | 0.37 |
+| real, mat flattened to its own median colour | 0.19 | 0.24 | 0.80 | 0.32 |
+| real + drawn tiles | 0.57 | 0.45 | 0.40 | 0.48 |
+| real + drawn jaws | 0.90 | 0.89 | 0.96 | 0.91 |
+| real, blurred | 0.93 | 0.98 | 1.04 | 0.99 |
+
+- **The real picture's answer is the one that falls short.** The teacher moves −31 to −35 mm a step along x at the
+  three moments, 7-10 mm from the student's answer on the drawn picture (−23 to −33) and 18-25 mm from its answer on
+  the real one (−9 to −17).
+- **The mat's stripes are the largest single part at the hover and descent.** The real mat pasted in closes about
+  half the gap at the hover. Its stripes alone, at the sim mat's colour, close as much as the real mat itself. On the real
+  picture, flattening the mat to one colour, or pasting in the sim's, brings back three quarters of the move at the
+  hover and descent, of the move it was missing. Near the close the mat matters little: flattening it there brings back a fifth.
+- **Near the close, the tiles matter, by where they appear, not their colour.** The sim's own tiles recoloured as
+  the real ones move nothing; the real tiles pasted in (their pixels, so their place) close half the gap at the
+  preclose, three quarters with the jaws. The real tiles sit 3-7 px lower in the 128 × 96 picture than the drawn ones
+  (median; 7.5 at the evening session's hover), toward the jaws, and the two pictures' tiles overlap by about half
+  (IoU 0.5): the scan map's placement, measured in the picture.
+- **The jaws, the whole picture's colour and its sharpness don't matter:** each closes 0-4%.
+- **The evening session is worse:** its gap is 27 mm a step against 10.5 in daylight (`20261120_181225` under the
+  ceiling light, `20261129_100338` in daylight), and it is where the tiles sit lowest against the drawn ones.
+- **The rule written before the run doesn't fit cleanly:** the mat clears 0.5 only at the hover, and the parts don't
+  add (the mat closes about a third, the tiles a quarter, all but the mat 0.37). Read plainly: the mat's print first, then
+  where the tiles appear near the close.
+- **Next (part B, one training round, the kill rule's first):** the student fine-tuned with a printed mat: Newton
+  draws no textures, so stripes and crops of the real mat (`assets/standard_mat.jpg`) composited onto the mat's
+  mask before the lens warp, a third of episodes left plain. Before training, check whether the tiles' 3-7 px drop is
+  the scan map's error or the camera's (a tile-shift render to the real picture's place, as `--shift-mm` does along x).
 
 ## The student's camera
 
