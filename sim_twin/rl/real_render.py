@@ -54,6 +54,8 @@ if __name__ == "__main__":
     args = parser.parse_args()
     if args.nominal and not args.masks:
         parser.error("--nominal goes with --masks")
+    if args.looks and args.masks:
+        parser.error("--looks and --masks are separate renders")
     if getattr(args, "visualizer", None) is None:
         args.visualizer = "none"
     args.enable_cameras = True
@@ -211,6 +213,8 @@ def draw_looks(env, states, out, jobs, draw):
     looks["train"] = draw(states, args.draws, "train", lit_anyhow=True)
     np.savez_compressed(out / "drawn_looks.npz", **looks, seed=args.seed, moments=len(jobs),
                         moments_id=real_frames.moments_id(jobs))
+    for old in ("act_looks.npz", "act_looks.json", "look_report.json"):      # answers to the pictures before these
+        (out / old).unlink(missing_ok=True)
 
 
 def draw_masks(env, states, out, jobs):

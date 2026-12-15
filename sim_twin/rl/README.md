@@ -20,6 +20,9 @@ $PY -m sim_twin.rl.train student --num_envs 512 --checkpoint <random run>/model_
 $PY -m sim_twin.rl.widen <student run>/model_N.pt model_N_lr1e-4.pt --learning-rate 1e-4
 $PY -m sim_twin.rl.train student --num_envs 512 --max_iterations 400 --checkpoint model_N_lr1e-4.pt \
     agent.algorithm.learning_rate=1e-4
+# a student carried on under random prints and lights (look.py)
+$PY -m sim_twin.rl.train student_looks --num_envs 512 --max_iterations 400 --checkpoint <student>.pt \
+  agent.algorithm.learning_rate=5e-4
 # a student carried to a retrained teacher; the average of a run's last checkpoints
 $PY -m sim_twin.rl.widen <student>/model_N.pt model_N_tNEW.pt --teacher <random run>/model_M.pt
 $PY -m sim_twin.rl.widen <run>/model_2796.pt model_avg.pt --average-with <run>/model_2400.pt <run>/model_2500.pt ...
@@ -61,7 +64,7 @@ under `logs/rsl_rl/<teacher|student>/<run>/`.
 
 | File | Runs in | What |
 |---|---|---|
-| `tasks.py` | Isaac | The three tasks, registered with gymnasium: `-Nominal`, the randomised teacher's, `-Camera` (the student's) |
+| `tasks.py` | Isaac | The tasks, registered with gymnasium: `-Nominal`, the randomised teacher's, `-Camera` (the student's), `-Camera-Looks` (the student's under `look.py`'s random looks) |
 | `env_cfg.py` | Isaac | The scene (the arm with its jaw colliders only, a kinematic table and LeKiwi, 14 tiles), observations, events, rewards, terminations, physics |
 | `camera_env_cfg.py` | Isaac | The student's task: the jaws fit's wrist camera on the gripper, the appearance randomised |
 | `mdp.py` | Isaac | The task's terms: the episode's draws, the servo model as the action, the tracker that decides how an episode ends, the rewards |
@@ -75,7 +78,7 @@ under `logs/rsl_rl/<teacher|student>/<run>/`.
 | `train.py`, `evaluate.py`, `clips.py`, `reel.py` | Isaac | Training in a session folder; the spec's evaluation; the clips; a progress reel from them |
 | `real_frames.py` | both, by step | Step 3: the student on recorded real attempts, open loop (inputs and report in the repo's env, the student in Isaac's, no simulator) |
 | `real_render.py` | Isaac | Step 3's side-by-side: each real moment drawn by the student's own camera, under training's random looks |
-| `look.py` | no Isaac | The picture's look made again from the renderer's parts: the mat's print, the light's balance and shadows, the tiles' gloss (`camera.relit_wrist_rgb`, `camera_env_cfg.with_look`; no task uses it yet) |
+| `look.py` | no Isaac | The picture's look made again from the renderer's parts: the mat's print, the light's balance and shadows, the tiles' gloss (`camera.relit_wrist_rgb`, `camera_env_cfg.with_look`; the task `-Camera-Looks`) |
 | `real_look.py` | both, by step | Whether a made look moves the student as the real picture does, with two looks wrong on purpose |
 | `real_swap.py` | both, by step | Step 3's swap test: the real and drawn pictures with one part (mat, jaws, tiles) taken from the other, and the teacher's answer at each drawn moment |
 
@@ -393,9 +396,12 @@ picture change in its answer. For scale, the real mat and tiles pasted in togeth
   third the photo (moved, turned up to 10 degrees, tinted) and a third random stripes, with the light's level, share, shadow
   depth and side, and the tiles' gloss, varied. The light's side is one for all copies (Newton has one light), turned
   every 3-6 s.
-- **Closed loop in the sim the student copes better than its moves suggest:** 91.0% clean under training's looks against
-  97.4% with the picture as Newton draws it (seed 1001, 1792 episodes each, `eval_train`, `eval_newton` there); it fails a
-  mark at 10 of 14 spots, mostly shoving the tile. Those are the round's starting point.
+- **Closed loop in the sim the student drops, but far less than its moves suggest:** 84.1% and 90.3% clean under
+  training's looks (seeds 1001 and 2002, 1,792 episodes each, `eval_train_fixedlight_<seed>` there) against 97.4% with the
+  picture as Newton draws it (1001, `eval_newton`), mostly shoving the tile; it fails a mark at 14 and 7 of 14 spots.
+  Those are the round's starting point. The seeds differ that much because all copies share each light, so one
+  evaluation sees only a handful: score this look on several seeds. (`eval_train`'s 91.0% is void: its first seconds
+  were under the old light.)
 - **The plan's check on the looks' spread isn't met:** one moment's answers are a median 10 mm apart across training's
   looks, where it asked for about 3-5. That is this student's unfamiliarity, which the round is for, but it is a bigger
   step than the earlier stages': start from a lower share of printed copies if it doesn't hold its clean rate.

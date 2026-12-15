@@ -135,6 +135,9 @@ class relit_wrist_rgb(wrist_rgb):
         cam = env.scene.sensors[sensor_cfg.name]
         out = cam.data.output
         out["rgb"].torch[..., :3] = (self.relit(env, cam) * 255).round().to(torch.uint8)
+        if look == "train" and not hasattr(env, "_light_travel"):
+            # the event first fires seconds in: turn it from Newton's own now, after the one render already made under that
+            turn_light(env, None, **env.cfg.events.turn_light.params)
         return super().__call__(env, sensor_cfg, projection_size, focal_length_pixels, exposure_range, contrast_range,
                                 white_balance_range, brightness_range, history_length=history_length)
 
