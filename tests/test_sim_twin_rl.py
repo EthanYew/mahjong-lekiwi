@@ -594,5 +594,7 @@ def test_the_teacher_sees_the_real_moments_joints_and_last_action_and_the_sims_t
     sim = np.arange(2 * real_swap.TEACHER_IN, dtype=np.float32).reshape(2, -1)
     proprio = -np.ones((2, real_frames.PROPRIO), np.float32)
     t = real_swap.teacher_inputs(sim, proprio)
-    assert (t[:, :real_swap.JOINT_INPUTS] == -1).all() and (t[:, -6:] == -1).all()
+    joints = np.arange(real_swap.JOINT_INPUTS) != real_swap.ROLL_INPUT
+    assert (t[:, :real_swap.JOINT_INPUTS][:, joints] == -1).all() and (t[:, -6:] == -1).all()
+    assert t[:, real_swap.ROLL_INPUT] * 90 == pytest.approx(-90 - real_swap.ASSET_ROLL_DEG)   # turned as the sim's joint
     assert (t[:, real_swap.JOINT_INPUTS:-6] == sim[:, real_swap.JOINT_INPUTS:-6]).all()

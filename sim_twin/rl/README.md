@@ -40,9 +40,9 @@ $PY -m sim_twin.rl.real_frames act $OUT --checkpoint <student>.pt
 ~/miniforge3/envs/lerobot/bin/python -m sim_twin.rl.real_frames report $OUT
 # the side-by-side: the same moments drawn by the student's own sim camera (the simulator), then act and report again
 ~/miniforge3/envs/lerobot/bin/python -m sim_twin.rl.real_frames moments $OUT
-$PY -m sim_twin.rl.real_render $OUT       # [--draws 8] [--shift-mm 5 --shift-draws 4] [--limit N] [--where] [--nominal]
+$PY -m sim_twin.rl.real_render $OUT       # [--draws 8] [--shift-mm 5 --shift-draws 4] [--limit N] [--where]
 # the swap test: one part of the picture at a time taken from the other (the sim's masks first, one look)
-$PY -m sim_twin.rl.real_render $OUT --masks
+$PY -m sim_twin.rl.real_render $OUT --masks       # [--nominal: a geometry check, its own file]
 ~/miniforge3/envs/lerobot/bin/python -m sim_twin.rl.real_swap build $OUT
 $PY -m sim_twin.rl.real_swap act $OUT --checkpoint <student>.pt     # the teacher in the same checkpoint answers too
 ~/miniforge3/envs/lerobot/bin/python -m sim_twin.rl.real_swap report $OUT
@@ -370,7 +370,7 @@ camera's fit was the cause: the side-by-side laid the tiles wrong (`20261215_141
 
 - **The map gives where a tile's top is; `mdp.place_tiles` takes where the tile stands.** The table leans about 8 degrees
   in the base frame, so every drawn top was 3.9 mm too far out. `layouts.laid_for_tops` converts. Drawn with the fit's
-  camera and lens and no random draws (`real_render --nominal`), the tops were 14-21 px (of 640) above where the fit
+  camera and lens and no random draws (`real_render --masks --nominal`), the tops were 14-21 px (of 640) above where the fit
   projects them, and are 4-6 px above it now; the camera itself sits where the fit says to 0.03 mm.
 - **The drawn gripper and camera were also rolled 2.8 degrees** (the asset's turn, `ASSET_ROLL_DEG`), which the twin
   takes out (`scene.for_own_jaws`) and the side-by-side didn't. It does now.

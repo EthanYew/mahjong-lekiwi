@@ -44,9 +44,12 @@ if __name__ == "__main__":
     parser.add_argument("--shift-mm", type=float, default=5.0, help="the tiles' move for the yardstick (0: none)")
     parser.add_argument("--shift-draws", type=int, default=4, help="looks drawn with the tiles moved")
     parser.add_argument("--masks", action="store_true", help="one look, labelled: drawn_masks.npz for real_swap")
-    parser.add_argument("--nominal", action="store_true", help="the fit's camera and lens, no random draw of either")
+    parser.add_argument("--nominal", action="store_true", help="the fit's camera and lens, no random draw of either: one look to check the geometry on, "
+                        "written to drawn_masks_nominal.npz (with --masks only), which nothing else reads")
     add_launcher_args(parser)
     args = parser.parse_args()
+    if args.nominal and not args.masks:
+        parser.error("--nominal goes with --masks")
     if getattr(args, "visualizer", None) is None:
         args.visualizer = "none"
     args.enable_cameras = True
@@ -191,9 +194,11 @@ def draw_masks(env, states, out, jobs):
     masks = np.stack(masks, 1)
     share = {name: float(np.mean(masks == c)) for name, c in camera_env_cfg.MASK_CODES.items()}
     print(f"drawn_masks: {len(jobs)} moments; share of pixels {share}")
-    np.savez_compressed(out / "drawn_masks.npz", pictures=pictures, masks=masks, teacher_obs=teacher, seed=args.seed,
+    np.savez_compressed(out / f"drawn_masks{'_nominal' if args.nominal else ''}.npz", pictures=pictures, masks=masks, teacher_obs=teacher, seed=args.seed,
                         moments=len(jobs), moments_id=real_frames.moments_id(jobs),
-                        codes=json.dumps(camera_env_cfg.MASK_CODES), nominal=bool(args.nominal), **placed)
+                        codes=json.dumps(camera_env_cfg.MASK_CODES), **placed)
+    if args.nominal:
+        return
     for old in ("swaps.npz", "act_swap.npz"):                # made from the masks before these
         (out / old).unlink(missing_ok=True)
 
