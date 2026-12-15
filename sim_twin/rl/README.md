@@ -42,7 +42,7 @@ $PY -m sim_twin.rl.real_frames act $OUT --checkpoint <student>.pt
 ~/miniforge3/envs/lerobot/bin/python -m sim_twin.rl.real_frames moments $OUT
 $PY -m sim_twin.rl.real_render $OUT       # [--draws 8] [--shift-mm 5 --shift-draws 4] [--limit N] [--where]
 # the swap test: one part of the picture at a time taken from the other (the sim's masks first, one look)
-$PY -m sim_twin.rl.real_render $OUT --masks
+$PY -m sim_twin.rl.real_render $OUT --masks       # [--nominal: a geometry check, its own file]
 ~/miniforge3/envs/lerobot/bin/python -m sim_twin.rl.real_swap build $OUT
 $PY -m sim_twin.rl.real_swap act $OUT --checkpoint <student>.pt     # the teacher in the same checkpoint answers too
 ~/miniforge3/envs/lerobot/bin/python -m sim_twin.rl.real_swap report $OUT
@@ -313,7 +313,7 @@ person take over).
 
 ## The swap test: which part of the look (2026-12-15)
 
-`real_swap.py` on the side-by-side's 336 moments (`sessions/20261215_140127_simrl_swap`, the inputs linked from
+`real_swap.py` on the side-by-side's 336 moments (`sessions/20261215_142325_simrl_swap`, the inputs linked from
 `20261212_145051_simrl_realframes`; student `model_avg2400-2796`). `real_render --masks` draws one of training's looks
 (seed 5005) with the scene labelled, so each drawn picture has a mask of its jaws, tiles and mat through the same lens.
 The jaws are the sim's mask grown 2 px; the tiles the sim's or the real picture's (`real_tiles`; `mask_check.png`); the
@@ -327,45 +327,64 @@ sim's part) is the same picture as the drawn one with the real other two: one ro
 
 | picture | hover | descent | preclose | all |
 |---|---|---|---|---|
-| drawn + real mat | 0.56 | 0.33 | 0.27 | 0.39 |
-| drawn + real mat's pattern | 0.58 | 0.32 | 0.25 | 0.38 |
-| drawn + real tiles | 0.09 | 0.19 | 0.56 | 0.24 |
-| drawn + real tiles, no real mat | 0.13 | 0.24 | 0.62 | 0.28 |
-| drawn + real jaws | 0.03 | 0.06 | 0.05 | 0.04 |
-| drawn + real mat and tiles | 0.90 | 0.89 | 0.96 | 0.91 |
-| drawn + real mat and jaws | 0.59 | 0.50 | 0.39 | 0.50 |
-| drawn + real jaws and tiles | 0.20 | 0.25 | 0.71 | 0.31 |
-| drawn, tiles in real tiles' colours | -0.02 | -0.01 | 0.03 | -0.01 |
-| drawn, real's colour | 0.03 | 0.00 | -0.01 | 0.01 |
-| real, mat flattened | 0.14 | 0.22 | 0.75 | 0.32 |
-| real, blurred | 0.93 | 0.98 | 1.04 | 0.99 |
+| drawn + real mat | 0.50 | 0.34 | 0.37 | 0.41 |
+| drawn + real mat's pattern | 0.53 | 0.30 | 0.28 | 0.38 |
+| drawn + real tiles | 0.14 | 0.19 | 0.52 | 0.26 |
+| drawn + real tiles, no real mat | 0.16 | 0.26 | 0.70 | 0.32 |
+| drawn + real jaws | 0.02 | 0.05 | 0.03 | 0.03 |
+| drawn + real mat and tiles | 0.89 | 0.88 | 0.96 | 0.91 |
+| drawn + real mat and jaws | 0.57 | 0.50 | 0.40 | 0.51 |
+| drawn + real jaws and tiles | 0.25 | 0.30 | 0.72 | 0.35 |
+| drawn, tiles in real tiles' colours | -0.02 | -0.02 | 0.02 | -0.01 |
+| drawn, real's colour | 0.00 | -0.01 | 0.00 | 0.00 |
+| real, mat flattened | 0.19 | 0.24 | 0.72 | 0.36 |
+| real, blurred | 0.93 | 0.98 | 1.05 | 0.99 |
 
-- **The real picture's answer is the one that falls short.** The teacher moves -31 to -35 mm a step along x at the
-  three moments, 7-10 mm from the student's answer on the drawn picture (-23 to -33) and 18-25 mm from its answer on
+- **The real picture's answer is the one that falls short.** The teacher moves -32 to -37 mm a step along x at the
+  three moments, 6-11 mm from the student's answer on the drawn picture (-24 to -34) and 19-27 mm from its answer on
   the real one (-9 to -17).
-- **The mat and the tiles together are the gap** (0.89-0.96 by moment, 0.88-1.01 by session and moment); no single part is at every moment.
+- **The mat and the tiles together are the gap** (0.88-0.96 by moment, 0.86-0.99 by session and
+  moment); no single part is at every moment.
 - **The mat is the larger part at the hover and descent, by its stripes.** Its pattern at the sim mat's colour closes as
   much as the real mat itself. Flattening the real mat to one colour brings back most of the missing move at the hover
   and descent, and a quarter near the close.
-- **The tiles are the larger part near the close, not by their colour** (the sim's tiles recoloured move nothing), and
-  not by the striped mat that shows where only the sim has a tile ("no real mat" fills that with the sim mat's colour and
-  closes as much). Whether it is their place or their shape and shading isn't separated yet.
-- **The drawn tiles are out of place, in daylight at least.** Green top against green top, tile by tile
-  (`top_offset.py` in the session; 78 tops at the hover, 68 at the descent of `20261129_100338`), the real ones sit a
-  median 5-6 px lower in the 128 x 96 picture, toward the jaws, and 1-2 px to the side. In the evening session shadows
-  cut the tops, so its figure (3 px) isn't to be trusted, and near the close too few tops are whole to measure.
-- **The jaws, the whole picture's colour and its sharpness don't matter:** 0-6% by moment.
-- **The evening session is worse:** its gap is 27 mm a step against 10.5 in daylight (`20261120_181225` under the
+- **The tiles are the larger part near the close, not by their colour** (the sim's tiles recoloured move nothing), not
+  by the striped mat that shows where only the sim has a tile ("no real mat" closes as much or more), and not by being
+  out of place (next section). What's left is their shape and shading: the white sides, the shadows on and by them.
+- **The jaws, the whole picture's colour and its sharpness don't matter:** at most 7% by moment.
+- **The evening session is worse:** its gap is 27 mm a step against 10.7 in daylight (`20261120_181225` under the
   ceiling light, `20261129_100338` in daylight). Its shadows are in the mat and tile parts, not tested apart.
-- **The rule written before the run doesn't fit cleanly:** the mat clears 0.5 only at the hover, and closes 0.36-0.43
+- **The rule written before the run doesn't fit cleanly:** the mat reaches 0.5 only at the hover, and closes 0.38-0.50
   over all moments, too much for "several parts add up" (no part over 0.3), though that is the nearest reading.
-- **The first run (`20261215_122035_simrl_swap`) is superseded.** Its real-tile mask took green tops only, missed sunlit
-  ones and took black shadows for tiles, and it measured the tiles' offset as tops against whole tiles (3-7 px, not a
-  like-for-like figure). Found in review; the table's shares moved by at most 0.06.
-- **Next:** whether the tiles' offset is the scan map's or the camera's, and how much of the gap near the close goes
-  with it (the moments drawn again with the tiles where the real picture has them). Then part B, one training round
-  (the kill rule's first): the student fine-tuned with a printed mat. Newton draws no textures, so stripes and crops of
-  the real mat (`assets/standard_mat.jpg`) composited onto the mat's mask before the lens warp, a third of episodes plain.
+- **Two earlier runs are superseded.** `20261215_122035_simrl_swap` masked the real tiles badly (green tops only,
+  sunlit ones missed, black shadows taken for tiles). `20261215_140127_simrl_swap` had the masks right and the drawn
+  tiles out of place. The findings are the same in all three.
+- **Next:** part B, one training round (the kill rule's first): the student fine-tuned with a printed mat. Newton draws
+  no textures, so stripes and crops of the real mat (`assets/standard_mat.jpg`) composited onto the mat's mask before
+  the lens warp, a third of episodes plain. The mat alone closes about 0.4, so the tiles' shading belongs in the round too.
+
+### The drawn tiles were out of place (2026-12-15)
+
+The real tiles' tops sat about 5 px (of 128 x 96) below the drawn ones in daylight. Neither the scan map nor the
+camera's fit was the cause: the side-by-side laid the tiles wrong (`20261215_141013_simrl_tile_offset`).
+
+- **The map gives where a tile's top is; `mdp.place_tiles` takes where the tile stands.** The table leans about 8 degrees
+  in the base frame, so every drawn top was 3.9 mm too far out. `layouts.laid_for_tops` converts. Drawn with the fit's
+  camera and lens and no random draws (`real_render --masks --nominal`), the tops were 14-21 px (of 640) above where the fit
+  projects them, and are 4-6 px above it now; the camera itself sits where the fit says to 0.03 mm.
+- **The drawn gripper and camera were also rolled 2.8 degrees** (the asset's turn, `ASSET_ROLL_DEG`), which the twin
+  takes out (`scene.for_own_jaws`) and the side-by-side didn't. It does now.
+- **What's left:** a median 2-3 px in daylight and under 1 px in the evening (its tops are cut by shadows). Scored on
+  held-out attempts, no one shift of the map and no one turn of the camera improves it, so it isn't one error to fix.
+- **It wasn't why the student moves short.** Redrawn with both put right, the gap is 16-21 mm a step (15-20 before),
+  against 3-5 between training's looks and 3-5 for a 5 mm tile shift.
+- **Not changed: training.** Its tiles are placed at random and its teacher knows where they are, so the first doesn't
+  matter there. Nor does the roll, in the sim: training's gripper is 2.8 degrees off what the arm's has at the same
+  reading, so the student and the teacher were scored again with it taken out of the true joint and the start, the
+  readings as they were (`20261215_154831_simrl_roll`, `eval_roll.py`; seeds 1001/2002/3003, 5376 episodes each way).
+  Student clean 97.8% with it out against 97.9% as trained, closes in the band 98.2% against 97.9%; teacher 98.4%
+  against 98.7%, and 98.4% against 97.2%. With it out every run passes every mark. As trained, spot 13 misses the band
+  (86-89% against 90%) in one student run and two teacher runs: it is at the edge of that mark, as seed 2002 showed before.
 
 ## The student's camera
 

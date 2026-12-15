@@ -35,6 +35,8 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from mahjong import config  # noqa: E402
+from sim_twin.arm_asset import ASSET_ROLL_DEG  # noqa: E402
 from sim_twin.rl import real_frames  # noqa: E402
 
 JAW, TILE, MAT = 1, 2, 3                    # camera_env_cfg.MASK_CODES (that module needs Isaac)
@@ -221,14 +223,17 @@ def sheet(out, jobs, pictures, per=6):
 # --- the student and the teacher (Isaac's env, no simulator) -----------------------------------------------------
 
 TEACHER_IN = 74
+ROLL_INPUT = config.JOINTS.index("wrist_roll")          # kin.joint_inputs: the readings first, degrees / 90
 JOINT_INPUTS = real_frames.PROPRIO - 6      # kin.joint_inputs' rows, first in both the student's and teacher's input
 
 
 def teacher_inputs(sim_obs, proprio):
     """The teacher's input with the real moment's joint inputs and last action in place of the sim's (env_cfg's
-    TeacherObsCfg order: joints, tool, tiles, progress, last action)."""
+    TeacherObsCfg order: joints, tool, tiles, progress, last action). The roll reading is turned as real_render turns the
+    sim's joint, so it agrees with the tool pose beside it, as in training (the hover's turns too: no change from it)."""
     t = np.array(sim_obs, np.float32, copy=True)
     t[:, :JOINT_INPUTS] = proprio[:, :JOINT_INPUTS]
+    t[:, ROLL_INPUT] -= ASSET_ROLL_DEG / 90.0
     t[:, -6:] = proprio[:, JOINT_INPUTS:]
     return t
 

@@ -215,6 +215,14 @@ def with_masks(cfg):
     return cfg
 
 
+def nominal_camera(cfg):
+    """The camera at the fit's place with the fit's lens, nothing of either drawn: for checking the picture's geometry."""
+    cfg.events.camera_mount.params.update(position_m=0.0, rotation_rad=0.0)
+    cfg.observations.wrist_rgb.image.params.update(focal_scale_range=(1.0, 1.0), principal_point_pixels=0.0,
+                                                   radial_distortion_range=(camera.K1, camera.K1))
+    return cfg
+
+
 def mask_codes(id_to_labels):
     """{segmentation id: MASK_CODES' code} from the camera's idToLabels (each id's labels, e.g. {"class": "jaw"})."""
     codes = {}
