@@ -44,6 +44,7 @@ if __name__ == "__main__":
     parser.add_argument("--shift-mm", type=float, default=5.0, help="the tiles' move for the yardstick (0: none)")
     parser.add_argument("--shift-draws", type=int, default=4, help="looks drawn with the tiles moved")
     parser.add_argument("--masks", action="store_true", help="one look, labelled: drawn_masks.npz for real_swap")
+    parser.add_argument("--nominal", action="store_true", help="the fit's camera and lens, no random draw of either")
     add_launcher_args(parser)
     args = parser.parse_args()
     if getattr(args, "visualizer", None) is None:
@@ -60,7 +61,8 @@ def main():
     import sim_twin.rl.tasks  # noqa: F401  (registers the tasks)
     from isaaclab_tasks.utils.parse_cfg import load_cfg_from_registry
     from mahjong import config
-    from sim_twin.rl import camera_env_cfg, mdp
+    from sim_twin.arm_asset import ASSET_ROLL_DEG
+    from sim_twin.rl import camera_env_cfg, layouts, mdp
 
     out = Path(args.out)
     jobs = json.loads((out / "moments.json").read_text())[: args.limit]
@@ -70,6 +72,8 @@ def main():
     cfg.seed = args.seed
     if args.masks:
         camera_env_cfg.with_masks(cfg)
+    if args.nominal:
+        camera_env_cfg.nominal_camera(cfg)
     now = np.array([config.TABLE_Z0, config.TABLE_SLOPE_X, config.TABLE_SLOPE_Y])
     arm = list(mdp.ARM)
 
@@ -78,6 +82,7 @@ def main():
         along base x."""
         q = np.array([[r["readings"][which][config.JOINTS.index(j)] + r["offsets_deg"].get(j, 0.0) for j in arm]
                       for r in jobs])
+        q[:, arm.index("wrist_roll")] -= ASSET_ROLL_DEG       # the asset's gripper is turned by it (scene.for_own_jaws)
         grip = np.array([r["readings"][which][config.GRIPPER] for r in jobs])
         table = np.array([np.asarray(r["plane"]) - now for r in jobs])
         laid = np.zeros((len(jobs), mdp.N_TILES, 3))
@@ -86,6 +91,8 @@ def main():
             t = np.asarray(r["tiles"], float)[: mdp.N_TILES]
             laid[i, : len(t)], present[i, : len(t)] = t, True
         laid[..., 0] += dx_m
+        planes = np.array([np.asarray(r["plane"], float) for r in jobs])
+        laid[..., :2] = layouts.laid_for_tops(torch.as_tensor(laid[..., :2]), torch.as_tensor(planes[:, None])).numpy()
         f = lambda a: torch.as_tensor(a, dtype=torch.float32, device=device)  # noqa: E731
         return {"q": f(q), "grip": f(grip), "table": f(table), "laid": f(laid),
                 "present": torch.as_tensor(present, device=device)}
@@ -179,15 +186,30 @@ def draw_masks(env, states, out, jobs):
             print(f"labels: {info['idToLabels']} -> {codes}")
         else:
             teacher = obs["policy"].cpu().numpy()
+            placed = geometry(env, mdp)
     pictures = np.round(np.concatenate(newest, 1) * 255).astype(np.uint8)
     masks = np.stack(masks, 1)
     share = {name: float(np.mean(masks == c)) for name, c in camera_env_cfg.MASK_CODES.items()}
     print(f"drawn_masks: {len(jobs)} moments; share of pixels {share}")
     np.savez_compressed(out / "drawn_masks.npz", pictures=pictures, masks=masks, teacher_obs=teacher, seed=args.seed,
                         moments=len(jobs), moments_id=real_frames.moments_id(jobs),
-                        codes=json.dumps(camera_env_cfg.MASK_CODES))
+                        codes=json.dumps(camera_env_cfg.MASK_CODES), nominal=bool(args.nominal), **placed)
     for old in ("swaps.npz", "act_swap.npz"):                # made from the masks before these
         (out / old).unlink(missing_ok=True)
+
+
+def geometry(env, mdp):
+    """Where the sim has things at the step, in the base frame: the camera (position, OpenCV rotation), the true arm's
+    joints (degrees) and the tiles' centres. A check on the picture: the fit's camera projects them to the same pixels."""
+    import torch
+    from isaaclab.utils.math import matrix_from_quat
+    f = mdp.frames(env)
+    cam = env.scene.sensors["wrist_camera"]
+    R_w = matrix_from_quat(mdp._t(cam.data.quat_w_ros).float())
+    tiles = torch.stack([f.to_base(mdp._t(t.data.root_pos_w).float()) for t in mdp.tiles(env)], 1)
+    return {"cam_pos": f.to_base(mdp._t(cam.data.pos_w).float()).cpu().numpy(),
+            "cam_rot": (f.R.float().transpose(-1, -2) @ R_w).cpu().numpy(),
+            "arm_deg": mdp.true_arm_deg(env).cpu().numpy(), "tile_pos": tiles.cpu().numpy()}
 
 
 def where(env, mdp):

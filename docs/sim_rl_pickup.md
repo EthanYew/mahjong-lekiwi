@@ -291,8 +291,9 @@ Evaluation runs in this order; each must pass before the next:
    misplacing the tiles by 5 mm does. The swap test (`sim_twin/rl/real_swap.py`, 2026-12-15) found which part: the
    teacher sides with the sim picture's answer, so the real one falls short; the mat and the tiles together are about
    nine tenths of the gap, the mat's stripes the larger part at the hover and descent, the tiles near the close; the
-   jaws, colour and sharpness don't matter. In daylight the real tiles sit about 5 px below the drawn ones. Next: where
-   that offset comes from, then one training round with a printed mat.
+   jaws, colour and sharpness don't matter. The drawn tiles were about 4 mm
+   out of place (the side-by-side's own error, fixed); the gap is the same without it. Next: one training round with a
+   printed mat. Before the arm: whether training's gripper, rolled 2.8° off the real one at the same reading, matters.
 4. **On the arm,** after the new jaw and a camera re-sweep:
    - first a few supervised attempts at the middle spots;
    - then `bench.py` paired against v13 across even-hand14, face down, in both lightings, with grips marked at the

@@ -475,6 +475,16 @@ def test_each_attempt_takes_the_commit_in_force_when_it_ran():
     assert real_frames.commits_at_attempts(events) == {"001": "a", "002": "b"}
 
 
+def test_a_tile_laid_for_its_top_has_its_top_where_the_scan_map_says():
+    plane = torch.tensor([[-0.0681, -0.125, -0.0139]], dtype=torch.float64)         # a session's own table, not config's
+    xy = torch.tensor([[0.20, -0.10], [0.28, 0.12]], dtype=torch.float64)
+    laid = layouts.laid_for_tops(xy, plane)
+    stand = layouts.base_to_world(torch.cat([laid, layouts.table_z_base(laid)[:, None]], -1))     # as place_tiles does
+    asked = torch.cat([xy, (plane[:, 0] + (plane[:, 1:] * xy).sum(-1) + config.TILE_THICKNESS_M)[:, None]], -1)
+    assert torch.allclose(stand[:, :2], layouts.base_to_world(asked)[:, :2], atol=1e-6)     # the top is over where it stands
+    assert (xy - laid)[:, 0].min() > 0.003                                           # the map's xy as they were: 4 mm out
+
+
 # --- the swap test (real_swap.py) ---
 
 def _swap_pair():
