@@ -14,7 +14,7 @@ torch = pytest.importorskip("torch")
 
 from mahjong import config, kinematics  # noqa: E402
 from sim_twin import spec  # noqa: E402
-from sim_twin.rl import hover_pool, kin, layouts, real_frames, widen  # noqa: E402
+from sim_twin.rl import hover_pool, kin, layouts, real_frames, real_swap, widen  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from sim_twin.rl import evaluate  # noqa: E402
@@ -473,3 +473,66 @@ def test_each_attempt_takes_the_commit_in_force_when_it_ran():
     events = [{"type": "session_start", "commit": "a"}, {"type": "attempt", "attempt_dir": "001"},
               {"type": "session_reopened", "commit": "b"}, {"type": "attempt", "attempt_dir": "002"}]
     assert real_frames.commits_at_attempts(events) == {"001": "a", "002": "b"}
+
+
+# --- the swap test (real_swap.py) ---
+
+def _swap_pair():
+    rng = np.random.default_rng(0)
+    real = rng.integers(0, 255, (96, 128, 3), dtype=np.uint8)
+    drawn = rng.integers(0, 255, (96, 128, 3), dtype=np.uint8)
+    mask = np.full((96, 128), real_swap.MAT, np.uint8)
+    mask[70:, 10:30] = real_swap.JAW
+    mask[20:40, 50:80] = real_swap.TILE
+    return real, drawn, mask
+
+
+def test_the_swap_parts_cover_the_picture_once_and_the_jaws_take_their_edge():
+    real, drawn, mask = _swap_pair()
+    p = real_swap.parts(mask, real)
+    total = p["jaws"].astype(int) + p["tiles"] + p["mat"]
+    assert (total == 1).all()
+    assert p["jaws"][69, 20] and not p["jaws"][60, 20]          # grown by JAW_GROW_PX, no more
+    assert p["tiles"][30, 60] and p["sim_tiles"][30, 60]
+
+
+def test_the_plain_variants_are_their_pictures_and_a_paste_changes_only_its_part():
+    real, drawn, mask = _swap_pair()
+    p = real_swap.parts(mask, real)
+    assert (real_swap.variant("drawn", real, drawn, p) == drawn).all()
+    assert (real_swap.variant("real", real, drawn, p) == real).all()
+    jaws = real_swap.variant("drawn + real jaws", real, drawn, p)
+    assert (jaws[80, 20] == real[80, 20]).all()                 # inside the jaws: the real picture's
+    assert (jaws[10, 100] == drawn[10, 100]).all()              # far from them: the drawn one's
+    back = real_swap.variant("real + drawn jaws", real, drawn, p)
+    assert (back[80, 20] == drawn[80, 20]).all() and (back[10, 100] == real[10, 100]).all()
+    for name in real_swap.VARIANTS:
+        assert real_swap.variant(name, real, drawn, p).shape == real.shape
+
+
+def test_a_part_recoloured_keeps_its_place_and_takes_the_other_pictures_colours():
+    onto = np.zeros((20, 20, 3), np.uint8)
+    onto[5:10, 5:10] = (40, 60, 80)
+    onto[7, 7] = (60, 80, 100)
+    source = np.full((20, 20, 3), 200, np.uint8)
+    source[12:18, 12:18] = (10, 150, 30)
+    source[13, 13] = (30, 170, 50)
+    a, b = np.zeros((20, 20), bool), np.zeros((20, 20), bool)
+    a[5:10, 5:10], b[12:18, 12:18] = True, True
+    out = real_swap.recoloured(onto, source, a, b)
+    assert np.abs(out[6, 6].astype(int) - (10, 150, 30)).max() <= 3     # its own place, the other's colour
+    assert (out[0, 0] == 0).all() and (out[15, 15] == 0).all()           # nothing moved there
+
+
+def test_the_share_of_the_gap_closed_runs_from_the_drawn_answer_to_the_real_one():
+    closed = real_swap.gap_closed([-30, -20, -10, -25], [-30, -30, -30, -25], [-10, -10, -10, -24])
+    assert closed[:3] == pytest.approx([0.0, 0.5, 1.0])
+    assert np.isnan(closed[3])                                           # under MIN_GAP_MM apart: not counted
+
+
+def test_the_teacher_sees_the_real_moments_joints_and_last_action_and_the_sims_tiles():
+    sim = np.arange(2 * real_swap.TEACHER_IN, dtype=np.float32).reshape(2, -1)
+    proprio = -np.ones((2, real_frames.PROPRIO), np.float32)
+    t = real_swap.teacher_inputs(sim, proprio)
+    assert (t[:, :real_swap.JOINT_INPUTS] == -1).all() and (t[:, -6:] == -1).all()
+    assert (t[:, real_swap.JOINT_INPUTS:-6] == sim[:, real_swap.JOINT_INPUTS:-6]).all()
