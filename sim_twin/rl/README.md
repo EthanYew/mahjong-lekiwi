@@ -468,7 +468,8 @@ unshifted and the teacher (1,792 episodes each):
   trailing the teacher's clean rate by just over 10 points at a spot (11 and 2), and those two on height. A spot has 128
   episodes an evaluation, so one near a mark crosses it by chance; the teacher fails all three seeds at spot 13. With the three
   seeds pooled the lowered student meets every mark, plain and with the looks (lowest clean 89.3%, most shoves 8.1%, at most 6.8
-  points behind the teacher). Pooling wasn't the rule set beforehand: whether it counts is the owner's call.
+  points behind the teacher). Pooling wasn't the rule set beforehand; the owner
+  counted it as the sim pass on 2026-12-16, having seen these results.
 - Real pictures (0.91 / 0.91 / 0.71 of the drawn move) and steering (7.8 / 9.9 / 9.2; the descent on flat grey) are as before.
 
 Open loop on recorded pictures only, from before the remount; nothing has run on the arm.
