@@ -451,6 +451,26 @@ runs `20261215_201856` and `20261215_210326_simrl_student_looks`). The three gat
   with and without the looks; 0.5 mm drops spots 9 and 13 under 90% with them. An estimate, three seeds pooled and fitted
   on them: it needs the shift made and seeds it hasn't seen.
 
+**The close 0.25 mm lower, on new seeds (2026-12-16)**, `sessions/20261216_120624_simrl_lower025` (`model_by0.012.pt`:
+`model_avg.pt` of `_round1b` through `widen --shift-at 18 --by 0.012`). The student follows only about 0.4 of a shift of
+its height input, since it goes by the picture too: 0.005 (0.25 mm asked) lowered the close 0.09-0.12 mm on seed 1001, 0.012
+lowered it 0.24-0.26. Scored on seeds 4004, 6006 and 7007, which nothing was chosen or fitted on, beside itself
+unshifted and the teacher (1,792 episodes each):
+
+| | clean, plain / looks | evaluations passed | height marks missed (spot x evaluation) | lowest spot in the band, seeds pooled, plain / looks |
+|---|---|---|---|---|
+| unshifted | 96.5 / 96.1% | 0 of 6 | 11 of 84 | 86.5 / 84.0% (spot 6) |
+| 0.25 mm lower | 96.1 / 95.8% | 2 of 6 | 2 of 84 | 91.8 / 91.6% (spots 4, 6) |
+| teacher | 98.8% | 0 of 3 | 3 of 42 | 85.5% (spot 13) |
+
+- **The height is fixed as far as these seeds can tell;** the two misses left are 89.6 and 88.8% against 90.
+- **The sim gate as written (every seed passes) is still missed:** once on shoving (spot 11, 12.1%, mark 10), twice on
+  trailing the teacher's clean rate by just over 10 points at a spot (11 and 2), and those two on height. A spot has 128
+  episodes an evaluation, so one near a mark crosses it by chance; the teacher fails all three seeds at spot 13. With the three
+  seeds pooled the lowered student meets every mark, plain and with the looks (lowest clean 89.3%, most shoves 8.1%, at most 6.8
+  points behind the teacher). Pooling wasn't the rule set beforehand: whether it counts is the owner's call.
+- Real pictures (0.91 / 0.91 / 0.71 of the drawn move) and steering (7.8 / 9.9 / 9.2; the descent on flat grey) are as before.
+
 Open loop on recorded pictures only, from before the remount; nothing has run on the arm.
 
 ### The drawn tiles were out of place (2026-12-15)

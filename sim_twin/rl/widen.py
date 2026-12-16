@@ -13,7 +13,10 @@ in each.
 
 `--shift-at`: the actor acts as if input `shift_at` read `by` more (in observation units), folded into its first
 layer's bias; the critic is unchanged. Used to start training again from a policy that stopped short of where its
-reward pays most (sim_twin/rl/README.md).
+reward pays most (sim_twin/rl/README.md). In a student's checkpoint the student is shifted, its teacher left as it was:
+its first layer takes the joint inputs, in the teacher's order, ahead of the picture's. Input 18 is the tip's height
+(/0.05 m); a student also goes by the picture and follows only about 0.4 of a shift (0.012, 0.6 mm, had it close 0.25 mm
+lower), so measure what it does.
 
 `--learning-rate`: the rate a run resumed from OUT trains at. rsl_rl restores the optimiser's state on --checkpoint,
 its rate with it, so the agent settings' learning_rate doesn't reach a resumed run. Used for the student's last,
@@ -68,11 +71,15 @@ NORMALIZER_EPS = 1e-2       # rsl_rl's EmpiricalNormalization: (x - mean) / (std
 
 
 def shift_input(checkpoint: dict, at: int, by: float) -> dict:
+    net = "student_state_dict" if "student_state_dict" in checkpoint else "actor_state_dict"
+    inputs = checkpoint[net]["obs_normalizer._std"].shape[1]
+    if not 0 <= at < inputs:
+        raise ValueError(f"input {at}: the network has {inputs} (the picture's can't be shifted)")
     out = dict(checkpoint)
-    sd = dict(checkpoint["actor_state_dict"])
+    sd = dict(checkpoint[net])
     w = sd["mlp.0.weight"]
     sd["mlp.0.bias"] = sd["mlp.0.bias"] + w[:, at] * (by / (sd["obs_normalizer._std"][0, at] + NORMALIZER_EPS))
-    out["actor_state_dict"] = sd
+    out[net] = sd
     return out
 
 
@@ -139,8 +146,13 @@ def main():
         print(f"{a.src} -> {a.dst}: the student averaged over {1 + len(others)} checkpoints")
         return
     if a.shift_at is not None:
-        torch.save(shift_input(ck, a.shift_at, a.by), a.dst)
-        print(f"{a.src} -> {a.dst}: the actor's input {a.shift_at} shifted by {a.by}")
+        try:
+            out = shift_input(ck, a.shift_at, a.by)
+        except ValueError as e:
+            p.error(str(e))
+        torch.save(out, a.dst)
+        who = "student" if "student_state_dict" in ck else "actor"
+        print(f"{a.src} -> {a.dst}: the {who}'s input {a.shift_at} shifted by {a.by}")
         return
     torch.save(widen(ck, a.at, a.count), a.dst)
     print(f"{a.src} -> {a.dst}: {a.count} input(s) at {a.at}; actor "
