@@ -28,7 +28,7 @@ import time
 
 from . import config, kinematics, rl_actions, rl_obs
 from .arm import holds_tile
-from .camera import LOST_S, TORN_STOP_FRAMES, torn
+from .camera import BLANK_STOP_FRAMES, LOST_S, TORN_STOP_FRAMES, blank, torn
 
 CLOSED_STEPS = rl_actions.RL_FPS // 2                            # 0.5s shut: the grasp is made
 MAX_STEPS = int(config.ACT_DURATION_S * rl_actions.RL_FPS)       # as an ACT pickup
@@ -135,6 +135,7 @@ class PickupEnv(gym.Env):
         self.start_measured = self.arm.measured()
         self.recoveries = getattr(self.arm, "recoveries", 0)    # changes if the arm is lost and got back (hardware.recover_arm)
         self.steps, self.shut, self.driving, self.intervened, self.torn_frames = 0, 0, False, False, 0
+        self.blank_frames = 0
         self.gripping = False
         self.squeezed_from = None                            # the command a scripted squeeze closed the jaws from
         self.previous_frame = None
@@ -289,11 +290,17 @@ class PickupEnv(gym.Env):
 
     def _read(self):
         """The newest wrist frame, into self.frame: any that had queued up are read past. Each is checked for a tear
-        against the one before it, until the jaws hold (a fast lift blurs like one)."""
+        against the one before it, until the jaws hold (a fast lift blurs like one). A blank one is read past too, the arm
+        waiting where it is; a person driving waits too, since what they show goes to the learner."""
         for _ in range(MAX_QUEUED + 1):
             started = time.monotonic()
             frame = self._frame()
             if not holds_tile(self.arm.commanded()["gripper"], self.arm.measured()["gripper"]):
+                while blank(self.camera, frame):
+                    self.blank_frames += 1
+                    if self.blank_frames >= BLANK_STOP_FRAMES:
+                        raise CameraLost(f"{self.blank_frames} blank wrist camera pictures")
+                    frame = self._frame()
                 self.torn_frames += torn(self.previous_frame, frame)
                 if self.torn_frames >= TORN_STOP_FRAMES:
                     raise CameraLost(f"{self.torn_frames} torn wrist camera frames")

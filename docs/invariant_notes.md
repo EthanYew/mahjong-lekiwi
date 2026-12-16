@@ -238,6 +238,24 @@ one-variable test the log couldn't do, and it is decisive.
   second terminal during a real run — has never been used. A 10-minute kernel-only watch during a bench should expect ~3
   disconnects at the rate above.
 
+### 2026-12-16, a blank picture: four real attempts ran on black frames
+
+Looking for what a check on blank pictures should never fire on, every recorded wrist video up to the first hold was scored
+(3,369 videos, 656,579 frames; `sessions/20261216_152305_blank_check`: `measure.py`, `blanks.py`, `replay.py`).
+
+- **Four attempts were black throughout** (brightest pixel 0 or 1 of 255): 20261204_161210/001, 20261204_161452/001 and 002 (v13) and
+  20261204_161846/001 (v6), a "downstairs room" set-up with the ceiling light on. The policies shut the jaws 38-67mm above the grasp point in
+  the first seconds, rose to 91-110mm and ran to the 16s cap. `torn_frames` was 0 and they were logged as attempts, so as misses.
+  The next session, 20261204_162652, had a picture and v13 picked 2 of 2. What made it black isn't in the logs.
+- **The measure** is `camera.detail`: the 95th percentile of the edge slope on an 80x60 copy. Everything else recorded: lowest 17.6, 1st
+  percentile 25.8, median 48. Flat grey, black or white with noise 0.6; a red glow round a covered lens 1.5. The line is 8.
+- **Made from 200 real frames, what still passes:** darkened to 0.3 (1% stopped) or 0.2 (4%), blur up to sigma 20px, a haze of 0.8 (4%).
+  Darkened to 0.1 or a haze of 0.9, 93% are stopped. So it catches a picture with nothing in it, not a poor one.
+- **Replayed over the recordings** with the shipped function: those four stop at frame 5, none of the other 3,365 has one blank frame.
+  The line was set on the same recordings, at under half the lowest. 0.14ms a frame. Frames with nothing held after a first hold
+  (14,208 more, `after_hold.py`) are as clear of it: the check runs on those too. With a tile held the lowest of 321,142 is 10.0 (`held.py`),
+  nearer the line: only a takeover counts blanks there, and none of those would have counted.
+
 ## The wrist look finds a back by its shape, not a face (2026-11-16)
 
 The look measured how much of a disc between the jaws is pale face. Over a green back that reads ~0, so all 36 looks at

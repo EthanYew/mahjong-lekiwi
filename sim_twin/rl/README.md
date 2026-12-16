@@ -445,7 +445,8 @@ runs `20261215_201856` and `20261215_210326_simrl_student_looks`). The three gat
 - Steering: other/bright 7.8 / 9.8 / 9.3. On flat grey it goes down at the hover in 112 of 112 (4.5 mm a step), the descent
   in 82 and just before the close in 2: a little more than before. Grey pictures in training wouldn't cure that: the
   teacher knows the tile, so it would label them "go down". It takes a check outside the policy that stops on a
-  picture with nothing in it.
+  picture with nothing in it: `camera.blank`, in `policy.run` and `rl_env` since 2026-12-16. No script runs this student on
+  the arm yet; the one that will has to go through either, or ask it itself.
 - **Where the close misses:** the teacher itself aims at 4.0 and 4.1 mm at spots 4 and 6, in a band that ends at 5, and the
   student adds its own scatter (0.6-0.7 mm). Subtracting 0.25 mm from every recorded close puts every spot at 90.8% or better
   with and without the looks; 0.5 mm drops spots 9 and 13 under 90% with them. An estimate, three seeds pooled and fitted

@@ -107,7 +107,7 @@ import cv2
 
 from mahjong import (back_check, bump_report, config, detector, hardware, interventions, layout, perception, placements,
                      play_log, takeover, wrist_check)
-from mahjong.camera import RERUNS as CAMERA_RERUNS, grab_frames
+from mahjong.camera import PROBLEMS as CAMERA_PROBLEMS, RERUNS as CAMERA_RERUNS, grab_frames
 from mahjong.gamepad import warn_off_centre
 from mahjong.hover_correction import HoverCorrection, append_record, grasp_record, parse_offsets
 from mahjong.perception import choose_tile, drain_stdin
@@ -166,6 +166,7 @@ class KeyMarks:
 # why an attempt was voided and rerun (policy.run's camera_problem)
 VOID_LOST = "wrist camera stopped giving frames"
 VOID_TORN = "wrist camera frames torn (USB data lost)"
+VOID_BLANK = "wrist camera picture blank (covered, dark or washed out)"
 VOID_ARM = "arm stopped answering"      # policy.run's stop_reason "arm"
 
 
@@ -868,8 +869,9 @@ class Bench:
                                **({"layout": self.args.layout, "spot": spot["id"], "spot_xy": spot["xy"]} if spot else {}),
                                **({"face_down": True} if self.args.face_down else {}))
         if arm_lost or (run["stop_reason"] == "camera" and not holding):
-            torn = run.get("camera_problem") == "torn"
-            self.session.event("attempt_void", reason=VOID_ARM if arm_lost else VOID_TORN if torn else VOID_LOST,
+            problem = run.get("camera_problem", "lost")
+            void = VOID_ARM if arm_lost else {"torn": VOID_TORN, "blank": VOID_BLANK}.get(problem, VOID_LOST)
+            self.session.event("attempt_void", reason=void,
                                tile=tile["tile_name"], policy=self.policy.id, attempt_dir=attempt.name,
                                hover_perturb_xy=list(perturb), **({"spot": spot["id"]} if spot else {}))
             if run["stop_reason"] == "camera":
@@ -885,7 +887,7 @@ class Bench:
             if camera_retries:
                 print("Wrist camera reopened — running the attempt again.")
                 return self.pickup(tile_name, ask, perturb, spot, camera_retries - 1)
-            print("The wrist camera " + ("gave torn frames" if torn else "dropped out") + " again: skipping this attempt.")
+            print(f"The wrist camera {CAMERA_PROBLEMS[problem]} again: skipping this attempt.")
             return None
         if self.arm.is_at_rest():   # else the scan after it's set down: a frame with the arm out shows it across the tiles
             self.snapshot(attempt / "overview_after.jpg")

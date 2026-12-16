@@ -177,6 +177,11 @@ class Episode:
         self.figures = {}             # what the environment says of the attempt as a whole (ResidualPickup: the correction)
 
 
+def _camera_problem(why):
+    """policy.run's camera_problem, from what rl_env.CameraLost said."""
+    return next((p for p in ("torn", "blank") if p in str(why)), "lost")
+
+
 def _taken(episode):
     """The first step a person drove the arm, or None."""
     return next((i for i, drove in enumerate(episode.drove) if drove), None)
@@ -235,7 +240,7 @@ class Pickup:
             try:
                 observation, _ = env.reset()
             except rl_env.CameraLost as lost:
-                episode.discard, camera_problem = str(lost), "torn" if "torn" in str(lost) else "lost"
+                episode.discard, camera_problem = str(lost), _camera_problem(lost)
                 episode.figures = self.figures(env)       # which arm of a comparison it was, all the same
                 self.low = False              # nothing moved: still at the hover
                 return self._summary(states, commands, marks, "camera", camera_problem, time.time() - start, episode)
@@ -275,7 +280,7 @@ class Pickup:
         episode.lifted_frame, episode.squeezed_from = env.frame, info.get("squeezed_from")
         episode.figures = self.figures(env)
         if stop == "camera":
-            camera_problem = "torn" if "torn" in str(episode.discard) else "lost"
+            camera_problem = _camera_problem(episode.discard)
         stop_reason = {"closed": "done", "cap": "cap", "aborted": "aborted", "camera": "camera",
                        "pressed": "pressed", "arm": "arm"}.get(stop, "cap")      # arm: lost and got back mid-episode        # pressed: a residual takeover ended by its button
         taken = _taken(episode)

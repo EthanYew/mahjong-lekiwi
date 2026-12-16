@@ -170,7 +170,7 @@ def do_placement(rig, rng, placement, spot, ask, counters):
                 continue
             if camera_reruns:       # once per try, as the bench does; a camera that keeps tearing reopens with no prompt
                 camera_reruns -= 1
-                print("The wrist camera dropped out or tore and was reopened: trying this pickup again.")
+                print("The wrist camera dropped out, tore or went blank and was reopened: trying this pickup again.")
                 continue
             print("The wrist camera failed again: counted as a miss.")
         camera_reruns = camera.RERUNS

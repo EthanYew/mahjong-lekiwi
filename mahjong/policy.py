@@ -21,7 +21,7 @@ import torchvision.transforms.functional as F
 
 from . import config, kinematics
 from .arm import holds_tile
-from .camera import LOST_S, TORN_STOP_FRAMES, torn
+from .camera import BLANK_STOP_FRAMES, LOST_S, TORN_STOP_FRAMES, blank, torn
 
 STALL_CHECK_S = 4.0
 STALL_MOVE_DEG = 2.0
@@ -171,9 +171,10 @@ def run(policy, arm, camera, trace_dir, abort=None, mark=None, duration_s=config
     cleared, and the policy carries on. Saves to trace_dir: act_trace.npz, wrist.mp4 (every frame; frame k
     is the image behind act_trace row k, plus one more when it stops on the done check) and a wrist jpg
     every 100 steps. Returns a summary: stop_reason (done / cap / aborted / camera: no wrist frames for
-    CAMERA_LOST_S, or TORN_STOP_FRAMES torn frames before the tile was first held: camera_problem "lost" / "torn"; either
-    way the attempt says nothing about the policy / arm: the arm stopped answering and was got back (Arm.recoveries), which
-    says nothing about it either), torn_frames (torn frames before the first hold), duration_s, held_at_s, slipped
+    CAMERA_LOST_S, or TORN_STOP_FRAMES torn frames before the tile was first held, or BLANK_STOP_FRAMES blank ones with nothing held: camera_problem
+    "lost" / "torn" / "blank"; either way the attempt says nothing about the policy / arm: the arm stopped answering and was got back (Arm.recoveries), which
+    says nothing about it either), torn_frames (before the first hold), blank_frames (with nothing held; the arm is sent nothing on one, which is in neither the
+    trace nor the video: the first is wrist_blank.jpg), duration_s, held_at_s, slipped
     (held, then lost during the hold check), stall_warning, descended, floored_steps, grasp_step,
     grasp_xy (the tool point where the gripper was first commanded shut — where a return should put
     the tile), marks_s (when it was marked, s).
@@ -181,7 +182,7 @@ def run(policy, arm, camera, trace_dir, abort=None, mark=None, duration_s=config
     takeover (a mahjong.takeover.Takeover): A on its gamepad hands a person the arm at any step, and from then on the
     gamepad drives instead of the policy, for up to takeover.MAX_S more, until A again ("pressed"), the tile held and
     lifted ("done") or Esc ("discarded": the recovery is thrown away). Every frame from the hover on goes to it. The
-    summary adds takeover_step (None if nobody took over), takeover_s and takeover_end; grasp_xy and grasp_clearance_m
+    summary adds takeover_step (the person's first row; None if nobody took over), takeover_blank_frames (never held back), takeover_s and takeover_end; grasp_xy and grasp_clearance_m
     are then the person's close (where the tile was gripped, which a return aims from), and policy_grasp_xy /
     policy_grasp_clearance_m the policy's own, if it closed before the takeover."""
     trace_dir = Path(trace_dir)
@@ -195,7 +196,7 @@ def run(policy, arm, camera, trace_dir, abort=None, mark=None, duration_s=config
     recoveries = arm.recoveries
     states, actions, floored_steps, warned, marks = [], [], 0, False, []
     stop_reason, done_since, held_at, slipped = "cap", None, None, False
-    failed_reads = 0
+    failed_reads = blank_frames = takeover_blank = 0
     previous, torn_frames, ever_held, camera_problem = None, 0, False, None
     stall_step = int(STALL_CHECK_S * config.FPS)
     confirm_steps = int(HOLD_CONFIRM_S * config.FPS)
@@ -218,8 +219,9 @@ def run(policy, arm, camera, trace_dir, abort=None, mark=None, duration_s=config
                 break
             if takeover is not None and takeover.pressed():
                 if taken is None:       # from the policy's last command: no drop, the gripper held
-                    taken, end = step, step + int(MAX_S * config.FPS)
-                    takeover.start(arm, step)
+                    # the rows so far, not step: a dropped or blank frame leaves no row
+                    taken, end = len(actions), step + int(MAX_S * config.FPS)
+                    takeover.start(arm, taken)
                 else:
                     stop_reason = taken_end = "pressed"
                     log(f"  t={step / config.FPS:4.1f}s A again: the recovery ends here")
@@ -245,6 +247,26 @@ def run(policy, arm, camera, trace_dir, abort=None, mark=None, duration_s=config
             measured = arm.measured()
             if arm.recoveries != recoveries:      # a person was at the cable: don't drive on from before the pause
                 break
+            holding = holds_tile(last_safe["gripper"], measured["gripper"])
+            # torn frames count until the jaws first hold: a fast lift after it blurs 1-3 frames into a tear's numbers
+            ever_held = ever_held or holding
+            # nothing to steer by: the arm stays on its last command. Asked whenever the jaws hold nothing now, not only before a
+            # first hold: jaws shutting on air lag their command and read as holding for a frame or two. A person driving goes by
+            # eye and carries on, but a recovery with a blank picture in it isn't trained on
+            empty = (taken is not None or not holding) and blank(camera, frame)
+            if empty and taken is not None:         # held or not: every frame of a recovery is trained on
+                takeover_blank += 1
+            elif empty:
+                blank_frames += 1
+                if blank_frames == 1:
+                    log(f"  wrist camera picture blank at step {step}")
+                    cv2.imwrite(str(trace_dir / "wrist_blank.jpg"), frame)
+                if blank_frames >= BLANK_STOP_FRAMES:
+                    stop_reason, camera_problem = "camera", "blank"
+                    log(f"  {blank_frames} blank wrist camera pictures — attempt stopped (is the lens covered, or the room dark?)")
+                    break
+                arm.sleep(max(0.0, 1.0 / config.FPS - (time.time() - t0)))
+                continue
             state = np.array([measured[j] for j in config.JOINTS], dtype=np.float32)
             if video is None:
                 video = cv2.VideoWriter(str(trace_dir / "wrist.mp4"), cv2.VideoWriter_fourcc(*"mp4v"), config.FPS,
@@ -252,11 +274,7 @@ def run(policy, arm, camera, trace_dir, abort=None, mark=None, duration_s=config
             video.write(frame)
             if step % 100 == 0:
                 cv2.imwrite(str(trace_dir / f"wrist_{step:04d}.jpg"), frame)
-            # Done check, on the state the previous command produced.
-            holding = holds_tile(last_safe["gripper"], measured["gripper"])
-            # torn frames count until the jaws first hold: a fast lift after it blurs 1-3 frames into a tear's numbers
-            ever_held = ever_held or holding
-            if not ever_held and torn(previous, frame):
+            if not empty and not ever_held and torn(previous, frame):      # into a blank and out of it isn't a tear
                 torn_frames += 1
                 if torn_frames == 1:
                     log(f"  wrist camera frame torn at step {step}")
@@ -264,7 +282,9 @@ def run(policy, arm, camera, trace_dir, abort=None, mark=None, duration_s=config
                     stop_reason, camera_problem = "camera", "torn"
                     log(f"  {torn_frames} torn wrist camera frames — attempt stopped (the policy can't see the tile)")
                     break
-            previous = frame
+            if not empty:
+                previous = frame
+            # Done check, on the state the previous command produced.
             tip = kinematics.pincer_tip(measured)
             lifted = tip[2] - config.grasp_z(tip[0], tip[1]) >= LIFTED_M
             if holding and lifted:
@@ -319,6 +339,7 @@ def run(policy, arm, camera, trace_dir, abort=None, mark=None, duration_s=config
         mine = actions[:taken]
         own_xy = kinematics.grasp_point(mine)[1] if len(mine) else None
         person = {"takeover_step": taken, "takeover_s": round(taken / config.FPS, 2), "takeover_end": taken_end,
+                  "takeover_blank_frames": takeover_blank,
                   "policy_grasp_xy": own_xy,
                   "policy_grasp_clearance_m": kinematics.grasp_clearance(states[:taken], mine) if len(mine) else None}
         theirs, theirs_xy = kinematics.grasp_point(actions[taken:])
@@ -332,5 +353,5 @@ def run(policy, arm, camera, trace_dir, abort=None, mark=None, duration_s=config
     return {**person, "steps": len(actions), "duration_s": len(actions) / config.FPS, "stop_reason": stop_reason,
             "aborted": stop_reason == "aborted", "held_at_s": held_at, "slipped": slipped, "stall_warning": warned,
             "descended": descended, "floored_steps": int(floored_steps), "grasp_step": grasp, "grasp_xy": grasp_xy,
-            "grasp_clearance_m": clearance, "marks_s": marks, "torn_frames": torn_frames,
+            "grasp_clearance_m": clearance, "marks_s": marks, "torn_frames": torn_frames, "blank_frames": blank_frames,
             **({"camera_problem": camera_problem} if camera_problem else {})}

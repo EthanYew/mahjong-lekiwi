@@ -463,7 +463,9 @@ def test_frames_that_queued_up_are_read_past_and_the_newest_is_seen():
             else:
                 time.sleep(2 * rl_env.QUEUED_S)
             self.n += 1
-            return True, np.full((480, 640, 3), self.n % 30, np.uint8)
+            frame = np.full((480, 640, 3), self.n % 30, np.uint8)
+            frame[:, 40:][:, (np.arange(600) // 40) % 2 == 0] = 180       # a mat's pattern: a flat picture is a blank one
+            return True, frame
 
     camera = Buffered()
     env, arm, task = make(camera=camera)
@@ -472,6 +474,26 @@ def test_frames_that_queued_up_are_read_past_and_the_newest_is_seen():
     env.step(act())
     assert camera.queued == 0 and env.frame[0, 0, 0] == camera.n % 30
     assert camera.n >= 1 + 3 + rl_actions.STRIDE
+
+
+def test_a_blank_wrist_picture_ends_it_unjudged_with_the_arm_where_it_was():
+    mat = np.full((480, 640, 3), 60, np.uint8)
+    mat[:, (np.arange(640) // 40) % 2 == 0] = 180
+
+    class Covered(sim.SimCamera):
+        simulated, covered = False, False
+
+        def read(self):
+            return True, np.zeros_like(mat) if self.covered else mat
+
+    camera = Covered()
+    env, arm, task = make(camera=camera)
+    env.reset()
+    camera.covered = True
+    _, _, terminated, _, info = env.step(act())
+    assert terminated and info["stop_reason"] == "camera" and "blank" in info["discard"] and not task.judged
+    with pytest.raises(rl_env.CameraLost, match="blank"):
+        env.reset()
 
 
 def test_a_lost_wrist_camera_ends_it_unjudged():

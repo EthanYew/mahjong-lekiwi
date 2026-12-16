@@ -8,6 +8,7 @@ import os
 import time
 
 import cv2
+import numpy as np
 
 from . import config
 
@@ -24,6 +25,32 @@ RERUNS = 1
 TORN_ROW_JUMP = 40          # grey levels: a row's mean change from the previous frame that counts as a jump
 TORN_ROWS = 0.3             # the share of rows that jump in a torn frame
 TORN_STOP_FRAMES = 5        # torn frames before the hold that stop a pickup: no blur reached 4, every sustained tear did
+
+
+# A blank picture: the camera keeps giving frames with nothing in them (covered, black, washed out, far out of focus). On
+# 2026-12-04 (20261204_161210, _161452 and _161846_bench) every frame of 4 attempts was black: v13 and v6 closed 38-67mm in the air
+# and ran to the cap, scored as misses. The sim-trained student goes down on a flat grey picture. `detail` of the other
+# 3,365 recorded videos' frames with nothing held (668,000: every mat and light, tiles filling the view) is never
+# under 17.6; a flat picture with noise, black, grey or white, reads under 2 (sessions/20261216_152305_blank_check).
+BLANK_DETAIL = 8.0
+BLANK_STOP_FRAMES = 5       # blank frames with nothing held that stop a pickup; no command is sent on any of them
+
+# what a camera stop's camera_problem was, for a person: "the wrist camera ..."
+PROBLEMS = {"lost": "dropped out", "torn": "sent torn frames", "blank": "gave a blank picture (is the lens covered, or the room dark?)"}
+
+
+def detail(frame):
+    """How much there is to see in `frame` (BGR): the strongest edges' slope (95th percentile) in grey levels a pixel of an
+    80x60 copy, where the camera's noise is averaged out."""
+    small = cv2.resize(cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY), (80, 60), interpolation=cv2.INTER_AREA).astype(np.float32)
+    dx, dy = (cv2.Sobel(small, cv2.CV_32F, *d, ksize=3) / 8 for d in ((1, 0), (0, 1)))
+    return float(np.percentile(cv2.magnitude(dx, dy), 95))
+
+
+def blank(camera, frame):
+    """Whether `frame` from `camera` has nothing in it to steer by. Not the same as no tile in view: the jaws and a mat's
+    pattern are something. Never for a simulated camera, whose frames may be blank on purpose."""
+    return not getattr(camera, "simulated", False) and detail(frame) < BLANK_DETAIL
 
 
 def torn(previous, frame):
