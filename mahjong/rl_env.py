@@ -291,7 +291,7 @@ class PickupEnv(gym.Env):
     def _read(self):
         """The newest wrist frame, into self.frame: any that had queued up are read past. Each is checked for a tear
         against the one before it, until the jaws hold (a fast lift blurs like one). A blank one is read past too, the arm
-        waiting where it is."""
+        waiting where it is; a person driving waits too, since what they show goes to the learner."""
         for _ in range(MAX_QUEUED + 1):
             started = time.monotonic()
             frame = self._frame()

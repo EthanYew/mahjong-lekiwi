@@ -252,7 +252,8 @@ Looking for what a check on blank pictures should never fire on, every recorded 
 - **Made from 200 real frames, what still passes:** darkened to 0.3 (1% stopped) or 0.2 (4%), blur up to sigma 20px, a haze of 0.8 (4%).
   Darkened to 0.1 or a haze of 0.9, 93% are stopped. So it catches a picture with nothing in it, not a poor one.
 - **Replayed over the recordings** with the shipped function: those four stop at frame 5, none of the other 3,365 has one blank frame.
-  The line was set on the same recordings, at under half the lowest. 0.14ms a frame.
+  The line was set on the same recordings, at under half the lowest. 0.14ms a frame. Frames with nothing held after a first hold
+  (14,208 more, `after_hold.py`) are as clear of it: the check runs on those too.
 
 ## The wrist look finds a back by its shape, not a face (2026-11-16)
 

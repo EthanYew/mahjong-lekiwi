@@ -30,10 +30,10 @@ TORN_STOP_FRAMES = 5        # torn frames before the hold that stop a pickup: no
 # A blank picture: the camera keeps giving frames with nothing in them (covered, black, washed out, far out of focus). On
 # 2026-12-04 (20261204_161210, _161452 and _161846_bench) every frame of 4 attempts was black: v13 and v6 closed 38-67mm in the air
 # and ran to the cap, scored as misses. The sim-trained student goes down on a flat grey picture. `detail` of the other
-# 3,365 recorded videos' frames before the first hold (655,000: every mat and light, tiles filling the view) is never
+# 3,365 recorded videos' frames with nothing held (668,000: every mat and light, tiles filling the view) is never
 # under 17.6; a flat picture with noise, black, grey or white, reads under 2 (sessions/20261216_152305_blank_check).
 BLANK_DETAIL = 8.0
-BLANK_STOP_FRAMES = 5       # blank frames before the hold that stop a pickup; no command is sent on any of them
+BLANK_STOP_FRAMES = 5       # blank frames with nothing held that stop a pickup; no command is sent on any of them
 
 # what a camera stop's camera_problem was, for a person: "the wrist camera ..."
 PROBLEMS = {"lost": "dropped out", "torn": "sent torn frames", "blank": "gave a blank picture (is the lens covered, or the room dark?)"}

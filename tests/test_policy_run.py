@@ -219,6 +219,12 @@ def test_a_blank_flicker_and_blanks_once_the_tile_is_held_carry_on(tmp_path):
     assert summary["stop_reason"] == "done" and summary["blank_frames"] == 0
 
 
+def test_jaws_that_read_as_holding_once_do_not_turn_the_blank_check_off(tmp_path):
+    arm = hovering_arm()        # they read as holding from ~step 70 to 78, then hold nothing: as jaws lagging a close on air do
+    summary = run(ScriptedPickup(arm, slip_step=78), arm, BlankingCamera(lambda n: n > 90), tmp_path, log=lambda *a: None)
+    assert summary["stop_reason"] == "camera" and summary["camera_problem"] == "blank" and summary["steps"] == 90
+
+
 def test_a_dropped_frame_or_two_carries_on(tmp_path):
     arm = hovering_arm()
     summary = run(ScriptedPickup(arm), arm, FailingCamera(lambda n: n in (50, 51)), tmp_path, log=lambda *a: None)
@@ -334,3 +340,25 @@ def test_a_policy_brings_torch_threads_down_never_up():
         assert limit_threads(8) == 2
     finally:
         torch.set_num_threads(before)
+
+
+def test_a_takeover_starts_at_the_persons_first_row_after_blank_frames(tmp_path):
+    arm = hovering_arm()
+    takeover = take(arm)                # A on the 10th check; 3 of the checks before it saw a blank picture and left no row
+    summary = run(Stuck(), arm, BlankingCamera(lambda n: n in (3, 4, 5)), tmp_path, takeover=takeover, log=lambda *a: None)
+    assert summary["takeover_step"] == 6 and summary["takeover_end"] == "done" and summary["takeover_blank_frames"] == 0
+    assert len(takeover.frames) == summary["steps"]
+
+
+def test_a_person_drives_on_through_blank_pictures_but_the_recovery_is_not_saved(tmp_path):
+    arm = hovering_arm()
+    takeover = take(arm)
+    summary = run(Stuck(), arm, BlankingCamera(lambda n: 15 < n <= 30), tmp_path, takeover=takeover, log=lambda *a: None)
+    assert summary["stop_reason"] == summary["takeover_end"] == "done" and summary["takeover_blank_frames"] == 15
+    events = []
+
+    class Log:
+        def intervention(self, kind, **fields): pass
+        def event(self, kind, **fields): events.append((kind, fields.get("why")))
+    assert takeover.save(summary, Log(), "v13") is None
+    assert events == [("takeover_discarded", "the wrist picture was blank in 15 of its frames")]

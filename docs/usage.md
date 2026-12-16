@@ -188,7 +188,8 @@ it as a dropout. `session_report.py` lists the voids by reason, and counted atte
 frames that keep coming back mean the cable or its port: reseat it and watch the link with `wrist_usb_watch.py`.
 
 A **blank** picture (lens covered, black, washed out) stops a pickup too, since 2026-12-16: the arm is sent nothing while the
-picture is blank, and after 5 blank frames before the jaws hold a tile the attempt stops. The bench voids it ("wrist camera
+picture is blank, and after 5 blank frames with no tile in the jaws the attempt stops. If you have taken over with the gamepad
+you keep driving, but a recovery with a blank picture in it isn't saved for training. The bench voids it ("wrist camera
 picture blank"), reopens the camera and runs it once more; the frame is saved as `wrist_blank.jpg` in the attempt's folder.
 If it says so twice, look at the lens and the light before carrying on. Recording (record.py) doesn't check for it.
 

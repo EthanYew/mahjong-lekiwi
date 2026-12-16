@@ -58,7 +58,7 @@ Cameras, the detector and telling what's on the mat. Evidence in `docs/invariant
   **It can also give a picture with nothing in it** (covered, black, washed out). On 2026-12-04 every frame of 4 attempts was black
   (20261204_161210, _161452, _161846_bench): v13 and v6 closed 38-67mm in the air, ran to the cap and were scored as misses; the cause
   wasn't logged. The sim-trained student goes down on a flat grey picture. `camera.blank` (hardly an edge in the frame, `camera.detail`)
-  makes `policy.run` send nothing on such a frame and stop as "camera" after `BLANK_STOP_FRAMES` before the first hold
+  makes `policy.run` send nothing on such a frame and stop as "camera" after `BLANK_STOP_FRAMES` with nothing in the jaws (asked after a first hold too: jaws shutting on air read as holding for a frame)
   (`camera_problem` "blank"); `rl_env` the same. **Any new loop that drives from the wrist picture asks it too.** It isn't "no tile in view":
   the jaws and the mat count as something, and so does a dim or moderately blurred picture. Not checked while recording. Replayed over 3,369
   recorded videos it stops those 4 and no other. Unconfirmed on the arm. Evidence: `docs/invariant_notes.md`.
