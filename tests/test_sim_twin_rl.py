@@ -278,6 +278,26 @@ def test_a_shifted_input_acts_as_the_input_moved_by_that_much():
     assert out["critic_state_dict"] is ck["critic_state_dict"]
 
 
+def test_a_student_is_shifted_by_its_joint_input_and_its_teacher_left_alone():
+    torch.manual_seed(1)
+    sd = {"obs_normalizer._mean": torch.randn(1, 5), "obs_normalizer._std": torch.rand(1, 5) + 0.5,
+          "mlp.0.weight": torch.randn(8, 9), "mlp.0.bias": torch.randn(8)}       # 5 joint inputs, then the picture's 4
+    ck = {"student_state_dict": sd, "teacher_state_dict": {"mlp.0.bias": torch.zeros(3)}}
+    out = widen.shift_input(ck, at=3, by=0.1)
+
+    def first_layer(s, x):
+        joints = (x[:, :5] - s["obs_normalizer._mean"]) / (s["obs_normalizer._std"] + widen.NORMALIZER_EPS)
+        return torch.cat([joints, x[:, 5:]], 1) @ s["mlp.0.weight"].T + s["mlp.0.bias"]
+
+    x = torch.randn(4, 9)
+    moved = x.clone()
+    moved[:, 3] += 0.1
+    assert torch.allclose(first_layer(out["student_state_dict"], x), first_layer(sd, moved), atol=1e-5)
+    assert out["teacher_state_dict"] is ck["teacher_state_dict"]
+    with pytest.raises(ValueError, match="picture"):
+        widen.shift_input(ck, at=6, by=0.1)
+
+
 # --- the student on real frames (real_frames.py) ---
 
 def _attempt(n=4):

@@ -407,6 +407,73 @@ picture change in its answer. For scale, the real mat and tiles pasted in togeth
   looks, where it asked for about 3-5. That is this student's unfamiliarity, which the round is for, but it is a bigger
   step than the earlier stages': start from a lower share of printed copies if it doesn't hold its clean rate.
 
+### Round 1 under the looks: real pictures agree, two sim gates missed (2026-12-15)
+
+`model_avg2400-2796` carried on with `train student_looks`: 400 iterations at 5e-4, 800 at 1e-4, the last five
+checkpoints averaged (`model_avg.pt`, `round.sh` and every result in `sessions/20261215_201850_simrl_looks_round1`; the
+runs `20261215_201856` and `20261215_210326_simrl_student_looks`). The three gates set before it:
+
+- **Real pictures (passed).** On the same 336 moments and the same drawn looks as before training, all offline:
+
+  | moment | real move / drawn (looks), before | after | real to drawn, before | after | between looks, before | after |
+  |---|---|---|---|---|---|---|
+  | hover | 0.61 | **0.90** | 13.1 mm | 6.7 | 8.7 | 4.5 |
+  | descent | 0.53 | **0.91** | 15.9 mm | 7.5 | 10.2 | 4.7 |
+  | preclose | 0.55 | 0.68 | 13.4 mm | 10.8 | 12.3 | 6.8 |
+
+  The marks were 0.8 at hover and descent and a gap within twice the spread. The ceiling-light session gained most (hover
+  0.33 to 0.84, descent 0.29 to 0.83), though its descent gap, 10.1 mm, is just over twice its spread (4.6). Just before the
+  close it still moves a third short. It improved, so it isn't one of the kill rule's three.
+- **Sim evaluation (missed, narrowly).** Clean 96.8 / 96.5 / 95.9% under the looks on seeds 1001 / 2002 / 3003 (the first
+  two were 84.1 and 90.3) and 96.4 / 97.1 / 96.3% plain (97.8 / 98.5 / 97.5 before). Only seed 1001 under the looks passes: spots 4 and 6
+  close in the band 81-89% of the time in the other five, mark 90%. Every miss there is too high: the median close is
+  4.0-4.3 mm in a band that ends at 5, where the teacher's own is 4.0. Plain, it is also up to 12.5 points behind the
+  teacher's clean rate at a spot (11, seed 3003), mark 10.
+- **The picture steers it (half missed).** Another attempt's frames move it 6.9 / 9.5 / 7.4 times what brightness does
+  (mark 3; 3.4 / 4.3 / 6.9 before). But on a flat grey picture it now goes down: at the hover in 112 of 112 attempts, 3.4 mm
+  a step against 9.7 with the real picture, and 72 of 112 in the descent, where before it went up. It has learned a
+  slow descent for when the picture tells it nothing. It doesn't just before the close (0 of 112).
+
+**400 more iterations at 1e-4 changed little (2026-12-16)**, `sessions/20261216_103928_simrl_looks_round1b` (run
+`20261216_103932_simrl_student_looks`, `model_4100`-`model_4393` averaged, chosen before any score):
+
+- Real pictures: 0.92 / 0.91 / 0.69 of the drawn move at hover / descent / preclose, the gaps unchanged to 0.1 mm.
+- Sim: clean 96.8 / 96.8 / 96.3% under the looks, 95.6 / 97.2 / 96.0% plain. One of six evaluations passes again (3003,
+  looks). Over the three seeds together spots 4 and 6 are in the band 91.2 and 90.1% under the looks (90.7 and 89.3), 87.6
+  and 89.0% plain (85.8 and 88.3). Plain, seed 2002 also shoves just over the mark at spots 11 and 12 (11.5 and 10.5%, mark 10),
+  and spot 11 on 3003 is 10.2 points behind the teacher's clean rate (mark 10). More of the same training isn't the fix.
+- Steering: other/bright 7.8 / 9.8 / 9.3. On flat grey it goes down at the hover in 112 of 112 (4.5 mm a step), the descent
+  in 82 and just before the close in 2: a little more than before. Grey pictures in training wouldn't cure that: the
+  teacher knows the tile, so it would label them "go down". It takes a check outside the policy that stops on a
+  picture with nothing in it.
+- **Where the close misses:** the teacher itself aims at 4.0 and 4.1 mm at spots 4 and 6, in a band that ends at 5, and the
+  student adds its own scatter (0.6-0.7 mm). Subtracting 0.25 mm from every recorded close puts every spot at 90.8% or better
+  with and without the looks; 0.5 mm drops spots 9 and 13 under 90% with them. An estimate, three seeds pooled and fitted
+  on them: it needs the shift made and seeds it hasn't seen.
+
+**The close 0.25 mm lower, on new seeds (2026-12-16)**, `sessions/20261216_120624_simrl_lower025` (`model_by0.012.pt`:
+`model_avg.pt` of `_round1b` through `widen --shift-at 18 --by 0.012`). The student follows only about 0.4 of a shift of
+its height input, since it goes by the picture too: 0.005 (0.25 mm asked) lowered the close 0.09-0.12 mm on seed 1001, 0.012
+lowered it 0.24-0.26. Scored on seeds 4004, 6006 and 7007, which nothing was chosen or fitted on, beside itself
+unshifted and the teacher (1,792 episodes each):
+
+| | clean, plain / looks | evaluations passed | height marks missed (spot x evaluation) | lowest spot in the band, seeds pooled, plain / looks |
+|---|---|---|---|---|
+| unshifted | 96.5 / 96.1% | 0 of 6 | 11 of 84 | 86.5 / 84.0% (spot 6) |
+| 0.25 mm lower | 96.1 / 95.8% | 2 of 6 | 2 of 84 | 91.8 / 91.6% (spots 4, 6) |
+| teacher | 98.8% | 0 of 3 | 3 of 42 | 85.5% (spot 13) |
+
+- **The height is fixed as far as these seeds can tell;** the two misses left are 89.6 and 88.8% against 90.
+- **The sim gate as written (every seed passes) is still missed:** once on shoving (spot 11, 12.1%, mark 10), twice on
+  trailing the teacher's clean rate by just over 10 points at a spot (11 and 2), and those two on height. A spot has 128
+  episodes an evaluation, so one near a mark crosses it by chance; the teacher fails all three seeds at spot 13. With the three
+  seeds pooled the lowered student meets every mark, plain and with the looks (lowest clean 89.3%, most shoves 8.1%, at most 6.8
+  points behind the teacher). Pooling wasn't the rule set beforehand; the owner
+  counted it as the sim pass on 2026-12-16, having seen these results.
+- Real pictures (0.91 / 0.91 / 0.71 of the drawn move) and steering (7.8 / 9.9 / 9.2; the descent on flat grey) are as before.
+
+Open loop on recorded pictures only, from before the remount; nothing has run on the arm.
+
 ### The drawn tiles were out of place (2026-12-15)
 
 The real tiles' tops sat about 5 px (of 128 x 96) below the drawn ones in daylight. Neither the scan map nor the
