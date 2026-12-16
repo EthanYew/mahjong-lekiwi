@@ -697,7 +697,8 @@ def test_a_voided_hold_that_cant_be_set_back_stops_the_trials(tmp_path, monkeypa
     assert next(e for e in events if e["type"] == "trials_done")["skipped_tiles"] == []
 
 
-def test_an_attempt_on_torn_wrist_frames_is_void_and_run_again_with_its_reason(tmp_path, monkeypatch):
+@pytest.mark.parametrize("problem", ["torn", "blank"])
+def test_an_attempt_on_torn_or_blank_wrist_frames_is_void_and_run_again_with_its_reason(tmp_path, monkeypatch, problem):
     import bench
     b = sim_bench(tmp_path, monkeypatch, trials=1)
     run = b.policy.run
@@ -706,7 +707,7 @@ def test_an_attempt_on_torn_wrist_frames_is_void_and_run_again_with_its_reason(t
     def torn_once(*args, **kwargs):
         calls.append(1)
         if len(calls) == 1:         # frames kept coming, torn, until the policy loop stopped it short of the tile
-            return {"steps": 40, "duration_s": 1.3, "stop_reason": "camera", "camera_problem": "torn", "torn_frames": 5,
+            return {"steps": 40, "duration_s": 1.3, "stop_reason": "camera", "camera_problem": problem, "torn_frames": 5,
                     "aborted": False, "held_at_s": None, "slipped": False, "stall_warning": False, "descended": True,
                     "floored_steps": 0, "grasp_step": None, "grasp_xy": None, "marks_s": []}
         return run(*args, **kwargs)
@@ -717,7 +718,7 @@ def test_an_attempt_on_torn_wrist_frames_is_void_and_run_again_with_its_reason(t
         b.close()
     events = read_events(next(tmp_path.iterdir()))
     void = [e for e in events if e["type"] == "attempt_void"]
-    assert len(calls) == 2 and [v["reason"] for v in void] == [bench.VOID_TORN]
+    assert len(calls) == 2 and [v["reason"] for v in void] == [{"torn": bench.VOID_TORN, "blank": bench.VOID_BLANK}[problem]]
     assert [a["success"] for a in events if a["type"] == "attempt"] == [True]
 
 

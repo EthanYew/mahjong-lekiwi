@@ -176,6 +176,49 @@ def test_a_torn_frame_or_two_and_tears_once_the_tile_is_held_carry_on(tmp_path):
     assert summary["stop_reason"] == "done" and summary["torn_frames"] == 0
 
 
+class BlankingCamera(SimCamera):
+    """A real camera (not `simulated`) on a patterned mat whose picture goes black on the reads `blanks` names."""
+    simulated = False
+
+    def __init__(self, blanks):
+        self.reads, self.blanks = 0, blanks
+        self.mat = np.full((480, 640, 3), 60, np.uint8)
+        self.mat[:, (np.arange(640) // 40) % 2 == 0] = 180
+
+    def read(self):
+        self.reads += 1
+        return True, np.zeros_like(self.mat) if self.blanks(self.reads) else self.mat
+
+
+def test_a_blank_picture_holds_the_arm_and_stops_the_attempt(tmp_path, monkeypatch):
+    from mahjong.camera import BLANK_STOP_FRAMES
+    arm, sent = hovering_arm(), []
+    send = arm.send
+    monkeypatch.setattr(arm, "send", lambda command: (sent.append(dict(command)), send(command)))
+    summary = run(ScriptedPickup(arm), arm, BlankingCamera(lambda n: n > 30), tmp_path, log=lambda *a: None)
+    assert summary["stop_reason"] == "camera" and summary["camera_problem"] == "blank"
+    assert summary["blank_frames"] == BLANK_STOP_FRAMES and summary["steps"] == 30
+    assert len(sent) == 30 and arm.commanded() == pytest.approx(sent[-1])          # nothing sent on a blank picture
+    assert (tmp_path / "wrist_blank.jpg").exists()
+
+
+def test_a_picture_black_from_the_start_never_moves_the_arm(tmp_path):
+    arm = hovering_arm()
+    before = arm.commanded()
+    summary = run(ScriptedPickup(arm), arm, BlankingCamera(lambda n: True), tmp_path, log=lambda *a: None)
+    assert summary["camera_problem"] == "blank" and summary["steps"] == 0 and not summary["descended"]
+    assert arm.commanded() == pytest.approx(before)
+
+
+def test_a_blank_flicker_and_blanks_once_the_tile_is_held_carry_on(tmp_path):
+    arm = hovering_arm()
+    summary = run(ScriptedPickup(arm), arm, BlankingCamera(lambda n: n in (20, 21)), tmp_path, log=lambda *a: None)
+    assert summary["stop_reason"] == "done" and summary["blank_frames"] == 2 and "camera_problem" not in summary
+    arm = hovering_arm()        # the jaws closed on the tile at ~step 70
+    summary = run(ScriptedPickup(arm), arm, BlankingCamera(lambda n: n > 90), tmp_path, log=lambda *a: None)
+    assert summary["stop_reason"] == "done" and summary["blank_frames"] == 0
+
+
 def test_a_dropped_frame_or_two_carries_on(tmp_path):
     arm = hovering_arm()
     summary = run(ScriptedPickup(arm), arm, FailingCamera(lambda n: n in (50, 51)), tmp_path, log=lambda *a: None)

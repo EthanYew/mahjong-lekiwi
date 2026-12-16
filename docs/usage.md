@@ -187,6 +187,11 @@ A pickup that sees 5 torn frames before its jaws hold a tile stops the same way 
 it as a dropout. `session_report.py` lists the voids by reason, and counted attempts that saw a few torn frames. Torn
 frames that keep coming back mean the cable or its port: reseat it and watch the link with `wrist_usb_watch.py`.
 
+A **blank** picture (lens covered, black, washed out) stops a pickup too, since 2026-12-16: the arm is sent nothing while the
+picture is blank, and after 5 blank frames before the jaws hold a tile the attempt stops. The bench voids it ("wrist camera
+picture blank"), reopens the camera and runs it once more; the frame is saved as `wrist_blank.jpg` in the attempt's folder.
+If it says so twice, look at the lens and the light before carrying on. Recording (record.py) doesn't check for it.
+
 The power cycle (now off by default, above) and turning autosuspend off need root, so run this once per machine
 (`--remove` takes it out again):
 

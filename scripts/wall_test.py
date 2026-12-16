@@ -32,6 +32,7 @@ import numpy as np
 
 from mahjong import face_down_rig
 from mahjong import camera_poses, config, gamepad, base_cam, base_cam_collect, layout, privacy, takeover, wall_test, wrist_check
+from mahjong.camera import PROBLEMS as CAMERA_PROBLEMS
 from mahjong.face_down_rig import draw_picture, prompt  # noqa: F401  (draw_picture: shared with crude_run and play_face_down)
 from mahjong.perception import drain_stdin
 from mahjong.session import Session, read_events
@@ -113,15 +114,15 @@ def attempt(rig, rng, station, case, ask, ctx, layer=None, **extra):
         # a try the arm was lost in is void held or not; one only the camera stopped counts if it still got the tile
         if not pick.get("arm_lost") and (not camera_stop or pick["holding"]):
             break
-        torn = pick["run"].get("camera_problem") == "torn"      # policy.run: frames corrupted, not missing
+        problem = pick["run"].get("camera_problem", "lost")     # policy.run: no frames, or torn or blank ones
         session.event("wall_void", station=station["id"], case=case, layer=layer, attempt_dir=pick["attempt"].name,
                       why="arm stopped answering" if pick.get("arm_lost") else
-                      "wrist camera frames torn" if torn else "wrist camera lost")
+                      {"torn": "wrist camera frames torn", "blank": "wrist camera picture blank"}.get(problem, "wrist camera lost"))
         if camera_stop:
             from mahjong import hardware
             rig.wrist = hardware.reopen_wrist_camera(rig.wrist)
         what = "arm stopped answering" if pick.get("arm_lost") else \
-            f"wrist camera {'sent torn frames' if torn else 'dropped out'} and was reopened"
+            f"wrist camera {CAMERA_PROBLEMS[problem]} and was reopened"
         check = "Check nothing moved."
         if pick["holding"]:
             rig.arm.discard(ctx["discard_pose"])

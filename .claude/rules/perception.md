@@ -55,6 +55,13 @@ Cameras, the detector and telling what's on the mat. Evidence in `docs/invariant
   counts it as a miss: crude_run.py and base_cam_collect.py reran it with no limit until 2026-11-13. record.py doesn't stop on
   them: each episode row says its `torn_frames` before the first hold (none logged before 2026-11-13, the whole episode on 11-13 and 11-14), and saving warns from `TORN_STOP_FRAMES`, for a person to judge before training.
   Unconfirmed on the arm.
+  **It can also give a picture with nothing in it** (covered, black, washed out). On 2026-12-04 every frame of 4 attempts was black
+  (20261204_161210, _161452, _161846_bench): v13 and v6 closed 38-67mm in the air, ran to the cap and were scored as misses; the cause
+  wasn't logged. The sim-trained student goes down on a flat grey picture. `camera.blank` (hardly an edge in the frame, `camera.detail`)
+  makes `policy.run` send nothing on such a frame and stop as "camera" after `BLANK_STOP_FRAMES` before the first hold
+  (`camera_problem` "blank"); `rl_env` the same. **Any new loop that drives from the wrist picture asks it too.** It isn't "no tile in view":
+  the jaws and the mat count as something, and so does a dim or moderately blurred picture. Not checked while recording. Replayed over 3,369
+  recorded videos it stops those 4 and no other. Unconfirmed on the arm. Evidence: `docs/invariant_notes.md`.
   **It can also come back on USB and still be deaf, which looks like a hang, not a drop.** After a replug on 2026-11-13 the
   camera enumerated but every UVC control transfer timed out (`-110`), each taking 5s: `uvcvideo` permanently disabled
   Saturation, auto White Balance, Gamma, Gain and Power Line Frequency on that instance, and streaming never started (a frame
