@@ -434,6 +434,23 @@ runs `20261215_201856` and `20261215_210326_simrl_student_looks`). The three gat
   a step against 9.7 with the real picture, and 72 of 112 in the descent, where before it went up. It has learned a
   slow descent for when the picture tells it nothing. It doesn't just before the close (0 of 112).
 
+**400 more iterations at 1e-4 changed little (2026-12-16)**, `sessions/20261216_103928_simrl_looks_round1b` (run
+`20261216_103932_simrl_student_looks`, `model_4100`-`model_4393` averaged, chosen before any score):
+
+- Real pictures: 0.92 / 0.91 / 0.69 of the drawn move at hover / descent / preclose, the gaps unchanged to 0.1 mm.
+- Sim: clean 96.8 / 96.8 / 96.3% under the looks, 95.6 / 97.2 / 96.0% plain. One of six evaluations passes again (3003,
+  looks). Over the three seeds together spots 4 and 6 are in the band 91.2 and 90.1% under the looks (90.7 and 89.3), 87.6
+  and 89.0% plain (85.8 and 88.3). Plain, seed 2002 also shoves just over the mark at spots 11 and 12 (11.5 and 10.5%, mark 10),
+  and spot 11 on 3003 is 10.2 points behind the teacher's clean rate (mark 10). More of the same training isn't the fix.
+- Steering: other/bright 7.8 / 9.8 / 9.3. On flat grey it goes down at the hover in 112 of 112 (4.5 mm a step), the descent
+  in 82 and just before the close in 2: a little more than before. Grey pictures in training wouldn't cure that: the
+  teacher knows the tile, so it would label them "go down". It takes a check outside the policy that stops on a
+  picture with nothing in it.
+- **Where the close misses:** the teacher itself aims at 4.0 and 4.1 mm at spots 4 and 6, in a band that ends at 5, and the
+  student adds its own scatter (0.6-0.7 mm). Subtracting 0.25 mm from every recorded close puts every spot at 90.8% or better
+  with and without the looks; 0.5 mm drops spots 9 and 13 under 90% with them. An estimate, three seeds pooled and fitted
+  on them: it needs the shift made and seeds it hasn't seen.
+
 Open loop on recorded pictures only, from before the remount; nothing has run on the arm.
 
 ### The drawn tiles were out of place (2026-12-15)
