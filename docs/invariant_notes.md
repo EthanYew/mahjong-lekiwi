@@ -246,7 +246,8 @@ Looking for what a check on blank pictures should never fire on, every recorded 
 - **Four attempts were black throughout** (brightest pixel 0 or 1 of 255): 20261204_161210/001, 20261204_161452/001 and 002 (v13) and
   20261204_161846/001 (v6), a "downstairs room" set-up with the ceiling light on. The policies shut the jaws 38-67mm above the grasp point in
   the first seconds, rose to 91-110mm and ran to the 16s cap. `torn_frames` was 0 and they were logged as attempts, so as misses.
-  The next session, 20261204_162652, had a picture and v13 picked 2 of 2. What made it black isn't in the logs.
+  The next session, 20261204_162652, had a picture and v13 picked 2 of 2. What made it black isn't in the logs. The owner voided the three
+  sessions on 2026-12-16 (`data/void_sessions.json`).
 - **The measure** is `camera.detail`: the 95th percentile of the edge slope on an 80x60 copy. Everything else recorded: lowest 17.6, 1st
   percentile 25.8, median 48. Flat grey, black or white with noise 0.6; a red glow round a covered lens 1.5. The line is 8.
 - **Made from 200 real frames, what still passes:** darkened to 0.3 (1% stopped) or 0.2 (4%), blur up to sigma 20px, a haze of 0.8 (4%).
