@@ -1,3 +1,6 @@
 {
-  "20261113_100710_bench": "ran 25 minutes on torn wrist frames from the NUC's USB port 3-8, before the bench could detect them: picked 10/34 on torn frames against 18/19 on clean ones (docs/retrospectives/2026-11-13_time_and_automation_review.md)"
+  "20261113_100710_bench": "ran 25 minutes on torn wrist frames from the NUC's USB port 3-8, before the bench could detect them: picked 10/34 on torn frames against 18/19 on clean ones (docs/retrospectives/2026-11-13_time_and_automation_review.md)",
+  "20261204_161210_bench": "every wrist frame was black, before policy.run could detect it: v13 closed its jaws 39mm above the grasp point and ran to the cap (docs/invariant_notes.md, 2026-12-16)",
+  "20261204_161452_bench": "every wrist frame was black, before policy.run could detect it: v13, twice, closed its jaws 38-39mm above the grasp point and ran to the cap (docs/invariant_notes.md, 2026-12-16)",
+  "20261204_161846_bench": "every wrist frame was black, before policy.run could detect it: v6 closed its jaws 67mm above the grasp point and ran to the cap (docs/invariant_notes.md, 2026-12-16)"
 }
