@@ -253,8 +253,8 @@ def run(policy, arm, camera, trace_dir, abort=None, mark=None, duration_s=config
             # nothing to steer by: the arm stays on its last command. Asked whenever the jaws hold nothing now, not only before a
             # first hold: jaws shutting on air lag their command and read as holding for a frame or two. A person driving goes by
             # eye and carries on, but a recovery with a blank picture in it isn't trained on
-            empty = not holding and blank(camera, frame)
-            if empty and taken is not None:
+            empty = (taken is not None or not holding) and blank(camera, frame)
+            if empty and taken is not None:         # held or not: every frame of a recovery is trained on
                 takeover_blank += 1
             elif empty:
                 blank_frames += 1
@@ -274,7 +274,7 @@ def run(policy, arm, camera, trace_dir, abort=None, mark=None, duration_s=config
             video.write(frame)
             if step % 100 == 0:
                 cv2.imwrite(str(trace_dir / f"wrist_{step:04d}.jpg"), frame)
-            if not ever_held and torn(previous, frame):
+            if not empty and not ever_held and torn(previous, frame):      # into a blank and out of it isn't a tear
                 torn_frames += 1
                 if torn_frames == 1:
                     log(f"  wrist camera frame torn at step {step}")
@@ -282,7 +282,8 @@ def run(policy, arm, camera, trace_dir, abort=None, mark=None, duration_s=config
                     stop_reason, camera_problem = "camera", "torn"
                     log(f"  {torn_frames} torn wrist camera frames — attempt stopped (the policy can't see the tile)")
                     break
-            previous = frame
+            if not empty:
+                previous = frame
             # Done check, on the state the previous command produced.
             tip = kinematics.pincer_tip(measured)
             lifted = tip[2] - config.grasp_z(tip[0], tip[1]) >= LIFTED_M

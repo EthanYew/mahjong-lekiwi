@@ -350,11 +350,14 @@ def test_a_takeover_starts_at_the_persons_first_row_after_blank_frames(tmp_path)
     assert len(takeover.frames) == summary["steps"]
 
 
-def test_a_person_drives_on_through_blank_pictures_but_the_recovery_is_not_saved(tmp_path):
+@pytest.mark.parametrize("blanks", [lambda n: 15 < n <= 30, lambda n: 15 < n <= 45 and n % 2, lambda n: 100 < n <= 115],
+                         ids=["before the hold", "flickering", "with the tile held"])
+def test_a_person_drives_on_through_blank_pictures_but_the_recovery_is_not_saved(tmp_path, blanks):
     arm = hovering_arm()
     takeover = take(arm)
-    summary = run(Stuck(), arm, BlankingCamera(lambda n: 15 < n <= 30), tmp_path, takeover=takeover, log=lambda *a: None)
+    summary = run(Stuck(), arm, BlankingCamera(blanks), tmp_path, takeover=takeover, log=lambda *a: None)
     assert summary["stop_reason"] == summary["takeover_end"] == "done" and summary["takeover_blank_frames"] == 15
+    assert summary["torn_frames"] == 0
     events = []
 
     class Log:
