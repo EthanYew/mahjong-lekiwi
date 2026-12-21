@@ -273,16 +273,20 @@ def straight_up(q, dz, keep_axis=True, iterations=20):
     return moved
 
 
-def hover_command(x, y, offset_m, gripper):
+def hover_command(x, y, offset_m, gripper, tilt_deg=None):
     """Joint command hovering the tool point over closed-loop target (x, y) with the pincer tip
     offset_m above the grasp point there, gripper at `gripper`. The tool point and the pincer tip sit
     at different heights, so the tool target's z is iterated until the pincer tip lands. Returns
-    (command, tilt) or (None, None) if out of reach."""
+    (command, tilt) or (None, None) if out of reach. tilt_deg: that tilt and no other (the smallest
+    reachable one otherwise), so a step in height can't change the jaws' lean (touch_test.py)."""
     tip_target = config.grasp_z(x, y) + offset_m
     z = tip_target
     q = tilt = None
     for _ in range(3):
-        q, tilt = find_reachable_pose([x, y, z])
+        if tilt_deg is None:
+            q, tilt = find_reachable_pose([x, y, z])
+        else:
+            q, tilt = _reachable([x, y, z], tilt_deg, 0.03), tilt_deg
         if q is None:
             return None, None
         tip_z = float(pincer_tip(q)[2])

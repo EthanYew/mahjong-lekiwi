@@ -72,7 +72,7 @@ moving the arm. `setup_check.py` grades and saves nothing if the arm didn't clos
 | Write up a run of work | `/write-retro` in Claude Code |
 | Review a batch of merges for what the tests didn't reach | `python scripts/merge_pr.py --review`, or `/post-merge-review` in Claude Code |
 | Leave out a played hand that was stopped partway by something that isn't the robot's doing | `python scripts/status.py --void <session> --why "..."` |
-| Check the table's height with the fingertip (motors off; Space captures each touch) | `python scripts/touch_test.py` ([Touch-testing the table](#touch-testing-the-table-scriptstouch_testpy)) |
+| Check the table's height by lowering the jaws onto each spot by gamepad (A captures; `--by-hand` with the motors off) | `python scripts/touch_test.py` ([Touch-testing the table](#touch-testing-the-table-scriptstouch_testpy)) |
 | Run the sim-trained student on the arm (or `--sim`) | `python scripts/run_student.py --student <export>.student.pt --layout even-hand14 --face-down --spots S6 --trials 1` ([The sim-trained student on the arm](#the-sim-trained-student-on-the-arm-scriptsrun_studentpy)) |
 | Make another policy the default | `python scripts/status.py --set-default <id> --evidence "sessions/<bench session>: <scores>" --why "..."` |
 | Check the workspace is set up as before (after packing up / moving things) | `python scripts/setup_check.py` (once, on a good setup: `--save-reference`) |
@@ -455,26 +455,43 @@ mid-run, type its name at that prompt if it's a different tile.
 ## Touch-testing the table: `scripts/touch_test.py`
 
 Is the table where the arm thinks it is? After the arm moved on its plate (2026-12-10) config's table was lowered 3.5 mm by
-calculation, never measured, and the sim-trained student's pass assumes it's within 1 mm. About 10 minutes, motors off.
+calculation, never measured, and the sim-trained student's pass assumes it's within 1 mm. About 15 minutes.
 
 ```
-python scripts/touch_test.py                       # on the arm: Space captures a touch, u takes the last back, q ends
-python scripts/touch_test.py --layout even-hand14  # label touches by another layout's spots (default even-hand14-fwd)
+python scripts/touch_test.py                       # on the arm, by gamepad: it goes to each spot, you lower it, A captures
+python scripts/touch_test.py --by-hand             # motors off, the jaws set on the mat by hand, Space captures
+python scripts/touch_test.py --layout even-hand14  # another layout's spots (default even-hand14-fwd)
 python scripts/touch_test.py --report sessions/<time>_touchtest   # its summary again, no hardware
-python scripts/touch_test.py --sim                 # a scripted hand on the simulated arm (--sim-table-mm 2: the mat 2 mm higher)
+python scripts/touch_test.py --sim                 # a scripted gamepad on the simulated arm (--sim-table-mm 2: the mat 2 mm higher; --by-hand: a hand)
 ```
+
+**By gamepad** (the default; the motors stay on):
+
+1. The arm goes to rest, then over the first spot, jaws shut, 30 mm up, as the bench hovers. The jaws keep that angle
+   whatever you do: every move is the hover's own calculation, so they can't lean.
+2. **Right stick** down to come down (10 mm/s at most), then the **D-pad** down for the last few millimetres (0.5 mm a press).
+3. When the jaws reach the mat, the line shows **ON THE MAT**: the arm has stopped and the command hasn't. Press **A** (or
+   Space) and take your hands off the pad for half a second. Past 4 mm of contact it won't go further down; the command is
+   still above the mat then (the servos sit below it), so the arm rests on it and doesn't push.
+4. **R** for the next spot (it lifts and moves there itself), **L** the previous (or `n` / `p`). The **left stick** moves the
+   jaws sideways (up = away from the base, right = the robot's right) with the tip at least 20 mm up, for a point that
+   isn't a spot; it settles again when you let go.
+5. `u` takes back the last touch; `q` (or Esc, or Ctrl-C) ends, and the arm goes back to rest.
+
+**By hand** (`--by-hand`; motors off):
 
 1. It connects, then asks you to hold the arm: Enter switches its motors off (it drops if it isn't at rest). Nothing is sent
-   to the arm after that, and nothing is captured until you press Space: take as long as you need to orient it.
+   to the arm after that, and nothing is captured until you press Space.
 2. Hold the jaws shut and pointing straight down as at a hover, and lower them until the tips rest on the mat. Don't press:
    the mat gives, and the LeKiwi lifts.
-3. Press **Space** (or Enter) and keep still for half a second: it prints the touch, `+` if the mat is higher than config says.
-   If the arm moved during that half second, or the tip is more than 30 mm over config's table, it refuses and says why:
-   press again. `u` takes back the last touch (it stays in the log, marked taken back, and `--report` leaves it out).
-   The line under it shows the tip's height over config's table as you move, and the nearest spot.
-4. Lift, then the next. Touch every even-hand14-fwd spot you can (spots 4 and 6 at least, and the corners); the same spot
-   again shows the spread.
-5. Put the arm back at rest by hand, then `q` (or Esc, or Ctrl-C). The motors stay off.
+3. Press **Space** (or Enter) and keep still for half a second. `u` takes back the last touch.
+4. Put the arm back at rest by hand, then `q`. The motors stay off.
+
+Either way a capture is refused, and says why, if the arm moved during it, the tip is more than 30 mm over config's table,
+or the jaws lean more than 3° from the hover's angle (each degree moves the reading about 0.5 mm: 2026-12-21's touches by
+hand leaned 4-11°). A taken-back touch stays in the log, marked, and `--report` leaves it out. The line under the readout
+shows the tip's height over config's table and the nearest spot. Touch every spot (4 and 6 at least), some twice for the
+spread.
 
 It ends with each touch, the median per spot, a plane through them against config's, and the verdict: every touch within
 1 mm, or how far off and the `TABLE_Z0` that would centre them. It changes nothing: a new table height is the owner's call,

@@ -1,31 +1,42 @@
-"""Touch test: is the table where the arm thinks it is? The arm's motors are switched off and nothing is ever sent to it; you
-guide the closed jaws down onto the mat by hand, and each touch's height is compared with config's table.
+"""Touch test: is the table where the arm thinks it is? The closed jaws are lowered onto the mat at each spot, and each
+touch's height by the arm's own readings is compared with config's table.
 
-    python scripts/touch_test.py                      # on the arm: set the jaws on the mat, Space to capture, q when done
-    python scripts/touch_test.py --layout even-hand14   # label touches by another layout's spots (default even-hand14-fwd)
+    python scripts/touch_test.py                      # on the arm, by gamepad: L/R spot, right stick / D-pad down, A captures
+    python scripts/touch_test.py --by-hand            # motors off, the jaws set on the mat by hand, Space captures
+    python scripts/touch_test.py --layout even-hand14   # the spots of another layout (default even-hand14-fwd)
     python scripts/touch_test.py --report sessions/<time>_touchtest      # the summary of a saved run again, no hardware
-    python scripts/touch_test.py --sim                # a simulated hand touching each spot
+    python scripts/touch_test.py --sim [--by-hand]    # a scripted gamepad (or hand) on the simulated arm
 
 Why: the arm moved 110 mm forward on its plate on 2026-12-10 and config's table (TABLE_Z0) was lowered 3.5 mm by
 calculation, never measured. The sim-trained student's evaluation drew the true table within 1 mm of config's, so its pass
 rests on this (docs/sim_rl_pickup.md). The last touch test was 2026-10-20, with MahjongBot's probe_table_height.py, the same way.
 
-How: connect, then with you holding the arm, its motors go off (Enter first). Take your time to orient it: nothing is
-captured until you say. Hold the jaws shut and pointing straight down as at a hover, and lower them until the tips rest on
-the mat without pressing (the mat gives; the LeKiwi lifts if you push). Then press Space (or Enter) and keep still for
-CAPTURE_S: the readings over that half second are the touch. One that moved more than STILL_DEG, or whose tip is more than
-TOUCH_NEAR_M over config's table (not on the mat), is refused and says why: press again. `u` takes back the last touch, `q`
-(or Esc, or Ctrl-C) ends. Touch every spot you can, spots 4 and 6 at least (the closest calls in the sim), and the
-corners; the same spot again shows the spread. The line under the readout shows the tip's height over config's table as
-you go, and the nearest spot (where the bench hovers for it).
+By gamepad (the default): the motors stay on and the arm goes to each of the layout's spots as the bench does (lift, arrive
+from above, settle), the jaws shut, PROBE_HOVER_M over the grasp point. Every command after that is the hover's IK at the
+tilt it arrived with, so the jaws can't lean (Probe). Right stick: up and down, at most HEIGHT_MM_S; D-pad up/down:
+FINE_STEP_M a press; left stick: sideways (up = away from the shoulder, right = the robot's right), only with the tip
+MOVE_ABOVE_M up, settling again once let go; R / L (or n / p): the next / previous spot. "ON THE MAT" shows once the
+jaws have stopped and the command hasn't (Probe's contact): then press A (or Space) and take your hands off for
+CAPTURE_S. Lower in D-pad steps from a few mm up, and capture as soon as it shows: at STOP_M it won't go further down.
+q (or Esc, or Ctrl-C) ends; the arm goes back to rest.
+
+By hand (--by-hand, the first way, 2026-12-21): connect, then with you holding the arm, its motors go off (Enter first).
+Hold the jaws shut and pointing straight down as at a hover, lower them until the tips rest on the mat without pressing
+(the mat gives; the LeKiwi lifts if you push), press Space (or Enter) and keep still for CAPTURE_S. Put the arm back at rest
+by hand before q: the motors stay off at the end.
+
+Either way a capture is refused, and says why, if a joint moved more than STILL_DEG during it, the tip is more than
+TOUCH_NEAR_M over config's table (not on the mat), or the jaws lean more than LEAN_MAX_DEG off the hover's angle. `u` takes
+back the last touch. Touch every spot, spots 4 and 6 at least (the closest calls in the sim); the same spot again shows the
+spread.
 
 Each touch: the pincer tip by FK of the readings (kinematics.pincer_tip, the point the table floor and every clearance use)
 against config.table_z there. Above zero: the mat is higher than config says. At the end: each touch, the spread per spot,
 a plane fitted through them, and the verdict against TOUCH_TOLERANCE_M. It changes nothing: a new TABLE_Z0 is suggested,
 for a person to decide (and the sim's evaluation to be run again over it).
 
-Saved in sessions/<time>_touchtest/: `touch` events (numbered), `touch_undone` for any taken back, and the `touch_summary`.
-Put the arm back at rest by hand before q: the motors stay off at the end.
+Saved in sessions/<time>_touchtest/: `touch` events (numbered; by gamepad with the contact and the target height),
+`touch_undone` for any taken back, and the `touch_summary`.
 """
 import argparse
 import math
@@ -46,6 +57,19 @@ TOUCH_NEAR_M = 0.030            # a tip further than this over config's table is
 SPOT_RADIUS_M = 0.030           # a touch this close to a spot's hover point is that spot's
 TOUCH_TOLERANCE_M = 0.001       # the sim's evaluation drew the true table within 1 mm of config's (owner, 2026-12-12)
 POLL_S = 0.1
+LEAN_MAX_DEG = 3.0              # a capture with the jaws leaning more than this off the hover's angle is refused: 0.5 mm/deg
+                                # (20261221_180539_touchtest: leaning explained most of the scatter, correlation 0.78)
+# --- the gamepad (on the arm by default; --by-hand for the motors off) ---
+PROBE_HZ = 20
+PROBE_HOVER_M = 0.030           # each spot is reached by Arm.hover, the tip this far over the grasp point
+HEIGHT_MM_S = 10.0              # the right stick's full travel, up or down (a fifth of teleop's cap)
+FINE_STEP_M = 0.0005            # one D-pad press
+MOVE_MM_S = 20.0                # the left stick's full travel, sideways
+MOVE_ABOVE_M = 0.020            # the left stick moves the jaws only with the tip this far over config's table
+LOWEST_M = 0.025                # the target never goes further under config's table (the far mat read 16 mm under it)
+CONTACT_M = 0.0015              # the measured tip this far above where it would be in free air: on the mat
+STOP_M = 0.004                  # and this far: no further down (the command is still over the mat: the servos sit below it)
+CAPTURE_BUTTON = 305            # A (gamepad.TAKEOVER_KEY, the rightmost face button)
 LAYOUT = "even-hand14-fwd"      # what's on the mat since the arm moved (2026-12-10); --layout for another
 CAPTURE_KEYS, UNDO_KEYS, END_KEYS = (" ", "\n", "\r"), ("u",), ("q",)
 
@@ -54,6 +78,20 @@ def tip_and_table(joints):
     """(pincer tip x, y, z; config's table z under it) for joint readings {joint: deg}."""
     tip = kinematics.pincer_tip(joints)
     return tip, config.table_z(tip[0], tip[1])
+
+
+def lean_deg(joints):
+    """How far the jaws lean from the hover's angle at the same point, degrees, + with the tips further out from the
+    shoulder than the hover's; None where the hover can't reach."""
+    position, rotation = kinematics.forward(joints)
+    tip = kinematics.pincer_tip(joints)
+    hover, _ = kinematics.hover_command(position[0], position[1], tip[2] - config.grasp_z(position[0], position[1]), 0.0)
+    if hover is None:
+        return None
+    axis, hover_axis = rotation[:, 0], kinematics.forward(hover)[1][:, 0]
+    angle = math.degrees(math.acos(float(np.clip(axis @ hover_axis, -1.0, 1.0))))
+    out = np.array([position[0] - kinematics.SHOULDER_PAN_X, position[1]])
+    return round(angle * (1.0 if (axis - hover_axis)[:2] @ out >= 0 else -1.0), 2)
 
 
 class Touches:
@@ -66,9 +104,9 @@ class Touches:
         best = min(self.spots, key=lambda s: math.dist(s["xy"], xy), default=None)
         return best["id"] if best is not None and math.dist(best["xy"], xy) <= SPOT_RADIUS_M else None
 
-    def capture(self, readings):
-        """(touch {n, xy, tip_z, table_z, above_table_mm, spot, joints}, None), or (None, why it's refused). readings:
-        joints dicts over the capture, the mean of which is the touch."""
+    def capture(self, readings, extra=None):
+        """(touch {n, xy, tip_z, table_z, above_table_mm, spot, lean_deg, joints, **extra}, None), or (None, why it's
+        refused). readings: joints dicts over the capture, the mean of which is the touch."""
         if not readings:
             return None, "no readings"
         q = np.array([[r[j] for j in config.JOINTS] for r in readings])
@@ -81,12 +119,16 @@ class Touches:
         if above > TOUCH_NEAR_M:
             return None, (f"the tip is {above * 1000:.0f} mm over config's table, not on the mat: lower the jaws until "
                           "they rest on it")
+        lean = lean_deg(joints)
+        if lean is not None and abs(lean) > LEAN_MAX_DEG:
+            return None, (f"the jaws lean {lean:+.1f} deg from the hover's angle (at most {LEAN_MAX_DEG:.0f}): the tip isn't "
+                          "what touches the mat")
         self.count += 1
         tool = kinematics.tool_point(joints)
         touch = {"n": self.count, "xy": [round(float(tip[0]), 4), round(float(tip[1]), 4)], "tip_z": round(float(tip[2]), 5),
                  "table_z": round(float(table), 5), "above_table_mm": round(float(above) * 1000, 2),
                  "spot": self.nearest_spot(tool[:2]),         # the bench puts the tool point over a spot, not the tip
-                 "joints": {j: round(float(v), 2) for j, v in joints.items()}}
+                 "lean_deg": lean, "joints": {j: round(float(v), 2) for j, v in joints.items()}, **(extra or {})}
         self.touches.append(touch)
         return touch, None
 
@@ -225,10 +267,236 @@ def run(arm, session, spots, pressed, clock=time.monotonic, sleep=time.sleep, ha
             sleep(POLL_S)
     except KeyboardInterrupt:
         pass
+    return finish(session, touches)
+
+
+class Probe:
+    """Where the gamepad holds the jaws: the tool point over (x, y), the pincer tip `offset` over the grasp point there,
+    at the tilt they arrived with. Every command is the hover's IK at that tilt, so no step can change the lean.
+
+    On the mat: the servos sit below their command in free air (motion.md), so the measured tip is a steady `baseline`
+    under the commanded one, measured once the arm has arrived from above. When the mat stops the jaws and the command
+    keeps going down, that gap closes: `contact` is how far. The command is then still over the mat, the arm resting on
+    it rather than pushing, and at STOP_M no further down is allowed."""
+
+    def __init__(self, x, y, offset, tilt, baseline):
+        self.x, self.y, self.offset, self.tilt, self.baseline = x, y, offset, tilt, baseline
+
+    @staticmethod
+    def gap(measured, commanded):
+        return float(kinematics.pincer_tip(measured)[2] - kinematics.pincer_tip(commanded)[2])
+
+    def contact(self, measured, commanded):
+        return self.gap(measured, commanded) - self.baseline
+
+    def command(self, x=None, y=None, offset=None):
+        q, _ = kinematics.hover_command(self.x if x is None else x, self.y if y is None else y,
+                                        self.offset if offset is None else offset, 0.0, tilt_deg=self.tilt)
+        return q
+
+    def move(self, dz, dxy=(0.0, 0.0), contact=0.0):
+        """(command, None) for the new target, or (None, why not)."""
+        if dz < 0 and contact >= STOP_M:
+            return None, f"on the mat ({contact * 1000:.1f} mm of contact): no further down"
+        offset = max(self.offset + dz, -(LOWEST_M + config.GRASP_POINT_ABOVE_TABLE_M))
+        x, y = self.x + dxy[0], self.y + dxy[1]
+        q = self.command(x, y, offset)
+        if q is None:
+            return None, "out of reach there"
+        self.x, self.y, self.offset = x, y, offset
+        return q, None
+
+    def settle(self, arm):
+        """Up SETTLE_FROM_ABOVE_M and back, so the servos sit as they do arriving from above, then the baseline again:
+        after a sideways move the sag is the new reach's, and the deadband may hold the arm anywhere in it."""
+        from mahjong.arm import ADJUST_TIME_S, SETTLE_FROM_ABOVE_M, SETTLE_S
+        above = self.command(offset=self.offset + SETTLE_FROM_ABOVE_M)
+        if above is not None:
+            arm.move_to(above, ADJUST_TIME_S)
+        arm.move_to(self.command(), ADJUST_TIME_S)
+        arm.sleep(SETTLE_S)
+        self.baseline = self.gap(arm.measured(), arm.commanded())
+
+
+def arrive(arm, spot, log=print):
+    """Hover over a spot as the bench does (lift, arrive from above, settle) and hand it to a Probe; None if unreachable."""
+    x, y = spot["xy"]
+    hover = arm.hover(x, y, PROBE_HOVER_M, PROBE_HOVER_M, 0.0, log=lambda *a: None, direct=True)
+    if hover is None:
+        log(f"\n  {spot['id']} is out of reach")
+        return None
+    log(f"\n  over {spot['id']}: lower with the right stick, the D-pad for 0.5 mm, A to capture")
+    return Probe(x, y, hover["offset_m"], hover["tilt_deg"] or 0, Probe.gap(arm.measured(), arm.commanded()))
+
+
+class PadInput:
+    """The gamepad, read once a step: the sticks through the teleop's deadzone and commit, D-pad and button presses."""
+
+    def __init__(self, teleop):
+        self.teleop, self.last_dpad = teleop, (0, 0)
+        teleop.pad.just_pressed(teleop.pad.pressed())      # held while waiting isn't a press
+        teleop.arm_takeover()
+
+    def read(self, dt):
+        t = self.teleop
+        t.sticks.tick(dt)
+        new = t.pad.just_pressed(t.pad.pressed())
+        dpad = tuple(t.pad.dpad())
+        fine = dpad[1] if dpad[1] != self.last_dpad[1] else 0
+        self.last_dpad = dpad
+        return {"lx": t.sticks.stick("lx"), "ly": t.sticks.stick("ly"), "ry": t.sticks.stick("ry"), "fine": fine,
+                "next": "r" in new, "previous": "l" in new, "capture": t.takeover_pressed()}
+
+
+NO_INPUT = {"lx": 0.0, "ly": 0.0, "ry": 0.0, "fine": 0, "next": False, "previous": False, "capture": False}
+
+
+def run_pad(arm, session, spots, pad, pressed, clock=time.monotonic, sleep=time.sleep, log=print, status=None, live=True):
+    """The arm powered, driven by the gamepad from spot to spot; touches captured on A (or Space). status: updated each
+    step for --sim's scripted pad."""
+    touches, status = Touches(spots), {} if status is None else status
+    dt, index, pending, moved, last_print, said = 1.0 / PROBE_HZ, 0, None, False, 0.0, None
+    arm.rest()
+    probe = None
+    for index in range(len(spots)):
+        probe = arrive(arm, spots[index], log)
+        if probe is not None:
+            break
+    if probe is None:
+        log("No spot is in reach.")
+    try:
+        while probe is not None:
+            now = clock()
+            measured, commanded = arm.measured(), arm.commanded()
+            contact = probe.contact(measured, commanded)
+            tip, table = tip_and_table(measured)
+            status.update(contact_m=contact, above_m=float(tip[2] - table), index=index, capturing=pending is not None,
+                          xy=(probe.x, probe.y))
+            inp, keys = {**NO_INPUT, **pad.read(dt)}, pressed()
+            if any(k in END_KEYS for k in keys):
+                break
+            step = {"next": 1, "previous": -1}
+            go = next((v for k, v in step.items() if inp[k]), 0) or (1 if "n" in keys else -1 if "p" in keys else 0)
+            if pending is not None:
+                pending[1].append(measured)
+                if now >= pending[0]:
+                    touch, why = touches.capture(pending[1], {
+                        "mode": "gamepad", "contact_mm": round(contact * 1000, 2),
+                        "target_mm": round((probe.offset + config.GRASP_POINT_ABOVE_TABLE_M) * 1000, 2)})
+                    pending = None
+                    if touch is None:
+                        log(f"\a\n  not captured: {why}. Press A again.")
+                    else:
+                        if contact < CONTACT_M:
+                            log("\n  (no contact seen: were the jaws on the mat?)")
+                        log(f"\n  touch {touch['n']}: {touch['spot'] or 'between spots'} at ({touch['xy'][0]:.3f}, "
+                            f"{touch['xy'][1]:+.3f}): {touch['above_table_mm']:+.1f} mm from config's table. "
+                            "u takes it back; R for the next spot.")
+                        session.event("touch", **touch)
+            elif inp["capture"] or any(k in CAPTURE_KEYS for k in keys):
+                pending = (now + CAPTURE_S, [measured])
+                log("\n  capturing: hands off...")
+            elif any(k in UNDO_KEYS for k in keys):
+                gone = touches.undo()
+                log(f"\n  touch {gone['n']} taken back" if gone else "\n  no touch to take back")
+                if gone:
+                    session.event("touch_undone", n=gone["n"])
+            elif go:
+                for k in range(1, len(spots) + 1):          # the next reachable one that way
+                    candidate = (index + go * k) % len(spots)
+                    arrived = arrive(arm, spots[candidate], log)
+                    if arrived is not None:
+                        index, probe, moved = candidate, arrived, False
+                        break
+            else:
+                dz = inp["ry"] * HEIGHT_MM_S / 1000 * dt + inp["fine"] * FINE_STEP_M
+                dxy, why = (0.0, 0.0), None
+                if inp["lx"] or inp["ly"]:
+                    if tip[2] - table < MOVE_ABOVE_M:
+                        why = f"raise the jaws {MOVE_ABOVE_M * 1000:.0f} mm off the table to move them sideways"
+                    else:
+                        out = np.array([probe.x - kinematics.SHOULDER_PAN_X, probe.y])
+                        out /= np.linalg.norm(out)
+                        right = np.array([out[1], -out[0]])                 # the robot's right: the pan's positive way
+                        dxy = tuple((inp["ly"] * out + inp["lx"] * right) * MOVE_MM_S / 1000 * dt)
+                q = None
+                if dz or any(dxy):
+                    q, refused = probe.move(dz, dxy, contact)
+                    why = why or refused
+                if q is not None:
+                    arm.send(q)
+                    moved = moved or any(dxy)
+                    why = None
+                elif moved and not (inp["lx"] or inp["ly"]):
+                    probe.settle(arm)               # the stick let go after a sideways move: settle there again
+                    moved = False
+                if why and why != said:
+                    log(f"\n  {why}")
+                said = why
+            if live and pending is None and now - last_print >= 0.5:
+                spot = touches.nearest_spot(kinematics.tool_point(measured)[:2])
+                print(f"\r  {spots[index]['id']}: tip {1000 * (tip[2] - table):+6.1f} mm over config's table"
+                      f"{'  ON THE MAT' if contact >= CONTACT_M else ''} (contact {1000 * contact:+.1f} mm)"
+                      f"{' near ' + spot if spot else ''}   [A capture, u undo, L/R spot, q end]   ", end="", flush=True)
+                last_print = now
+            sleep(dt)
+    except KeyboardInterrupt:
+        pass
+    return finish(session, touches)
+
+
+def finish(session, touches):
     summary = summarize(touches.touches)
     session.event("touch_summary", **summary)
     print_summary(summary, touches.touches)
     return summary
+
+
+class SimPad:
+    """--sim: a person at the gamepad, at each spot in turn: down at full stick until 8 mm over the mat, then the D-pad
+    until the probe says it's on the mat, A, and R for the next; q after the last."""
+
+    def __init__(self, status, spots, table_mm):
+        self.status, self.left, self.mat_m, self.tick, self.state = status, len(spots), table_mm / 1000, 0, "down"
+
+    def read(self, dt):
+        s, self.tick = self.status, self.tick + 1
+        if self.state == "down":
+            if s["contact_m"] >= CONTACT_M:
+                self.state = "capture"
+            elif s["above_m"] > self.mat_m + 0.008:
+                return {"ry": -1.0}
+            else:
+                return {"fine": -1 if self.tick % 2 else 0}
+        if self.state == "capture":
+            self.state = "wait"
+            return {"capture": True}
+        if self.state == "wait" and not s["capturing"]:
+            self.left -= 1
+            self.state = "down" if self.left else "done"
+            return {"next": bool(self.left)}
+        return {}
+
+    def pressed(self):
+        return ["q"] if self.state == "done" else []
+
+
+def sim_mat(arm, table_mm):
+    """--sim: a mat `table_mm` over config's table that the simulated jaws rest on: a reading whose tip would be under it
+    reads as the hover's pose at the mat, where the command's tool point is."""
+    robot = arm.robot
+    read = robot._read
+
+    def resting(register):
+        measured = read(register)
+        tip = kinematics.pincer_tip(measured) if register == "Present_Position" else None
+        if tip is None or tip[2] >= config.table_z(tip[0], tip[1]) + table_mm / 1000:
+            return measured
+        tool = kinematics.tool_point(measured)
+        q, _ = kinematics.hover_command(tool[0], tool[1], table_mm / 1000 - config.GRASP_POINT_ABOVE_TABLE_M,
+                                        measured["gripper"])
+        return measured if q is None else {**measured, **q}
+    robot._read = robot.bus.sync_read = resting
 
 
 def report(folder):
@@ -244,11 +512,27 @@ def report(folder):
 def parse_args(argv=None):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--report", type=Path, default=None, metavar="SESSION", help="summarise a saved run again; no hardware")
-    p.add_argument("--layout", default=LAYOUT, help=f"the layout whose spots label the touches (default {LAYOUT}: what's on the mat)")
-    p.add_argument("--sim", action="store_true", help="a simulated arm, touched at each spot by a scripted hand")
+    p.add_argument("--layout", default=LAYOUT, help=f"the layout whose spots it goes to and labels touches by (default {LAYOUT}: what's on the mat)")
+    p.add_argument("--by-hand", action="store_true", help="motors off, the jaws guided onto the mat by hand (the gamepad otherwise)")
+    p.add_argument("--sim", action="store_true", help="a simulated arm and a scripted gamepad (or hand, with --by-hand)")
     p.add_argument("--sim-table-mm", type=float, default=0.0, metavar="MM",
                    help="--sim: where the simulated mat is against config's table (e.g. 2: 2 mm higher)")
     return p.parse_args(argv)
+
+
+def terminal_keys():
+    """(TerminalKeys, pressed()): this terminal's keys, refused before anything connects if there's no terminal."""
+    from mahjong.terminal_keys import TerminalKeys, new_events
+    queued, events = [], new_events()
+    terminal = TerminalKeys(events, on_char=queued.append)
+    if not terminal.available:          # with no keys there's no capture and no q
+        raise SystemExit("touch_test.py captures each touch on a key: run it in a terminal (stdin isn't one here)")
+
+    def pressed():
+        keys = queued[:]
+        del queued[:len(keys)]
+        return keys + (["q"] if events["stop_recording"] else [])      # Esc ends too
+    return terminal, pressed
 
 
 def main(argv=None, ask=input):
@@ -256,30 +540,40 @@ def main(argv=None, ask=input):
     if args.report:
         return report(args.report)
     spots = spot_points(args.sim, args.layout)
+    mode = "hand" if args.by_hand else "gamepad"
     if args.sim:
         from mahjong import sim
         arm = sim.connect(tiles=[])["arm"]
-        session = Session("touchtest", ask_setup=False, sim=True, layout=args.layout)
+        session = Session("touchtest", ask_setup=False, sim=True, layout=args.layout, mode=mode)
+        clock, sleep = (lambda: run.t), (lambda s: setattr(run, "t", run.t + s))
         try:
-            hand = SimHand(arm, spots, args.sim_table_mm)
-            return run(arm, session, spots, hand.pressed, clock=lambda: run.t, sleep=lambda s: setattr(run, "t", run.t + s),
-                       hand=hand, log=lambda *a: None)
+            if args.by_hand:
+                hand = SimHand(arm, spots, args.sim_table_mm)
+                return run(arm, session, spots, hand.pressed, clock=clock, sleep=sleep, hand=hand, log=lambda *a: None)
+            sim_mat(arm, args.sim_table_mm)
+            status = {}
+            pad = SimPad(status, spots, args.sim_table_mm)
+            return run_pad(arm, session, spots, pad, pad.pressed, clock=clock, sleep=sleep, log=lambda *a: None,
+                           status=status, live=False)
         finally:
             session.close()
     from mahjong import hardware
-    from mahjong.terminal_keys import TerminalKeys, new_events
-    queued, events = [], new_events()
-    terminal = TerminalKeys(events, on_char=queued.append)
-    if not terminal.available:          # before connecting: with no keys there's no capture and no q
-        raise SystemExit("touch_test.py captures each touch on a key: run it in a terminal (stdin isn't one here)")
+    terminal, pressed = terminal_keys()
+    if not args.by_hand:
+        from mahjong.gamepad import warn_off_centre
+        devices = hardware.connect(["arm", "gamepad"])
+        arm, teleop = devices["arm"], devices["gamepad"]
+        session = Session("touchtest", ask_setup=False, sim=False, layout=args.layout, mode=mode)
+        try:
+            print(f"Gamepad: {teleop.name}. The arm goes to rest, then over {spots[0]['id']}.")
+            warn_off_centre(teleop, session, None)
+            terminal.start()
+            return run_pad(arm, session, spots, PadInput(teleop), pressed)
+        finally:
+            hardware.shut_down(terminal.stop, lambda: hardware.put_arm_away(arm), teleop.close, session.close)
     arm = hardware.connect(["arm"])["arm"]
     arm.on_lost = None              # motors off on purpose: a reconnect's "the motors lost power" would be wrong here
-    session = Session("touchtest", ask_setup=False, sim=False, layout=args.layout)
-
-    def pressed():
-        keys = queued[:]
-        del queued[:len(keys)]
-        return keys + (["q"] if events["stop_recording"] else [])      # Esc ends too
+    session = Session("touchtest", ask_setup=False, sim=False, layout=args.layout, mode=mode)
     try:
         ask("Hold the arm: its motors go off now and it will drop if it's not at rest. Enter when you have it ")
         arm.robot.bus.disable_torque()

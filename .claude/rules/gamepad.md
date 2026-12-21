@@ -5,6 +5,7 @@ paths:
   - "scripts/collect_corrections.py"
   - "scripts/handoff_report.py"
   - "scripts/record.py"
+  - "scripts/touch_test.py"
 ---
 Teleop and what the sticks do. Evidence in `docs/invariant_notes.md`.
 
@@ -30,3 +31,8 @@ Teleop and what the sticks do. Evidence in `docs/invariant_notes.md`.
   through the same deadzone and commit, at most 10mm/s (`rl_residual.NUDGE_RATE`), held where they're left. The full
   takeover moves to the bottom face button (304, BTN_SOUTH, which `test_gamepad` calls B on this pad), not probed by a
   press yet (`--takeover-button`). Unconfirmed on the arm.
+- **The touch test's gamepad drives the hover's IK, not XLeRobot's teleop** (`touch_test.Probe`): every command is
+  `kinematics.hover_command` at the tilt the arm arrived with, so the jaws can't lean (by hand they leaned 4-11° and that
+  explained most of the scatter, `20261221_180539_touchtest`). Contact is the measured tip stopping short of where the sag
+  puts it under the command, against a baseline taken after arriving from above (again after each sideways move); descent
+  stops 4 mm into it, the command still above the mat. Height 10 mm/s, sideways 20. Unconfirmed on the arm.
