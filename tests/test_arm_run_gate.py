@@ -75,6 +75,21 @@ spec.loader.exec_module(gate)
     f"cat <<'EOF' | {PY}\nimport subprocess; subprocess.run(['python', 'scripts/bench.py'])\nEOF",
     f"{PY} -c \"import runpy; runpy.run_module('scripts.bench', run_name='__main__')\"",
     f"{PY} -c \"import importlib; importlib.import_module('bench').main()\"",
+    # Importing an arm script and using what could reach the arm (2026-12-21).
+    f"{PY} - <<'EOF'\nimport sys; sys.path.insert(0, 'scripts')\nimport touch_test\ntouch_test.main([])\nEOF",
+    f"{PY} - <<'EOF'\nimport joint_check as script\nscript.main(['--poses', '36'])\nEOF",
+    f"{PY} - <<'EOF'\nimport joint_check as script\nscript.main(sys.argv[1:] + ['--sim'])\nEOF",
+    f"{PY} - <<'EOF'\nfrom touch_test import main\nmain(['--layout', 'x'])\nEOF",
+    f"{PY} - <<'EOF'\nimport teleop_view\nteleop_view.connect(None)\nEOF",        # opens hardware itself
+    f"{PY} - <<'EOF'\nimport touch_test as t\nm = t\nm.main([])\nEOF",            # handed on: not followed
+    f"{PY} - <<'EOF'\nimport touch_test as t\ngetattr(t, 'ma' + 'in')([])\nEOF",
+    f"{PY} - <<'EOF'\nfrom touch_test import *\nmain([])\nEOF",
+    f"{PY} - <<'EOF'\nimport touch_test\ntouch_test.not_defined_there()\nEOF",
+    f"{PY} - <<'EOF'\nimport scripts.touch_test\nscripts.touch_test.main([])\nEOF",
+    # Found by /code-review on 2026-12-21: the arm opened here and handed to a helper that takes one, a line after `\\\\`.
+    f"{PY} - <<'EOF'\nimport touch_test\nfrom mahjong import hardware as hw\narm = hw.connect(['arm'])['arm']\ntouch_test.arrive(arm)\nEOF",
+    f"{PY} - <<'EOF'\nimport touch_test\nfrom mahjong.arm import Arm\ntouch_test.arrive(Arm.connect())\nEOF",
+    f"echo done \\\\\n{PY} scripts/bench.py",
 ])
 def test_a_run_of_an_arm_script_asks(command):
     assert gate.reason_to_ask(command)
@@ -140,6 +155,16 @@ def test_a_run_of_an_arm_script_asks(command):
     "M=$(git log --merges -40 --format=%h); echo \"$M\" | tail -1 | xargs git log -1 --format='%h'; "
     "for f in scripts/bench.py scripts/play.py; do git log --format=%h -- $f | wc -l; done",
     "grep -rln 'hardware.connect' scripts/ | xargs -n1 basename; grep -c def scripts/bench.py",
+    # Analysis that imports an arm script for its helpers, the 12 prompts of 2026-12-01..21 (none a run).
+    f"{PY} - <<'EOF'\nimport sys; sys.path.insert(0,'scripts')\nimport touch_test as t\nfrom mahjong import kinematics as k\n"
+    "spots={s['id']:s for s in t.spot_points(False)}\nprint(t.lean_deg(k.hover_command(0.2,0,0.03,0.0)[0]))\nEOF",
+    f"{PY} - <<'EOF'\nimport touch_test\np = touch_test.Probe(0.2, 0, 0.03, 0, -0.004)\nprint(p.level_tilt(-3.0))\nEOF",
+    f"{PY} - <<'EOF'\nimport touch_test\ntouch_test.SETTLE_RISE_M = 0.002\nEOF",
+    f"{PY} - <<'EOF'\nfrom mahjong import joint_check\nimport joint_check as script\nout=script.main(['--sim','--poses','36'])\nEOF",
+    f"{PY} - <<'EOF'\nfrom touch_test import spot_points, lean_deg\nprint(spot_points(False))\nEOF",
+    f"{PY} -c \"import touch_test; print(touch_test.CONTACT_M)\"",
+    f"{PY} -m pytest 'tests/test_piq.py::test_generated_option_list_matches_the_scripts_own_help[scripts/run_student.py]' -q",
+    "git add scripts/bench.py && git commit -q -m \"a\" && \\\ngit add scripts/run_student.py && git commit -q -m \"b\"",
     # Not arm scripts.
     f"{PY} scripts/status.py",
     f"{PY} scripts/session_report.py --all",
@@ -156,6 +181,8 @@ def test_anything_else_stays_silent(command):
     ("import runpy, sys\nrunpy.run_path(sys.argv[1])\n", True),
     ("import sys\nsys.path.insert(0, 'scripts')\nimport bench\nbench.main()\n", True),
     ("from mahjong import hardware\nhardware.connect([\"arm\"])\n", True),
+    ("import sys\nsys.path.insert(0, 'scripts')\nimport touch_test\nprint(touch_test.spot_points(False))\n", False),
+    ("import sys\nsys.path.insert(0, 'scripts')\nimport touch_test\ntouch_test.main(sys.argv[1:])\n", True),
 ])
 def test_a_helper_script_handed_an_arm_script_is_read_first(tmp_path, helper, asks):
     """A patch script in the job folder that edits play.py's text asked on 2026-11-10; one that could run it must still ask."""
@@ -234,3 +261,34 @@ def test_sim_exemption_only_for_scripts_that_define_it():
     defines = {p.stem for p in (REPO / "scripts").glob("*.py")
                if re.search(r"add_argument\(\s*\"--sim\"|bench\.add_arguments\(", p.read_text())}   # or takes the bench's
     assert set(gate.SIM_SCRIPTS) == defines & set(gate.ARM_SCRIPTS)
+
+
+@pytest.mark.parametrize("script_text", [
+    "class Station:\n    rig = face_down_rig.Rig()\n",
+    "def helper(arm=hardware.connect(['arm'])):\n    pass\n",
+    "@hardware.connect\ndef helper():\n    pass\n",
+    "import bench\n",                      # bench is fine; a script that imports one that isn't, isn't either
+    "from wrist_capture import roll_to\n",
+])
+def test_code_an_arm_script_runs_on_import_counts(tmp_path, script_text):
+    """An arm script whose import (class bodies, decorators, defaults, the arm scripts it imports) could reach the arm
+    makes every use of it ask; the same file without that code doesn't."""
+    (tmp_path / "touch_test.py").write_text("from mahjong import hardware, face_down_rig\n" + script_text
+                                             + "def spot_points():\n    return []\n")
+    (tmp_path / "bench.py").write_text("x = hardware.connect(['arm'])\n")
+    (tmp_path / "wrist_capture.py").write_text("def roll_to():\n    pass\n")
+    found = gate._risky_names("touch_test", tmp_path)
+    if "wrist_capture" in script_text:
+        assert found is not None and "spot_points" not in found[0]
+    else:
+        assert found is None
+
+
+def test_a_helper_is_judged_in_the_checkout_the_command_runs_in_too(tmp_path):
+    """The hook reads its own checkout's scripts; a worktree's copy where the helper connects must ask as well."""
+    scripts = tmp_path / "scripts"
+    scripts.mkdir()
+    (scripts / "touch_test.py").write_text("from mahjong import hardware\ndef spot_points():\n    hardware.connect(['arm'])\n")
+    command = f"{PY} -c \"import touch_test; touch_test.spot_points()\""
+    assert gate.reason_to_ask(command, cwd=str(REPO)) is None
+    assert gate.reason_to_ask(command, cwd=str(tmp_path))

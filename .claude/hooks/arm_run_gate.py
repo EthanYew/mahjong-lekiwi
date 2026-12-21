@@ -10,7 +10,9 @@ start one. Python (a heredoc, `-c`, a helper file) is read as code: it asks if i
 hardware, or makes a run call (subprocess, runpy, exec...) naming one, passing sys.argv or running a program it can't see.
 Shell variables and `for` loops are expanded, `bash -c` is judged by its string, and xargs by what it runs. Until
 2026-11-13 it asked on 26 commands in 14 days of transcripts, 22 of them PR bodies, edit scripts and loops that only
-mentioned a script; after, on 4: three real runs and a helper it couldn't read. It guards against an agent starting the arm by accident, not against a command built to hide from it:
+mentioned a script; after, on 4: three real runs and a helper it couldn't read. Importing an arm script runs nothing
+(each has a __main__ guard), so from 2026-12-21 an import asks only if the code uses a name of that script that could
+reach the arm (read from the script: `main` without --sim, a function that connects...): 28 prompts in 3 weeks fell to 2. It guards against an agent starting the arm by accident, not against a command built to hide from it:
 a name it can't see (`scripts/$s.py`) or a program that runs one itself isn't caught. A new script that moves the
 arm goes in ARM_SCRIPTS (`tests/test_arm_run_gate.py` fails until it does).
 """
@@ -70,7 +72,161 @@ def _dotted(node):
     return ""
 
 
-def _python_could_start_arm(code):
+# Identifiers through which code reaches the arm: mahjong/arm.py's Arm.connect (lerobot's SO101Follower), which
+# hardware.connect and the face-down Rig call, plus anything that can run another program.
+REACHES_ARM = re.compile(r"hardware|connect$|^(face_down_rig|Rig|Arm|SO101Follower|lerobot|isaac_twin|put_arm_away|subprocess|"
+                         r"runpy|importlib|__import__|exec|eval|system|popen|spawn\w*|Popen|pty)$")
+SCRIPTS_DIR = Path(__file__).resolve().parents[2] / "scripts"
+_RISKY_CACHE = {}
+
+
+def _identifiers(node):
+    """Every name and attribute a piece of code uses; strings and docstrings say nothing."""
+    for n in ast.walk(node):
+        if isinstance(n, ast.Name):
+            yield n.id
+        elif isinstance(n, ast.Attribute):
+            yield n.attr
+        elif isinstance(n, (ast.Import, ast.ImportFrom)):
+            yield from ((getattr(n, "module", None) or "").split("."))
+            for a in n.names:
+                yield from a.name.split(".")
+                yield a.asname or a.name
+
+
+def _arm_parts_run_on_import(node):
+    """The parts of a top-level statement that run when its file is imported: all of it, except a def's body (its
+    decorators and default values do run) and, in a class, the same for each method."""
+    if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+        return node.decorator_list + node.args.defaults + [d for d in node.args.kw_defaults if d is not None]
+    if isinstance(node, ast.ClassDef):
+        return node.decorator_list + node.bases + [k.value for k in node.keywords] + \
+            [part for stmt in node.body for part in _arm_parts_run_on_import(stmt)]
+    return [node]
+
+
+def _risky_names(script, folder=SCRIPTS_DIR):
+    """The top-level names of scripts/<script>.py that could reach the arm when used: `main`, and every function, class
+    or value whose code uses hardware, a connect, the face-down rig, a run call or another arm script, followed through
+    the file. None (treat all of it as risky) if the file can't be read or its own top-level code could reach the arm."""
+    key = (str(folder), script)
+    if key in _RISKY_CACHE:
+        return _RISKY_CACHE[key]
+    _RISKY_CACHE[key] = None                # until judged: an arm script that imports itself back counts as risky
+    try:
+        tree = ast.parse((Path(folder) / f"{script}.py").read_text())
+    except (OSError, SyntaxError, ValueError, UnicodeDecodeError):
+        return None
+    defined, reaches = {}, set()            # name -> its code;  names bound to arm scripts or to names from them
+    for node in tree.body:
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            defined[node.name] = node
+        elif isinstance(node, (ast.Assign, ast.AnnAssign)):
+            for t in (node.targets if isinstance(node, ast.Assign) else [node.target]):
+                for n in ast.walk(t):
+                    if isinstance(n, ast.Name):
+                        defined[n.id] = node
+        elif isinstance(node, ast.Import):
+            reaches |= {a.asname or a.name for a in node.names if a.name.removeprefix("scripts.") in ARM_SCRIPTS}
+        elif isinstance(node, ast.ImportFrom) and (node.module or "").removeprefix("scripts.") in ARM_SCRIPTS:
+            reaches |= {a.asname or a.name for a in node.names}
+        elif isinstance(node, ast.ImportFrom) and node.module == "scripts":
+            reaches |= {a.asname or a.name for a in node.names if a.name in ARM_SCRIPTS}
+    risky = {"main"} | reaches
+    uses = {name: set(_identifiers(code)) for name, code in defined.items()}
+    risky |= {name for name, ids in uses.items() if any(REACHES_ARM.search(i) for i in ids)}
+    while True:                             # a function that calls a risky one is risky
+        more = {name for name, ids in uses.items() if name not in risky and ids & risky}
+        if not more:
+            break
+        risky |= more
+    for node in tree.body:                  # code that runs on import, outside the __main__ guard
+        if isinstance(node, (ast.Import, ast.ImportFrom)):
+            imported = [a.name for a in node.names] if isinstance(node, ast.Import) else \
+                [node.module or ""] + [a.name for a in node.names if node.module == "scripts"]
+            if any(_risky_names(m.removeprefix("scripts."), folder) is None
+                   for m in imported if m.removeprefix("scripts.") in ARM_SCRIPTS):
+                return None                 # another arm script that does something on import (joint_check -> wrist_capture)
+            continue
+        if isinstance(node, ast.If) and "__main__" in ast.unparse(node.test):
+            continue
+        for part in _arm_parts_run_on_import(node):     # naming a risky function or class runs nothing; calling one does
+            called = [n.func for n in ast.walk(part) if isinstance(n, ast.Call)]
+            called += node.decorator_list if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) else []
+            if any(REACHES_ARM.search(i) for i in _identifiers(part)) or any(set(_identifiers(f)) & risky for f in called):
+                return None
+    _RISKY_CACHE[key] = (risky, set(defined))
+    return _RISKY_CACHE[key]
+
+
+def _harmless_use(script, attr, call, folders):
+    """Is `script.attr` (called as `call`, or None if not called) something that can't reach the arm, in each copy of
+    the script the command might import (the hook's checkout's, and the one under the folder the command runs in)?"""
+    if len(folders) > 1:
+        return all(_harmless_use(script, attr, call, [f]) for f in folders)
+    found = _risky_names(script, folders[0])
+    if found is None:
+        return False
+    risky, defined = found
+    if attr == "main" and call is not None:     # main(['--sim', ...]): the same as running the script with those flags
+        flags = {n.value.split("=", 1)[0] for a in call.args for n in ast.walk(a)
+                 if isinstance(n, ast.Constant) and isinstance(n.value, str)}
+        listed = all(isinstance(a, (ast.List, ast.Tuple)) for a in call.args) and len(call.args) == 1 and not call.keywords
+        return listed and (bool(SAFE_FLAGS & flags) or (script in SIM_SCRIPTS and "--sim" in flags)
+                           or bool(NO_HARDWARE_FLAGS.get(script, set()) & flags))
+    return attr in defined and attr not in risky
+
+
+def _uses_an_arm_script_unsafely(tree, cwd=None):
+    """Does this code import an arm script and use something of it that could reach the arm? Importing one runs
+    nothing, since each has a __main__ guard, so `import touch_test; touch_test.spot_points(False)` is a read. A use
+    the hook can't follow (the module handed on as a value, getattr, import *, a name the file doesn't define) counts."""
+    modules, names = {}, {}                 # local name -> arm script;  local name -> (arm script, its name there)
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for a in node.names:
+                script = a.name.removeprefix("scripts.")
+                if script in ARM_SCRIPTS:
+                    if "." in a.name and not a.asname:
+                        return True         # `import scripts.bench` is used as scripts.bench.x: not followed
+                    modules[a.asname or a.name] = script
+        elif isinstance(node, ast.ImportFrom):
+            module = (node.module or "").removeprefix("scripts.")
+            for a in node.names:
+                if node.module == "scripts" and a.name in ARM_SCRIPTS:
+                    modules[a.asname or a.name] = a.name
+                elif module in ARM_SCRIPTS and node.module in (module, f"scripts.{module}"):
+                    if a.name == "*":
+                        return True
+                    names[a.asname or a.name] = (module, a.name)
+    if not modules and not names:
+        return False
+    if any(REACHES_ARM.search(i) for i in _identifiers(tree)):
+        return True                         # it could open the arm itself and hand it to a helper that takes one
+    here = [Path(cwd) / "scripts", Path(cwd)] if cwd else []
+    folders = [SCRIPTS_DIR] + [d for d in here if d.resolve() != SCRIPTS_DIR.resolve()
+                               and any((d / f"{s}.py").is_file() for s in ARM_SCRIPTS)]
+    parents = {child: node for node in ast.walk(tree) for child in ast.iter_child_nodes(node)}
+
+    def call_of(node):
+        parent = parents.get(node)
+        return parent if isinstance(parent, ast.Call) and parent.func is node else None
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Name) and node.id in modules and isinstance(node.ctx, ast.Load):
+            attribute = parents.get(node)
+            if not isinstance(attribute, ast.Attribute):
+                return True                 # the module itself handed on: can't follow it
+            if isinstance(attribute.ctx, ast.Store):
+                continue                    # touch_test.SETTLE_RISE_M = 0.002 sets a value, runs nothing
+            if not _harmless_use(modules[node.id], attribute.attr, call_of(attribute), folders):
+                return True
+        elif isinstance(node, ast.Name) and node.id in names and isinstance(node.ctx, ast.Load):
+            if not _harmless_use(*names[node.id], call_of(node), folders):
+                return True
+    return False
+
+
+def _python_could_start_arm(code, cwd=None):
     """Could this Python start an arm script? It imports one or connects the hardware, or a run call (subprocess, os.system,
     runpy, exec...) names one, passes sys.argv, or runs a program it can't see. A run of a literal git/gh/grep... can't.
     Text it can't parse falls back to the vocabulary test (STARTS_ARM)."""
@@ -90,11 +246,9 @@ def _python_could_start_arm(code):
         head, _, rest = name.partition(".")
         return f"{aliases[head]}.{rest}".rstrip(".") if head in aliases else name
     arm_module = re.compile(r"^(?:scripts\.)?(?:%s)$" % "|".join(ARM_SCRIPTS))
-    for node in ast.walk(tree):                 # code, not text: a string that says "import record" imports nothing
-        names = [a.name for a in node.names] if isinstance(node, ast.Import) else \
-            [node.module or ""] + [f"{node.module}.{a.name}" for a in node.names] if isinstance(node, ast.ImportFrom) else []
-        if any(n.removeprefix("scripts.") in ARM_SCRIPTS for n in names):
-            return True
+    if _uses_an_arm_script_unsafely(tree, cwd):      # importing one runs nothing (each has a __main__ guard); using it might
+        return True
+    for node in ast.walk(tree):
         if isinstance(node, ast.Call) and _dotted(node.func).endswith("hardware.connect"):
             return True
     for node in ast.walk(tree):
@@ -212,6 +366,7 @@ def _substitutions(text):
 
 
 def _subcommands(command):
+    command = re.sub(r"(?<!\\)((?:\\\\)*)\\\n", r"\1 ", command)   # a backslash ending a line joins it to the next; an escaped one (two) does not
     lexer = shlex.shlex(command, posix=True, punctuation_chars="();<>|&\n")
     lexer.whitespace = " \t\r"
     lexer.whitespace_split = True
@@ -235,7 +390,7 @@ def _harmless_helper(target, cwd):
     if not path.is_absolute():
         path = Path(cwd or os.getcwd()) / path
     try:
-        return not _python_could_start_arm(path.read_text())
+        return not _python_could_start_arm(path.read_text(), cwd)
     except (OSError, UnicodeDecodeError):
         return False
 
@@ -245,10 +400,10 @@ def _is_exempt_run(program, args, cwd=None):
     never connects, a linter, `python -c` code that can't start a program, or a helper script that can't either."""
     if not program.startswith("python"):
         return False
-    if len(args) > 1 and args[0] == "-m" and args[1] in CHECK_ONLY_MODULES:
-        return True
+    if len(args) > 1 and args[0] == "-m" and args[1] in CHECK_ONLY_MODULES | {"pytest"}:
+        return True     # pytest imports what it's given, and every arm script's run is behind its __main__ guard
     if args and args[0] == "-c":
-        return len(args) > 1 and not _python_could_start_arm(args[1])
+        return len(args) > 1 and not _python_could_start_arm(args[1], cwd)
     target = next((a for a in args if not a.startswith("-")), "")
     found = MENTION.search(target)
     if not found or not target.endswith(".py") or SUBSTITUTED in target:
@@ -272,7 +427,7 @@ def reason_to_ask(command, cwd=None):
             if not piped_to_python:             # a helper written and run in one command can't be read yet: that asks anyway
                 continue
             program = "python"                  # `cat <<EOF | python`
-        if not program.startswith("python") or _python_could_start_arm(body):
+        if not program.startswith("python") or _python_could_start_arm(body, cwd):
             return f"{program or 'a program'} is given text that mentions an arm script"
     if not MENTION.search(shell_text) and not IMPORTS_ARM.search(shell_text):
         return None
