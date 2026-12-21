@@ -13,6 +13,8 @@ Frames:
 """
 import json
 import math
+import os
+from pathlib import Path
 
 import numpy as np
 
@@ -52,18 +54,44 @@ BASE_TILT_NOTE = ("config's table plane slopes 14 mm per 100 mm of x in the base
 # (sim_twin/replay.py, table_plane), so the tip keeps the height above the table the touch-tested model gave it.
 TABLE_PLANE = [config.TABLE_Z0, config.TABLE_SLOPE_X, config.TABLE_SLOPE_Y]
 
+# Where the mat really is in the base frame, against the twin's own arm (true joints = readings + the arm check's
+# offsets): what places the base over the level world table. config's plane unless MAT_ENV says "touched", then the
+# 2026-12-21 touch test's (assets/touched_table.json, twin_model_plane; owner's option 2: the twin takes the touches,
+# the bench keeps config's). TABLE_PLANE stays the bench's view: its floors, clearances and the close band.
+MAT_ENV = "SIMTWIN_MAT"
+TOUCHED_TABLE = Path(__file__).resolve().parent / "assets" / "touched_table.json"
+
+
+def touched_mat_plane(path=TOUCHED_TABLE):
+    p = json.loads(Path(path).read_text())["twin_model_plane"]
+    return [p["z0"], p["slope_x"], p["slope_y"]]
+
+
+MAT_SOURCE = os.environ.get(MAT_ENV) or None            # None: config's
+if MAT_SOURCE not in (None, "touched"):
+    raise ValueError(f"{MAT_ENV}={MAT_SOURCE!r}: unset (config's table) or 'touched'")
+MAT_PLANE = touched_mat_plane() if MAT_SOURCE == "touched" else list(TABLE_PLANE)
+
 
 def set_table_plane(z0, slope_x, slope_y):
+    """The bench's table and the mat both at this plane (the replays: the plane their session was fitted against)."""
     TABLE_PLANE[:] = [z0, slope_x, slope_y]
+    MAT_PLANE[:] = [z0, slope_x, slope_y]
 
 
 def table_z(x, y):
+    """The bench's table (config's) under base xy."""
     return TABLE_PLANE[0] + TABLE_PLANE[1] * x + TABLE_PLANE[2] * y
 
 
+def mat_z(x, y):
+    """The mat's top under base xy, as the twin has it (MAT_PLANE)."""
+    return MAT_PLANE[0] + MAT_PLANE[1] * x + MAT_PLANE[2] * y
+
+
 def table_normal_base():
-    """The table's up direction in the base frame (unit vector)."""
-    n = np.array([-TABLE_PLANE[1], -TABLE_PLANE[2], 1.0])
+    """The mat's up direction in the base frame (unit vector): the world's +z."""
+    n = np.array([-MAT_PLANE[1], -MAT_PLANE[2], 1.0])
     return n / np.linalg.norm(n)
 
 
@@ -83,7 +111,7 @@ def base_rotation():
 
 def base_position():
     """The base origin in the world: the table's distance below it, straight up from the world origin."""
-    height = -TABLE_PLANE[0] * table_normal_base()[2]     # point-to-plane distance from the base origin
+    height = -MAT_PLANE[0] * table_normal_base()[2]       # point-to-plane distance from the base origin
     return np.array([0.0, 0.0, height])
 
 
@@ -117,7 +145,7 @@ def spots(layout=LAYOUT):
     out = []
     for spot in data["spots"]:
         x, y = spot["xy"]
-        on_table = base_to_world([x, y, table_z(x, y)])
+        on_table = base_to_world([x, y, mat_z(x, y)])
         centre = on_table + np.array([0.0, 0.0, TILE_SIZE_M[2] / 2])
         out.append({"id": spot["id"], "label": spot.get("label"), "base_xy": [x, y], "yaw_deg": spot["yaw_deg"],
                     "world_pos": centre.tolist(), "world_yaw": _yaw_world(spot["yaw_deg"])})

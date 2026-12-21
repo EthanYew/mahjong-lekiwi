@@ -375,8 +375,8 @@ def place_tiles(env, ids, laid, present, t, plane):
     device = laid.device
     origins = env.scene.env_origins[ids]
     n = len(ids)
-    xyz_b = torch.cat([laid[..., :2], (layouts.table_z_base(laid[..., :2]) + plane[:, None])[..., None]], -1)
-    pos_w = layouts.base_to_world(xyz_b)                                    # on config's table, copy frame
+    xyz_b = torch.cat([laid[..., :2], (layouts.mat_z_base(laid[..., :2]) + plane[:, None])[..., None]], -1)
+    pos_w = layouts.base_to_world(xyz_b)                                    # on the mat (spec.MAT_PLANE), copy frame
     pos_w[..., 2] = t[:, :1] + t[:, 1:2] * pos_w[..., 0] + t[:, 2:3] * pos_w[..., 1] + TILE_H / 2 + 0.0002
     yaw_w = layouts.yaw_to_world_deg(laid[..., 2])
     k = torch.arange(N_TILES, device=device)

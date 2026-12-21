@@ -219,6 +219,56 @@ def test_a_student_is_held_only_to_a_teacher_scored_over_the_same_draws():
     assert evaluate.teacher_mismatch(dict(run, spots=[]), run) == []
     assert evaluate.teacher_mismatch(dict(run, seed=2002), run) == ["seed"]
     assert evaluate.teacher_mismatch({"seed": 1001, "lone": False, "spots": []}, run) == ["ranges", "offsets_deg"]
+    over_config = dict(run, mat=None)        # a file from before "mat" was recorded was over config's table
+    assert evaluate.teacher_mismatch(dict(run, spots=[]), over_config) == []
+    assert evaluate.teacher_mismatch(dict(run, spots=[]), dict(run, mat="touched")) == ["mat"]
+
+
+def test_by_default_the_twins_mat_is_configs_table_and_lays_tiles_where_it_did():
+    assert spec.MAT_SOURCE is None and spec.MAT_PLANE == spec.TABLE_PLANE
+    xy = torch.tensor([[0.15, 0.02], [0.24, -0.1]])
+    assert torch.allclose(layouts.mat_z_base(xy), layouts.table_z_base(xy))
+
+
+def test_the_touched_mat_is_level_in_the_world_and_puts_the_real_touches_on_it():
+    """In a process of its own (the spec reads SIMTWIN_MAT once): the mat the touch test measured against the twin's
+    arm becomes the level world table, the bench's table stays config's, and the touches' tips (readings + the arm
+    check's offsets, FK) land on the world's table top."""
+    import os
+    import subprocess
+    code = """
+import json, sys
+import numpy as np
+from mahjong import config, kinematics
+from sim_twin import spec
+data = json.loads(spec.TOUCHED_TABLE.read_text())
+assert spec.MAT_SOURCE == "touched"
+assert spec.TABLE_PLANE == [config.TABLE_Z0, config.TABLE_SLOPE_X, config.TABLE_SLOPE_Y]
+p = data["twin_model_plane"]
+assert spec.MAT_PLANE == [p["z0"], p["slope_x"], p["slope_y"]]
+for x, y in ((0.13, -0.15), (0.20, 0.11), (0.165, 0.0)):
+    assert abs(spec.base_to_world([x, y, spec.mat_z(x, y)])[2]) < 1e-9
+for s in spec.spots():
+    assert abs(s["world_pos"][2] - spec.TILE_SIZE_M[2] / 2) < 1e-9
+print("ok")
+"""
+    env = {**os.environ, "SIMTWIN_MAT": "touched"}
+    out = subprocess.run([sys.executable, "-c", code], env=env, cwd=Path(__file__).resolve().parents[1],
+                         capture_output=True, text=True)
+    assert out.stdout.strip() == "ok", out.stderr
+    bad = subprocess.run([sys.executable, "-c", "import sim_twin.spec"], env={**os.environ, "SIMTWIN_MAT": "x"},
+                         cwd=Path(__file__).resolve().parents[1], capture_output=True, text=True)
+    assert bad.returncode != 0 and "SIMTWIN_MAT" in bad.stderr
+
+
+def test_the_touched_mat_asset_fits_the_touches_it_names():
+    """twin_model_plane is the readings + the arm check's offsets, as mdp.ARM_CHECK_OFFSETS has them now."""
+    import ast
+    import re
+    text = (Path(layouts.__file__).parent / "mdp.py").read_text()          # mdp needs Isaac; its offsets are a literal
+    offsets = ast.literal_eval(re.search(r"^ARM_CHECK_OFFSETS = (\{.*\})$", text, re.M).group(1))
+    data = json.loads(spec.TOUCHED_TABLE.read_text())
+    assert data["twin_model_plane"]["offsets_deg"] == offsets
 
 
 def test_an_averaged_student_is_the_mean_of_its_checkpoints_and_keeps_the_first_ones_rest():
