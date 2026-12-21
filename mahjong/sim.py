@@ -268,6 +268,9 @@ class SimWristCamera:
     by where it really is relative to the tool point (a hovered tile where the real camera shows it,
     wrist_check.EXPECTED_PX) and sized by the jaws' height (4px/mm at the 40mm hover)."""
     simulated = True
+    # its picture follows SimRobot, which reaches each command at once: a policy stepping 4.5 degrees a frame (the sim-trained
+    # student, mahjong/student.py) moves the drawn tile ~60px between two frames, which policy.run's tear check reads as torn
+    jumps = True
     SHAPE, PX_PER_MM_AT_HOVER = (480, 640), 4.0
 
     def __init__(self, arm, mat):

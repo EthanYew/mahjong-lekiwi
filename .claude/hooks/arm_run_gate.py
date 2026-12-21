@@ -23,9 +23,9 @@ import sys
 from pathlib import Path
 
 ARM_SCRIPTS = ("jaw_sweep", "bench", "record", "play", "collect_corrections", "setup_check", "wrist_capture", "grid_capture", "teleop_view", "base_cam_collect", "wall_test", "crude_run",
-               "play_face_down", "rl_train", "joint_check")
+               "play_face_down", "rl_train", "joint_check", "run_student")
 SIM_SCRIPTS = ("jaw_sweep", "bench", "play", "setup_check", "wrist_capture", "grid_capture", "teleop_view", "base_cam_collect", "wall_test", "crude_run",
-               "play_face_down", "rl_train", "joint_check")   # `record` and `collect_corrections` have no --sim
+               "play_face_down", "rl_train", "joint_check", "run_student")   # `record` and `collect_corrections` have no --sim
 SAFE_FLAGS = {"--help", "-h"}
 NO_HARDWARE_FLAGS = {"wall_test": {"--report", "--exclude-session"}, "play_face_down": {"--report"},
                      "joint_check": {"--analyze", "--make-marker"}}   # these return before anything connects

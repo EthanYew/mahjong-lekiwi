@@ -158,7 +158,10 @@ def tip_floor(command, last_safe):
 
 def next_command(policy, frame, state, anchor_vec, limits, last_safe):
     """One policy step from the hover `anchor_vec`: (absolute command within the joint limits and above
-    the table floor, whether the floor held it back). state: measured joints, config.JOINTS order."""
+    the table floor, whether the floor held it back). state: measured joints, config.JOINTS order. A policy that commands
+    from its own last command instead of the hover (mahjong/student.py) gives the command itself."""
+    if hasattr(policy, "next_command"):
+        return policy.next_command(frame, state, anchor_vec, limits, last_safe)
     delta = policy.step(frame, state - anchor_vec)
     command = {j: float(np.clip(anchor_vec[i] + delta[i], *limits[j])) for i, j in enumerate(config.JOINTS)}
     return tip_floor(command, last_safe)
@@ -200,7 +203,7 @@ def run(policy, arm, camera, trace_dir, abort=None, mark=None, duration_s=config
     previous, torn_frames, ever_held, camera_problem = None, 0, False, None
     stall_step = int(STALL_CHECK_S * config.FPS)
     confirm_steps = int(HOLD_CONFIRM_S * config.FPS)
-    log(f"ACT ({policy.id}) for up to {duration_s:.0f}s, stopping once the tile is held and lifted — Esc stops it"
+    log(f"{getattr(policy, 'kind', 'ACT')} ({policy.id}) for up to {duration_s:.0f}s, stopping once the tile is held and lifted — Esc stops it"
         + ("; A on the gamepad takes over" if takeover is not None else ""))
     taken, taken_end, end = None, None, int(duration_s * config.FPS)
     if takeover is not None:
@@ -274,7 +277,8 @@ def run(policy, arm, camera, trace_dir, abort=None, mark=None, duration_s=config
             video.write(frame)
             if step % 100 == 0:
                 cv2.imwrite(str(trace_dir / f"wrist_{step:04d}.jpg"), frame)
-            if not empty and not ever_held and torn(previous, frame):      # into a blank and out of it isn't a tear
+            # into a blank and out of it isn't a tear, nor a drawn picture that follows an arm reaching each command at once
+            if not empty and not ever_held and not getattr(camera, "jumps", False) and torn(previous, frame):
                 torn_frames += 1
                 if torn_frames == 1:
                     log(f"  wrist camera frame torn at step {step}")
