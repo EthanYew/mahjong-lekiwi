@@ -471,8 +471,8 @@ python scripts/touch_test.py --sim                 # a scripted gamepad on the s
    whatever you do: every move is the hover's own calculation, so they can't lean.
 2. **Right stick** down to come down (10 mm/s at most), then the **D-pad** down for the last few millimetres (0.5 mm a press).
 3. When the jaws reach the mat, the line shows **ON THE MAT**: the arm has stopped and the command hasn't. Press **A** (or
-   Space) and take your hands off the pad for half a second. Past 4 mm of contact it won't go further down; the command is
-   still above the mat then (the servos sit below it), so the arm rests on it and doesn't push.
+   Space) and take your hands off the pad for half a second. Past 4 mm of contact (less where the arm sags less) it won't
+   go further down, so the command never goes under the mat: the arm rests on it and doesn't push.
 4. **R** for the next spot (it lifts and moves there itself), **L** the previous (or `n` / `p`). The **left stick** moves the
    jaws sideways (up = away from the base, right = the robot's right) with the tip at least 20 mm up, for a point that
    isn't a spot; it settles again when you let go.

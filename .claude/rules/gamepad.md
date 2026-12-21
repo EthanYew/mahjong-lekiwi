@@ -34,5 +34,7 @@ Teleop and what the sticks do. Evidence in `docs/invariant_notes.md`.
 - **The touch test's gamepad drives the hover's IK, not XLeRobot's teleop** (`touch_test.Probe`): every command is
   `kinematics.hover_command` at the tilt the arm arrived with, so the jaws can't lean (by hand they leaned 4-11° and that
   explained most of the scatter, `20261221_180539_touchtest`). Contact is the measured tip stopping short of where the sag
-  puts it under the command, against a baseline taken after arriving from above (again after each sideways move); descent
-  stops 4 mm into it, the command still above the mat. Height 10 mm/s, sideways 20. Unconfirmed on the arm.
+  puts it under the command, against a baseline taken after arriving from above (again after each sideways move: the sag
+  changes with reach). That's the top of the servos' deadband, so going up and down again can't read as contact. Descent
+  stops 4 mm into it, or at the sag if less, so the command never passes the mat. Height 10 mm/s, sideways 20. Unconfirmed
+  on the arm.

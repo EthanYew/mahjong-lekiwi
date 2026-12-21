@@ -169,7 +169,7 @@ def test_the_sim_gamepad_lowers_onto_every_spot_until_it_rests_on_the_mat(tmp_pa
     for t in touches:
         assert t["mode"] == "gamepad" and t["contact_mm"] >= 1000 * touch_test.CONTACT_M
         assert abs(t["lean_deg"]) < 0.5
-        assert t["target_mm"] > 3 - 1000 * touch_test.STOP_M        # the command never went far under the mat
+        assert t["target_mm"] > 3 - 1000 * touch_test.CONTACT_M - 0.3    # the command never went under the mat past CONTACT_M
         # the sim's mat puts the tip on it where the tool point is: ~1 mm off, as the hand's aim
         assert t["above_table_mm"] == pytest.approx(3.0, abs=1.5)
 
@@ -200,3 +200,59 @@ def test_the_left_stick_moves_out_and_to_the_right_only_off_the_mat_and_settles_
     assert np.subtract(right, out)[1] < -0.005                       # the robot's right: -y
     assert len(settles) == 2                                         # once after each move
     assert low == seen[-6] and any("raise the jaws" in line for line in logged)    # low over the mat: the stick does nothing
+
+
+def _lower_up_and_down_again(monkeypatch, tmp_path):
+    """The sim arm (its servos' deadband modelled) over S6 with the mat 2 mm up: down to 10 mm over it, up 3 mm by D-pad,
+    then down by D-pad: (the tip's height over config's table when contact first shows, the touches' contact)."""
+    import touch_test
+    from mahjong import sim
+    monkeypatch.setattr(config, "SESSIONS", tmp_path)
+    arm = sim.connect(tiles=[])["arm"]
+    touch_test.sim_mat(arm, 2.0)
+    status, state = {}, {"phase": "down", "ups": 0, "tick": 0, "first": None}
+
+    class Pad:
+        def read(self, dt):
+            state["tick"] += 1
+            if status["contact_m"] >= touch_test.CONTACT_M and state["phase"] == "again":
+                state["first"] = state["first"] or status["above_m"]
+                state["phase"] = "done"
+            if state["phase"] == "down":
+                if status["above_m"] > 0.012:
+                    return {"ry": -1.0}
+                state["phase"] = "up"
+            if state["phase"] == "up":
+                if state["ups"] < 12:
+                    state["ups"] += 1
+                    return {"fine": 1 if state["ups"] % 2 else 0}
+                state["phase"] = "again"
+            if state["phase"] == "again":
+                return {"fine": -1 if state["tick"] % 2 else 0}
+            return {}
+    t = {"now": 0.0}
+    touch_test.run_pad(arm, _Session(), [{"id": "S6", "xy": [0.142, 0.039]}], Pad(),
+                       lambda: ["q"] if state["phase"] == "done" or state["tick"] > 2000 else [], clock=lambda: t["now"],
+                       sleep=lambda s: t.update(now=t["now"] + s), log=lambda *a: None, status=status, live=False)
+    return state["first"]
+
+
+def test_going_up_and_down_again_doesnt_read_as_the_mat_before_the_jaws_reach_it(monkeypatch, tmp_path):
+    first = _lower_up_and_down_again(monkeypatch, tmp_path)     # the deadband holds the arm, but below the baseline
+    assert first is not None and first == pytest.approx(0.002 + 0.001, abs=0.0015)     # at the mat (+1 mm: the sim's aim)
+
+
+def test_descent_stops_before_the_command_passes_the_mat_where_the_sag_is_small():
+    import touch_test
+    probe = touch_test.Probe(0.15, 0.0, 0.0, 0, baseline=-0.002)        # 2 mm of sag: the command meets the mat at 2 mm
+    assert probe.stop_m() == pytest.approx(0.002)
+    assert probe.move(-0.0005, contact=0.0021)[0] is None
+    assert touch_test.Probe(0.15, 0.0, 0.0, 0, baseline=-0.0002).stop_m() == touch_test.CONTACT_M
+    assert touch_test.Probe(0.15, 0.0, 0.0, 0, baseline=-0.009).stop_m() == touch_test.STOP_M
+
+
+def test_the_arrival_tilt_is_the_one_that_gives_the_arms_command():
+    import touch_test
+    for tilt in (0, -2, 3):
+        q, _ = kinematics.hover_command(0.2, 0.05, 0.03, 0.0, tilt_deg=tilt)
+        assert touch_test.arrival_tilt(0.2, 0.05, 0.03, q) == tilt

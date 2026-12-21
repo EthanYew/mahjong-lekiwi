@@ -17,7 +17,8 @@ tilt it arrived with, so the jaws can't lean (Probe). Right stick: up and down, 
 FINE_STEP_M a press; left stick: sideways (up = away from the shoulder, right = the robot's right), only with the tip
 MOVE_ABOVE_M up, settling again once let go; R / L (or n / p): the next / previous spot. "ON THE MAT" shows once the
 jaws have stopped and the command hasn't (Probe's contact): then press A (or Space) and take your hands off for
-CAPTURE_S. Lower in D-pad steps from a few mm up, and capture as soon as it shows: at STOP_M it won't go further down.
+CAPTURE_S. Lower in D-pad steps from a few mm up, and capture as soon as it shows: at STOP_M (or the sag, if less: the
+command never passes the mat) it won't go further down.
 q (or Esc, or Ctrl-C) ends; the arm goes back to rest.
 
 By hand (--by-hand, the first way, 2026-12-21): connect, then with you holding the arm, its motors go off (Enter first).
@@ -68,7 +69,9 @@ MOVE_MM_S = 20.0                # the left stick's full travel, sideways
 MOVE_ABOVE_M = 0.020            # the left stick moves the jaws only with the tip this far over config's table
 LOWEST_M = 0.025                # the target never goes further under config's table (the far mat read 16 mm under it)
 CONTACT_M = 0.0015              # the measured tip this far above where it would be in free air: on the mat
-STOP_M = 0.004                  # and this far: no further down (the command is still over the mat: the servos sit below it)
+STOP_M = 0.004                  # and this far, or the sag if less: no further down, so the command stays over the mat
+PROBE_MARGIN_DEG = 5.0          # every joint this far inside its limits (the hover keeps 10; low and sideways may need more room)
+RESETTLE_AT_M = 0.010           # a settle takes its baseline this far over the target, arriving from SETTLE_FROM_ABOVE_M
 CAPTURE_BUTTON = 305            # A (gamepad.TAKEOVER_KEY, the rightmost face button)
 LAYOUT = "even-hand14-fwd"      # what's on the mat since the arm moved (2026-12-10); --layout for another
 CAPTURE_KEYS, UNDO_KEYS, END_KEYS = (" ", "\n", "\r"), ("u",), ("q",)
@@ -80,12 +83,13 @@ def tip_and_table(joints):
     return tip, config.table_z(tip[0], tip[1])
 
 
-def lean_deg(joints):
-    """How far the jaws lean from the hover's angle at the same point, degrees, + with the tips further out from the
-    shoulder than the hover's; None where the hover can't reach."""
+def lean_deg(joints, tilt_deg=None):
+    """How far the jaws lean from the hover's angle at the same point (at tilt_deg if given: the probe's), degrees, + with
+    the tips further out from the shoulder than the hover's; None where the hover can't reach."""
     position, rotation = kinematics.forward(joints)
     tip = kinematics.pincer_tip(joints)
-    hover, _ = kinematics.hover_command(position[0], position[1], tip[2] - config.grasp_z(position[0], position[1]), 0.0)
+    hover, _ = kinematics.hover_command(position[0], position[1], tip[2] - config.grasp_z(position[0], position[1]), 0.0,
+                                        tilt_deg=tilt_deg, min_margin_deg=0)
     if hover is None:
         return None
     axis, hover_axis = rotation[:, 0], kinematics.forward(hover)[1][:, 0]
@@ -104,9 +108,10 @@ class Touches:
         best = min(self.spots, key=lambda s: math.dist(s["xy"], xy), default=None)
         return best["id"] if best is not None and math.dist(best["xy"], xy) <= SPOT_RADIUS_M else None
 
-    def capture(self, readings, extra=None):
+    def capture(self, readings, extra=None, tilt_deg=None):
         """(touch {n, xy, tip_z, table_z, above_table_mm, spot, lean_deg, joints, **extra}, None), or (None, why it's
-        refused). readings: joints dicts over the capture, the mean of which is the touch."""
+        refused). readings: joints dicts over the capture, the mean of which is the touch. tilt_deg: the angle the lean is
+        measured from (the gamepad probe's; the hover's own otherwise)."""
         if not readings:
             return None, "no readings"
         q = np.array([[r[j] for j in config.JOINTS] for r in readings])
@@ -119,7 +124,7 @@ class Touches:
         if above > TOUCH_NEAR_M:
             return None, (f"the tip is {above * 1000:.0f} mm over config's table, not on the mat: lower the jaws until "
                           "they rest on it")
-        lean = lean_deg(joints)
+        lean = lean_deg(joints, tilt_deg)
         if lean is not None and abs(lean) > LEAN_MAX_DEG:
             return None, (f"the jaws lean {lean:+.1f} deg from the hover's angle (at most {LEAN_MAX_DEG:.0f}): the tip isn't "
                           "what touches the mat")
@@ -291,12 +296,18 @@ class Probe:
 
     def command(self, x=None, y=None, offset=None):
         q, _ = kinematics.hover_command(self.x if x is None else x, self.y if y is None else y,
-                                        self.offset if offset is None else offset, 0.0, tilt_deg=self.tilt)
+                                        self.offset if offset is None else offset, 0.0, tilt_deg=self.tilt,
+                                        min_margin_deg=PROBE_MARGIN_DEG)
         return q
+
+    def stop_m(self):
+        """Contact at which descent stops: STOP_M, or less where the sag is smaller, so the command can't pass the mat (it
+        reaches the mat when the contact equals the sag), but never under CONTACT_M, which must show first."""
+        return max(CONTACT_M, min(STOP_M, -self.baseline))
 
     def move(self, dz, dxy=(0.0, 0.0), contact=0.0):
         """(command, None) for the new target, or (None, why not)."""
-        if dz < 0 and contact >= STOP_M:
+        if dz < 0 and contact >= self.stop_m():
             return None, f"on the mat ({contact * 1000:.1f} mm of contact): no further down"
         offset = max(self.offset + dz, -(LOWEST_M + config.GRASP_POINT_ABOVE_TABLE_M))
         x, y = self.x + dxy[0], self.y + dxy[1]
@@ -307,15 +318,20 @@ class Probe:
         return q, None
 
     def settle(self, arm):
-        """Up SETTLE_FROM_ABOVE_M and back, so the servos sit as they do arriving from above, then the baseline again:
-        after a sideways move the sag is the new reach's, and the deadband may hold the arm anywhere in it."""
+        """The baseline again, in free air and arriving from above: up SETTLE_FROM_ABOVE_M, down to RESETTLE_AT_M over the
+        target (clear of the mat even if the target is on it: the command sits the sag over the jaws, the contact under
+        STOP_M), the baseline there, then on down to the target, still descending, so it holds. Needed after a sideways
+        move: the sag is the new reach's. Not after going up: arriving from above puts the servos at the top of their
+        deadband (servo.json: the lift 3.0 deg under its command, 1.3 either way), the closest they sit to the command in
+        free air, so going up and down again only ever reads less than the baseline until the mat stops the jaws."""
         from mahjong.arm import ADJUST_TIME_S, SETTLE_FROM_ABOVE_M, SETTLE_S
-        above = self.command(offset=self.offset + SETTLE_FROM_ABOVE_M)
-        if above is not None:
-            arm.move_to(above, ADJUST_TIME_S)
-        arm.move_to(self.command(), ADJUST_TIME_S)
+        for lift in (SETTLE_FROM_ABOVE_M, RESETTLE_AT_M):
+            q = self.command(offset=self.offset + lift)
+            if q is not None:
+                arm.move_to(q, ADJUST_TIME_S)
         arm.sleep(SETTLE_S)
         self.baseline = self.gap(arm.measured(), arm.commanded())
+        arm.move_to(self.command(), ADJUST_TIME_S)
 
 
 def arrive(arm, spot, log=print):
@@ -325,8 +341,23 @@ def arrive(arm, spot, log=print):
     if hover is None:
         log(f"\n  {spot['id']} is out of reach")
         return None
+    commanded = arm.commanded()
+    tilt = arrival_tilt(x, y, hover["offset_m"], commanded)
+    if tilt is None:
+        log(f"\n  {spot['id']}: the hover's tilt isn't one the probe can hold")
+        return None
     log(f"\n  over {spot['id']}: lower with the right stick, the D-pad for 0.5 mm, A to capture")
-    return Probe(x, y, hover["offset_m"], hover["tilt_deg"] or 0, Probe.gap(arm.measured(), arm.commanded()))
+    return Probe(x, y, hover["offset_m"], tilt, Probe.gap(arm.measured(), commanded))
+
+
+def arrival_tilt(x, y, offset, commanded, tolerance_deg=0.2):
+    """The tilt whose hover command is the arm's command now (not Arm.hover's tilt_deg: its `or` gives the first command's
+    tilt when the settle's last was 0), or None."""
+    for tilt in [0] + [s * m for m in range(1, 16) for s in (-1, 1)]:
+        q, _ = kinematics.hover_command(x, y, offset, 0.0, tilt_deg=tilt, min_margin_deg=0)
+        if q is not None and max(abs(q[j] - commanded[j]) for j in config.ARM_JOINTS) <= tolerance_deg:
+            return tilt
+    return None
 
 
 class PadInput:
@@ -382,7 +413,7 @@ def run_pad(arm, session, spots, pad, pressed, clock=time.monotonic, sleep=time.
                 if now >= pending[0]:
                     touch, why = touches.capture(pending[1], {
                         "mode": "gamepad", "contact_mm": round(contact * 1000, 2),
-                        "target_mm": round((probe.offset + config.GRASP_POINT_ABOVE_TABLE_M) * 1000, 2)})
+                        "target_mm": round((probe.offset + config.GRASP_POINT_ABOVE_TABLE_M) * 1000, 2)}, probe.tilt)
                     pending = None
                     if touch is None:
                         log(f"\a\n  not captured: {why}. Press A again.")
@@ -420,6 +451,12 @@ def run_pad(arm, session, spots, pad, pressed, clock=time.monotonic, sleep=time.
                         right = np.array([out[1], -out[0]])                 # the robot's right: the pan's positive way
                         dxy = tuple((inp["ly"] * out + inp["lx"] * right) * MOVE_MM_S / 1000 * dt)
                 q = None
+                if moved and not (inp["lx"] or inp["ly"]):
+                    probe.settle(arm)               # the left stick let go after a sideways move, whatever the right does
+                    moved = False
+                    dz = 0.0                        # the step after it starts from the fresh baseline
+                    measured, commanded = arm.measured(), arm.commanded()
+                    contact = probe.contact(measured, commanded)
                 if dz or any(dxy):
                     q, refused = probe.move(dz, dxy, contact)
                     why = why or refused
@@ -427,9 +464,6 @@ def run_pad(arm, session, spots, pad, pressed, clock=time.monotonic, sleep=time.
                     arm.send(q)
                     moved = moved or any(dxy)
                     why = None
-                elif moved and not (inp["lx"] or inp["ly"]):
-                    probe.settle(arm)               # the stick let go after a sideways move: settle there again
-                    moved = False
                 if why and why != said:
                     log(f"\n  {why}")
                 said = why
