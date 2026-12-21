@@ -356,8 +356,8 @@ departs from the plan above, and why:
   (owner, 2026-12-12). Under the
   spec's draws the bench's reading at near spots 4 and 6 moved enough that no close could be in band 90% of the time
   without pressing the table. Most of that spread is the ±3 mm table draw, so the evaluation draws the true table
-  within ±1 mm of config's, as a touch test should put it (owner, 2026-12-12); training keeps ±3 mm. The remounted
-  table isn't touch-tested yet: a pass assumes it will be (`sim_twin/rl/README.md`).
+  within ±1 mm of config's, as a touch test should put it (owner, 2026-12-12); training keeps ±3 mm. The touch test
+  (2026-12-21) put the real mat 2-18 mm off it in the twin's measure: "The touch test of the remounted table" below.
 - **config's table is drawn too.** The spec's ±3 mm moves the true table against the bench's; training now also
   moves the bench's own table ±5 mm, after main's 3.5 mm recalibration put both policies 1-2 mm high
   (`sim_twin/rl/README.md`). A recalibration moves the band in the arm's frame, and the policy mustn't learn it.
@@ -384,6 +384,37 @@ departs from the plan above, and why:
   The light isn't varied; exposure, contrast, white balance, brightness, gamma and blur are. Each jaw's colour is drawn
   on its own: a third teal, a sixth grey, half any colour. The rest of the arm stays teal.
 - **No clips during training**; `clips.py` makes them afterwards from any checkpoint, one episode at each spot.
+
+## The touch test of the remounted table (2026-12-21)
+
+The evaluation's ±1 mm table draw rested on a touch test of the remounted table (owner, 2026-12-12). It was run on
+2026-12-21 and **the assumption doesn't hold**: under the twin's own model of the arm the real mat sits 2-18 mm above the
+twin's table across the layout, and tilts 0.18 against it along x, where training drew ±3 mm and slopes of ±0.01.
+
+- **How:** `scripts/touch_test.py` by gamepad with the motors on, at each `even-hand14-fwd` spot twice
+  (`sessions/20261221_212946_touchtest`, main checkout): the jaws levelled to the hover's angle as measured (-1.0 to -2.6°
+  left at capture), lowered by D-pad in 0.5 mm steps, first contact judged by a paper strip pinched under the jaws. The
+  two touches at a spot differ by 0.55 mm (median), 1.26 at most.
+- **In the bench's measure** (FK of the readings): the mat is 1.4 mm (S14) to 13.0 mm (S3) above config's table, the far
+  column 8-13 mm, the near 1-7. A plane fits all 26 to 0.75 mm rms (1.36 worst; a spot left out is predicted within
+  0.74 mm, median, 2.0 at worst): z0 -0.0838, slope x -0.015, slope y +0.027, where config has -0.0713, -0.143, -0.002.
+  A height by reach alone fits worse (3.9 mm worst).
+- **In the twin's measure** (true joints = readings + the arm check's offsets, `mdp.ARM_CHECK_OFFSETS`, the truth the
+  twin's arm runs on): z0 -0.0904, slope x +0.035, slope y +0.011, 1.26 mm rms; 2-18 mm above the twin's table (config's
+  plane) over the layout. The 12-10 estimate from the arm check alone was 3.5 mm and a slope of -0.031
+  (`docs/invariant_notes.md`, "Table height when the arm is moved").
+- **Powered, not by hand:** the same mat touched with the motors off and the arm held (`20261221_180539_touchtest`) reads
+  7-12 mm lower by FK at the same places: the arm bends under its own load when powered, more with reach. The bench and
+  every policy run powered, so the powered touches describe them. The 2026-10-20 touch test that config's table was
+  checked against was the motors-off kind.
+- **Decided (owner, 2026-12-21):** config's table stays for the bench and ACT; the twin and the student are to take the
+  mat from these touches. Both planes are in `sim_twin/assets/touched_table.json`. Not yet wired in: the move is far
+  outside training's draws, so the student's pass over main's table no longer says how it does on this mat, and taking
+  the measured mat into the twin needs Isaac runs (asked for first) and most likely retraining over it.
+- **Open:** the touches cover the `-fwd` layout (x 0.13-0.20); the evaluation's `even-hand14` spots sit 40 mm further
+  out, which the plane would reach only by extrapolation. Whether the twin should take the difference as the table's
+  place, as a reach-dependent bend of the arm (the touches don't say which: both reproduce them at the spots), or as
+  new joint offsets, is the first question for that work.
 
 ## Next: face-up tiles (planned, not built)
 
@@ -427,10 +458,13 @@ Send the ten angles. `spec.TILE_FRICTION` takes the first (done, 2026-12-11); a 
 - Skipped for now: the tile on jaw plastic test (now worth doing: the test of the hold depends on it).
 - Decided 2026-12-11: score grip quality, test the hold, tighten the close-height band to 0-5 mm (once checked among
   neighbours), and report grip quality in evaluation. The tolerances are still guesses.
-- Owed: `setup_check.py` for the arm's new place on the plate, after the new jaw.
+- Done 2026-12-21: `setup_check.py` for the arm's new place on the plate, after the new jaw (passed).
 - Decided 2026-12-11: face-up pickups, as a follow-on branch after this one ("Next: face-up tiles").
 - Decided 2026-12-12: the evaluation draws the joint offsets within the arm check's own error (±0.3°) of its latest
   fit; training stays at ±1°.
 - Decided 2026-12-12: the evaluation draws the true table within ±1 mm of config's, a touch test's precision; training
   stays at ±3 mm. It rests on a touch test of the remounted table, owed before the arm uses it anyway.
+- Measured 2026-12-21, the touch test: the real mat is 2-18 mm off the twin's table in its own measure (1-13 mm in the
+  bench's), so the ±1 mm draw's assumption fails. Decided the same day (option 2): config's table stays for the bench
+  and ACT; the twin and the student are to take the mat from the touches. "The touch test of the remounted table".
 - Later: deploying the student needs a new `Policy` wrapper (a different network from ACT), the owner's call then.

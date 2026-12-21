@@ -162,8 +162,9 @@ RANDOM_RANGES = {**NOMINAL_RANGES, "offset_deg": 1.0, "grip_shift": (4.0, 6.0), 
 # The evaluation draws the joint offsets within the arm check's own error of its fit (mdp.ARM_CHECK_OFFSETS), as the
 # real arm is; training keeps RANDOM_RANGES' 1 deg so the policy is robust past it (owner, 2026-12-12)
 EVAL_OFFSET_DEG = 0.3
-# ... and the true table within 1 mm of config's, as a touch test should put it; training keeps RANDOM_RANGES' 3 mm.
-# The remounted table isn't touch-tested yet: a pass here assumes it will be (owner, 2026-12-12)
+# ... and the true table within 1 mm of config's, as a touch test should put it; training keeps RANDOM_RANGES' 3 mm
+# (owner, 2026-12-12). The touch test (2026-12-21) put the real mat 2-18 mm above it in the twin's measure, tilted 0.18 in
+# x: a pass here doesn't describe the arm (docs/sim_rl_pickup.md, "The touch test of the remounted table")
 EVAL_TABLE_DZ_M = 0.001
 FRICTION = spec.TILE_FRICTION
 

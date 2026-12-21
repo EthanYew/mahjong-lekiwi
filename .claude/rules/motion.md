@@ -100,7 +100,11 @@ What must stay true of anything that moves the arm. Each cost a debugging round 
   every other demo (golden set T1, 2026-10-26). Expect any policy to fail it; don't place training tiles so.
 - **Computed heights drift with reach: far spots are ~10-15mm lower than the FK says.** The settle and the tip floor
   both use FK, so neither sees it; likely flex under load or a tilted table plane. The joint zeros are off too (elbow ~−8°, arm check 2026-12-03),
-  but that puts the tip higher, so it doesn't explain this. FK is left as it is. Evidence: `docs/invariant_notes.md`.
+  but that puts the tip higher, so it doesn't explain this. FK is left as it is. **Measured powered, 2026-12-21**: over
+  `even-hand14-fwd` the jaws meet the mat with the FK tip 1-13 mm above `config.table_z` (the far column 8-13), and a
+  plane fits it to 0.75 mm rms; touched with the motors off the same places read 7-12 mm lower, so a table checked by hand
+  doesn't describe the powered arm. config's table stays (owner, 2026-12-21): clearances over it are 1-13 mm more than
+  the jaws have over the mat there. Evidence: `docs/invariant_notes.md`.
 - **The far row is at the arm's full reach, not past what the servos can hold.** Pushing past the gamepad's reach
   limit does nothing, and lowering slides the gripper back along the reach circle, which looks like a sag.
   `gamepad.warn_if_at_reach` says so after the hover. Tilt the jaws forward (L/R), or keep tiles inside base r ~0.27m

@@ -458,7 +458,8 @@ The arm was moved about 110mm forward on its plate. The arm check fitted before 
 `20261210_100223_jointcheck`; elbow -8.2 deg, +/-0.3) puts the table, which `config.table_z` gives an x slope of -0.143,
 at a slope of -0.031 in the arm frame with fitted joint offsets. So most of the slope belongs to the arm model, and a
 straight 110mm move changes the model-frame table height by an estimated 3.5mm everywhere, not slope times the move
-(16mm). Assumes the arm kept its height and heading on the plate. Not yet touch-tested.
+(16mm). Assumes the arm kept its height and heading on the plate. Touch-tested 2026-12-21: not borne out (1-13 mm above
+config's in the bench's measure, slope x +0.035 in the arm check's); "The table, touched with the motors on and off" below.
 
 ## Corrections: the wrist roll locked at the hover's (2026-12-10)
 
@@ -484,3 +485,26 @@ data from the new hovers (DAgger corrections, or demos), not a hover or threshol
 it reads `act_trace.npz` (`anchor`, `action` at `kinematics.grasp_frame`) and `kinematics.pincer_tip`.
 
 The same session: tiles held at `REST_POSE` hit the base's wheel, and shallow grips lost them there; hence `HELD_REST`.
+
+## The table, touched with the motors on and off (2026-12-21)
+
+The remounted table, touched at the `even-hand14-fwd` spots after the new jaw, the jaw sweep and a setup check that passed.
+
+- **By hand, motors off** (`20261221_180539_touchtest`, 25 touches, 14 at the spots then 11 along an arc at full reach):
+  the mat is level side to side (the arc, every joint but the pan held, read -103.3 to -104.0 mm at every pan from -75 to
+  +64 degrees), and the FK tip falls ~11 mm per 100 mm of reach. The jaws leaned 4-11 degrees off the hover's angle; the
+  lean explained most of the scatter (correlation 0.78, ~0.5 mm a degree).
+- **By gamepad, motors on** (`20261221_212946_touchtest`, 26 touches, each spot twice, levelled jaws, a paper strip as
+  the feeler): 1.4-13.0 mm above config's table, a plane to 0.75 mm rms (z0 -0.0838, slope x -0.015, slope y +0.027).
+  Repeats within 0.55 mm (median).
+- **The two disagree by 7-12 mm** at the same places (near S13: -91 powered against -102 to -104 by hand), growing with
+  reach: the powered arm bends under its own load, so its readings put the tip higher than it is. Taken as the bench's
+  truth, since it runs powered.
+- **Two earlier gamepad runs** found the script's problems: the sag tipped a straight-down command 3.4 degrees toward the
+  base (`20261221_202558_touchtest`), so it now levels the jaws as measured; a settle that went up 20 mm and back 10
+  took its contact baseline mid-slack and read "on the mat" 35 mm up (same session), so it goes up and back 30; and at
+  S14 (`20261221_210701_touchtest`) the contact baseline drifted ~3 mm over a 30 mm descent and the arm's give let the
+  FK tip go on past the mat with no signal, so the paper strip, not the meter, decides contact.
+- **In the twin's terms** (readings + the arm check's offsets): 2-18 mm above the twin's table, slope x +0.035 against
+  config's -0.143. `sim_twin/assets/touched_table.json`; `docs/sim_rl_pickup.md`, "The touch test of the remounted table".
+

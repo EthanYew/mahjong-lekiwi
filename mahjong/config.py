@@ -67,8 +67,11 @@ RETURN_DRIFT_WARN_M = 0.012            # a return landing this far from home is 
 RETURN_DRIFT_RESET_M = 0.025           # this far (or out of the hover's reach), a person puts it back home
 
 # --- table: a plane in the arm's base frame (fit to RealSense depth, touch-tested 2026-10-20) ---
-# Z0 lowered 3.5mm on 2026-12-10 for the arm moved forward on its plate: computed, not yet touch-tested. The x slope is
-# mostly the arm model's own error (elbow ~8 deg), so it stays; it is not a real tilt of the table.
+# Z0 lowered 3.5mm on 2026-12-10 for the arm moved forward on its plate, by calculation. The x slope is mostly the arm
+# model's own error (elbow ~8 deg), so it stays; it is not a real tilt of the table. Touch-tested 2026-12-21 with the
+# motors on (20261221_212946_touchtest): over even-hand14-fwd the arm reads the mat 1-13 mm above this plane (far column
+# most). Kept as it is for the bench and ACT, which are tuned to it (owner, 2026-12-21); the sim twin is to take the
+# touches instead (sim_twin/assets/touched_table.json, docs/sim_rl_pickup.md "The touch test of the remounted table").
 TABLE_Z0, TABLE_SLOPE_X, TABLE_SLOPE_Y = -0.0713, -0.143, -0.002
 GRASP_POINT_ABOVE_TABLE_M = 0.005      # tile heights and clearances are measured from here
 TILE_THICKNESS_M = 0.020               # so the tile's top face is ~15mm above the grasp point

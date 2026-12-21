@@ -489,6 +489,12 @@ python scripts/touch_test.py --sim                 # a scripted gamepad on the s
 3. Press **Space** (or Enter) and keep still for half a second. `u` takes back the last touch.
 4. Put the arm back at rest by hand, then `q`. The motors stay off.
 
+**Judge contact with a paper strip, not the meter.** Lay a strip of paper under the jaws, come down by D-pad and tug it
+between presses: press A at the first press where it's pinched. "ON THE MAT" is a guide only: at S14 the meter drifted
+3 mm on the way down and the arm's give let it pass the mat with no signal (2026-12-21). **Touch with the motors on for
+numbers that describe the bench:** by hand the arm reads the same mat 7-12 mm lower, since powered it bends under its
+own load. The 2026-12-21 results and what was decided: `docs/sim_rl_pickup.md`, "The touch test of the remounted table".
+
 Either way a capture is refused, and says why, if the arm moved during it, the tip is more than 30 mm over config's table,
 or the jaws lean more than 3° from the hover's angle (each degree moves the reading about 0.5 mm: 2026-12-21's touches by
 hand leaned 4-11°). A taken-back touch stays in the log, marked, and `--report` leaves it out. The line under the readout

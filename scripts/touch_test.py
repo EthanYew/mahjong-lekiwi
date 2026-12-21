@@ -18,11 +18,14 @@ command after that is the hover's IK at that tilt, so a move can't change the le
 FINE_STEP_M a press; left stick: sideways (up = away from the shoulder, right = the robot's right), only with the tip
 MOVE_ABOVE_M up, settling again once let go; R / L (or n / p): the next / previous spot. "ON THE MAT" shows once the
 jaws have stopped and the command hasn't (Probe's contact): then press A (or Space) and take your hands off for
-CAPTURE_S. Lower in D-pad steps from a few mm up, and capture as soon as it shows: at STOP_M (or the sag, if less: the
+CAPTURE_S. Judge contact with a paper strip under the jaws (A at the first press that pins it): the meter is a guide,
+and at S14 it drifted 3 mm on the way down and missed the mat (20261221_210701_touchtest). Lower in D-pad steps from a few
+mm up, and capture as soon as it shows: at STOP_M (or the sag, if less: the
 command never passes the mat) it won't go further down.
 q (or Esc, or Ctrl-C) ends; the arm goes back to rest.
 
-By hand (--by-hand, the first way, 2026-12-21): connect, then with you holding the arm, its motors go off (Enter first).
+By hand (--by-hand, the first way, 2026-12-21; it reads the mat 7-12 mm lower than the powered arm does, which bends under
+its own load, so its numbers don't describe the bench): connect, then with you holding the arm, its motors go off (Enter first).
 Hold the jaws shut and pointing straight down as at a hover, lower them until the tips rest on the mat without pressing
 (the mat gives; the LeKiwi lifts if you push), press Space (or Enter) and keep still for CAPTURE_S. Put the arm back at rest
 by hand before q: the motors stay off at the end.
