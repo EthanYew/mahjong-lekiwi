@@ -493,7 +493,8 @@ python scripts/touch_test.py --sim                 # a scripted gamepad on the s
 between presses: press A at the first press where it's pinched. "ON THE MAT" is a guide only: at S14 the meter drifted
 3 mm on the way down and the arm's give let it pass the mat with no signal (2026-12-21). **Touch with the motors on for
 numbers that describe the bench:** by hand the arm reads the same mat 7-12 mm lower, since powered it bends under its
-own load. The 2026-12-21 results and what was decided: `docs/sim_rl_pickup.md`, "The touch test of the remounted table".
+own load. The D-pad can't send the jaws more than 5 mm under the last touch test's mat where it measured
+(`sim_twin/assets/touched_table.json`), or 10 mm under config's table elsewhere. The 2026-12-21 results and what was decided: `docs/sim_rl_pickup.md`, "The touch test of the remounted table".
 
 Either way a capture is refused, and says why, if the arm moved during it, the tip is more than 30 mm over config's table,
 or the jaws lean more than 3° from the hover's angle (each degree moves the reading about 0.5 mm: 2026-12-21's touches by

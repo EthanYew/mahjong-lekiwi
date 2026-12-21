@@ -44,6 +44,7 @@ Saved in sessions/<time>_touchtest/: `touch` events (numbered; by gamepad with t
 `touch_undone` for any taken back, and the `touch_summary`.
 """
 import argparse
+import json
 import math
 import sys
 import time
@@ -71,7 +72,13 @@ HEIGHT_MM_S = 10.0              # the right stick's full travel, up or down (a f
 FINE_STEP_M = 0.0005            # one D-pad press
 MOVE_MM_S = 20.0                # the left stick's full travel, sideways
 MOVE_ABOVE_M = 0.020            # the left stick moves the jaws only with the tip this far over config's table
-LOWEST_M = 0.025                # the target never goes further under config's table (the far mat read 16 mm under it)
+LOWEST_M = 0.010                # the target never goes further under config's table (powered touches: 1.4 mm over it at the
+                                # least, 20261221_212946_touchtest; the 16 mm under it once used here was the motors-off arm)
+UNDER_TOUCHED_M = 0.005         # nor, where the last touch test measured, further under its mat than this: the meter can
+                                # miss the mat (S14, 20261221_210701_touchtest), and this bounds the push if it does
+TOUCHED_MARGIN_M = 0.020        # "where it measured": its region, widened this much
+TOUCHED_TABLE = Path(__file__).resolve().parents[1] / "sim_twin" / "assets" / "touched_table.json"   # the arm's only:
+                                # --sim's mat is wherever --sim-table-mm puts it
 CONTACT_M = 0.002               # the measured tip this far above where it would be in free air: on the mat (free descents
                                 # read within 1 mm of the baseline, 20261221_202558_touchtest)
 STOP_M = 0.004                  # and this far, or the sag if less: no further down, so the command stays over the mat
@@ -296,8 +303,9 @@ class Probe:
     keeps going down, that gap closes: `contact` is how far. The command is then still over the mat, the arm resting on
     it rather than pushing, and at STOP_M no further down is allowed."""
 
-    def __init__(self, x, y, offset, tilt, baseline):
+    def __init__(self, x, y, offset, tilt, baseline, touched=None):
         self.x, self.y, self.offset, self.tilt, self.baseline, self.lean = x, y, offset, tilt, baseline, None
+        self.touched = touched      # the last touch test's mat (touched_plane), for the floor; None: config's alone
 
     @staticmethod
     def gap(measured, commanded):
@@ -321,8 +329,8 @@ class Probe:
         """(command, None) for the new target, or (None, why not)."""
         if dz < 0 and contact >= self.stop_m():
             return None, f"on the mat ({contact * 1000:.1f} mm of contact): no further down"
-        offset = max(self.offset + dz, -(LOWEST_M + config.GRASP_POINT_ABOVE_TABLE_M))
         x, y = self.x + dxy[0], self.y + dxy[1]
+        offset = max(self.offset + dz, floor_z(x, y, self.touched) - config.grasp_z(x, y))
         q = self.command(x, y, offset)
         if q is None:
             return None, "out of reach there"
@@ -378,7 +386,28 @@ class Probe:
         return q
 
 
-def arrive(arm, spot, log=print):
+def touched_plane(path=TOUCHED_TABLE):
+    """The last touch test's mat in the bench's measure: ((z0, slope x, slope y), (x range, y range)), or None."""
+    try:
+        data = json.loads(Path(path).read_text())
+        plane, region = data["readings_plane"], data["region_base_m"]
+    except (OSError, ValueError, KeyError):
+        return None
+    return (plane["z0"], plane["slope_x"], plane["slope_y"]), (region["x"], region["y"])
+
+
+def floor_z(x, y, touched=None):
+    """The lowest the probe's tip may be sent at (x, y): LOWEST_M under config's table, and within the last touch test's
+    region (TOUCHED_MARGIN_M wider) no more than UNDER_TOUCHED_M under the mat it measured (`touched`), if that's higher."""
+    floor = config.table_z(x, y) - LOWEST_M
+    if touched:
+        (z0, sx, sy), (xs, ys) = touched
+        if xs[0] - TOUCHED_MARGIN_M <= x <= xs[1] + TOUCHED_MARGIN_M and ys[0] - TOUCHED_MARGIN_M <= y <= ys[1] + TOUCHED_MARGIN_M:
+            floor = max(floor, z0 + sx * x + sy * y - UNDER_TOUCHED_M)
+    return floor
+
+
+def arrive(arm, spot, log=print, touched=None):
     """Hover over a spot as the bench does (lift, arrive from above, settle) and hand it to a Probe; None if unreachable."""
     x, y = spot["xy"]
     hover = arm.hover(x, y, PROBE_HOVER_M, PROBE_HOVER_M, 0.0, log=lambda *a: None, direct=True)
@@ -390,7 +419,7 @@ def arrive(arm, spot, log=print):
     if tilt is None:
         log(f"\n  {spot['id']}: the hover's tilt isn't one the probe can hold")
         return None
-    probe = Probe(x, y, hover["offset_m"], tilt, Probe.gap(arm.measured(), commanded))
+    probe = Probe(x, y, hover["offset_m"], tilt, Probe.gap(arm.measured(), commanded), touched)
     if probe.command() is None:
         log(f"\n  {spot['id']}: too near a joint's limit for the probe ({PROBE_MARGIN_DEG:.0f} deg)")
         return None
@@ -431,15 +460,16 @@ class PadInput:
 NO_INPUT = {"lx": 0.0, "ly": 0.0, "ry": 0.0, "fine": 0, "next": False, "previous": False, "capture": False}
 
 
-def run_pad(arm, session, spots, pad, pressed, clock=time.monotonic, sleep=time.sleep, log=print, status=None, live=True):
+def run_pad(arm, session, spots, pad, pressed, clock=time.monotonic, sleep=time.sleep, log=print, status=None, live=True,
+            touched=None):
     """The arm powered, driven by the gamepad from spot to spot; touches captured on A (or Space). status: updated each
-    step for --sim's scripted pad."""
+    step for --sim's scripted pad. touched: the last touch test's mat, for the descent's floor (floor_z)."""
     touches, status = Touches(spots), {} if status is None else status
     dt, index, pending, moved, last_print, said = 1.0 / PROBE_HZ, 0, None, False, 0.0, None
     arm.rest()
     probe = None
     for index in range(len(spots)):
-        probe = arrive(arm, spots[index], log)
+        probe = arrive(arm, spots[index], log, touched)
         if probe is not None:
             break
     if probe is None:
@@ -487,7 +517,7 @@ def run_pad(arm, session, spots, pad, pressed, clock=time.monotonic, sleep=time.
             elif go:
                 for k in range(1, len(spots) + 1):          # the next reachable one that way
                     candidate = (index + go * k) % len(spots)
-                    arrived = arrive(arm, spots[candidate], log)
+                    arrived = arrive(arm, spots[candidate], log, touched)
                     if arrived is not None:
                         index, probe, moved = candidate, arrived, False
                         break
@@ -656,7 +686,11 @@ def main(argv=None, ask=input):
             print(f"Gamepad: {teleop.name}. The arm goes to rest, then over {spots[0]['id']}.")
             warn_off_centre(teleop, session, None)
             terminal.start()
-            return run_pad(arm, session, spots, PadInput(teleop), pressed)
+            touched = touched_plane()
+            if touched is None:
+                print(f"No touch test to bound the descent by ({TOUCHED_TABLE.name}): {LOWEST_M * 1000:.0f} mm under "
+                      "config's table. Judge contact with the paper strip.")
+            return run_pad(arm, session, spots, PadInput(teleop), pressed, touched=touched)
         finally:
             hardware.shut_down(terminal.stop, lambda: hardware.put_arm_away(arm), teleop.close, session.close)
     arm = hardware.connect(["arm"])["arm"]

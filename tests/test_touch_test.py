@@ -154,7 +154,7 @@ def test_the_probe_holds_its_tilt_and_stops_going_down_on_the_mat():
     for _ in range(100):
         probe.move(-0.001)
     tip = kinematics.pincer_tip(probe.command())
-    assert tip[2] - config.table_z(tip[0], tip[1]) == pytest.approx(-touch_test.LOWEST_M, abs=0.0015)   # the floor
+    assert tip[2] == pytest.approx(touch_test.floor_z(tip[0], tip[1]), abs=0.0015)                     # the floor
 
 
 def test_the_sim_gamepad_lowers_onto_every_spot_until_it_rests_on_the_mat(tmp_path, monkeypatch, capsys):
@@ -319,3 +319,24 @@ def test_settle_and_leveling_give_up_quietly_where_the_ik_cant_follow(monkeypatc
     monkeypatch.setattr(touch_test.Probe, "command", lambda self, x=None, y=None, offset=None: None)
     sent = len(arm.robot.sent)
     assert probe.settle(arm) is None and len(arm.robot.sent) == sent     # nothing to settle to: nothing sent
+
+
+def test_the_floor_is_the_last_touched_mat_less_5_mm_where_it_was_measured_and_config_less_10_elsewhere(tmp_path):
+    import json
+
+    import touch_test
+    path = tmp_path / "touched.json"
+    path.write_text(json.dumps({"readings_plane": {"z0": -0.08, "slope_x": 0.0, "slope_y": 0.0},
+                                "region_base_m": {"x": [0.13, 0.20], "y": [-0.15, 0.11]}}))
+    touched = touch_test.touched_plane(path)
+    assert touch_test.floor_z(0.16, 0.0, touched) == pytest.approx(-0.085)                    # inside: the mat less 5 mm
+    assert touch_test.floor_z(0.30, 0.0, touched) == pytest.approx(config.table_z(0.30, 0.0) - touch_test.LOWEST_M)
+    assert touch_test.touched_plane(tmp_path / "none.json") is None
+    real = touch_test.touched_plane()                                    # the one in the repo, as the script reads it
+    assert real is not None and touch_test.floor_z(0.16, 0.0, real) >= config.table_z(0.16, 0.0) - touch_test.LOWEST_M
+    assert touch_test.floor_z(0.16, 0.0) == pytest.approx(config.table_z(0.16, 0.0) - touch_test.LOWEST_M)   # none given
+    probe = touch_test.Probe(0.16, 0.0, 0.03, 0, baseline=-0.004, touched=touched)
+    for _ in range(200):
+        probe.move(dz=-0.001)
+    tip = kinematics.pincer_tip(probe.command())
+    assert tip[2] == pytest.approx(-0.085, abs=0.0015)                                  # the probe stops at that floor
