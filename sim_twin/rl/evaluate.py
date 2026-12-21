@@ -23,6 +23,9 @@ measured them, and the true table within env_cfg.EVAL_TABLE_DZ_M of config's, as
 training draws 1 deg and 3 mm; the file records the draws. Results written before 2026-12-12 drew 1 deg around the
 pre-remount fit and 3 mm.
 
+--mat touched lays the mat where the 2026-12-21 touch test put it against the twin's arm (spec.MAT_PLANE), the bench's
+measure (the close band, clearances) staying over config's table, as on the arm (owner's option 2, 2026-12-21).
+
 Writes `evaluation.json` to --out (default: a new `<time>_simrl_eval_<stage>` session in the main checkout).
 """
 import argparse
@@ -57,6 +60,8 @@ if __name__ == "__main__":
     parser.add_argument("--teacher-result", help="the teacher's evaluation.json, to hold a student to it")
     parser.add_argument("--lone", action="store_true", help="the target alone, its neighbours parked off the table")
     parser.add_argument("--out", help="folder for evaluation.json")
+    parser.add_argument("--mat", choices=("touched",), help="the mat where the 2026-12-21 touch test put it "
+                        "(sim_twin/assets/touched_table.json), not config's table; the bench's measure stays config's")
     parser.add_argument("--look", choices=("train", "newton"), help="a student's pictures with the look made again "
                         "(look.py): training's random ones, or as Newton draws them")
     add_launcher_args(parser)
@@ -67,6 +72,10 @@ if __name__ == "__main__":
         parser.error("--look is the student's")
     if args.stage == "student":
         args.enable_cameras = True
+    if args.mat:
+        if "sim_twin.spec" in sys.modules:
+            sys.exit("--mat must be set before the twin's spec is imported")
+        os.environ["SIMTWIN_MAT"] = args.mat
 
 
 def wilson_low(k, n, z=1.64):
@@ -143,13 +152,14 @@ def eval_ranges(ranges: dict | None, offset_deg: float, table_dz_m: float) -> di
     return out
 
 
-SAME_AS_TEACHER = ("seed", "lone", "ranges", "offsets_deg")
+SAME_AS_TEACHER = ("seed", "lone", "ranges", "offsets_deg", "mat")
 
 
 def teacher_mismatch(teacher: dict, run: dict) -> list[str]:
     """What a teacher's evaluation.json was scored under that this run isn't: a student is held to its teacher only
-    over the same draws. A file from before the evaluation recorded its draws (2026-12-12) has none to compare."""
-    return [k for k in SAME_AS_TEACHER if teacher.get(k) != run[k]]
+    over the same draws. A file from before the evaluation recorded its draws (2026-12-12) has none to compare; one from
+    before it recorded the mat (2026-12-21) was over config's table, as "mat": None says."""
+    return [k for k in SAME_AS_TEACHER if teacher.get(k) != run.get(k)]
 
 
 def main():
@@ -160,6 +170,7 @@ def main():
     from isaaclab_rl.rsl_rl import RslRlVecEnvWrapper, check_rsl_rl_version, create_rsl_rl_runner, \
         handle_deprecated_rsl_rl_cfg
     from isaaclab_tasks.utils.parse_cfg import load_cfg_from_registry
+    from sim_twin import spec
     from sim_twin.rl import env_cfg, mdp
 
     task = TASKS[args.stage]
@@ -180,7 +191,8 @@ def main():
     if args.teacher_result:
         t = json.loads(Path(args.teacher_result).read_text())
         # through json, as the teacher's file went, so tuples and lists compare alike
-        run = json.loads(json.dumps({"seed": args.seed, "lone": args.lone, "ranges": ranges, "offsets_deg": offsets}))
+        run = json.loads(json.dumps({"seed": args.seed, "lone": args.lone, "ranges": ranges, "offsets_deg": offsets,
+                               "mat": spec.MAT_SOURCE}))
         if bad := teacher_mismatch(t, run):
             sys.exit(f"{args.teacher_result} was scored under a different {', '.join(bad)}: evaluate the teacher "
                      f"with this run's --seed (and --lone) on this code first")
@@ -228,6 +240,7 @@ def main():
         result = {"checkpoint": str(Path(args.checkpoint).resolve()), "stage": args.stage, "task": task,
                   "seed": args.seed, "lone": args.lone, "look": args.look, "per_spot": args.per_spot, "commit": commit.strip(),
                   "offsets_deg": offsets,
+                  "mat": spec.MAT_SOURCE, "mat_plane": spec.MAT_PLANE, "bench_table_plane": spec.TABLE_PLANE,
                   "ranges": ranges,
                   "teacher_result": args.teacher_result, "seconds": round(time.time() - t0),
                   "marks": {"clean_min": CLEAN_MIN, "band_m": list(mdp.CLOSE_BAND_M), "band_share_min": BAND_SHARE_MIN,

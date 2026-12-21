@@ -71,7 +71,9 @@ def main():
     from isaaclab_tasks.utils.parse_cfg import load_cfg_from_registry
     from mahjong import config
     from sim_twin.arm_asset import ASSET_ROLL_DEG
+    from sim_twin import spec
     from sim_twin.rl import camera, camera_env_cfg, layouts, look, mdp
+    spec.config_mat_only("real_render")     # layouts.laid_for_tops leans tiles off config's table
 
     out = Path(args.out)
     jobs = json.loads((out / "moments.json").read_text())[: args.limit]
