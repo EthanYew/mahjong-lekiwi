@@ -8,6 +8,8 @@ takeover. What differs is how a step becomes a command, which is the sim's (sim_
   command itself (`next_command`), and its "previous command" is what the arm was last sent: the one the table floor held
   back, if it did, as the sim's is.
 - At the first step the previous command is the reading (the gripper: its commanded hover opening), as the sim's reset.
+  It breaks motion.md's "never start from the measured pose" on purpose: under the servo fit the sim and the arm share it
+  moves the lift ~0.4 deg, where the hover's command would be inputs it never trained on (motion.md has the exception).
 - The hover it measures from is the readings there, with the gripper at its commanded opening (mdp.py's anchor).
 - Its picture is the wrist frame shrunk to 128 x 96 (cv2 INTER_AREA, RGB, 0-1) beside the frame before it, oldest
   first, and the first frame twice (the sim's history of 2 after a reset; sim_twin/rl/real_frames.py builds it the same
