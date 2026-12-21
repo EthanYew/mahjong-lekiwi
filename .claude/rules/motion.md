@@ -31,7 +31,7 @@ What must stay true of anything that moves the arm. Each cost a debugging round 
   `record.py` the episode, `collect_corrections.py` the line-up, each by `Arm.recoveries` around the whole of it
   (`Rig.pick`: `arm_lost`, kept apart from the stop reason, which a camera stop owns). A face-down hand and photo
   collection carry on with a tile they hold.
-- **The one exception: the sim-trained student's first step starts from the reading** (`mahjong/student.py`), because the
+- **An exception to "never start motion from the measured pose": the sim-trained student's first step starts from the reading** (`mahjong/student.py`), because the
   sim it was trained in resets its command to the reading (`sim_twin/rl/mdp.py`). Under the servo fit to the real arm's
   traces (`sim_twin/assets/servo.json`: lift lean 3.0 over a 2.6 band, elbow 1.5 inside 1.8) that moves the lift about 0.4°
   at the hover, as it does in the sim; starting from the hover's command instead would show the student a few degrees of
