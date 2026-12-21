@@ -115,3 +115,14 @@ def test_the_report_leaves_out_touches_taken_back(tmp_path, capsys):
     (folder / "events.jsonl").write_text("\n".join(json.dumps(e) for e in [
         {"type": "touch", "t": 0, **first}, {"type": "touch", "t": 1, **second}, {"type": "touch_undone", "t": 2, "n": 2}]) + "\n")
     assert touch_test.report(folder)["touches"] == 1
+
+
+def test_on_the_arm_without_a_terminal_it_refuses_before_connecting(monkeypatch):
+    import touch_test
+
+    from mahjong import hardware
+    monkeypatch.setattr(hardware, "connect", lambda *a, **k: pytest.fail("connected with no keys to capture by"))
+    monkeypatch.setattr(sys, "stdin", open("/dev/null"))
+    monkeypatch.setattr(touch_test, "spot_points", lambda sim, name: [])
+    with pytest.raises(SystemExit, match="terminal"):
+        touch_test.main([])

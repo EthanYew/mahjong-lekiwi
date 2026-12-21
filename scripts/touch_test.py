@@ -268,11 +268,13 @@ def main(argv=None, ask=input):
             session.close()
     from mahjong import hardware
     from mahjong.terminal_keys import TerminalKeys, new_events
+    queued, events = [], new_events()
+    terminal = TerminalKeys(events, on_char=queued.append)
+    if not terminal.available:          # before connecting: with no keys there's no capture and no q
+        raise SystemExit("touch_test.py captures each touch on a key: run it in a terminal (stdin isn't one here)")
     arm = hardware.connect(["arm"])["arm"]
     arm.on_lost = None              # motors off on purpose: a reconnect's "the motors lost power" would be wrong here
     session = Session("touchtest", ask_setup=False, sim=False, layout=args.layout)
-    queued, events = [], new_events()
-    terminal = TerminalKeys(events, on_char=queued.append)
 
     def pressed():
         keys = queued[:]
