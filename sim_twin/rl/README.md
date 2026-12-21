@@ -57,6 +57,14 @@ $PY -m sim_twin.rl.real_look act $OUT --checkpoint <student>.pt
 $PY -m sim_twin.rl.evaluate --checkpoint <student>.pt --stage student --look train     # closed loop under them
 ```
 
+The student on the arm: export it once (Isaac's venv, no simulator), then `scripts/run_student.py` in the repo's env
+(`docs/usage.md`, "The sim-trained student on the arm"):
+
+```bash
+$PY -m sim_twin.rl.export_student <student>.pt          # writes <student>.student.pt: TorchScript, checked on load
+~/miniforge3/envs/lerobot/bin/python scripts/run_student.py --student <student>.student.pt --sim --trials 2 --tile 8D
+```
+
 Everything after the stage in `train` goes to Isaac Lab's RSL-RL trainer (`--seed`, `--max_iterations`, `--video` ...).
 `run.json` in the session has the command and the git commit; the trainer's checkpoints, configs and tensorboard are
 under `logs/rsl_rl/<teacher|student>/<run>/`.
@@ -81,6 +89,7 @@ under `logs/rsl_rl/<teacher|student>/<run>/`.
 | `real_render.py` | Isaac | Step 3's side-by-side: each real moment drawn by the student's own camera, under training's random looks |
 | `look.py` | no Isaac | The picture's look made again from the renderer's parts: the mat's print, the light's balance and shadows, the tiles' gloss (`camera.relit_wrist_rgb`, `camera_env_cfg.with_look`; the task `-Camera-Looks`) |
 | `real_look.py` | both, by step | Whether a made look moves the student as the real picture does, with two looks wrong on purpose |
+| `export_student.py` | Isaac's venv, no simulator | The student as TorchScript for the arm (`mahjong/student.py`), with probes the loader reruns |
 | `real_swap.py` | both, by step | Step 3's swap test: the real and drawn pictures with one part (mat, jaws, tiles) taken from the other, and the teacher's answer at each drawn moment |
 
 ## What the scripted pick found (2026-12-11)

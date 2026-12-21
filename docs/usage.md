@@ -72,6 +72,7 @@ moving the arm. `setup_check.py` grades and saves nothing if the arm didn't clos
 | Write up a run of work | `/write-retro` in Claude Code |
 | Review a batch of merges for what the tests didn't reach | `python scripts/merge_pr.py --review`, or `/post-merge-review` in Claude Code |
 | Leave out a played hand that was stopped partway by something that isn't the robot's doing | `python scripts/status.py --void <session> --why "..."` |
+| Run the sim-trained student on the arm (or `--sim`) | `python scripts/run_student.py --student <export>.student.pt --layout even-hand14 --face-down --spots S6 --trials 1` ([The sim-trained student on the arm](#the-sim-trained-student-on-the-arm-scriptsrun_studentpy)) |
 | Make another policy the default | `python scripts/status.py --set-default <id> --evidence "sessions/<bench session>: <scores>" --why "..."` |
 | Check the workspace is set up as before (after packing up / moving things) | `python scripts/setup_check.py` (once, on a good setup: `--save-reference`) |
 | Run the bench without the robot | `python scripts/bench.py --sim --trials 3 --tile 8D` |
@@ -449,6 +450,41 @@ Trials on a `--layout` start with one scan and one question: each spot with what
 right, `S7=2B` to correct one, `-S7` for no tile there, `r` to scan again, `q` to leave them unchecked (those placements then
 go unscored in `name_report.py`). `--unattended` asks this too, before the trials start. If a tile has to be put back
 mid-run, type its name at that prompt if it's a different tile.
+
+## The sim-trained student on the arm: `scripts/run_student.py`
+
+The bench with the student from the simulator (`docs/sim_rl_pickup.md`) picking up in ACT's place. Before the arm: the new
+jaw, a camera re-sweep (`setup_check.py`), and the remounted table touch-tested.
+
+Once per checkpoint, turn the training checkpoint into a file this python can run (in Isaac's venv; no simulator, a few
+seconds). It writes `<checkpoint>.student.pt` beside it:
+
+```
+~/IsaacLabTutorial/.venv/bin/python -m sim_twin.rl.export_student sessions/20261216_120624_simrl_lower025/model_by0.012.pt
+```
+
+Then, from the main checkout:
+
+```
+S=sessions/20261216_120624_simrl_lower025/model_by0.012.student.pt
+python scripts/run_student.py --student $S --sim --trials 2 --tile 8D                  # no hardware
+python scripts/run_student.py --student $S --layout even-hand14 --face-down --spots S6,S7 --trials 1   # a few, watched
+python scripts/run_student.py --student $S --policy student,pickup_mat_cl_v13 --layout even-hand14 --face-down --trials 2
+```
+
+Every option, the menu and the keys are the bench's (above). In `--policy`, `student` names the student and any other id a
+registered policy, so `student,pickup_mat_cl_v13` takes turns with v13 from the same hover offset. It hovers at v13's hover,
+which it was trained from. Esc stops it, and `--dagger-dataset` gives the gamepad's A, as with ACT. The wrist camera's stops are
+ACT's too: five blank pictures with nothing held stop the attempt, and the arm is sent nothing on any of them.
+
+What's different from the bench:
+- the session is `sessions/<time>_student/`, which nothing that counts bench results reads (whether they count is the owner's
+  call); `python scripts/session_report.py sessions/<time>_student` reads it;
+- its grasps aren't fitted into the hover or return corrections: they stay in the session folder;
+- each attempt also saves `student_trace.npz` (its actions) and `student.json` (which export drove).
+
+On a picture it doesn't know, the student's steps flip back and forth (on the toy `--sim` picture its pan swings 4.5° a step
+and the jaws open and shut). On recorded real pictures it was steady. Keep a hand on Esc for the first attempts.
 
 ## Checking what the scans said moved: `scripts/bump_report.py`
 
