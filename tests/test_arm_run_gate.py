@@ -75,6 +75,17 @@ spec.loader.exec_module(gate)
     f"cat <<'EOF' | {PY}\nimport subprocess; subprocess.run(['python', 'scripts/bench.py'])\nEOF",
     f"{PY} -c \"import runpy; runpy.run_module('scripts.bench', run_name='__main__')\"",
     f"{PY} -c \"import importlib; importlib.import_module('bench').main()\"",
+    # Importing an arm script and using what could reach the arm (2026-12-21).
+    f"{PY} - <<'EOF'\nimport sys; sys.path.insert(0, 'scripts')\nimport touch_test\ntouch_test.main([])\nEOF",
+    f"{PY} - <<'EOF'\nimport joint_check as script\nscript.main(['--poses', '36'])\nEOF",
+    f"{PY} - <<'EOF'\nimport joint_check as script\nscript.main(sys.argv[1:] + ['--sim'])\nEOF",
+    f"{PY} - <<'EOF'\nfrom touch_test import main\nmain(['--layout', 'x'])\nEOF",
+    f"{PY} - <<'EOF'\nimport teleop_view\nteleop_view.connect(None)\nEOF",        # opens hardware itself
+    f"{PY} - <<'EOF'\nimport touch_test as t\nm = t\nm.main([])\nEOF",            # handed on: not followed
+    f"{PY} - <<'EOF'\nimport touch_test as t\ngetattr(t, 'ma' + 'in')([])\nEOF",
+    f"{PY} - <<'EOF'\nfrom touch_test import *\nmain([])\nEOF",
+    f"{PY} - <<'EOF'\nimport touch_test\ntouch_test.not_defined_there()\nEOF",
+    f"{PY} - <<'EOF'\nimport scripts.touch_test\nscripts.touch_test.main([])\nEOF",
 ])
 def test_a_run_of_an_arm_script_asks(command):
     assert gate.reason_to_ask(command)
@@ -140,6 +151,16 @@ def test_a_run_of_an_arm_script_asks(command):
     "M=$(git log --merges -40 --format=%h); echo \"$M\" | tail -1 | xargs git log -1 --format='%h'; "
     "for f in scripts/bench.py scripts/play.py; do git log --format=%h -- $f | wc -l; done",
     "grep -rln 'hardware.connect' scripts/ | xargs -n1 basename; grep -c def scripts/bench.py",
+    # Analysis that imports an arm script for its helpers, the 12 prompts of 2026-12-01..21 (none a run).
+    f"{PY} - <<'EOF'\nimport sys; sys.path.insert(0,'scripts')\nimport touch_test as t\nfrom mahjong import kinematics as k\n"
+    "spots={s['id']:s for s in t.spot_points(False)}\nprint(t.lean_deg(k.hover_command(0.2,0,0.03,0.0)[0]))\nEOF",
+    f"{PY} - <<'EOF'\nimport touch_test\np = touch_test.Probe(0.2, 0, 0.03, 0, -0.004)\nprint(p.level_tilt(-3.0))\nEOF",
+    f"{PY} - <<'EOF'\nimport touch_test\ntouch_test.SETTLE_RISE_M = 0.002\nEOF",
+    f"{PY} - <<'EOF'\nfrom mahjong import joint_check\nimport joint_check as script\nout=script.main(['--sim','--poses','36'])\nEOF",
+    f"{PY} - <<'EOF'\nfrom touch_test import spot_points, lean_deg\nprint(spot_points(False))\nEOF",
+    f"{PY} -c \"import touch_test; print(touch_test.CONTACT_M)\"",
+    f"{PY} -m pytest 'tests/test_piq.py::test_generated_option_list_matches_the_scripts_own_help[scripts/run_student.py]' -q",
+    "git add scripts/bench.py && git commit -q -m \"a\" && \\\ngit add scripts/run_student.py && git commit -q -m \"b\"",
     # Not arm scripts.
     f"{PY} scripts/status.py",
     f"{PY} scripts/session_report.py --all",
@@ -156,6 +177,8 @@ def test_anything_else_stays_silent(command):
     ("import runpy, sys\nrunpy.run_path(sys.argv[1])\n", True),
     ("import sys\nsys.path.insert(0, 'scripts')\nimport bench\nbench.main()\n", True),
     ("from mahjong import hardware\nhardware.connect([\"arm\"])\n", True),
+    ("import sys\nsys.path.insert(0, 'scripts')\nimport touch_test\nprint(touch_test.spot_points(False))\n", False),
+    ("import sys\nsys.path.insert(0, 'scripts')\nimport touch_test\ntouch_test.main(sys.argv[1:])\n", True),
 ])
 def test_a_helper_script_handed_an_arm_script_is_read_first(tmp_path, helper, asks):
     """A patch script in the job folder that edits play.py's text asked on 2026-11-10; one that could run it must still ask."""
