@@ -81,7 +81,7 @@ def parser_options(tree, helpers, stem=None):
 
 def helper_functions(root):
     """(module, name) -> options, for functions in mahjong/ and scripts/ that take a parser and add arguments to it."""
-    helpers = {}
+    helpers, nested = {}, []
     for p in [*sorted((root / "mahjong").glob("*.py")), *sorted((root / "scripts").glob("*.py"))]:
         try:
             tree = ast.parse(p.read_text(errors="replace"))
@@ -96,6 +96,11 @@ def helper_functions(root):
                 builds_parser = any(isinstance(n, ast.Call) and getattr(n.func, "attr", getattr(n.func, "id", "")) == "ArgumentParser" for n in ast.walk(node))
                 if inner and not builds_parser:      # a function that makes its own parser (bench.parse_args) adds nothing to its caller's
                     helpers[(p.stem, node.name)] = inner
+                    nested.append((p.stem, node, tree))
+    # a helper that calls another (bench.add_arguments calls takeover.add_argument) adds that one's options too
+    for stem, node, tree in nested:
+        helpers[(stem, node.name)] = sorted(set(parser_options(ast.Module(body=[*[n for n in tree.body if isinstance(n, (ast.Import, ast.ImportFrom))], node], type_ignores=[]),
+                                                               helpers, stem)))
     return helpers
 
 

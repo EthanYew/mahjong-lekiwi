@@ -1345,6 +1345,12 @@ COMMANDS = ["hover", "pickup", "return", "discard", "teach-discard", "trials", "
 
 def parse_args(argv=None):
     p = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    add_arguments(p)
+    return check_args(p, p.parse_args(argv))
+
+
+def add_arguments(p):
+    """The bench's options, on `p`: a script that runs the bench with something else driving takes them all (run_student.py)."""
     p.add_argument("--policy", default=None,
                    help="policy id from data/policies.json (default: its 'default'); a,b compares them paired in trials")
     p.add_argument("--trials", type=int, default=None,
@@ -1384,7 +1390,10 @@ def parse_args(argv=None):
                    help="with --layout: tiles lie GREEN side up. With detector weights that have the 'back' class, pickups aim "
                         "at the back the scan finds and returns are checked, so --unattended works; with older weights, at each "
                         "spot's saved position, unseen, and someone watching")
-    args = p.parse_args(argv)
+
+
+def check_args(p, args):
+    """What add_arguments' options can't be together: p.error on any of it, else args."""
     if args.tile and args.tiles:
         p.error("--tile and --tiles both name tiles: use --tiles A,B for several")
     if (args.spots or args.start_spot) and not args.layout:
@@ -1413,9 +1422,11 @@ def parse_args(argv=None):
     return args
 
 
-def main(argv=None):
-    args = parse_args(argv)
-    bench = Bench(args)
+def main(argv=None, args=None, make=None):
+    """The bench's menu (or --trials, then quit). args: already parsed; make(args): the Bench to run, for a script that
+    runs it with something else driving (scripts/run_student.py)."""
+    args = args or parse_args(argv)
+    bench = (make or Bench)(args)
     actions = {"hover": bench.hover, "pickup": bench.pickup, "return": bench.return_tile, "discard": bench.discard,
                "teach-discard": bench.teach_discard, "trials": bench.trials, "rest": bench.arm.rest,
                "note": bench.note, "setup": bench.setup}

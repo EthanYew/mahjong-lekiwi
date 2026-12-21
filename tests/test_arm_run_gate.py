@@ -21,6 +21,8 @@ spec.loader.exec_module(gate)
 @pytest.mark.parametrize("command", [
     f"{PY} scripts/bench.py --trials 3",
     "python scripts/play.py --layout even-hand13",
+    f"{PY} scripts/run_student.py --student s.student.pt --layout even-hand14 --face-down --trials 1",
+    f"{PY} scripts/touch_test.py",
     f"HF_HUB_OFFLINE=1 {PY} scripts/record.py --dataset Yewy/x",
     f"timeout 300 {PY} scripts/setup_check.py 2>&1 | tail -3",
     f"cd ~/Projects/mahjong-lekiwi && {PY} scripts/collect_corrections.py",
@@ -89,6 +91,9 @@ def test_a_run_of_an_arm_script_asks(command):
     f"yes '' | timeout 200 {PY} scripts/play.py --sim --layout even-hand13 2>&1 | tail -7",
     f"{PY} scripts/setup_check.py --sim --save-reference --reference /tmp/ref < /dev/null 2>&1 | tail -4",
     f"{PY} scripts/wrist_capture.py --sim",
+    f"{PY} scripts/run_student.py --student s.student.pt --sim --trials 2 --tile 8D",
+    f"{PY} scripts/touch_test.py --sim --sim-table-mm 2",
+    f"{PY} scripts/touch_test.py --report sessions/20261222_100000_touchtest",
     f"{PY} scripts/bench.py --sim --twin /tmp/twin_layout.json --face-down --layout even-hand14 --trials 2 --unattended",
     # Help, for scripts with or without --sim.
     f"{PY} scripts/record.py --help > /dev/null",
@@ -227,5 +232,5 @@ def test_every_script_that_connects_the_arm_is_gated():
 
 def test_sim_exemption_only_for_scripts_that_define_it():
     defines = {p.stem for p in (REPO / "scripts").glob("*.py")
-               if re.search(r"add_argument\(\s*\"--sim\"", p.read_text())}
+               if re.search(r"add_argument\(\s*\"--sim\"|bench\.add_arguments\(", p.read_text())}   # or takes the bench's
     assert set(gate.SIM_SCRIPTS) == defines & set(gate.ARM_SCRIPTS)

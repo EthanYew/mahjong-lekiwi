@@ -8,7 +8,7 @@ Answer from the written docs, and show where each statement came from. Read-only
 1. **Pick at most two sources.** CLAUDE.md is already in your context; its table says which `.claude/rules/*.md` covers
    which topic. Other places: `docs/usage.md` (commands and options), `docs/code_map.md` (what each file is for),
    `ROADMAP.md` (what is done and next), `docs/scorecard.md`, `docs/autonomy_plan.md`, `docs/invariant_notes.md` (evidence behind rules).
-2. **Read the section, not the file.** `docs/usage.md` is 140 KB and `ROADMAP.md` is large. Use the symbol index
+2. **Read the section, not the file.** `docs/usage.md` is 196 KB and `ROADMAP.md` is large. Use the symbol index
    (`grep -n "docs/usage.md" <index>`) or `grep -n` for a keyword to find the heading, then `read` about 60 lines from there.
    Rule files are short enough to read whole.
    **Never `read` a whole script to look for an option.** Options are in `docs/usage.md` under the script's own heading (the table after
