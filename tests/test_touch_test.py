@@ -198,7 +198,7 @@ def test_the_left_stick_moves_out_and_to_the_right_only_off_the_mat_and_settles_
     radial = np.subtract(out, start)
     assert radial[0] > 0.005 and np.dot(radial, start - np.array([kinematics.SHOULDER_PAN_X, 0])) > 0     # away from the shoulder
     assert np.subtract(right, out)[1] < -0.005                       # the robot's right: -y
-    assert len(settles) == 2                                         # once after each move
+    assert len(settles) == 3                                         # on arrival, then once after each move
     assert low == seen[-6] and any("raise the jaws" in line for line in logged)    # low over the mat: the stick does nothing
 
 
@@ -256,3 +256,54 @@ def test_the_arrival_tilt_is_the_one_that_gives_the_arms_command():
     for tilt in (0, -2, 3):
         q, _ = kinematics.hover_command(0.2, 0.05, 0.03, 0.0, tilt_deg=tilt)
         assert touch_test.arrival_tilt(0.2, 0.05, 0.03, q) == tilt
+
+
+def test_arriving_levels_the_jaws_the_sag_tipped(monkeypatch, tmp_path):
+    import touch_test
+    from mahjong import sim
+    monkeypatch.setattr(config, "SESSIONS", tmp_path)
+    arm = sim.connect(tiles=[])["arm"]
+    spot = {"id": "S13", "xy": [0.199, -0.133]}
+    hover = arm.hover(*spot["xy"], touch_test.PROBE_HOVER_M, touch_test.PROBE_HOVER_M, 0.0, log=lambda *a: None)
+    before = touch_test.lean_deg(arm.measured())
+    assert hover is not None and abs(before) > 2 * touch_test.LEVEL_WITHIN_DEG      # the sim's sag tips them, as the arm's
+    probe = touch_test.arrive(arm, spot, log=lambda *a: None)
+    assert abs(touch_test.lean_deg(arm.measured())) <= touch_test.LEVEL_WITHIN_DEG
+    assert probe.tilt != 0 and probe.lean == pytest.approx(touch_test.lean_deg(arm.measured()), abs=0.05)
+
+
+def test_after_a_sideways_move_the_way_down_shows_no_contact_until_the_mat(monkeypatch, tmp_path):
+    """20261221_202558_touchtest: a settle that went up 20 mm and came back only 10 took its baseline with the servos'
+    slack not taken up, and the rest of the way down read as 4.3 mm of contact, 35 mm over the mat. The sim's slack doesn't
+    reproduce that (a move up and back the same way ends where it began there, however short), so this checks the way down
+    after a sideways move, not the settle's length: SETTLE_RISE_M is set from the arm's slack, ~15 mm at the tip."""
+    import touch_test
+    from mahjong import sim
+    monkeypatch.setattr(config, "SESSIONS", tmp_path)
+    arm = sim.connect(tiles=[])["arm"]
+    # the arm's own slack (sim_twin/assets/servo.json: the lift 3.0 deg under its command, 2.6 deg of band; the elbow 1.5,
+    # 1.8), wider than the toy sim's, which a short settle gets away with
+    arm.robot._band = lambda: {"shoulder_lift": (1.7, 4.3), "elbow_flex": (0.6, 2.4)}
+    touch_test.sim_mat(arm, 2.0)
+    status, seen, state = {}, [], {"phase": "side", "n": 0}
+
+    class Pad:
+        def read(self, dt):
+            state["n"] += 1
+            if state["phase"] == "side":
+                if state["n"] < 15:
+                    return {"ly": 1.0}
+                state["phase"] = "down"
+                return {}
+            seen.append((status["above_m"], status["contact_m"]))
+            if status["contact_m"] >= touch_test.CONTACT_M or state["n"] > 1500:
+                state["phase"] = "done"
+                return {}
+            return {"ry": -1.0} if status["above_m"] > 0.012 else {"fine": -1 if state["n"] % 2 else 0}
+    t = {"now": 0.0}
+    touch_test.run_pad(arm, _Session(), [{"id": "S6", "xy": [0.142, 0.039]}], Pad(),
+                       lambda: ["q"] if state["phase"] == "done" else [], clock=lambda: t["now"],
+                       sleep=lambda s: t.update(now=t["now"] + s), log=lambda *a: None, status=status, live=False)
+    above, contact = seen[-1]
+    assert contact >= touch_test.CONTACT_M and above == pytest.approx(0.003, abs=0.0015)     # at the mat (+1: the sim's aim)
+    assert max(c for a, c in seen if a > 0.008) < touch_test.CONTACT_M                          # nothing in the air

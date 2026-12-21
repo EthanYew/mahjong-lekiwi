@@ -12,8 +12,9 @@ calculation, never measured. The sim-trained student's evaluation drew the true 
 rests on this (docs/sim_rl_pickup.md). The last touch test was 2026-10-20, with MahjongBot's probe_table_height.py, the same way.
 
 By gamepad (the default): the motors stay on and the arm goes to each of the layout's spots as the bench does (lift, arrive
-from above, settle), the jaws shut, PROBE_HOVER_M over the grasp point. Every command after that is the hover's IK at the
-tilt it arrived with, so the jaws can't lean (Probe). Right stick: up and down, at most HEIGHT_MM_S; D-pad up/down:
+from above, settle), the jaws shut, PROBE_HOVER_M over the grasp point, then levels them: up and down SETTLE_RISE_M and the
+wrist turned until the jaws as measured lean less than LEVEL_WITHIN_DEG (the sag tips a straight-down command). Every
+command after that is the hover's IK at that tilt, so a move can't change the lean (Probe). Right stick: up and down, at most HEIGHT_MM_S; D-pad up/down:
 FINE_STEP_M a press; left stick: sideways (up = away from the shoulder, right = the robot's right), only with the tip
 MOVE_ABOVE_M up, settling again once let go; R / L (or n / p): the next / previous spot. "ON THE MAT" shows once the
 jaws have stopped and the command hasn't (Probe's contact): then press A (or Space) and take your hands off for
@@ -68,10 +69,14 @@ FINE_STEP_M = 0.0005            # one D-pad press
 MOVE_MM_S = 20.0                # the left stick's full travel, sideways
 MOVE_ABOVE_M = 0.020            # the left stick moves the jaws only with the tip this far over config's table
 LOWEST_M = 0.025                # the target never goes further under config's table (the far mat read 16 mm under it)
-CONTACT_M = 0.0015              # the measured tip this far above where it would be in free air: on the mat
+CONTACT_M = 0.002               # the measured tip this far above where it would be in free air: on the mat (free descents
+                                # read within 1 mm of the baseline, 20261221_202558_touchtest)
 STOP_M = 0.004                  # and this far, or the sag if less: no further down, so the command stays over the mat
 PROBE_MARGIN_DEG = 5.0          # every joint this far inside its limits (the hover keeps 10; low and sideways may need more room)
-RESETTLE_AT_M = 0.010           # a settle takes its baseline this far over the target, arriving from SETTLE_FROM_ABOVE_M
+SETTLE_RISE_M = 0.030           # a settle goes this far up and back: the servos' slack is ~15 mm at the tip, and 10 mm back
+                                # down left the baseline 4 mm short (20261221_202558_touchtest: "on the mat" 35 mm up)
+LEVEL_WITHIN_DEG = 0.5          # a settle turns the wrist until the jaws lean less than this, as measured (the servos'
+LEVEL_TRIES = 3                 # sag tipped them 3.4 deg toward the base at S13, 20261221_202558_touchtest)
 CAPTURE_BUTTON = 305            # A (gamepad.TAKEOVER_KEY, the rightmost face button)
 LAYOUT = "even-hand14-fwd"      # what's on the mat since the arm moved (2026-12-10); --layout for another
 CAPTURE_KEYS, UNDO_KEYS, END_KEYS = (" ", "\n", "\r"), ("u",), ("q",)
@@ -277,7 +282,9 @@ def run(arm, session, spots, pressed, clock=time.monotonic, sleep=time.sleep, ha
 
 class Probe:
     """Where the gamepad holds the jaws: the tool point over (x, y), the pincer tip `offset` over the grasp point there,
-    at the tilt they arrived with. Every command is the hover's IK at that tilt, so no step can change the lean.
+    at a fixed tilt. Every command is the hover's IK at that tilt, so no step changes the lean. The tilt is set by `settle`
+    so that the jaws as measured point as the hover means them to: the lift and elbow sag under their commands (servo.json:
+    3.0 and 1.5 deg), which tips the commanded jaws toward the base.
 
     On the mat: the servos sit below their command in free air (motion.md), so the measured tip is a steady `baseline`
     under the commanded one, measured once the arm has arrived from above. When the mat stops the jaws and the command
@@ -285,7 +292,7 @@ class Probe:
     it rather than pushing, and at STOP_M no further down is allowed."""
 
     def __init__(self, x, y, offset, tilt, baseline):
-        self.x, self.y, self.offset, self.tilt, self.baseline = x, y, offset, tilt, baseline
+        self.x, self.y, self.offset, self.tilt, self.baseline, self.lean = x, y, offset, tilt, baseline, None
 
     @staticmethod
     def gap(measured, commanded):
@@ -318,20 +325,47 @@ class Probe:
         return q, None
 
     def settle(self, arm):
-        """The baseline again, in free air and arriving from above: up SETTLE_FROM_ABOVE_M, down to RESETTLE_AT_M over the
-        target (clear of the mat even if the target is on it: the command sits the sag over the jaws, the contact under
-        STOP_M), the baseline there, then on down to the target, still descending, so it holds. Needed after a sideways
-        move: the sag is the new reach's. Not after going up: arriving from above puts the servos at the top of their
-        deadband (servo.json: the lift 3.0 deg under its command, 1.3 either way), the closest they sit to the command in
-        free air, so going up and down again only ever reads less than the baseline until the mat stops the jaws."""
-        from mahjong.arm import ADJUST_TIME_S, SETTLE_FROM_ABOVE_M, SETTLE_S
-        for lift in (SETTLE_FROM_ABOVE_M, RESETTLE_AT_M):
-            q = self.command(offset=self.offset + lift)
-            if q is not None:
-                arm.move_to(q, ADJUST_TIME_S)
-        arm.sleep(SETTLE_S)
+        """Level the jaws and take the baseline, at the target, in free air (on arrival, and after a sideways move, which
+        only goes with the tip MOVE_ABOVE_M up). Up SETTLE_RISE_M and back down to the target, so the servos come to it
+        through all their slack from above; the jaws' lean as measured; if past LEVEL_WITHIN_DEG, the tilt that cancels it
+        and down again from above; at most LEVEL_TRIES times. Then the baseline. Arriving from above puts the servos at the
+        top of their deadband, the closest they sit to the command in free air, so going up and down again afterwards
+        only ever reads less than the baseline until the mat stops the jaws. Returns the lean left, degrees."""
+        from mahjong.arm import ADJUST_TIME_S, SETTLE_S
+        lean = None
+        for attempt in range(LEVEL_TRIES):
+            above = self.command(offset=self.offset + SETTLE_RISE_M)
+            if above is not None:
+                arm.move_to(above, ADJUST_TIME_S)
+            arm.move_to(self.command(), ADJUST_TIME_S)
+            arm.sleep(SETTLE_S)
+            lean = lean_deg(arm.measured())
+            if lean is None or abs(lean) <= LEVEL_WITHIN_DEG or attempt == LEVEL_TRIES - 1:
+                break
+            tilt = self.level_tilt(lean)
+            if tilt is None:
+                break
+            self.tilt = tilt
         self.baseline = self.gap(arm.measured(), arm.commanded())
-        arm.move_to(self.command(), ADJUST_TIME_S)
+        self.lean = lean
+        return lean
+
+    def level_tilt(self, lean):
+        """The tilt that would turn the jaws back by `lean` (measured), or None: the IK's tilt doesn't turn the jaws a
+        degree a degree (about half, at S13), so its rate is measured on the commands here."""
+        now = self.command()
+        side = next((d for d in (-1, 1) if self.command_at_tilt(self.tilt + d) is not None), None)
+        if now is None or side is None:
+            return None
+        rate = (lean_deg(self.command_at_tilt(self.tilt + side)) - lean_deg(now)) / side
+        if abs(rate) < 0.1:
+            return None
+        tilt = min(max(self.tilt - lean / rate, -15.0), 15.0)
+        return tilt if self.command_at_tilt(tilt) is not None else None
+
+    def command_at_tilt(self, tilt):
+        q, _ = kinematics.hover_command(self.x, self.y, self.offset, 0.0, tilt_deg=tilt, min_margin_deg=PROBE_MARGIN_DEG)
+        return q
 
 
 def arrive(arm, spot, log=print):
@@ -346,8 +380,10 @@ def arrive(arm, spot, log=print):
     if tilt is None:
         log(f"\n  {spot['id']}: the hover's tilt isn't one the probe can hold")
         return None
-    log(f"\n  over {spot['id']}: lower with the right stick, the D-pad for 0.5 mm, A to capture")
-    return Probe(x, y, hover["offset_m"], tilt, Probe.gap(arm.measured(), commanded))
+    probe = Probe(x, y, hover["offset_m"], tilt, Probe.gap(arm.measured(), commanded))
+    lean = probe.settle(arm)
+    log(f"\n  over {spot['id']}: jaws level to {lean or 0:+.1f} deg. Lower with the right stick, the D-pad for 0.5 mm, A to capture")
+    return probe
 
 
 def arrival_tilt(x, y, offset, commanded, tolerance_deg=0.2):
@@ -413,10 +449,13 @@ def run_pad(arm, session, spots, pad, pressed, clock=time.monotonic, sleep=time.
                 if now >= pending[0]:
                     touch, why = touches.capture(pending[1], {
                         "mode": "gamepad", "contact_mm": round(contact * 1000, 2),
-                        "target_mm": round((probe.offset + config.GRASP_POINT_ABOVE_TABLE_M) * 1000, 2)}, probe.tilt)
+                        "target_mm": round((probe.offset + config.GRASP_POINT_ABOVE_TABLE_M) * 1000, 2),
+                        "tilt": round(probe.tilt, 2), "level_lean_deg": probe.lean})
                     pending = None
                     if touch is None:
                         log(f"\a\n  not captured: {why}. Press A again.")
+                        session.event("touch_refused", why=why, spot=spots[index]["id"], contact_mm=round(contact * 1000, 2),
+                                      lean_deg=lean_deg(measured), joints={j: round(v, 2) for j, v in measured.items()})
                     else:
                         if contact < CONTACT_M:
                             log("\n  (no contact seen: were the jaws on the mat?)")
@@ -469,8 +508,10 @@ def run_pad(arm, session, spots, pad, pressed, clock=time.monotonic, sleep=time.
                 said = why
             if live and pending is None and now - last_print >= 0.5:
                 spot = touches.nearest_spot(kinematics.tool_point(measured)[:2])
+                lean = lean_deg(measured)
                 print(f"\r  {spots[index]['id']}: tip {1000 * (tip[2] - table):+6.1f} mm over config's table"
-                      f"{'  ON THE MAT' if contact >= CONTACT_M else ''} (contact {1000 * contact:+.1f} mm)"
+                      f"{'  ON THE MAT' if contact >= CONTACT_M else ''} (contact {1000 * contact:+.1f} mm, lean "
+                      f"{lean if lean is not None else 0:+.1f} deg)"
                       f"{' near ' + spot if spot else ''}   [A capture, u undo, L/R spot, q end]   ", end="", flush=True)
                 last_print = now
             sleep(dt)

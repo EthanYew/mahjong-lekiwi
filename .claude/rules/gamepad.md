@@ -32,9 +32,13 @@ Teleop and what the sticks do. Evidence in `docs/invariant_notes.md`.
   takeover moves to the bottom face button (304, BTN_SOUTH, which `test_gamepad` calls B on this pad), not probed by a
   press yet (`--takeover-button`). Unconfirmed on the arm.
 - **The touch test's gamepad drives the hover's IK, not XLeRobot's teleop** (`touch_test.Probe`): every command is
-  `kinematics.hover_command` at the tilt the arm arrived with, so the jaws can't lean (by hand they leaned 4-11° and that
-  explained most of the scatter, `20261221_180539_touchtest`). Contact is the measured tip stopping short of where the sag
-  puts it under the command, against a baseline taken after arriving from above (again after each sideways move: the sag
-  changes with reach). That's the top of the servos' deadband, so going up and down again can't read as contact. Descent
-  stops 4 mm into it, or at the sag if less, so the command never passes the mat. Height 10 mm/s, sideways 20. Unconfirmed
-  on the arm.
+  `kinematics.hover_command` at one tilt, so a move can't change the lean (by hand they leaned 4-11° and that explained most
+  of the scatter, `20261221_180539_touchtest`). **A fixed command still leans as measured**: the lift and elbow sag under
+  it and tipped the jaws 3.4° toward the base at S13 (`20261221_202558_touchtest`), so `Probe.settle` turns the tilt until
+  the measured lean is under 0.5°. Contact is the measured tip stopping short of where the sag puts it under the command,
+  against a baseline taken after arriving from above (on arrival and after each sideways move: the sag changes with reach).
+  **The settle goes up and comes down the same 30 mm**: the servos' slack is ~15 mm at the tip, and a settle that went up
+  20 and came back 10 took its baseline mid-slack, so the rest of the way down read as 4.3 mm of contact 35 mm in the air
+  (same session). From the top of the slack, going up and down again can't read as contact. Descent stops 4 mm into it, or
+  at the sag if less, so the command never passes the mat. Height 10 mm/s, sideways 20. The leveling and the contact
+  confirmed on the arm only in part (S13, 2026-12-21).

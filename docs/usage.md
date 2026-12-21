@@ -467,15 +467,17 @@ python scripts/touch_test.py --sim                 # a scripted gamepad on the s
 
 **By gamepad** (the default; the motors stay on):
 
-1. The arm goes to rest, then over the first spot, jaws shut, 30 mm up, as the bench hovers. The jaws keep that angle
-   whatever you do: every move is the hover's own calculation, so they can't lean.
+1. The arm goes to rest, then over the first spot, jaws shut, 30 mm up, as the bench hovers. There it goes up and down
+   30 mm and turns the wrist until the jaws, as measured, point the way the hover means them to (the lift and elbow sag
+   under their commands, which tips the jaws toward the base: 3.4° at S13). The jaws keep that angle whatever you do,
+   and the line shows the lean as you go.
 2. **Right stick** down to come down (10 mm/s at most), then the **D-pad** down for the last few millimetres (0.5 mm a press).
 3. When the jaws reach the mat, the line shows **ON THE MAT**: the arm has stopped and the command hasn't. Press **A** (or
    Space) and take your hands off the pad for half a second. Past 4 mm of contact (less where the arm sags less) it won't
    go further down, so the command never goes under the mat: the arm rests on it and doesn't push.
 4. **R** for the next spot (it lifts and moves there itself), **L** the previous (or `n` / `p`). The **left stick** moves the
    jaws sideways (up = away from the base, right = the robot's right) with the tip at least 20 mm up, for a point that
-   isn't a spot; it settles again when you let go.
+   isn't a spot; when you let go it goes up and down 30 mm and levels again (a few seconds) before you can go on down.
 5. `u` takes back the last touch; `q` (or Esc, or Ctrl-C) ends, and the arm goes back to rest.
 
 **By hand** (`--by-hand`; motors off):
