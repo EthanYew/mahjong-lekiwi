@@ -957,231 +957,231 @@
   },
   "even-hand14-fwd": {
     "created": "2026-12-10T10:42:51",
-    "note": "even-hand14 with its spots 40mm closer to the arm, after the arm was moved on its base (20261210_100223_jointcheck)",
+    "note": "even-hand14 with its spots 40mm closer to the arm, after the arm was moved on its base (20261210_100223_jointcheck); turned +2.7 deg about (0.127, -0.012) 2026-12-21 so the rows run square to the mat's stripes (measured from 20261221_165004_setup/realsense.png: stripes at +2.7 deg to the arm's x, 17 stripe edges)",
     "ghost": null,
     "spots": [
       {
         "id": "S1",
         "xy": [
-          0.152,
-          0.141
+          0.1448,
+          0.142
         ],
-        "yaw_deg": 0.0
+        "yaw_deg": 2.7
       },
       {
         "id": "S2",
         "xy": [
-          0.102,
-          0.141
+          0.0948,
+          0.1397
         ],
-        "yaw_deg": 0.0
+        "yaw_deg": 2.7
       },
       {
         "id": "S3",
         "xy": [
-          0.152,
-          0.09
+          0.1472,
+          0.0911
         ],
-        "yaw_deg": 0.0
+        "yaw_deg": 2.7
       },
       {
         "id": "S4",
         "xy": [
-          0.102,
-          0.09
+          0.0972,
+          0.0887
         ],
-        "yaw_deg": 0.0
+        "yaw_deg": 2.7
       },
       {
         "id": "S5",
         "xy": [
-          0.152,
-          0.039
+          0.1496,
+          0.0401
         ],
-        "yaw_deg": 0.0
+        "yaw_deg": 2.7
       },
       {
         "id": "S6",
         "xy": [
-          0.102,
-          0.039
+          0.0996,
+          0.0378
         ],
-        "yaw_deg": 0.0
+        "yaw_deg": 2.7
       },
       {
         "id": "S7",
         "xy": [
           0.152,
-          -0.012
+          -0.0108
         ],
-        "yaw_deg": 0.0
+        "yaw_deg": 2.7
       },
       {
         "id": "S8",
         "xy": [
           0.102,
-          -0.012
+          -0.0132
         ],
-        "yaw_deg": 0.0
+        "yaw_deg": 2.7
       },
       {
         "id": "S9",
         "xy": [
-          0.152,
-          -0.063
+          0.1544,
+          -0.0618
         ],
-        "yaw_deg": 0.0
+        "yaw_deg": 2.7
       },
       {
         "id": "S10",
         "xy": [
-          0.102,
-          -0.063
+          0.1044,
+          -0.0641
         ],
-        "yaw_deg": 0.0
+        "yaw_deg": 2.7
       },
       {
         "id": "S11",
         "xy": [
-          0.152,
-          -0.114
+          0.1568,
+          -0.1127
         ],
-        "yaw_deg": 0.0
+        "yaw_deg": 2.7
       },
       {
         "id": "S12",
         "xy": [
-          0.102,
-          -0.114
+          0.1068,
+          -0.1151
         ],
-        "yaw_deg": 0.0
+        "yaw_deg": 2.7
       },
       {
         "id": "S13",
         "xy": [
-          0.152,
-          -0.165
+          0.1592,
+          -0.1637
         ],
-        "yaw_deg": 0.0
+        "yaw_deg": 2.7
       },
       {
         "id": "S14",
         "xy": [
-          0.102,
-          -0.165
+          0.1092,
+          -0.166
         ],
-        "yaw_deg": 0.0
+        "yaw_deg": 2.7
       }
     ]
   },
   "even-hand13-fwd": {
     "created": "2026-12-10T10:42:51",
-    "note": "even-hand13 with its spots 40mm closer to the arm, after the arm was moved on its base (20261210_100223_jointcheck)",
+    "note": "even-hand13 with its spots 40mm closer to the arm, after the arm was moved on its base (20261210_100223_jointcheck); turned +2.7 deg about (0.127, -0.012) 2026-12-21 so the rows run square to the mat's stripes (measured from 20261221_165004_setup/realsense.png: stripes at +2.7 deg to the arm's x, 17 stripe edges)",
     "ghost": null,
     "spots": [
       {
         "id": "S1",
         "xy": [
-          0.152,
-          0.141
+          0.1448,
+          0.142
         ],
-        "yaw_deg": 0.0
+        "yaw_deg": 2.7
       },
       {
         "id": "S2",
         "xy": [
-          0.102,
-          0.141
+          0.0948,
+          0.1397
         ],
-        "yaw_deg": 0.0
+        "yaw_deg": 2.7
       },
       {
         "id": "S3",
         "xy": [
-          0.152,
-          0.09
+          0.1472,
+          0.0911
         ],
-        "yaw_deg": 0.0
+        "yaw_deg": 2.7
       },
       {
         "id": "S4",
         "xy": [
-          0.102,
-          0.09
+          0.0972,
+          0.0887
         ],
-        "yaw_deg": 0.0
+        "yaw_deg": 2.7
       },
       {
         "id": "S5",
         "xy": [
-          0.152,
-          0.039
+          0.1496,
+          0.0401
         ],
-        "yaw_deg": 0.0
+        "yaw_deg": 2.7
       },
       {
         "id": "S6",
         "xy": [
-          0.102,
-          0.039
+          0.0996,
+          0.0378
         ],
-        "yaw_deg": 0.0
+        "yaw_deg": 2.7
       },
       {
         "id": "S8",
         "xy": [
           0.102,
-          -0.012
+          -0.0132
         ],
-        "yaw_deg": 0.0
+        "yaw_deg": 2.7
       },
       {
         "id": "S9",
         "xy": [
-          0.152,
-          -0.063
+          0.1544,
+          -0.0618
         ],
-        "yaw_deg": 0.0
+        "yaw_deg": 2.7
       },
       {
         "id": "S10",
         "xy": [
-          0.102,
-          -0.063
+          0.1044,
+          -0.0641
         ],
-        "yaw_deg": 0.0
+        "yaw_deg": 2.7
       },
       {
         "id": "S11",
         "xy": [
-          0.152,
-          -0.114
+          0.1568,
+          -0.1127
         ],
-        "yaw_deg": 0.0
+        "yaw_deg": 2.7
       },
       {
         "id": "S12",
         "xy": [
-          0.102,
-          -0.114
+          0.1068,
+          -0.1151
         ],
-        "yaw_deg": 0.0
+        "yaw_deg": 2.7
       },
       {
         "id": "S13",
         "xy": [
-          0.152,
-          -0.165
+          0.1592,
+          -0.1637
         ],
-        "yaw_deg": 0.0
+        "yaw_deg": 2.7
       },
       {
         "id": "S14",
         "xy": [
-          0.102,
-          -0.165
+          0.1092,
+          -0.166
         ],
-        "yaw_deg": 0.0
+        "yaw_deg": 2.7
       }
     ]
   }
