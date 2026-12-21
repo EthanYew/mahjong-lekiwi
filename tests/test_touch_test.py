@@ -307,3 +307,15 @@ def test_after_a_sideways_move_the_way_down_shows_no_contact_until_the_mat(monke
     above, contact = seen[-1]
     assert contact >= touch_test.CONTACT_M and above == pytest.approx(0.003, abs=0.0015)     # at the mat (+1: the sim's aim)
     assert max(c for a, c in seen if a > 0.008) < touch_test.CONTACT_M                          # nothing in the air
+
+
+def test_settle_and_leveling_give_up_quietly_where_the_ik_cant_follow(monkeypatch):
+    import touch_test
+    from mahjong import sim
+    arm = sim.connect(tiles=[])["arm"]
+    probe = touch_test.Probe(0.15, 0.0, 0.03, 0, baseline=-0.004)
+    monkeypatch.setattr(touch_test, "lean_deg", lambda joints, tilt_deg=0: None)
+    assert probe.level_tilt(2.0) is None                       # no lean to measure the rate by
+    monkeypatch.setattr(touch_test.Probe, "command", lambda self, x=None, y=None, offset=None: None)
+    sent = len(arm.robot.sent)
+    assert probe.settle(arm) is None and len(arm.robot.sent) == sent     # nothing to settle to: nothing sent

@@ -88,9 +88,11 @@ def tip_and_table(joints):
     return tip, config.table_z(tip[0], tip[1])
 
 
-def lean_deg(joints, tilt_deg=None):
-    """How far the jaws lean from the hover's angle at the same point (at tilt_deg if given: the probe's), degrees, + with
-    the tips further out from the shoulder than the hover's; None where the hover can't reach."""
+def lean_deg(joints, tilt_deg=0):
+    """How far the jaws lean from the hover's angle at the same point, degrees, + with the tips further out from the
+    shoulder than the hover's; None where the hover can't reach. The hover's angle is at tilt_deg, 0 unless given: one
+    fixed reference (the bench's hover is at 0 at every -fwd spot), not the IK's smallest reachable tilt, which can step
+    from one height to the next and make a lean of jaws that didn't move."""
     position, rotation = kinematics.forward(joints)
     tip = kinematics.pincer_tip(joints)
     hover, _ = kinematics.hover_command(position[0], position[1], tip[2] - config.grasp_z(position[0], position[1]), 0.0,
@@ -113,10 +115,10 @@ class Touches:
         best = min(self.spots, key=lambda s: math.dist(s["xy"], xy), default=None)
         return best["id"] if best is not None and math.dist(best["xy"], xy) <= SPOT_RADIUS_M else None
 
-    def capture(self, readings, extra=None, tilt_deg=None):
+    def capture(self, readings, extra=None, tilt_deg=0):
         """(touch {n, xy, tip_z, table_z, above_table_mm, spot, lean_deg, joints, **extra}, None), or (None, why it's
-        refused). readings: joints dicts over the capture, the mean of which is the touch. tilt_deg: the angle the lean is
-        measured from (the gamepad probe's; the hover's own otherwise)."""
+        refused). readings: joints dicts over the capture, the mean of which is the touch. tilt_deg: the hover's tilt the lean
+        is measured from (lean_deg's; the gamepad levels the jaws to the same one)."""
         if not readings:
             return None, "no readings"
         q = np.array([[r[j] for j in config.JOINTS] for r in readings])
@@ -334,10 +336,12 @@ class Probe:
         from mahjong.arm import ADJUST_TIME_S, SETTLE_S
         lean = None
         for attempt in range(LEVEL_TRIES):
-            above = self.command(offset=self.offset + SETTLE_RISE_M)
+            above, target = self.command(offset=self.offset + SETTLE_RISE_M), self.command()
+            if target is None:              # the caller only settles where it holds a command: nothing to settle to
+                break
             if above is not None:
                 arm.move_to(above, ADJUST_TIME_S)
-            arm.move_to(self.command(), ADJUST_TIME_S)
+            arm.move_to(target, ADJUST_TIME_S)
             arm.sleep(SETTLE_S)
             lean = lean_deg(arm.measured())
             if lean is None or abs(lean) <= LEVEL_WITHIN_DEG or attempt == LEVEL_TRIES - 1:
@@ -357,7 +361,10 @@ class Probe:
         side = next((d for d in (-1, 1) if self.command_at_tilt(self.tilt + d) is not None), None)
         if now is None or side is None:
             return None
-        rate = (lean_deg(self.command_at_tilt(self.tilt + side)) - lean_deg(now)) / side
+        leans = lean_deg(self.command_at_tilt(self.tilt + side)), lean_deg(now)
+        if None in leans:
+            return None
+        rate = (leans[0] - leans[1]) / side
         if abs(rate) < 0.1:
             return None
         tilt = min(max(self.tilt - lean / rate, -15.0), 15.0)
@@ -381,6 +388,9 @@ def arrive(arm, spot, log=print):
         log(f"\n  {spot['id']}: the hover's tilt isn't one the probe can hold")
         return None
     probe = Probe(x, y, hover["offset_m"], tilt, Probe.gap(arm.measured(), commanded))
+    if probe.command() is None:
+        log(f"\n  {spot['id']}: too near a joint's limit for the probe ({PROBE_MARGIN_DEG:.0f} deg)")
+        return None
     lean = probe.settle(arm)
     log(f"\n  over {spot['id']}: jaws level to {lean or 0:+.1f} deg. Lower with the right stick, the D-pad for 0.5 mm, A to capture")
     return probe
