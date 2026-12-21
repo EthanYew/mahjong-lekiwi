@@ -274,6 +274,23 @@ over main's remounted table, with the table-tilt fix in.
   the twin's table, outside them: `docs/sim_rl_pickup.md`, "The touch test of the remounted table"); the band scored in the bench's measure (my reading of the spec); and the sim twin, which models neither
   the new layouts nor the LeKiwi base's new place. Nothing has run on the arm.
 
+## Over the touched mat: teacher and student fail (2026-12-21)
+
+The 12-16 student (`20261216_120624_simrl_lower025/model_by0.012.pt`, the one exported for `run_student.py`) and its
+teacher (`model_1148_lower3mm`) with the mat where the 2026-12-21 touch test put it (`evaluate.py --mat touched`,
+`spec.MAT_PLANE`), the bench's measure still over config's table. Seeds 4004/6006/7007, both looks, and a control over
+config's table on the same code: `sessions/20261221_221720_simrl_touched_mat` (`run.sh`, `summary.txt`).
+
+| | config's table | touched mat |
+|---|---|---|
+| teacher | 98.8% clean | 47.2% (pressed the table 50.3%) |
+| student, training's looks | 95.7% | 33.4% (pressed 37.2%, shoved 20.6%) |
+| student, Newton's look | 96.0% | 34.6% (pressed 41.0%, shoved 18.2%) |
+
+The control matches the 12-16 pass within half a point. Every spot fails for the student; the teacher keeps spots
+10-14 (96-100%) and loses the rest. The loss follows the mat's rise over config's at the spot: 13-17 mm (spots 1, 3, 5,
+7, 9: the student 0-7%), 4-8 mm (the even spots: 14-84%). The policies close where config's table says the tile is.
+
 ## The student on real frames, step 3 (2026-12-12, first run)
 
 `real_frames.py` gives the student what it would have had at each step of a real bench attempt, built as the sim

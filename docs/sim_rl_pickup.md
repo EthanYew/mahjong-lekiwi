@@ -408,13 +408,19 @@ twin's table across the layout, and tilts 0.18 against it along x, where trainin
   every policy run powered, so the powered touches describe them. The 2026-10-20 touch test that config's table was
   checked against was the motors-off kind.
 - **Decided (owner, 2026-12-21):** config's table stays for the bench and ACT; the twin and the student are to take the
-  mat from these touches. Both planes are in `sim_twin/assets/touched_table.json`. Not yet wired in: the move is far
-  outside training's draws, so the student's pass over main's table no longer says how it does on this mat, and taking
-  the measured mat into the twin needs Isaac runs (asked for first) and most likely retraining over it.
-- **Open:** the touches cover the `-fwd` layout (x 0.13-0.20); the evaluation's `even-hand14` spots sit 40 mm further
-  out, which the plane would reach only by extrapolation. Whether the twin should take the difference as the table's
-  place, as a reach-dependent bend of the arm (the touches don't say which: both reproduce them at the spots), or as
-  new joint offsets, is the first question for that work.
+  mat from these touches. Both planes are in `sim_twin/assets/touched_table.json`.
+- **In the twin (2026-12-21):** `SIMTWIN_MAT=touched` (`evaluate.py --mat touched`) places the base over the level
+  table where the touches put the mat, against the twin's arm (`spec.MAT_PLANE`: the base pitches +2.0° instead of
+  −8.1°); the bench's measure, the hover's IK and the close band stay over config's table, as on the arm. The mat is
+  then 4-17 mm above config's at the evaluation's spots (the far column 13-17). The twin's `even-hand14` spots, x
+  0.142-0.192, are inside the touched region. Taken as the table's place; a reach-dependent bend of the arm or new joint
+  offsets would reproduce the touches as well, and weren't tried.
+- **Re-tested there, it fails** (`sessions/20261221_221720_simrl_touched_mat`, three seeds, 384 episodes a spot, with a control over config's table on the
+  same code): the teacher 98.8% → 47.2% clean, the student 95.7-96.0% → 33.4-34.6% (both looks). Half the teacher's
+  episodes and 37-41% of the student's end pressing the table; the student also shoves the tile (18-21%). By spot it
+  follows the mat's rise: where it's 13-17 mm up (spots 1, 3, 5, 7, 9) the student picks 0-7%; where 4-8 mm (2, 4, 6, 8,
+  10, 12, 14) 14-84%. The teacher, which sees the tile's true place, still holds 96-100% at spots 10-14. Next is the
+  owner's: retrain over the measured mat (the teacher, then the student), or move the bench's own table.
 
 ## Next: face-up tiles (planned, not built)
 
