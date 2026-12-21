@@ -86,6 +86,10 @@ spec.loader.exec_module(gate)
     f"{PY} - <<'EOF'\nfrom touch_test import *\nmain([])\nEOF",
     f"{PY} - <<'EOF'\nimport touch_test\ntouch_test.not_defined_there()\nEOF",
     f"{PY} - <<'EOF'\nimport scripts.touch_test\nscripts.touch_test.main([])\nEOF",
+    # Found by /code-review on 2026-12-21: the arm opened here and handed to a helper that takes one, a line after `\\\\`.
+    f"{PY} - <<'EOF'\nimport touch_test\nfrom mahjong import hardware as hw\narm = hw.connect(['arm'])['arm']\ntouch_test.arrive(arm)\nEOF",
+    f"{PY} - <<'EOF'\nimport touch_test\nfrom mahjong.arm import Arm\ntouch_test.arrive(Arm.connect())\nEOF",
+    f"echo done \\\\\n{PY} scripts/bench.py",
 ])
 def test_a_run_of_an_arm_script_asks(command):
     assert gate.reason_to_ask(command)
@@ -257,3 +261,34 @@ def test_sim_exemption_only_for_scripts_that_define_it():
     defines = {p.stem for p in (REPO / "scripts").glob("*.py")
                if re.search(r"add_argument\(\s*\"--sim\"|bench\.add_arguments\(", p.read_text())}   # or takes the bench's
     assert set(gate.SIM_SCRIPTS) == defines & set(gate.ARM_SCRIPTS)
+
+
+@pytest.mark.parametrize("script_text", [
+    "class Station:\n    rig = face_down_rig.Rig()\n",
+    "def helper(arm=hardware.connect(['arm'])):\n    pass\n",
+    "@hardware.connect\ndef helper():\n    pass\n",
+    "import bench\n",                      # bench is fine; a script that imports one that isn't, isn't either
+    "from wrist_capture import roll_to\n",
+])
+def test_code_an_arm_script_runs_on_import_counts(tmp_path, script_text):
+    """An arm script whose import (class bodies, decorators, defaults, the arm scripts it imports) could reach the arm
+    makes every use of it ask; the same file without that code doesn't."""
+    (tmp_path / "touch_test.py").write_text("from mahjong import hardware, face_down_rig\n" + script_text
+                                             + "def spot_points():\n    return []\n")
+    (tmp_path / "bench.py").write_text("x = hardware.connect(['arm'])\n")
+    (tmp_path / "wrist_capture.py").write_text("def roll_to():\n    pass\n")
+    found = gate._risky_names("touch_test", tmp_path)
+    if "wrist_capture" in script_text:
+        assert found is not None and "spot_points" not in found[0]
+    else:
+        assert found is None
+
+
+def test_a_helper_is_judged_in_the_checkout_the_command_runs_in_too(tmp_path):
+    """The hook reads its own checkout's scripts; a worktree's copy where the helper connects must ask as well."""
+    scripts = tmp_path / "scripts"
+    scripts.mkdir()
+    (scripts / "touch_test.py").write_text("from mahjong import hardware\ndef spot_points():\n    hardware.connect(['arm'])\n")
+    command = f"{PY} -c \"import touch_test; touch_test.spot_points()\""
+    assert gate.reason_to_ask(command, cwd=str(REPO)) is None
+    assert gate.reason_to_ask(command, cwd=str(tmp_path))
