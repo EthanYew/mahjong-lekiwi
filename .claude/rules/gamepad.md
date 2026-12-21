@@ -40,5 +40,9 @@ Teleop and what the sticks do. Evidence in `docs/invariant_notes.md`.
   **The settle goes up and comes down the same 30 mm**: the servos' slack is ~15 mm at the tip, and a settle that went up
   20 and came back 10 took its baseline mid-slack, so the rest of the way down read as 4.3 mm of contact 35 mm in the air
   (same session). From the top of the slack, going up and down again can't read as contact. Descent stops 4 mm into it, or
-  at the sag if less, so the command never passes the mat. Height 10 mm/s, sideways 20. The leveling and the contact
-  confirmed on the arm only in part (S13, 2026-12-21).
+  at the sag if less, so the command never passes the mat, **when the meter sees the mat: it can miss it**. At S14
+  (`20261221_210701_touchtest`) its baseline drifted ~3 mm over a 30 mm descent and the arm's give let the FK tip go on past
+  the mat with no signal. So a paper strip under the jaws decides contact (`docs/usage.md`), and the command's floor is
+  the last touch test's mat less 5 mm where it measured (`sim_twin/assets/touched_table.json`), config's table less 10 mm
+  elsewhere: the 25 mm under config it was came from the motors-off arm, which reads the mat 7-12 mm low. Height 10 mm/s,
+  sideways 20. The levelling worked on the arm (the jaws within 2.8° of level, most within 2), the meter only at some spots.

@@ -227,7 +227,8 @@ frame and the policies could learn it.
   (`20261212_084726_simrl_eval_random`, `_084821`).
 - **And the true table within ±1 mm of config's** (owner, 2026-12-12), as a touch test should put it; training keeps
   ±3 mm. Scripted closes then reach the band 75-90% of the time at spots 4 and 6, where at ±3 mm no close could. The
-  remounted table isn't touch-tested yet, and a pass here assumes it will be.
+  remounted table was touch-tested on 2026-12-21 and the assumption fails: 2-18 mm off in the twin's measure
+  (`docs/sim_rl_pickup.md`, "The touch test of the remounted table"; `assets/touched_table.json`).
 - **Stopped there (owner, 2026-12-11):** the branch was handed back with the student passing over the table it was
   trained on and failing over main's; the teacher over the new table was the next branch's first task.
 
@@ -269,8 +270,8 @@ over main's remounted table, with the table-tilt fix in.
   `mdp.ARM_CHECK_OFFSETS`, so from 67cf1aa training's ±1° sits around the post-remount fit, not the pre-remount one
   (wrist flex 0.6° and elbow 0.5° apart). The teacher (`20261212_075619_simrl_random`, started before it) trained
   around the old fit; the three student runs above around the new.
-- **What the pass rests on:** the owner's measured draws (a touch test of the remounted table is owed before the arm
-  uses it); the band scored in the bench's measure (my reading of the spec); and the sim twin, which models neither
+- **What the pass rests on:** the owner's measured draws (the touch test of 2026-12-21 put the real mat 2-18 mm off
+  the twin's table, outside them: `docs/sim_rl_pickup.md`, "The touch test of the remounted table"); the band scored in the bench's measure (my reading of the spec); and the sim twin, which models neither
   the new layouts nor the LeKiwi base's new place. Nothing has run on the arm.
 
 ## The student on real frames, step 3 (2026-12-12, first run)

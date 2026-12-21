@@ -1,0 +1,22 @@
+{
+  "measured": "2026-12-21",
+  "session": "20261221_212946_touchtest",
+  "how": "scripts/touch_test.py by gamepad, motors on: each even-hand14-fwd spot touched twice, the jaws levelled (lean -1.0 to -2.6 deg at capture, mean -1.8), first contact judged by a paper strip pinched under the jaws. 26 touches; the two at a spot differ by 0.55 mm (median), 1.26 at most.",
+  "region_base_m": {"x": [0.128, 0.198], "y": [-0.152, 0.110]},
+  "readings_plane": {
+    "what": "the pincer tip by FK of the joint readings at contact (the bench's measure), a plane through them",
+    "z0": -0.0838, "slope_x": -0.0147, "slope_y": 0.0269,
+    "rms_mm": 0.75, "worst_mm": 1.36, "spot_left_out_median_mm": 0.74, "spot_left_out_worst_mm": 2.01,
+    "above_config_mm": "+1.4 (S14) to +13.0 (S3): the far column +8 to +13, the near +1 to +7"
+  },
+  "twin_model_plane": {
+    "what": "the same touches with the twin's own arm model, true joints = readings + the arm check's offsets (sim_twin/rl/mdp.py ARM_CHECK_OFFSETS), a plane through the tips: where the real mat is in the twin's base frame",
+    "offsets_deg": {"shoulder_lift": 1.9, "elbow_flex": -8.2, "wrist_flex": 0.5},
+    "z0": -0.0904, "slope_x": 0.0351, "slope_y": 0.0107,
+    "rms_mm": 1.26, "worst_mm": 2.37,
+    "minus_config": {"z0": -0.0191, "slope_x": 0.1781, "slope_y": 0.0127},
+    "above_twin_table_mm": "+2 to +18 across the region (the twin's table is config's plane)"
+  },
+  "by_hand_differs": "20261221_180539_touchtest, the same mat touched with the motors off and the arm held: 7-12 mm lower by FK at the same places. The arm bends under its own load when powered; the bench and every policy run powered, so the powered touches are the ones that describe them.",
+  "decision": "Owner, 2026-12-21 (option 2): config's table (TABLE_Z0, TABLE_SLOPE_X/Y) stays as it is for the bench and ACT; the twin and the sim-trained student are to take the mat from these touches. Not wired into the twin yet: the change is far outside what the student trained over (table +-3 mm, slope +-0.01 against a slope difference of 0.18), so it needs Isaac runs (asked for first) and most likely retraining. docs/sim_rl_pickup.md 'The touch test'."
+}
