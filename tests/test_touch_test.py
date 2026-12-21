@@ -1,4 +1,4 @@
-"""scripts/touch_test.py: touches found from the readings alone, labelled by spot, and summed up against config's table."""
+"""scripts/touch_test.py: touches captured on a person's key, labelled by spot, and summed up against config's table."""
 import sys
 from pathlib import Path
 
@@ -16,31 +16,56 @@ def _at(x, y, above_m):
     return q
 
 
-def test_a_touch_is_a_tip_held_still_near_the_table_once_a_visit():
+def test_a_touch_is_captured_only_on_the_key_and_only_when_still_on_the_mat():
     import touch_test
     t = touch_test.Touches([{"id": "S6", "xy": [0.142, 0.039]}])
     low, high = _at(0.142, 0.039, 0.0), _at(0.142, 0.039, 0.05)
-    now = 0.0
-    for _ in range(30):                     # held still 3 s well above the table: the arm resting, not a touch
-        assert t.update(now, high) is None
-        now += 0.1
-    found = []
-    for k in range(30):                     # down, wobbling for the first 0.5 s, then still
-        q = {**low, "shoulder_lift": low["shoulder_lift"] + (1.0 if k < 5 and k % 2 else 0.0)}
-        found.append(t.update(now, q))
-        now += 0.1
-    touches = [f for f in found if f]
-    assert len(touches) == 1 and found.index(touches[0]) >= 5 + 14      # only once still for the whole window
-    assert touches[0]["spot"] == "S6"
+    touch, why = t.capture([high] * 5)                  # still but in the air: refused
+    assert touch is None and "not on the mat" in why
+    wobble = [{**low, "shoulder_lift": low["shoulder_lift"] + (1.0 if k % 2 else 0.0)} for k in range(5)]
+    touch, why = t.capture(wobble)                      # on the mat but moving: refused
+    assert touch is None and "moved" in why
+    touch, why = t.capture([low] * 5)
+    assert why is None and touch["n"] == 1 and touch["spot"] == "S6"
     tip = kinematics.pincer_tip(low)
-    assert touches[0]["above_table_mm"] == pytest.approx(1000 * (tip[2] - config.table_z(tip[0], tip[1])), abs=0.01)
-    for q in [low] * 20 + [_at(0.142, 0.039, 0.005)] * 20:      # lifted 5 mm only: not a new visit
-        assert t.update(now, q) is None
-        now += 0.1
-    for q in [high] * 2 + [low] * 20:                           # lifted clear: the next touch counts
-        t.update(now, q)
-        now += 0.1
-    assert len(t.touches) == 2
+    assert touch["above_table_mm"] == pytest.approx(1000 * (tip[2] - config.table_z(tip[0], tip[1])), abs=0.01)
+    assert t.capture([low] * 5)[0]["n"] == 2            # the same spot again counts: the spread
+    assert t.undo()["n"] == 2 and [x["n"] for x in t.touches] == [1]
+    assert t.capture([low] * 5)[0]["n"] == 3            # numbers aren't reused after an undo
+
+
+class _Arm:
+    def __init__(self, readings):
+        self.readings = readings
+
+    def measured(self):
+        return self.readings.pop(0) if len(self.readings) > 1 else self.readings[0]
+
+
+class _Session:
+    def __init__(self):
+        self.events = []
+
+    def event(self, kind, **fields):
+        self.events.append({"type": kind, **fields})
+
+
+def test_nothing_is_captured_until_the_key_however_long_the_arm_rests_on_the_mat():
+    import touch_test
+    low = _at(0.142, 0.039, 0.0)
+    keys = [[]] * 40 + [[" "]] + [[]] * 8 + [["u"]] + [[" "]] + [[]] * 8 + [["q"]]
+    session = _Session()
+    t = {"now": 0.0}
+
+    class Hand:
+        def move(self):
+            pass
+    summary = touch_test.run(_Arm([low]), session, [{"id": "S6", "xy": [0.142, 0.039]}], lambda: keys.pop(0),
+                             clock=lambda: t["now"], sleep=lambda s: t.update(now=t["now"] + s), hand=Hand(),
+                             log=lambda *a: None)
+    kinds = [e["type"] for e in session.events]
+    assert kinds == ["touch", "touch_undone", "touch", "touch_summary"]   # 4 s on the mat captured nothing by itself
+    assert summary["touches"] == 1 and [e.get("n") for e in session.events[:3]] == [1, 1, 2]
 
 
 def test_the_summary_says_whether_the_touches_are_within_a_millimetre():
@@ -61,13 +86,14 @@ def test_the_sim_touches_every_spot_and_the_report_reads_the_session_again(tmp_p
     import touch_test
     monkeypatch.setattr(config, "SESSIONS", tmp_path)
     touch_test.run.t = 0.0
-    summary = touch_test.main(["--sim", "--sim-table-mm", "2"])
+    summary = touch_test.main(["--sim", "--sim-table-mm", "2", "--layout", "even-hand14"])
     (session,) = tmp_path.iterdir()
     assert session.name.endswith("_touchtest")
     touches = [e for e in read_events(session) if e["type"] == "touch"]
-    spots = [s["id"] for s in touch_test.spot_points(sim=True)]
+    spots = [s["id"] for s in touch_test.spot_points(sim=True, name="even-hand14")]
+    assert spots and all(s["id"].startswith("S") for s in touch_test.spot_points(sim=True, name="even-hand14"))
     assert [t["spot"] for t in touches] == spots                       # each spot, labelled by where the tool point was
-    for t, s in zip(touches, touch_test.spot_points(sim=True), strict=True):
+    for t, s in zip(touches, touch_test.spot_points(sim=True, name="even-hand14"), strict=True):
         tip = kinematics.pincer_tip(_at(*s["xy"], 0.002))               # the hand aims by the tool point: the tip lands ~1 mm off
         assert t["above_table_mm"] == pytest.approx(1000 * (tip[2] - config.table_z(tip[0], tip[1])), abs=0.05)
     assert summary["touches"] == len(spots) and not summary["within_tolerance"]
@@ -75,3 +101,17 @@ def test_the_sim_touches_every_spot_and_the_report_reads_the_session_again(tmp_p
     capsys.readouterr()
     again = touch_test.main(["--report", str(session)])
     assert again == {k: v for k, v in summary.items()}
+
+
+def test_the_report_leaves_out_touches_taken_back(tmp_path, capsys):
+    import json
+
+    import touch_test
+    low = _at(0.142, 0.039, 0.0)
+    t = touch_test.Touches()
+    first, second = t.capture([low])[0], t.capture([low])[0]
+    folder = tmp_path / "s"
+    folder.mkdir()
+    (folder / "events.jsonl").write_text("\n".join(json.dumps(e) for e in [
+        {"type": "touch", "t": 0, **first}, {"type": "touch", "t": 1, **second}, {"type": "touch_undone", "t": 2, "n": 2}]) + "\n")
+    assert touch_test.report(folder)["touches"] == 1
