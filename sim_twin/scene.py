@@ -75,6 +75,8 @@ from isaaclab_physx.physics import PhysxCfg  # noqa: E402
 
 from mahjong import config, kinematics  # noqa: E402
 from sim_twin import spec, wrist_camera  # noqa: E402
+
+spec.config_mat_only("scene.py")    # it places tiles and the LeKiwi off config's table (spec.table_z)
 from sim_twin.arm_asset import (ASSET_LIMITS_RAD, JOINTS, asset_position, asset_quat_xyzw,  # noqa: E402,F401
                                lerobot_to_rad, rad_to_lerobot, xyzw, yaw_xyzw)
 

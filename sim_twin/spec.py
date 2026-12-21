@@ -73,8 +73,16 @@ if MAT_SOURCE not in (None, "touched"):
 MAT_PLANE = touched_mat_plane() if MAT_SOURCE == "touched" else list(TABLE_PLANE)
 
 
+def config_mat_only(what):
+    """Refuse SIMTWIN_MAT=touched where the mat isn't kept apart from config's table: so far only the pickup task's env
+    (sim_twin/rl: mdp, evaluate, check, clips) lays tiles on MAT_PLANE and reads the bench's measure off TABLE_PLANE."""
+    if MAT_SOURCE is not None:
+        raise SystemExit(f"{what} lays the mat at config's table (or a session's own plane): unset {MAT_ENV}")
+
+
 def set_table_plane(z0, slope_x, slope_y):
     """The bench's table and the mat both at this plane (the replays: the plane their session was fitted against)."""
+    config_mat_only("set_table_plane")
     TABLE_PLANE[:] = [z0, slope_x, slope_y]
     MAT_PLANE[:] = [z0, slope_x, slope_y]
 

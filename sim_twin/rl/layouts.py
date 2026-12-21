@@ -147,7 +147,8 @@ def mat_z_base(xy):
 
 
 def laid_for_tops(xy, plane):
-    """Where mdp.place_tiles must lay tiles for their tops to centre on xy (... x 2, base frame) as the scan maps mean
+    """Over config's mat only (real_render refuses SIMTWIN_MAT=touched).
+    Where mdp.place_tiles must lay tiles for their tops to centre on xy (... x 2, base frame) as the scan maps mean
     it: the top's centre at (x, y, plane + the tile's thickness), plane = (z0, slope x, slope y) the true table's.
     place_tiles takes where a tile stands on config's table and stacks the tile along the table's normal, which leans
     in the base frame: given the map's xy as they are, the tops land about 4 mm too far out."""

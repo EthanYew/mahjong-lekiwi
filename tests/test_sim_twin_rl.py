@@ -256,6 +256,9 @@ print("ok")
     out = subprocess.run([sys.executable, "-c", code], env=env, cwd=Path(__file__).resolve().parents[1],
                          capture_output=True, text=True)
     assert out.stdout.strip() == "ok", out.stderr
+    replay = subprocess.run([sys.executable, "-c", "from sim_twin import spec; spec.set_table_plane(-0.07, 0, 0)"],
+                            env=env, cwd=Path(__file__).resolve().parents[1], capture_output=True, text=True)
+    assert replay.returncode != 0 and "unset SIMTWIN_MAT" in replay.stderr      # a replay's plane can't replace it
     bad = subprocess.run([sys.executable, "-c", "import sim_twin.spec"], env={**os.environ, "SIMTWIN_MAT": "x"},
                          cwd=Path(__file__).resolve().parents[1], capture_output=True, text=True)
     assert bad.returncode != 0 and "SIMTWIN_MAT" in bad.stderr
