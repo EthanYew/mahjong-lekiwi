@@ -23,12 +23,12 @@ import sys
 from pathlib import Path
 
 ARM_SCRIPTS = ("jaw_sweep", "bench", "record", "play", "collect_corrections", "setup_check", "wrist_capture", "grid_capture", "teleop_view", "base_cam_collect", "wall_test", "crude_run",
-               "play_face_down", "rl_train", "joint_check", "run_student")
+               "play_face_down", "rl_train", "joint_check", "run_student", "touch_test")
 SIM_SCRIPTS = ("jaw_sweep", "bench", "play", "setup_check", "wrist_capture", "grid_capture", "teleop_view", "base_cam_collect", "wall_test", "crude_run",
-               "play_face_down", "rl_train", "joint_check", "run_student")   # `record` and `collect_corrections` have no --sim
+               "play_face_down", "rl_train", "joint_check", "run_student", "touch_test")   # `record` and `collect_corrections` have no --sim
 SAFE_FLAGS = {"--help", "-h"}
 NO_HARDWARE_FLAGS = {"wall_test": {"--report", "--exclude-session"}, "play_face_down": {"--report"},
-                     "joint_check": {"--analyze", "--make-marker"}}   # these return before anything connects
+                     "joint_check": {"--analyze", "--make-marker"}, "touch_test": {"--report"}}   # these return before anything connects
 
 MENTION = re.compile(r"scripts/(%s)\.py" % "|".join(ARM_SCRIPTS))
 IMPORTS_ARM = re.compile(r"\b(?:from\s+scripts\s+import\s+(?:%s)\b|(?:from|import)\s+(?:scripts\.)?(?:%s)\b)|['\"](?:scripts\.)?(?:%s)['\"]"
