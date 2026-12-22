@@ -408,7 +408,7 @@ class reset_pickup(ManagerTermBase):
 
     def __init__(self, cfg, env):
         super().__init__(cfg, env)
-        data = np.load(ASSETS / "hover_pool.npz")
+        data = np.load(ASSETS / spec.POOL_FILE)
         self.train = torch.as_tensor(data["train"], device=env.device)
         self.eval = torch.as_tensor(data["eval"], device=env.device)
         self.eval_spot = torch.as_tensor(data["eval_spot"], device=env.device)

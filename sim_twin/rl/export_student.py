@@ -23,6 +23,7 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from sim_twin import spec  # noqa: E402
 from sim_twin.rl import kin, real_frames  # noqa: E402
 
 PROBES = 8
@@ -53,7 +54,10 @@ def save(scripted, out, name, checkpoint, probes):
     pictures, proprio, answers = probes
     meta = {"format": FORMAT, "name": name, "checkpoint": str(Path(checkpoint).resolve()),
             "checkpoint_sha256": sha256(checkpoint), "picture_wh": list(real_frames.SIZE), "history": 2,
-            "proprio": real_frames.PROPRIO, "step": list(kin.STEP), "probe_tolerance": PROBE_TOLERANCE}
+            "proprio": real_frames.PROPRIO, "step": list(kin.STEP), "probe_tolerance": PROBE_TOLERANCE,
+            # the table its height input is measured from: None for config's (as the bench), else the plane it trained
+            # over (SIMTWIN_POLICY_TABLE=touched when exporting: the student on the touched mat)
+            "table_plane": list(spec.TABLE_PLANE) if spec.POLICY_TABLE_SOURCE else None}
     buf = io.BytesIO()
     np.savez(buf, pictures=pictures, proprio=proprio, actions=answers)
     torch.jit.save(scripted, str(out), _extra_files={"student.json": json.dumps(meta, indent=1), "probe.npz": buf.getvalue()})

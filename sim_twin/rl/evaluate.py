@@ -62,6 +62,8 @@ if __name__ == "__main__":
     parser.add_argument("--out", help="folder for evaluation.json")
     parser.add_argument("--mat", choices=("touched",), help="the mat where the 2026-12-21 touch test put it "
                         "(sim_twin/assets/touched_table.json), not config's table; the bench's measure stays config's")
+    parser.add_argument("--policy-table", choices=("touched",), help="the policy measures its height (and the close "
+                        "band) from the touched mat as the arm reads it, not config's table: a policy trained so (--mat too)")
     parser.add_argument("--look", choices=("train", "newton"), help="a student's pictures with the look made again "
                         "(look.py): training's random ones, or as Newton draws them")
     add_launcher_args(parser)
@@ -76,6 +78,10 @@ if __name__ == "__main__":
         if "sim_twin.spec" in sys.modules:
             sys.exit("--mat must be set before the twin's spec is imported")
         os.environ["SIMTWIN_MAT"] = args.mat
+    if args.policy_table:
+        if not args.mat:
+            parser.error("--policy-table touched needs --mat touched")
+        os.environ["SIMTWIN_POLICY_TABLE"] = args.policy_table
 
 
 def wilson_low(k, n, z=1.64):
@@ -152,7 +158,7 @@ def eval_ranges(ranges: dict | None, offset_deg: float, table_dz_m: float) -> di
     return out
 
 
-SAME_AS_TEACHER = ("seed", "lone", "ranges", "offsets_deg", "mat")
+SAME_AS_TEACHER = ("seed", "lone", "ranges", "offsets_deg", "mat", "policy_table")
 
 
 def teacher_mismatch(teacher: dict, run: dict) -> list[str]:
@@ -192,7 +198,7 @@ def main():
         t = json.loads(Path(args.teacher_result).read_text())
         # through json, as the teacher's file went, so tuples and lists compare alike
         run = json.loads(json.dumps({"seed": args.seed, "lone": args.lone, "ranges": ranges, "offsets_deg": offsets,
-                               "mat": spec.MAT_SOURCE}))
+                               "mat": spec.MAT_SOURCE, "policy_table": spec.POLICY_TABLE_SOURCE}))
         if bad := teacher_mismatch(t, run):
             sys.exit(f"{args.teacher_result} was scored under a different {', '.join(bad)}: evaluate the teacher "
                      f"with this run's --seed (and --lone) on this code first")
@@ -240,7 +246,8 @@ def main():
         result = {"checkpoint": str(Path(args.checkpoint).resolve()), "stage": args.stage, "task": task,
                   "seed": args.seed, "lone": args.lone, "look": args.look, "per_spot": args.per_spot, "commit": commit.strip(),
                   "offsets_deg": offsets,
-                  "mat": spec.MAT_SOURCE, "mat_plane": spec.MAT_PLANE, "bench_table_plane": spec.TABLE_PLANE,
+                  "mat": spec.MAT_SOURCE, "mat_plane": spec.MAT_PLANE, "policy_table": spec.POLICY_TABLE_SOURCE,
+                  "bench_table_plane": spec.TABLE_PLANE,
                   "ranges": ranges,
                   "teacher_result": args.teacher_result, "seconds": round(time.time() - t0),
                   "marks": {"clean_min": CLEAN_MIN, "band_m": list(mdp.CLOSE_BAND_M), "band_share_min": BAND_SHARE_MIN,

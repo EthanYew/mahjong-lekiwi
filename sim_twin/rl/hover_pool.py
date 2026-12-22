@@ -1,6 +1,7 @@
 """The starts of the sim's episodes: a tile's place and the arm's hover over it, solved with the bench's own IK.
 
     python -m sim_twin.rl.hover_pool            # the repo's env; writes sim_twin/rl/assets/hover_pool.npz
+    SIMTWIN_MAT=touched python -m sim_twin.rl.hover_pool    # hover_pool_touched.npz: low poses over the touched mat
 
 Each row is one start: the target tile at base (x, y), and the arm's joints at the hover over it as the bench puts it
 (kinematics.hover_command: the tool point over the tile, the pincer tip HOVER_CLEARANCE_M above the grasp point, v13's
@@ -35,7 +36,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from mahjong import config, kinematics  # noqa: E402
 from sim_twin import spec  # noqa: E402
 
-OUT = Path(__file__).resolve().parent / "assets" / "hover_pool.npz"
+OUT = Path(__file__).resolve().parent / "assets" / spec.POOL_FILE      # hover_pool_touched.npz under SIMTWIN_MAT=touched
+TOUCHED_MARGIN_M = 0.020       # under the touched mat, training targets stay this near the touched region: past it the
+                               # plane is extrapolated (a 0.18 slope against config's: 31 mm at x 0.28)
 HOVER_CLEARANCE_M = 0.040       # v13's hover (data/policies.json): commanded at 45 mm, settled until it measures 40
 HOVER_ERROR_M = 0.006
 LIFT_CHECK_M = 0.070            # the success rule lifts the tip 60 mm; the pose 70 mm up must be reachable too
@@ -70,9 +73,15 @@ def low_pose(x, y, roll, rng, clearance=LOW_CLEARANCE_M):
     return [q[j] for j in config.ARM_JOINTS]
 
 
+def mat_rise(x, y):
+    """How far the twin's mat (spec.MAT_PLANE) sits over config's table at base (x, y): 0 unless SIMTWIN_MAT=touched."""
+    return spec.mat_z(x, y) - config.table_z(x, y)
+
+
 def solve(row, low=True):
     """One start (x, y, ex, ey, ez, plane) -> the row with its hover and low joints, or None if the arm can't hover,
-    close or lift. Heights are over config's table raised by `plane`, as hover_command's offset is over config's."""
+    close or lift. The hover is over config's table raised by `plane`, as the bench's (hover_command's offset is over
+    config's); the low and mid poses are true heights over the mat (mat_rise), raised by `plane` too."""
     x, y, ex, ey, ez, plane = row
     hover, _ = kinematics.hover_command(x + ex, y + ey, HOVER_CLEARANCE_M + ez + plane, 0.0)
     if hover is None or not ROLL_RANGE_DEG[0] <= hover["wrist_roll"] <= ROLL_RANGE_DEG[1]:
@@ -81,8 +90,9 @@ def solve(row, low=True):
         if kinematics.hover_command(x, y, offset + plane, 0.0)[0] is None:
             return None
     rng = np.random.default_rng(int(abs(x * 1e9 + y * 1e5)) % 2**32)
-    rest = low_pose(x, y, hover["wrist_roll"], rng, LOW_CLEARANCE_M + plane) if low else None
-    mid = low_pose(x, y, hover["wrist_roll"], rng, MID_CLEARANCE_M + plane) if low else None
+    rise = mat_rise(x, y)
+    rest = low_pose(x, y, hover["wrist_roll"], rng, LOW_CLEARANCE_M + plane + rise) if low else None
+    mid = low_pose(x, y, hover["wrist_roll"], rng, MID_CLEARANCE_M + plane + rise) if low else None
     return [x, y, ex, ey, ez, *(hover[j] for j in config.ARM_JOINTS), *(rest or [np.nan] * 5), *(mid or [np.nan] * 5),
             plane]
 
@@ -96,6 +106,11 @@ def draws(n, rng):
     keep = (np.hypot(x, y) >= R_RANGE[0]) & (np.hypot(x, y) <= R_RANGE[1])
     err = rng.uniform(-HOVER_ERROR_M, HOVER_ERROR_M, (n, 3))
     plane = rng.uniform(-PLANE_M, PLANE_M, n)
+    if spec.MAT_SOURCE == "touched":
+        region = json.loads(spec.TOUCHED_TABLE.read_text())["region_base_m"]
+        (x0, x1), (y0, y1) = region["x"], region["y"]
+        keep &= (x >= x0 - TOUCHED_MARGIN_M) & (x <= x1 + TOUCHED_MARGIN_M) \
+            & (y >= y0 - TOUCHED_MARGIN_M) & (y <= y1 + TOUCHED_MARGIN_M)
     return np.column_stack([x, y, err, plane])[keep]
 
 

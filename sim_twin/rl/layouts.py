@@ -135,7 +135,7 @@ def world_to_base(p):
 
 
 def table_z_base(xy):
-    """config's table plane under base-frame xy (the bench's; spec.table_z)."""
+    """The policy's table under base-frame xy (spec.TABLE_PLANE: config's, the bench's, unless SIMTWIN_POLICY_TABLE)."""
     z0, sx, sy = spec.TABLE_PLANE
     return z0 + sx * xy[..., 0] + sy * xy[..., 1]
 

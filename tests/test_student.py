@@ -111,6 +111,30 @@ def test_the_inputs_are_the_ones_real_frames_builds_as_the_sim_does(tmp_path):
         assert picture.numpy()[0] == pytest.approx(pictures[k], abs=1e-6)       # the frame before, oldest first
 
 
+def test_a_student_trained_on_the_touched_mat_measures_its_height_from_that_mat(tmp_path, monkeypatch):
+    """An export made under SIMTWIN_POLICY_TABLE=touched carries the plane; its inputs are real_frames' over it."""
+    from mahjong.student import Student
+    plane = [-0.0838, -0.0147, 0.0269]
+    monkeypatch.setattr(export_student.spec, "POLICY_TABLE_SOURCE", "touched")
+    monkeypatch.setattr(export_student.spec, "TABLE_PLANE", plane)
+    student = Student(export(tmp_path))
+    assert student.meta["table_plane"] == plane
+    state, command = _trajectory()
+    anchor = np.append(state[0, :5], 20.6).astype(np.float32)
+    want = real_frames.proprioception(state, command, anchor, plane)
+    before = real_frames.commands_before(state, command)
+    frame = np.zeros((480, 640, 3), np.uint8)
+    student.reset()
+    student.anchor = anchor
+    for k in range(len(state)):
+        student.last_action = want[k, -6:]
+        assert student.inputs(frame, state[k], before[k])[0].numpy()[0] == pytest.approx(want[k], abs=1e-6)
+    q = dict(zip(config.JOINTS, state[0].tolist(), strict=True))
+    assert kinematics.tip_clearance(q) - student.tip_clearance(q) > 0.001     # that mat is over config's there: less clearance
+    monkeypatch.setattr(export_student.spec, "POLICY_TABLE_SOURCE", None)
+    assert Student(export(tmp_path, name="old")).meta["table_plane"] is None    # config's, as before
+
+
 def _limits():
     return {j: (-1000.0, 1000.0) for j in config.JOINTS}
 
