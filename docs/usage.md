@@ -515,15 +515,16 @@ Once per checkpoint, turn the training checkpoint into a file this python can ru
 seconds). It writes `<checkpoint>.student.pt` beside it:
 
 ```
-~/IsaacLabTutorial/.venv/bin/python -m sim_twin.rl.export_student sessions/20261216_120624_simrl_lower025/model_by0.012.pt
+~/IsaacLabTutorial/.venv/bin/python -m sim_twin.rl.export_student sessions/20261216_120624_simrl_lower025/model_by0.012.pt --table config
 ```
 
-A student trained on the touched mat (`sim_twin/rl/README.md`, "Retrained on the touched mat") measures its height from that
-mat, not config's table, so export it with the same setting, which the export records and `run_student.py` follows:
+`--table` says which table the student measures its height from, as it trained: `config` (the bench's), or `touched` for
+one trained on the touched mat (`sim_twin/rl/README.md`, "Retrained on the touched mat"). The export records it and
+`run_student.py` follows it; a checkpoint whose training run says otherwise is refused. A touched student holds the mat's
+plane at the edge of where it was touched (20 mm wider), and says so, past it:
 
 ```
-SIMTWIN_MAT=touched SIMTWIN_POLICY_TABLE=touched ~/IsaacLabTutorial/.venv/bin/python -m sim_twin.rl.export_student \
-    sessions/20261222_113657_simrl_retrain_touched/student_avg.pt
+~/IsaacLabTutorial/.venv/bin/python -m sim_twin.rl.export_student sessions/20261222_113657_simrl_retrain_touched/student_avg.pt --table touched
 ```
 
 The one retrained on 2026-12-22 is already exported: `sessions/20261222_113657_simrl_retrain_touched/student_avg.student.pt`.

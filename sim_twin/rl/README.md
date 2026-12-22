@@ -61,7 +61,7 @@ The student on the arm: export it once (Isaac's venv, no simulator), then `scrip
 (`docs/usage.md`, "The sim-trained student on the arm"):
 
 ```bash
-$PY -m sim_twin.rl.export_student <student>.pt          # writes <student>.student.pt: TorchScript, checked on load
+$PY -m sim_twin.rl.export_student <student>.pt --table config|touched   # writes <student>.student.pt: TorchScript, checked on load
 ~/miniforge3/envs/lerobot/bin/python scripts/run_student.py --student <student>.student.pt --sim --trials 2 --tile 8D
 ```
 

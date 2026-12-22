@@ -167,8 +167,11 @@ def close_step(command):
     return kinematics.grasp_frame(command)
 
 
-def prepare(out, sessions, root=None):
+def prepare(out, sessions, root=None, plane=None):
+    """plane: the table the height input is measured from, for every attempt (a student trained on the touched mat:
+    --table touched); else config's at each session's commit."""
     import cv2
+    fixed = plane
     root = Path(root) if root else sessions_dir()
     rows, planes = [], {}
     for name in sessions:
@@ -184,7 +187,7 @@ def prepare(out, sessions, root=None):
                 continue
             if e.get("type") != "attempt":
                 continue
-            plane = planes.setdefault(commit, table_plane(commit))
+            plane = fixed or planes.setdefault(commit, table_plane(commit))
             adir = sdir / e["attempt_dir"]
             if not (adir / "act_trace.npz").exists() or not (adir / "wrist.mp4").exists():
                 continue
@@ -597,11 +600,16 @@ def main():
     p.add_argument("--sessions", nargs="+", default=list(FACE_DOWN))
     p.add_argument("--sessions-dir", help="where the sessions are (default: the main checkout's sessions/)")
     p.add_argument("--checkpoint")
+    p.add_argument("--table", choices=("config", "touched"), default="config",
+                   help="prepare: the height input over config's table at each session's commit, or over the touched mat "
+                        "as the arm reads it (sim_twin/assets/touched_table.json), for a student trained there; only "
+                        "sessions recorded on the mat as touched on 2026-12-21 match it")
     a = p.parse_args()
     out = Path(a.out)
     if a.what == "prepare":
         out.mkdir(parents=True, exist_ok=True)
-        prepare(out, a.sessions, a.sessions_dir)
+        from sim_twin import spec
+        prepare(out, a.sessions, a.sessions_dir, tuple(spec.touched_readings_plane()) if a.table == "touched" else None)
     elif a.what == "moments":
         moments(out, a.sessions_dir)
     elif a.what == "act":

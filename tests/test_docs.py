@@ -26,7 +26,7 @@ OTHER_TOOLS = {"--help", "--no-verify", "--draft", "--ff-only", "--no-ff", "--fo
 def options_in_code():
     """Every --option a script or module defines (the string literals in add_argument calls)."""
     found = set()
-    for path in [*(REPO / "scripts").glob("*.py"), *(REPO / "mahjong").glob("*.py")]:
+    for path in [*(REPO / "scripts").glob("*.py"), *(REPO / "mahjong").glob("*.py"), *(REPO / "sim_twin").rglob("*.py")]:
         for call in re.findall(r"add_argument\((.*?)(?:help=|\)\n)", path.read_text(), re.S):
             found |= set(re.findall(r"\"(--[\w-]+)\"", call))
     return found

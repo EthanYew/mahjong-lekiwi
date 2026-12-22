@@ -107,6 +107,14 @@ class Student:
         if not plane:
             return kinematics.tip_clearance(q)
         x, y, z = kinematics.pincer_tip(q)
+        region = self.meta.get("table_region_m")
+        if region:             # past where it was measured (and trained) the plane is extrapolated: held at its edge
+            cx, cy = float(np.clip(x, *region["x"])), float(np.clip(y, *region["y"]))
+            if (cx, cy) != (x, y) and not getattr(self, "_warned_region", False):
+                print(f"  student: the tip at ({x:.3f}, {y:.3f}) is past the touched mat's region: its height there "
+                      "is the region's edge's, untested")
+                self._warned_region = True
+            x, y = cx, cy
         return float(z - (plane[0] + plane[1] * x + plane[2] * y) - config.GRASP_POINT_ABOVE_TABLE_M)
 
     def reset(self):

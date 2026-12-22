@@ -31,7 +31,7 @@ class Constant(torch.nn.Module):
         return self.action.expand(obs_1d.shape[0], 6) + nudge
 
 
-def export(tmp_path, action=(0.0,) * 6, weight=0.0, answers=None, name="fake"):
+def export(tmp_path, action=(0.0,) * 6, weight=0.0, answers=None, name="fake", table=None):
     """A stand-in student written as export_student writes one: the file."""
     checkpoint = tmp_path / f"{name}.pt"
     checkpoint.write_bytes(b"a checkpoint")
@@ -40,7 +40,7 @@ def export(tmp_path, action=(0.0,) * 6, weight=0.0, answers=None, name="fake"):
     with torch.no_grad():
         own = scripted(torch.as_tensor(proprio), [torch.as_tensor(pictures)]).numpy()
     out = tmp_path / f"{name}.student.pt"
-    export_student.save(scripted, out, name, checkpoint, (pictures, proprio, own if answers is None else answers))
+    export_student.save(scripted, out, name, checkpoint, (pictures, proprio, own if answers is None else answers), table)
     return out
 
 
@@ -111,13 +111,12 @@ def test_the_inputs_are_the_ones_real_frames_builds_as_the_sim_does(tmp_path):
         assert picture.numpy()[0] == pytest.approx(pictures[k], abs=1e-6)       # the frame before, oldest first
 
 
-def test_a_student_trained_on_the_touched_mat_measures_its_height_from_that_mat(tmp_path, monkeypatch):
+def test_a_student_trained_on_the_touched_mat_measures_its_height_from_that_mat(tmp_path):
     """An export made under SIMTWIN_POLICY_TABLE=touched carries the plane; its inputs are real_frames' over it."""
     from mahjong.student import Student
-    plane = [-0.0838, -0.0147, 0.0269]
-    monkeypatch.setattr(export_student.spec, "POLICY_TABLE_SOURCE", "touched")
-    monkeypatch.setattr(export_student.spec, "TABLE_PLANE", plane)
-    student = Student(export(tmp_path))
+    plane = export_student.spec.touched_readings_plane()
+    student = Student(export(tmp_path, table="touched"))
+    student.meta["table_region_m"] = {"x": [-1.0, 1.0], "y": [-1.0, 1.0]}     # the trajectory's spots, wherever they are
     assert student.meta["table_plane"] == plane
     state, command = _trajectory()
     anchor = np.append(state[0, :5], 20.6).astype(np.float32)
@@ -131,8 +130,36 @@ def test_a_student_trained_on_the_touched_mat_measures_its_height_from_that_mat(
         assert student.inputs(frame, state[k], before[k])[0].numpy()[0] == pytest.approx(want[k], abs=1e-6)
     q = dict(zip(config.JOINTS, state[0].tolist(), strict=True))
     assert kinematics.tip_clearance(q) - student.tip_clearance(q) > 0.001     # that mat is over config's there: less clearance
-    monkeypatch.setattr(export_student.spec, "POLICY_TABLE_SOURCE", None)
     assert Student(export(tmp_path, name="old")).meta["table_plane"] is None    # config's, as before
+
+
+def test_past_the_touched_region_the_plane_is_held_at_its_edge(tmp_path, capsys):
+    from mahjong.student import Student
+    student = Student(export(tmp_path, table="touched"))
+    region = student.meta["table_region_m"]
+    state, _ = _trajectory()
+    q = dict(zip(config.JOINTS, state[0].tolist(), strict=True))
+    x, y, z = kinematics.pincer_tip(q)
+    student.meta["table_region_m"] = {"x": [x + 0.05, x + 0.06], "y": [y - 0.001, y + 0.001]}    # the tip 50 mm short
+    p = student.meta["table_plane"]
+    edge = z - (p[0] + p[1] * (x + 0.05) + p[2] * y) - config.GRASP_POINT_ABOVE_TABLE_M
+    assert student.tip_clearance(q) == pytest.approx(edge, abs=1e-6)
+    assert "past the touched mat's region" in capsys.readouterr().out
+    assert region["x"][0] < 0.13 and region["x"][1] > 0.2                       # the 12-21 touches, 20 mm wider
+
+
+def test_an_export_names_its_table_and_one_against_its_run_is_refused(tmp_path):
+    import json as _json
+    run = tmp_path / "run"
+    (run / "logs").mkdir(parents=True)
+    (run / "run.json").write_text(_json.dumps({"stage": "student_looks", "policy_table": "touched"}))
+    (run / "logs" / "run.json").write_text(_json.dumps({"seed": 42}))           # the trainer's own, nearer: skipped
+    assert export_student.trained_table(run / "logs" / "model_1.pt") == "touched"
+    assert export_student.trained_table(tmp_path / "model_avg.pt") == "unknown"
+    with pytest.raises(SystemExit, match="trained with its table touched"):
+        export_student.export(run / "logs" / "model_1.pt", table=None)
+    with pytest.raises(SystemExit):
+        export_student.main([str(tmp_path / "x.pt")])                            # --table is required
 
 
 def _limits():
