@@ -225,7 +225,8 @@ def test_a_student_is_held_only_to_a_teacher_scored_over_the_same_draws():
 
 
 def test_by_default_the_twins_mat_is_configs_table_and_lays_tiles_where_it_did():
-    assert spec.MAT_SOURCE is None and spec.MAT_PLANE == spec.TABLE_PLANE
+    assert spec.MAT_SOURCE is None and spec.MAT_PLANE == spec.TABLE_PLANE and spec.POLICY_TABLE_SOURCE is None
+    assert spec.POOL_FILE == "hover_pool.npz" and hover_pool.mat_rise(0.19, 0.1) == 0.0
     xy = torch.tensor([[0.15, 0.02], [0.24, -0.1]])
     assert torch.allclose(layouts.mat_z_base(xy), layouts.table_z_base(xy))
 
@@ -259,6 +260,25 @@ print("ok")
     replay = subprocess.run([sys.executable, "-c", "from sim_twin import spec; spec.set_table_plane(-0.07, 0, 0)"],
                             env=env, cwd=Path(__file__).resolve().parents[1], capture_output=True, text=True)
     assert replay.returncode != 0 and "unset SIMTWIN_MAT" in replay.stderr      # a replay's plane can't replace it
+    code2 = """
+import json
+from mahjong import config
+from sim_twin import spec
+from sim_twin.rl import hover_pool
+p = json.loads(spec.TOUCHED_TABLE.read_text())["readings_plane"]
+assert spec.TABLE_PLANE == [p["z0"], p["slope_x"], p["slope_y"]] and spec.POLICY_TABLE_SOURCE == "touched"
+assert spec.POOL_FILE == "hover_pool_touched.npz" and hover_pool.OUT.name == "hover_pool_touched.npz"
+assert hover_pool.mat_rise(0.19, 0.1) > 0.012                     # the far column: the mat well over config's
+print("ok")
+"""
+    both = {**env, "SIMTWIN_POLICY_TABLE": "touched"}
+    out = subprocess.run([sys.executable, "-c", code2], env=both, cwd=Path(__file__).resolve().parents[1],
+                         capture_output=True, text=True)
+    assert out.stdout.strip() == "ok", out.stderr
+    alone = subprocess.run([sys.executable, "-c", "import sim_twin.spec"],
+                           env={**os.environ, "SIMTWIN_MAT": "", "SIMTWIN_POLICY_TABLE": "touched"},
+                           cwd=Path(__file__).resolve().parents[1], capture_output=True, text=True)
+    assert alone.returncode != 0 and "needs SIMTWIN_MAT=touched" in alone.stderr
     bad = subprocess.run([sys.executable, "-c", "import sim_twin.spec"], env={**os.environ, "SIMTWIN_MAT": "x"},
                          cwd=Path(__file__).resolve().parents[1], capture_output=True, text=True)
     assert bad.returncode != 0 and "SIMTWIN_MAT" in bad.stderr

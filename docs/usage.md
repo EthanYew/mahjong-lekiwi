@@ -515,8 +515,19 @@ Once per checkpoint, turn the training checkpoint into a file this python can ru
 seconds). It writes `<checkpoint>.student.pt` beside it:
 
 ```
-~/IsaacLabTutorial/.venv/bin/python -m sim_twin.rl.export_student sessions/20261216_120624_simrl_lower025/model_by0.012.pt
+~/IsaacLabTutorial/.venv/bin/python -m sim_twin.rl.export_student sessions/20261216_120624_simrl_lower025/model_by0.012.pt --table config
 ```
+
+`--table` says which table the student measures its height from, as it trained: `config` (the bench's), or `touched` for
+one trained on the touched mat (`sim_twin/rl/README.md`, "Retrained on the touched mat"). The export records it and
+`run_student.py` follows it; a checkpoint whose training run says otherwise is refused. A touched student holds the mat's
+plane at the edge of where it was touched (20 mm wider), and says so, past it:
+
+```
+~/IsaacLabTutorial/.venv/bin/python -m sim_twin.rl.export_student sessions/20261222_113657_simrl_retrain_touched/student_avg.pt --table touched
+```
+
+The one retrained on 2026-12-22 is already exported: `sessions/20261222_113657_simrl_retrain_touched/student_avg.student.pt`.
 
 Then, from the main checkout:
 

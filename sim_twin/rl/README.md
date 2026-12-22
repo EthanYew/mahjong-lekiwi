@@ -61,7 +61,7 @@ The student on the arm: export it once (Isaac's venv, no simulator), then `scrip
 (`docs/usage.md`, "The sim-trained student on the arm"):
 
 ```bash
-$PY -m sim_twin.rl.export_student <student>.pt          # writes <student>.student.pt: TorchScript, checked on load
+$PY -m sim_twin.rl.export_student <student>.pt --table config|touched   # writes <student>.student.pt: TorchScript, checked on load
 ~/miniforge3/envs/lerobot/bin/python scripts/run_student.py --student <student>.student.pt --sim --trials 2 --tile 8D
 ```
 
@@ -290,6 +290,35 @@ config's table on the same code: `sessions/20261221_221720_simrl_touched_mat` (`
 The control matches the 12-16 pass within half a point. Every spot fails for the student; the teacher keeps spots
 10-14 (96-100%) and loses the rest. The loss follows the mat's rise over config's at the spot: 13-17 mm (spots 1, 3, 5,
 7, 9: the student 0-7%), 4-8 mm (the even spots: 14-84%). The policies close where config's table says the tile is.
+
+## Retrained on the touched mat (2026-12-22)
+
+Owner, 2026-12-22: retrain over the measured mat. `sessions/20261222_113657_simrl_retrain_touched` (`check.sh`, `teacher.sh`, `student.sh`, `runs.txt`,
+`summary.txt`).
+
+- **The policy measures its height from the mat** (`SIMTWIN_POLICY_TABLE=touched`, with `SIMTWIN_MAT=touched`): its
+  tip-clearance input, the close band and the floor are over the touched mat as the arm's readings put it
+  (`readings_plane`), not config's table. Trained over config's table it would have learned to close 1-13 mm "over"
+  it: a calibration in its weights (the 2026-12-11 lesson above). On the arm the export carries the plane
+  (`export_student`'s `table_plane`) and `mahjong/student.py` measures from it; the bench, ACT and the hover keep
+  config's table. The starts are `hover_pool_touched.npz`: low and mid poses true heights over the mat, targets within
+  20 mm of the touched region.
+- **Reading the mat alone isn't enough** (`check_*`): the 12-12 teacher 68.7% clean, the 12-16 student 52.4%, mostly
+  pressing the table at the far column.
+- **Teacher:** `model_1148_lower3mm`, 200 iterations on the touched mat (`20261222_114921_simrl_random`, close height
+  paid 300, as it was trained), then `widen --shift-at 18 --by 0.04` (2 mm lower): **98.9% clean** over three seeds
+  (`teacher_model_1347_lower2mm_*`). Shifts of 1 and 1.5 mm, and none, failed the same spots' band.
+- **Student:** the 12-16 student (`model_by0.012.pt`) moved onto that teacher (`widen --teacher`), 400 iterations at
+  5e-4 and 400 at 1e-4 under the random looks (`20261222_130605_simrl_student_looks`, `20261222_135119_...`), the
+  last five averaged (`student_avg.pt`, exported `student_avg.student.pt`): **94.9% clean (training's looks), 95.2%
+  (Newton's)**, against 33.4-34.6% before. Every spot at least 89% clean pooled.
+- **It fails the close band at spots 4, 5, 6 and 8** (6: 21-37% in band; 4: 64-75%), as the teacher does, and two
+  marginal marks once each (spot 6 13 points under the teacher with Newton's look on two seeds; spot 13 10.6% shoved
+  on one). **The band there is the twin's two planes disagreeing**: with the tip truly 3 mm over the mat, what the policy
+  reads is 1.0-2.5 mm more at spots 4-8 and 1.1-3.3 mm less at 11-14 (the readings plane and the twin's mat are
+  separate fits to the same touches, 0.75 and 1.26 mm rms, through the arm check's offsets). The student's true close
+  there is 1.8-3.6 mm, like the passing spots'. On the arm only the readings plane matters. Whether the band is scored
+  in the reading or the truth is the owner's (ROADMAP).
 
 ## The student on real frames, step 3 (2026-12-12, first run)
 

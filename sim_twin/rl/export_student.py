@@ -23,6 +23,7 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from sim_twin import spec  # noqa: E402
 from sim_twin.rl import kin, real_frames  # noqa: E402
 
 PROBES = 8
@@ -47,23 +48,49 @@ def probe_inputs(seed=0):
     return pictures, proprio
 
 
-def save(scripted, out, name, checkpoint, probes):
-    """Write a scripted student with its student.json and probe.npz. probes: (pictures, proprio, the answers)."""
+def save(scripted, out, name, checkpoint, probes, table=None):
+    """Write a scripted student with its student.json and probe.npz. probes: (pictures, proprio, the answers).
+    table: None (config's, as the bench) or "touched" (trained measuring its height from the touched mat)."""
     import torch
     pictures, proprio, answers = probes
     meta = {"format": FORMAT, "name": name, "checkpoint": str(Path(checkpoint).resolve()),
             "checkpoint_sha256": sha256(checkpoint), "picture_wh": list(real_frames.SIZE), "history": 2,
-            "proprio": real_frames.PROPRIO, "step": list(kin.STEP), "probe_tolerance": PROBE_TOLERANCE}
+            "proprio": real_frames.PROPRIO, "step": list(kin.STEP), "probe_tolerance": PROBE_TOLERANCE,
+            # the table its height input is measured from: None for config's (as the bench), else the plane it trained
+            # over and where that plane was measured (mahjong/student.py keeps to it)
+            "table_plane": spec.touched_readings_plane() if table == "touched" else None,
+            "table_region_m": _touched_region() if table == "touched" else None}
     buf = io.BytesIO()
     np.savez(buf, pictures=pictures, proprio=proprio, actions=answers)
     torch.jit.save(scripted, str(out), _extra_files={"student.json": json.dumps(meta, indent=1), "probe.npz": buf.getvalue()})
 
 
-def export(checkpoint, out=None):
+def _touched_region():
+    """Where the touched plane was measured, widened as training's targets are (hover_pool.TOUCHED_MARGIN_M)."""
+    region = json.loads(spec.TOUCHED_TABLE.read_text())["region_base_m"]
+    m = 0.020
+    return {"x": [region["x"][0] - m, region["x"][1] + m], "y": [region["y"][0] - m, region["y"][1] + m]}
+
+
+def trained_table(checkpoint):
+    """The policy table the checkpoint's training run recorded (train.py's run.json above it: None or "touched"), or
+    "unknown" if there's no run.json (an averaged or edited checkpoint outside a run)."""
+    for d in Path(checkpoint).resolve().parents:
+        if (d / "run.json").exists():
+            run = json.loads((d / "run.json").read_text())
+            if "stage" in run:                 # train.py's, not the trainer's own run.json in its log folder
+                return run.get("policy_table")
+    return "unknown"
+
+
+def export(checkpoint, out=None, table=None):
+    checkpoint = Path(checkpoint)
+    trained = trained_table(checkpoint)
+    if trained != "unknown" and trained != table:
+        raise SystemExit(f"{checkpoint} trained with its table {trained or 'config'}'s, not --table {table or 'config'}")
     import torch
     from tensordict import TensorDict
 
-    checkpoint = Path(checkpoint)
     out = Path(out) if out else checkpoint.with_suffix(".student.pt")
     model = real_frames.load_student(checkpoint)
     scripted = torch.jit.script(model.as_jit().eval())
@@ -75,7 +102,7 @@ def export(checkpoint, out=None):
     gap = float(np.abs(own - theirs).max())
     if gap > PROBE_TOLERANCE:
         raise SystemExit(f"the scripted student answers {gap:.2g} away from rsl_rl's: not exported")
-    save(scripted, out, checkpoint.stem, checkpoint, (pictures, proprio, own))
+    save(scripted, out, checkpoint.stem, checkpoint, (pictures, proprio, own), table)
     print(f"{out}: {checkpoint.name}, scripted answers within {gap:.1g} of rsl_rl's on {PROBES} probes")
     return out
 
@@ -84,8 +111,11 @@ def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     p.add_argument("checkpoint", type=Path, help="a student training checkpoint (student_state_dict inside)")
     p.add_argument("--out", type=Path, default=None, help="where to write it (default: next to the checkpoint)")
+    p.add_argument("--table", choices=("config", "touched"), required=True,
+                   help="the table the student measures its height from, as it trained: config's (the bench's) or the "
+                        "touched mat (SIMTWIN_POLICY_TABLE=touched); refused if its run.json says otherwise")
     args = p.parse_args(argv)
-    export(args.checkpoint, args.out)
+    export(args.checkpoint, args.out, None if args.table == "config" else "touched")
 
 
 if __name__ == "__main__":

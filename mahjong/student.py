@@ -100,6 +100,23 @@ class Student:
     def hover(self):
         return self.spec["hover"]
 
+    def tip_clearance(self, q):
+        """The tip's height over the grasp point on the table it trained over: config's (kinematics.tip_clearance), or
+        the export's table_plane (a student trained on the touched mat, sim_twin/assets/touched_table.json)."""
+        plane = self.meta.get("table_plane")
+        if not plane:
+            return kinematics.tip_clearance(q)
+        x, y, z = kinematics.pincer_tip(q)
+        region = self.meta.get("table_region_m")
+        if region:             # past where it was measured (and trained) the plane is extrapolated: held at its edge
+            cx, cy = float(np.clip(x, *region["x"])), float(np.clip(y, *region["y"]))
+            if (cx, cy) != (x, y) and not getattr(self, "_warned_region", False):
+                print(f"  student: the tip at ({x:.3f}, {y:.3f}) is past the touched mat's region: its height there "
+                      "is the region's edge's, untested")
+                self._warned_region = True
+            x, y = cx, cy
+        return float(z - (plane[0] + plane[1] * x + plane[2] * y) - config.GRASP_POINT_ABOVE_TABLE_M)
+
     def reset(self):
         self.anchor = self.previous = None
         self.last_action = np.zeros(len(config.JOINTS), dtype=np.float32)
@@ -110,7 +127,7 @@ class Student:
         pictures = np.concatenate([self.previous if self.previous is not None else now, now])[None]
         self.previous = now
         t = lambda a: torch.as_tensor(np.asarray(a, dtype=np.float32))  # noqa: E731
-        clearance = kinematics.tip_clearance(dict(zip(config.JOINTS, state.tolist(), strict=True)))
+        clearance = self.tip_clearance(dict(zip(config.JOINTS, state.tolist(), strict=True)))
         joints = _kin().joint_inputs(t(state)[None], t(self.anchor)[None], t(command_before)[None], t([clearance]))
         proprio = torch.cat([joints, t(self.last_action)[None]], -1)
         return proprio, torch.as_tensor(pictures)

@@ -2,6 +2,9 @@
 
     ~/IsaacLabTutorial/.venv/bin/python -m sim_twin.rl.train STAGE [isaaclab train options]
 
+Set SIMTWIN_MAT=touched (and SIMTWIN_POLICY_TABLE=touched) in the environment to train on the touched mat
+(sim_twin/spec.py); run.json records both.
+
 STAGE is `nominal` (the teacher, nominal scene), `random` (the teacher under randomisation; pass --checkpoint the
 nominal model to start from it), `student` (distilled from the wrist camera; --checkpoint the teacher) or `student_looks`
 (the same under look.py's random prints and lights; --checkpoint a student carries on from it). Everything
@@ -43,6 +46,7 @@ def main():
     (folder / "run.json").write_text(json.dumps({
         "stage": stage, "argv": argv, "commit": git("rev-parse", "HEAD"), "branch": git("branch", "--show-current"),
         "uncommitted": git("status", "--porcelain", "--", "sim_twin", "mahjong", "assets"),
+        "mat": os.environ.get("SIMTWIN_MAT"), "policy_table": os.environ.get("SIMTWIN_POLICY_TABLE"),
         "started": time.strftime("%Y-%m-%d %H:%M:%S")}, indent=2))
     print(f"session: {folder}", flush=True)
     os.chdir(folder)

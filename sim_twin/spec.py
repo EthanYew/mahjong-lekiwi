@@ -72,6 +72,28 @@ if MAT_SOURCE not in (None, "touched"):
     raise ValueError(f"{MAT_ENV}={MAT_SOURCE!r}: unset (config's table) or 'touched'")
 MAT_PLANE = touched_mat_plane() if MAT_SOURCE == "touched" else list(TABLE_PLANE)
 
+# The table the policy measures its height from (its tip-clearance input, the close band, the floor): config's, as the
+# bench's, unless POLICY_TABLE_ENV says "touched", then the touched mat as the arm's readings put it (readings_plane), so
+# a policy trained on the touched mat closes over the mat it sees rather than 1-13 mm over config's table (owner,
+# 2026-12-22: the student takes the mat from the touches; mahjong/student.py reads it from the export). Only over the
+# touched mat. The hover's IK stays config's either way: the bench hovers the student.
+POLICY_TABLE_ENV = "SIMTWIN_POLICY_TABLE"
+
+
+def touched_readings_plane(path=TOUCHED_TABLE):
+    p = json.loads(Path(path).read_text())["readings_plane"]
+    return [p["z0"], p["slope_x"], p["slope_y"]]
+
+
+POLICY_TABLE_SOURCE = os.environ.get(POLICY_TABLE_ENV) or None
+if POLICY_TABLE_SOURCE not in (None, "touched"):
+    raise ValueError(f"{POLICY_TABLE_ENV}={POLICY_TABLE_SOURCE!r}: unset (config's table) or 'touched'")
+if POLICY_TABLE_SOURCE and MAT_SOURCE != "touched":
+    raise ValueError(f"{POLICY_TABLE_ENV}=touched needs {MAT_ENV}=touched: the policy's table is that mat's")
+if POLICY_TABLE_SOURCE:
+    TABLE_PLANE[:] = touched_readings_plane()
+POOL_FILE = "hover_pool_touched.npz" if MAT_SOURCE else "hover_pool.npz"     # sim_twin/rl/hover_pool.py
+
 
 def config_mat_only(what):
     """Refuse SIMTWIN_MAT=touched where the mat isn't kept apart from config's table: so far only the pickup task's env
@@ -88,7 +110,7 @@ def set_table_plane(z0, slope_x, slope_y):
 
 
 def table_z(x, y):
-    """The bench's table (config's) under base xy."""
+    """The policy's table under base xy: config's (the bench's), or the touched mat as readings put it."""
     return TABLE_PLANE[0] + TABLE_PLANE[1] * x + TABLE_PLANE[2] * y
 
 
