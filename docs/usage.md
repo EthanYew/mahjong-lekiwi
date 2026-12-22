@@ -531,6 +531,8 @@ plane at the edge of where it was touched (20 mm wider), and says so, past it:
 ```
 
 The one retrained on 2026-12-22 is already exported: `sessions/20261222_113657_simrl_retrain_touched/student_avg.student.pt`.
+A student trained at the demo pace is exported with `SIMTWIN_PACE=demo` set, as it trained (a checkpoint whose run says
+another pace is refused).
 
 Then, from the main checkout:
 
@@ -543,7 +545,8 @@ python scripts/run_student.py --student $S --policy student,pickup_mat_cl_v13 --
 
 Every option, the menu and the keys are the bench's (above). In `--policy`, `student` names the student and any other id a
 registered policy, so `student,pickup_mat_cl_v13` takes turns with v13 from the same hover offset. It hovers at v13's hover,
-which it was trained from. Esc stops it, and `--dagger-dataset` gives the gamepad's A, as with ACT. The wrist camera's stops are
+which it was trained from; a student trained at the demo pace (`SIMTWIN_PACE=demo`, `sim_twin/rl/README.md`, "The demo
+pace") hovers with the fwd demos' opening, 27.2, and steps at that pace (0.5-1.5° a step): its export carries both. Esc stops it, and `--dagger-dataset` gives the gamepad's A, as with ACT. The wrist camera's stops are
 ACT's too: five blank pictures with nothing held stop the attempt, and the arm is sent nothing on any of them.
 
 What's different from the bench:

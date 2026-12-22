@@ -55,6 +55,12 @@ $PY -m sim_twin.rl.real_render $OUT --looks
 $PY -m sim_twin.rl.real_look act $OUT --checkpoint <student>.pt
 ~/miniforge3/envs/lerobot/bin/python -m sim_twin.rl.real_look report $OUT
 $PY -m sim_twin.rl.evaluate --checkpoint <student>.pt --stage student --look train     # closed loop under them
+# the demo pace ("The demo pace", below): train, evaluate and export with SIMTWIN_PACE=demo; compare the motion with the demos
+SIMTWIN_PACE=demo SIMTWIN_MAT=touched SIMTWIN_POLICY_TABLE=touched $PY -m sim_twin.rl.train random --num_envs 4096
+$PY -m sim_twin.rl.evaluate --checkpoint <run>/model_N.pt --stage random --pace demo --mat touched --policy-table touched \
+    --log-joints
+~/miniforge3/envs/lerobot/bin/python -m sim_twin.rl.demo_ref build        # sim_twin/assets/demo_ref.json from the fwd demos
+~/miniforge3/envs/lerobot/bin/python -m sim_twin.rl.demo_ref compare <eval>/joints.npz sessions/<time>_student
 ```
 
 The student on the arm: export it once (Isaac's venv, no simulator), then `scripts/run_student.py` in the repo's env
@@ -91,6 +97,7 @@ under `logs/rsl_rl/<teacher|student>/<run>/`.
 | `real_look.py` | both, by step | Whether a made look moves the student as the real picture does, with two looks wrong on purpose |
 | `export_student.py` | Isaac's venv, no simulator | The student as TorchScript for the arm (`mahjong/student.py`), with probes the loader reruns |
 | `real_swap.py` | both, by step | Step 3's swap test: the real and drawn pictures with one part (mat, jaws, tiles) taken from the other, and the teacher's answer at each drawn moment |
+| `demo_ref.py` | the repo's env | The demos' motion (close time, pan and roll corrections, reversals, speed, the lift's path) measured one way on demos, `evaluate.py --log-joints` rollouts and real attempts; writes `sim_twin/assets/demo_ref.json` (the demo pace's gate 1) |
 
 ## What the scripted pick found (2026-12-11)
 
@@ -557,6 +564,42 @@ camera's fit was the cause: the side-by-side laid the tiles wrong (`20261215_141
   Student clean 97.8% with it out against 97.9% as trained, closes in the band 98.2% against 97.9%; teacher 98.4%
   against 98.7%, and 98.4% against 97.2%. With it out every run passes every mark. As trained, spot 13 misses the band
   (86-89% against 90%) in one student run and two teacher runs: it is at the edge of that mark, as seed 2002 showed before.
+
+## The demo pace (2026-12-22, built, not yet trained)
+
+Why: the first arm run of the student (`sessions/20261222_164202_student`, S7) swung erratically and the owner stopped it;
+fresh clips of the current teacher and student (`sessions/20261222_230000_simrl_clips_current`) show both grasping cleanly,
+then lifting by folding the tile back over the LeKiwi and swinging forward again. Against the owner's 70 fwd-mount demos
+(`Yewy/mahjong_facedown_fwd`, the reference in `sim_twin/assets/demo_ref.json`), measured one way by `demo_ref.py`:
+
+| | close at | pan / roll to the close | largest pan step | reversals /10 steps | speed deg/step | lift (1.5 s) |
+|---|---|---|---|---|---|---|
+| fwd demos, p50 (54 closing training episodes) | 8.2 s | 2.6° / 4.1° | 0.25° | 0 | 1.5 | up 9 mm, 3 mm out |
+| the student on the arm (S7) | shut at step 2 | 5.0° / 2.8° | 3.1° | 5.0 | 7.3 | 3 mm down, 46 mm out |
+
+The twin's policies step up to 4.5° a joint and the reward barely charges for motion; the S7 analysis
+(`sessions/20261222_200000_simrl_swing_causes`) found real servos acting 1-2 steps late at rates unlike `servo.json`, frames
+smeared 5-9 px once the arm moved fast (training blurred under a pixel), and ruled out stale, repeated or torn frames and the
+pan servo's speed. `SIMTWIN_PACE=demo` (`sim_twin/spec.py`; unset, the twin is as every earlier policy trained) changes, together:
+
+- the step (`kin.STEP_DEMO`): 1.5° a step for lift, elbow and wrist flex, 0.5° for pan and roll. **Pan and roll stay in the
+  action**: the demos correct a perturbed hover with them (owner: needed when the hover is off the tile), but slowly and
+  without turning back;
+- the hover turned by up to ±4° of pan and ±6° of roll in training (`hover_pan_deg`, `hover_roll_deg`), for it to correct;
+- the servos act on the command 1-2 steps late, at rates drawn per joint between `servo.json`'s and the arm run's
+  (`mdp.DEMO_SERVO_RATE`): the owner chose drawing over that range to an arm step-response run (2026-12-22);
+- the hover opening: the fwd demos' 27.2, not v13's 20.6 (owner); the export carries it to `run_student.py`;
+- the camera (`camera.wrist_rgb.camera_blur`): the picture smeared by its move between frames times a shutter share drawn
+  per episode (0.3-1, at most 15 px), and softened within 10 cm of the mat;
+- rewards (`env_cfg.RewardsCfg`): turning pan or roll back (`turn_reversal`), turning them after the close
+  (`turn_after_close`), the tip moving toward the base in the lift past 5 mm (`lift_inward`), and pan and roll's action
+  changes (`turn_rate`).
+
+The fwd demos' held-out episodes (each spot's third attempt, `data/eval_split.json`) are never trained on or used as the
+reference. The plan's gates before the arm: the twin's motion inside the demos' p10-p90 (`demo_ref.py compare` on
+`evaluate.py --log-joints`), clean at least 90% on three seeds with the delay and blur on, then the student on the held-out
+fwd frames (`real_frames.py`), then watched attempts. Co-training (the student distilled in the sim plus a copying loss on
+the real fwd demo frames) is the next step, after the teacher moves at the demos' pace: before, the two would disagree.
 
 ## The student's camera
 
