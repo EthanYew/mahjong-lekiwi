@@ -565,7 +565,7 @@ camera's fit was the cause: the side-by-side laid the tiles wrong (`20261215_141
   against 98.7%, and 98.4% against 97.2%. With it out every run passes every mark. As trained, spot 13 misses the band
   (86-89% against 90%) in one student run and two teacher runs: it is at the edge of that mark, as seed 2002 showed before.
 
-## The demo pace (2026-12-22, built, not yet trained)
+## The demo pace (2026-12-22, built and smoke-run 2026-12-23, not yet trained)
 
 Why: the first arm run of the student (`sessions/20261222_164202_student`, S7) swung erratically and the owner stopped it;
 fresh clips of the current teacher and student (`sessions/20261222_230000_simrl_clips_current`) show both grasping cleanly,
@@ -574,8 +574,9 @@ then lifting by folding the tile back over the LeKiwi and swinging forward again
 
 | | close at | pan / roll to the close | largest pan step | reversals /10 steps | speed deg/step | lift (1.5 s) |
 |---|---|---|---|---|---|---|
-| fwd demos, p50 (54 closing training episodes) | 8.2 s | 2.6° / 4.1° | 0.25° | 0 | 1.5 | up 9 mm, 3 mm out |
-| the student on the arm (S7) | shut at step 2 | 5.0° / 2.8° | 3.1° | 5.0 | 7.3 | 3 mm down, 46 mm out |
+| fwd demos, p50 (54 closing training episodes; motion to the lift window's end) | 8.2 s | 2.6° / 4.1° | 0.25° | 0 | 0.8 | up 9 mm, 3 mm out |
+| the student on the arm (S7) | shut at step 2 | 5.0° / 2.8° | 4.5° | 16.2 | 7.8 | (no lift) |
+| the twin's teacher / student before it (`sessions/20261223_090000_simrl_demo_smoke`) | 0.6 s | 3.3° / 4.3°, 3.2° / 4.0° | 4.5° | 5.7 / 6.7 | 12.2 / 12.1 | ~100 mm up, 11 / 7 mm in |
 
 The twin's policies step up to 4.5° a joint and the reward barely charges for motion; the S7 analysis
 (`sessions/20261222_200000_simrl_swing_causes`) found real servos acting 1-2 steps late at rates unlike `servo.json`, frames
