@@ -152,7 +152,7 @@ class wrist_rgb(_tutorial_wrist_rgb):
     def __call__(self, env, sensor_cfg, projection_size, focal_length_pixels, exposure_range, contrast_range,
                  white_balance_range, brightness_range, gamma_range=(1.0, 1.0), blur_range=(0.0, 0.0),
                  focal_scale_range=(1.0, 1.0), principal_point_pixels=0.0, radial_distortion_range=(0.0, 0.0),
-                 history_length=1, **_):
+                 history_length=1):
         """The tutorial's (same steps, same order), with camera_blur after the lens under SIMTWIN_PACE=demo."""
         cam = env.scene.sensors[sensor_cfg.name]
         image = cam.data.output["rgb"].torch[..., :3]

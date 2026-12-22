@@ -47,7 +47,7 @@ def test_a_steady_demo_like_episode_closes_where_shut_and_never_turns_back():
 
 def test_a_wobbling_pan_counts_its_reversals_and_its_steps():
     m = demo_ref.measure(*_episode(pan_wobble=1.0))
-    assert m["reversals"] > 9 and m["pan_step_deg"] == pytest.approx(1.0)
+    assert m["reversals"] > 4 and m["pan_step_deg"] == pytest.approx(1.0)      # the wobble, diluted by the steady lift
 
 
 def test_folding_the_elbow_in_the_lift_reads_as_the_tip_moving_toward_the_base():

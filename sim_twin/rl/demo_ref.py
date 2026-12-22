@@ -9,9 +9,9 @@ close (kinematics.grasp_frame: the first command with the gripper shut) and for 
 
 - close_s: seconds to the close;
 - pan_deg, roll_deg: how far the pan and roll commands moved to the close (the demos correct a hover with 2-5 deg);
-- pan_step_deg: the largest pan command step before the close;
-- reversals: arm-joint command steps over REVERSAL_DEG that turn back, per 10 steps, to the close;
-- speed_deg: the readings' p90 move a step, summed over the 5 arm joints;
+- pan_step_deg: the largest pan command step, to the end of the lift window;
+- reversals: arm-joint command steps over REVERSAL_DEG that turn back, per 10 steps, to the end of the lift window;
+- speed_deg: the readings' p90 move a step, summed over the 5 arm joints, to the end of the lift window;
 - lift_up_mm, lift_out_mm: the tip's rise and its move away from the base (FK of the readings) LIFT_S after the close
   (negative out: toward the base, the twin's teacher folding the tile back over the LeKiwi).
 
@@ -48,12 +48,14 @@ def measure(readings, commands, fps=FPS):
     if g is None or g < 2:
         return None
     pan, roll = JOINTS.index("shoulder_pan"), JOINTS.index("wrist_roll")
-    steps = np.diff(commands[:g + 1, :5], axis=0)
+    end = min(len(readings) - 1, g + int(LIFT_S * fps))
+    # the motion through the lift, not only to the close: a policy can shut the jaws at its second step (the arm's
+    # student on 2026-12-22) and swing after
+    steps = np.diff(commands[:end + 1, :5], axis=0)
     turned = (np.sign(steps[1:]) * np.sign(steps[:-1]) < 0) & (np.abs(steps[1:]) > REVERSAL_DEG)
-    moved = np.abs(np.diff(readings[:, :5], axis=0)).sum(1)
+    moved = np.abs(np.diff(readings[:end + 1, :5], axis=0)).sum(1)
     tip = np.array([kinematics.pincer_tip(dict(zip(JOINTS, q))) for q in readings])
     out_r = np.hypot(tip[:, 0], tip[:, 1])
-    end = min(len(readings) - 1, g + int(LIFT_S * fps))
     return {"close_s": g / fps,
             "pan_deg": float(abs(commands[g, pan] - commands[0, pan])),
             "roll_deg": float(abs(commands[g, roll] - commands[0, roll])),
