@@ -133,6 +133,24 @@ def test_a_student_trained_on_the_touched_mat_measures_its_height_from_that_mat(
     assert Student(export(tmp_path, name="old")).meta["table_plane"] is None    # config's, as before
 
 
+def test_a_touched_students_floor_is_its_own_mat_not_configs(tmp_path):
+    """The touched mat is over config's table, so config's floor would let the jaws press it."""
+    from mahjong import policy
+    from mahjong.student import Student
+    student = Student(export(tmp_path, table="touched"))
+    x, y = 0.19, 0.10                                                            # the far column, inside the region
+    rise = student.table_z(x, y) - config.table_z(x, y)
+    assert rise > 0.008
+    q, _ = kinematics.hover_command(x, y, rise / 2 - config.GRASP_POINT_ABOVE_TABLE_M - config.TIP_FLOOR_BELOW_TABLE_M,
+                                    0.0)                                         # under the mat's floor, over config's
+    q = {**q, "gripper": 20.0}
+    assert policy.tip_floor(q, q)[1] is False                                    # config's floor lets it through
+    above, _ = kinematics.hover_command(x, y, 0.03, 0.0)
+    held, floored = policy.tip_floor(q, {**above, "gripper": 20.0}, student.table_z)
+    assert floored and kinematics.pincer_tip(held)[2] >= student.table_z(*kinematics.pincer_tip(held)[:2]) \
+        - config.TIP_FLOOR_BELOW_TABLE_M - 0.001
+
+
 def test_past_the_touched_region_the_plane_is_held_at_its_edge(tmp_path, capsys):
     from mahjong.student import Student
     student = Student(export(tmp_path, table="touched"))

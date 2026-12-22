@@ -73,7 +73,7 @@ moving the arm. `setup_check.py` grades and saves nothing if the arm didn't clos
 | Review a batch of merges for what the tests didn't reach | `python scripts/merge_pr.py --review`, or `/post-merge-review` in Claude Code |
 | Leave out a played hand that was stopped partway by something that isn't the robot's doing | `python scripts/status.py --void <session> --why "..."` |
 | Check the table's height by lowering the jaws onto each spot by gamepad (A captures; `--by-hand` with the motors off) | `python scripts/touch_test.py` ([Touch-testing the table](#touch-testing-the-table-scriptstouch_testpy)) |
-| Run the sim-trained student on the arm (or `--sim`) | `python scripts/run_student.py --student <export>.student.pt --layout even-hand14 --face-down --spots S6 --trials 1` ([The sim-trained student on the arm](#the-sim-trained-student-on-the-arm-scriptsrun_studentpy)) |
+| Run the sim-trained student on the arm (or `--sim`) | `python scripts/run_student.py --student <export>.student.pt --layout even-hand14-fwd --face-down --spots S6 --trials 1` ([The sim-trained student on the arm](#the-sim-trained-student-on-the-arm-scriptsrun_studentpy)) |
 | Make another policy the default | `python scripts/status.py --set-default <id> --evidence "sessions/<bench session>: <scores>" --why "..."` |
 | Check the workspace is set up as before (after packing up / moving things) | `python scripts/setup_check.py` (once, on a good setup: `--save-reference`) |
 | Run the bench without the robot | `python scripts/bench.py --sim --trials 3 --tile 8D` |
@@ -509,7 +509,10 @@ and the sim student's evaluation should run again over it. Saved in `sessions/<t
 ## The sim-trained student on the arm: `scripts/run_student.py`
 
 The bench with the student from the simulator (`docs/sim_rl_pickup.md`) picking up in ACT's place. Before the arm: the new
-jaw, a camera re-sweep (`setup_check.py`), and the remounted table touch-tested (`touch_test.py`, above).
+jaw, a camera re-sweep (`setup_check.py`), and the remounted table touch-tested (`touch_test.py`, above). The student to run is
+the one retrained on the touched mat, `sessions/20261222_113657_simrl_retrain_touched/student_avg.student.pt`: it measures its height, and its floor, from that mat, so the arm and the mat
+must be where they were on 2026-12-21 (touch a spot or two again if either moved). Lay the tiles on `even-hand14-fwd`: the
+mat was touched there, and past it (20 mm wider) the student says it's off the touched region.
 
 Once per checkpoint, turn the training checkpoint into a file this python can run (in Isaac's venv; no simulator, a few
 seconds). It writes `<checkpoint>.student.pt` beside it:
@@ -532,10 +535,10 @@ The one retrained on 2026-12-22 is already exported: `sessions/20261222_113657_s
 Then, from the main checkout:
 
 ```
-S=sessions/20261216_120624_simrl_lower025/model_by0.012.student.pt
+S=sessions/20261222_113657_simrl_retrain_touched/student_avg.student.pt
 python scripts/run_student.py --student $S --sim --trials 2 --tile 8D                  # no hardware
-python scripts/run_student.py --student $S --layout even-hand14 --face-down --spots S6,S7 --trials 1   # a few, watched
-python scripts/run_student.py --student $S --policy student,pickup_mat_cl_v13 --layout even-hand14 --face-down --trials 2
+python scripts/run_student.py --student $S --layout even-hand14-fwd --face-down --spots S6,S7 --trials 1   # a few, watched
+python scripts/run_student.py --student $S --policy student,pickup_mat_cl_v13 --layout even-hand14-fwd --face-down --trials 2
 ```
 
 Every option, the menu and the keys are the bench's (above). In `--policy`, `student` names the student and any other id a

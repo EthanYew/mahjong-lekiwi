@@ -128,8 +128,32 @@ def evaluate_outcomes():
     return ["clean", "dropped", "shoved", "knocked", "pressed", "unstable", "time_out"]
 
 
-def _summarise(rows, teacher=None, n_spots=2):
-    return evaluate.summarise(rows, evaluate_outcomes(), (0.0, 0.005), 0.003, n_spots, teacher)
+def _summarise(rows, teacher=None, n_spots=2, measure="reading"):
+    return evaluate.summarise(rows, evaluate_outcomes(), (0.0, 0.005), 0.003, n_spots, teacher, measure)
+
+
+def test_the_band_is_scored_by_the_true_height_unless_asked_for_the_reading(tmp_path):
+    # read 3 mm, truly 8: out of band by the truth (the default since 2026-12-22), in it by the reading
+    rows = [_row(s) for s in range(2) for _ in range(20)]
+    assert evaluate.BAND_MEASURE == "true"
+    spots, overall = evaluate.summarise(rows, evaluate_outcomes(), (0.0, 0.005), 0.003, 2)
+    assert overall["spots_failing"] == [1, 2] and spots[0]["closes_in_band"] == 0.0 and overall["band_measure"] == "true"
+    assert _summarise(rows)[1]["passes"]
+    from sim_twin.rl import rescore
+    f = tmp_path / "evaluation.json"
+    f.write_text(json.dumps({"marks": {"band_m": [0.0, 0.005], "shove_free_m": 0.003},
+                             "spots": [{"endings": {o: 0 for o in evaluate_outcomes()}}] * 2, "episodes": rows,
+                             "teacher_result": None}))
+    assert rescore.rescore(f, "reading")[1]["passes"] and not rescore.rescore(f, "true")[1]["passes"]
+    held = json.loads(f.read_text())
+    held["teacher_result"] = "elsewhere/evaluation.json"                       # not here: its kept rates still hold it
+    held["spots"] = [{"endings": {o: 0 for o in evaluate_outcomes()}, "teacher_clean_rate": 1.0}] * 2
+    held["episodes"] = rows[:17] + [_row(0, "dropped")] * 3 + rows[20:]
+    f.write_text(json.dumps(held))
+    assert "under the teacher" in rescore.rescore(f, "reading")[0][0]["fails"][-1]
+    held["marks"]["clean_min"] = 0.9                                           # its own marks, not today's
+    f.write_text(json.dumps(held))
+    assert any("clean 0.85 < 0.9" in w for w in rescore.rescore(f, "reading")[0][0]["fails"])
 
 
 def test_the_evaluation_passes_only_when_every_spot_does():
