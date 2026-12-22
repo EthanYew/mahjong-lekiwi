@@ -105,10 +105,7 @@ class Student:
         plane = self.meta.get("table_plane")
         if not plane:
             return config.table_z(x, y)
-        region = self.meta.get("table_region_m")
-        if region:
-            x, y = float(np.clip(x, *region["x"])), float(np.clip(y, *region["y"]))
-        return plane[0] + plane[1] * x + plane[2] * y
+        return plane[0] + plane[1] * x + plane[2] * y       # the floor follows the plane as the twin's does, unclamped
 
     def tip_clearance(self, q):
         """The tip's height over the grasp point on the table it trained over: config's (kinematics.tip_clearance), or

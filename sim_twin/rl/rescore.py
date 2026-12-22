@@ -4,7 +4,7 @@
 
 Every evaluation.json keeps each episode's close height both ways (the tip's true height over the grasp point, and the
 policy's reading of it), so a change of measure (evaluate.BAND_MEASURE, the owner's, 2026-12-22) needs no new runs. A
-student's file is held to its teacher's clean rates as when it was scored (its teacher_result). Writes nothing.
+student's file is held to the teacher's clean rates it kept, under the pass marks it was scored with. Writes nothing.
 """
 import argparse
 import json
@@ -20,10 +20,12 @@ def rescore(path, measure=evaluate.BAND_MEASURE):
     d = json.loads(Path(path).read_text())
     outcomes = list(d["spots"][0]["endings"])
     teacher = None
-    if d.get("teacher_result") and Path(d["teacher_result"]).exists():
-        teacher = json.loads(Path(d["teacher_result"]).read_text())["spots"]
+    if d.get("teacher_result"):                     # the teacher's clean rates as the file was held to them
+        teacher = [{"clean_rate": s.get("teacher_clean_rate")} for s in d["spots"]]
+        if any(t["clean_rate"] is None for t in teacher):
+            raise SystemExit(f"{path}: scored against a teacher whose clean rates it didn't keep")
     return evaluate.summarise(d["episodes"], outcomes, tuple(d["marks"]["band_m"]), d["marks"]["shove_free_m"],
-                              len(d["spots"]), teacher, measure)
+                              len(d["spots"]), teacher, measure, d["marks"])
 
 
 def main(argv=None):

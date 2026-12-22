@@ -111,10 +111,14 @@ BAND_MEASURES = {"true": "close_clearance_true", "reading": "close_clearance"}
 BAND_MEASURE = "true"
 
 
-def summarise(rows, outcomes, band, shove_free, n_spots, teacher=None, measure=BAND_MEASURE):
+def summarise(rows, outcomes, band, shove_free, n_spots, teacher=None, measure=BAND_MEASURE, marks=None):
     """Per-spot figures and the pass marks from the kept episodes (dicts of the tracker's log fields). measure: which
-    close height the band is scored by (BAND_MEASURES)."""
+    close height the band is scored by (BAND_MEASURES). marks: a saved evaluation's own pass marks (rescore.py), else
+    this module's."""
     key = BAND_MEASURES[measure]
+    marks = marks or {}
+    clean_min, band_share_min = marks.get("clean_min", CLEAN_MIN), marks.get("band_share_min", BAND_SHARE_MIN)
+    shoved_max, gap_max = marks.get("shoved_share_max", SHOVED_SHARE_MAX), marks.get("student_gap_max", STUDENT_GAP_MAX)
     spots, fails = [], []
     for s in range(n_spots):
         mine = [r for r in rows if r["spot"] == s]
@@ -140,17 +144,17 @@ def summarise(rows, outcomes, band, shove_free, n_spots, teacher=None, measure=B
             "squeeze_n_p50": quantiles([r["squeeze"] for r in clean], (0.5,))[0],
         }
         why = []
-        if not n or spot["clean_rate"] < CLEAN_MIN:
-            why.append(f"clean {spot['clean_rate']} < {CLEAN_MIN}")
-        if not k or spot["closes_in_band"] < BAND_SHARE_MIN:
-            why.append(f"closes in band {spot['closes_in_band']} < {BAND_SHARE_MIN}")
-        if k and spot["clean_with_shove"] > SHOVED_SHARE_MAX:
-            why.append(f"clean picks with a shove {spot['clean_with_shove']} > {SHOVED_SHARE_MAX}")
+        if not n or spot["clean_rate"] < clean_min:
+            why.append(f"clean {spot['clean_rate']} < {clean_min}")
+        if not k or spot["closes_in_band"] < band_share_min:
+            why.append(f"closes in band {spot['closes_in_band']} < {band_share_min}")
+        if k and spot["clean_with_shove"] > shoved_max:
+            why.append(f"clean picks with a shove {spot['clean_with_shove']} > {shoved_max}")
         if teacher is not None:
             t = teacher[s]["clean_rate"]
             spot["teacher_clean_rate"] = t
-            if n and spot["clean_rate"] < t - STUDENT_GAP_MAX:
-                why.append(f"clean {spot['clean_rate']} more than {STUDENT_GAP_MAX} under the teacher's {t}")
+            if n and spot["clean_rate"] < t - gap_max:
+                why.append(f"clean {spot['clean_rate']} more than {gap_max} under the teacher's {t}")
         spot["fails"] = why
         if why:
             fails.append(s + 1)

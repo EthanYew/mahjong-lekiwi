@@ -145,6 +145,15 @@ def test_the_band_is_scored_by_the_true_height_unless_asked_for_the_reading(tmp_
                              "spots": [{"endings": {o: 0 for o in evaluate_outcomes()}}] * 2, "episodes": rows,
                              "teacher_result": None}))
     assert rescore.rescore(f, "reading")[1]["passes"] and not rescore.rescore(f, "true")[1]["passes"]
+    held = json.loads(f.read_text())
+    held["teacher_result"] = "elsewhere/evaluation.json"                       # not here: its kept rates still hold it
+    held["spots"] = [{"endings": {o: 0 for o in evaluate_outcomes()}, "teacher_clean_rate": 1.0}] * 2
+    held["episodes"] = rows[:17] + [_row(0, "dropped")] * 3 + rows[20:]
+    f.write_text(json.dumps(held))
+    assert "under the teacher" in rescore.rescore(f, "reading")[0][0]["fails"][-1]
+    held["marks"]["clean_min"] = 0.9                                           # its own marks, not today's
+    f.write_text(json.dumps(held))
+    assert any("clean 0.85 < 0.9" in w for w in rescore.rescore(f, "reading")[0][0]["fails"])
 
 
 def test_the_evaluation_passes_only_when_every_spot_does():
