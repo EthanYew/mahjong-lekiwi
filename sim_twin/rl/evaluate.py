@@ -62,6 +62,9 @@ if __name__ == "__main__":
     parser.add_argument("--out", help="folder for evaluation.json")
     parser.add_argument("--mat", choices=("touched",), help="the mat where the 2026-12-21 touch test put it "
                         "(sim_twin/assets/touched_table.json), not config's table; the bench's measure stays config's")
+    parser.add_argument("--band-measure", choices=("true", "reading"), default="true",
+                        help="score the close band by the tip's true height (the owner's, 2026-12-22) or the policy's "
+                        "reading of it, as before")
     parser.add_argument("--policy-table", choices=("touched",), help="the policy measures its height (and the close "
                         "band) from the touched mat as the arm reads it, not config's table: a policy trained so (--mat too)")
     parser.add_argument("--look", choices=("train", "newton"), help="a student's pictures with the look made again "
@@ -100,14 +103,24 @@ def quantiles(values, qs=(0.1, 0.5, 0.9)):
     return [round(v[min(len(v) - 1, int(q * (len(v) - 1) + 0.5))], 4) for q in qs]
 
 
-def summarise(rows, outcomes, band, shove_free, n_spots, teacher=None):
-    """Per-spot figures and the pass marks from the kept episodes (dicts of the tracker's log fields)."""
+BAND_MEASURES = {"true": "close_clearance_true", "reading": "close_clearance"}
+# The close band is scored by the tip's true height over the tile's grasp point, not the policy's reading of it (FK of
+# the readings over its table): owner, 2026-12-22. On the touched mat the twin's two fits of the same touches disagree
+# by 1-2.5 mm at spots 4-8, so the reading failed closes whose true height matched the passing spots'
+# (sim_twin/rl/README.md, "Retrained on the touched mat"). Both heights are kept: rescore.py scores either.
+BAND_MEASURE = "true"
+
+
+def summarise(rows, outcomes, band, shove_free, n_spots, teacher=None, measure=BAND_MEASURE):
+    """Per-spot figures and the pass marks from the kept episodes (dicts of the tracker's log fields). measure: which
+    close height the band is scored by (BAND_MEASURES)."""
+    key = BAND_MEASURES[measure]
     spots, fails = [], []
     for s in range(n_spots):
         mine = [r for r in rows if r["spot"] == s]
         clean = [r for r in mine if outcomes[r["outcome"]] == "clean"]
         n, k = len(mine), len(clean)
-        in_band = [band[0] <= r["close_clearance"] <= band[1] for r in clean]
+        in_band = [band[0] <= r[key] <= band[1] for r in clean]
         shoved = [r["shove"] > shove_free for r in clean]
         spot = {
             "spot": s + 1, "episodes": n, "clean": k, "clean_rate": round(k / n, 4) if n else None,
@@ -143,8 +156,9 @@ def summarise(rows, outcomes, band, shove_free, n_spots, teacher=None):
             fails.append(s + 1)
         spots.append(spot)
     total = len(rows)
-    overall = {"episodes": total, "clean_rate": round(sum(outcomes[r["outcome"]] == "clean" for r in rows) / total, 4)
-               if total else None, "spots_failing": fails, "passes": not fails}
+    clean_rate = round(sum(outcomes[r["outcome"]] == "clean" for r in rows) / total, 4) if total else None
+    overall = {"band_measure": measure, "episodes": total, "clean_rate": clean_rate, "spots_failing": fails,
+               "passes": not fails}
     return spots, overall
 
 
@@ -239,7 +253,8 @@ def main():
                 ep.log.clear()
                 if steps % 100 == 0:
                     print(f"step {steps}: {int((count >= per_copy).sum())}/{env.num_envs} copies done", flush=True)
-        spots, overall = summarise(kept, mdp.OUTCOMES, mdp.CLOSE_BAND_M, mdp.SHOVE_FREE_M, n_spots, teacher)
+        spots, overall = summarise(kept, mdp.OUTCOMES, mdp.CLOSE_BAND_M, mdp.SHOVE_FREE_M, n_spots, teacher,
+                                   args.band_measure)
         out = Path(args.out) if args.out else SESSIONS / f"{time.strftime('%Y%m%d_%H%M%S')}_simrl_eval_{args.stage}"
         out.mkdir(parents=True, exist_ok=True)
         commit = subprocess.run(["git", "-C", str(REPO), "rev-parse", "HEAD"], capture_output=True, text=True).stdout

@@ -100,6 +100,16 @@ class Student:
     def hover(self):
         return self.spec["hover"]
 
+    def table_z(self, x, y):
+        """The table under base (x, y) it trained over: config's, or the export's plane held to its region."""
+        plane = self.meta.get("table_plane")
+        if not plane:
+            return config.table_z(x, y)
+        region = self.meta.get("table_region_m")
+        if region:
+            x, y = float(np.clip(x, *region["x"])), float(np.clip(y, *region["y"]))
+        return plane[0] + plane[1] * x + plane[2] * y
+
     def tip_clearance(self, q):
         """The tip's height over the grasp point on the table it trained over: config's (kinematics.tip_clearance), or
         the export's table_plane (a student trained on the touched mat, sim_twin/assets/touched_table.json)."""
@@ -150,7 +160,7 @@ class Student:
         self.actions.append(self.last_action)
         target = np.clip(before + action * self.step_size, self.lo, self.hi)
         command = {j: float(np.clip(target[i], *limits[j])) for i, j in enumerate(config.JOINTS)}
-        return tip_floor(command, last_safe)
+        return tip_floor(command, last_safe, self.table_z if self.meta.get("table_plane") else None)
 
     def step(self, frame_bgr, state_delta):
         raise NotImplementedError("the student commands from its last command, not the hover: policy.run asks next_command")

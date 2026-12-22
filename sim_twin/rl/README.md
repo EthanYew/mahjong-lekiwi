@@ -317,8 +317,12 @@ Owner, 2026-12-22: retrain over the measured mat. `sessions/20261222_113657_simr
   on one). **The band there is the twin's two planes disagreeing**: with the tip truly 3 mm over the mat, what the policy
   reads is 1.0-2.5 mm more at spots 4-8 and 1.1-3.3 mm less at 11-14 (the readings plane and the twin's mat are
   separate fits to the same touches, 0.75 and 1.26 mm rms, through the arm check's offsets). The student's true close
-  there is 1.8-3.6 mm, like the passing spots'. On the arm only the readings plane matters. Whether the band is scored
-  in the reading or the truth is the owner's (ROADMAP).
+  there is 1.8-3.6 mm, like the passing spots'. On the arm only the readings plane matters.
+- **Scored by the true height instead (owner, 2026-12-22; `evaluate.BAND_MEASURE`, `rescore.py`) the failures move,
+  they don't go:** spots 4-8 pass, and 1, 2 and 11-14 fail, where the reading sits under the truth (spot 14 truly closes
+  at a median 6.2 mm, in band 13-26%). The teacher by the truth fails 11-14 (and 1-2 on some seeds). The student learnt
+  to close in band by its reading, so as long as the twin's truth and reading disagree by up to 3 mm one of them fails.
+  The fix is in the twin, not the student: a mat that agrees with the readings plane at the closing poses.
 
 ## The student on real frames, step 3 (2026-12-12, first run)
 

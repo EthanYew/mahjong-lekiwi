@@ -128,8 +128,23 @@ def evaluate_outcomes():
     return ["clean", "dropped", "shoved", "knocked", "pressed", "unstable", "time_out"]
 
 
-def _summarise(rows, teacher=None, n_spots=2):
-    return evaluate.summarise(rows, evaluate_outcomes(), (0.0, 0.005), 0.003, n_spots, teacher)
+def _summarise(rows, teacher=None, n_spots=2, measure="reading"):
+    return evaluate.summarise(rows, evaluate_outcomes(), (0.0, 0.005), 0.003, n_spots, teacher, measure)
+
+
+def test_the_band_is_scored_by_the_true_height_unless_asked_for_the_reading(tmp_path):
+    # read 3 mm, truly 8: out of band by the truth (the default since 2026-12-22), in it by the reading
+    rows = [_row(s) for s in range(2) for _ in range(20)]
+    assert evaluate.BAND_MEASURE == "true"
+    spots, overall = evaluate.summarise(rows, evaluate_outcomes(), (0.0, 0.005), 0.003, 2)
+    assert overall["spots_failing"] == [1, 2] and spots[0]["closes_in_band"] == 0.0 and overall["band_measure"] == "true"
+    assert _summarise(rows)[1]["passes"]
+    from sim_twin.rl import rescore
+    f = tmp_path / "evaluation.json"
+    f.write_text(json.dumps({"marks": {"band_m": [0.0, 0.005], "shove_free_m": 0.003},
+                             "spots": [{"endings": {o: 0 for o in evaluate_outcomes()}}] * 2, "episodes": rows,
+                             "teacher_result": None}))
+    assert rescore.rescore(f, "reading")[1]["passes"] and not rescore.rescore(f, "true")[1]["passes"]
 
 
 def test_the_evaluation_passes_only_when_every_spot_does():

@@ -136,21 +136,22 @@ class Policy:
         return np.stack([self.postprocess(chunk[:, k]).squeeze(0).cpu().numpy() for k in range(chunk.shape[1])])
 
 
-def _tip_below_floor(command):
+def _tip_below_floor(command, table_z=None):
     tip = kinematics.pincer_tip(command)
-    return tip[2] < config.table_z(tip[0], tip[1]) - config.TIP_FLOOR_BELOW_TABLE_M
+    return tip[2] < (table_z or config.table_z)(tip[0], tip[1]) - config.TIP_FLOOR_BELOW_TABLE_M
 
 
-def tip_floor(command, last_safe):
+def tip_floor(command, last_safe, table_z=None):
     """Scale a step that would press the pincer tip into the table back toward the last safe command
-    (the LeKiwi base is light enough that pressing lifts the robot). Gripper untouched."""
-    if not _tip_below_floor(command):
+    (the LeKiwi base is light enough that pressing lifts the robot). Gripper untouched. table_z: the table under (x, y),
+    config's unless given (a student trained on the touched mat: its own plane, which is 1-13 mm over config's)."""
+    if not _tip_below_floor(command, table_z):
         return command, False
     lo, hi = 0.0, 1.0
     for _ in range(8):
         mid = (lo + hi) / 2
         trial = {j: last_safe[j] + mid * (command[j] - last_safe[j]) for j in command}
-        lo, hi = (lo, mid) if _tip_below_floor(trial) else (mid, hi)
+        lo, hi = (lo, mid) if _tip_below_floor(trial, table_z) else (mid, hi)
     floored = {j: last_safe[j] + lo * (command[j] - last_safe[j]) for j in command}
     floored["gripper"] = command["gripper"]
     return floored, True
