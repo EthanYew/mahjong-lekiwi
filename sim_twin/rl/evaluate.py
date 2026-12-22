@@ -23,6 +23,10 @@ measured them, and the true table within env_cfg.EVAL_TABLE_DZ_M of config's, as
 training draws 1 deg and 3 mm; the file records the draws. Results written before 2026-12-12 drew 1 deg around the
 pre-remount fit and 3 mm.
 
+--pace demo evaluates at the demos' pace (SIMTWIN_PACE=demo): a policy trained so, with the servos acting late, the
+camera's motion blur and the fwd hover's opening. --log-joints also writes joints.npz (every step's readings, commands and
+actions per copy) for sim_twin/rl/demo_ref.py.
+
 --mat touched lays the mat where the 2026-12-21 touch test put it against the twin's arm (spec.MAT_PLANE), the bench's
 measure (the close band, clearances) staying over config's table, as on the arm (owner's option 2, 2026-12-21).
 
@@ -67,6 +71,10 @@ if __name__ == "__main__":
                         "reading of it, as before")
     parser.add_argument("--policy-table", choices=("touched",), help="the policy measures its height (and the close "
                         "band) from the touched mat as the arm reads it, not config's table: a policy trained so (--mat too)")
+    parser.add_argument("--pace", choices=("demo",), help="the demos' pace (SIMTWIN_PACE=demo, sim_twin/spec.py): a "
+                        "policy trained so, with the servos' dead time, the camera's blur and the fwd hover")
+    parser.add_argument("--log-joints", action="store_true", help="also write joints.npz: every step's readings, "
+                        "commands and actions per copy (sim_twin/rl/demo_ref.py compares them with the demos)")
     parser.add_argument("--look", choices=("train", "newton"), help="a student's pictures with the look made again "
                         "(look.py): training's random ones, or as Newton draws them")
     add_launcher_args(parser)
@@ -81,6 +89,10 @@ if __name__ == "__main__":
         if "sim_twin.spec" in sys.modules:
             sys.exit("--mat must be set before the twin's spec is imported")
         os.environ["SIMTWIN_MAT"] = args.mat
+    if args.pace:
+        if "sim_twin.spec" in sys.modules:
+            sys.exit("--pace must be set before the twin's spec is imported")
+        os.environ["SIMTWIN_PACE"] = args.pace
     if args.policy_table:
         if not args.mat:
             parser.error("--policy-table touched needs --mat touched")
@@ -176,7 +188,7 @@ def eval_ranges(ranges: dict | None, offset_deg: float, table_dz_m: float) -> di
     return out
 
 
-SAME_AS_TEACHER = ("seed", "lone", "ranges", "offsets_deg", "mat", "policy_table")
+SAME_AS_TEACHER = ("seed", "lone", "ranges", "offsets_deg", "mat", "policy_table", "pace")
 
 
 def teacher_mismatch(teacher: dict, run: dict) -> list[str]:
@@ -216,7 +228,7 @@ def main():
         t = json.loads(Path(args.teacher_result).read_text())
         # through json, as the teacher's file went, so tuples and lists compare alike
         run = json.loads(json.dumps({"seed": args.seed, "lone": args.lone, "ranges": ranges, "offsets_deg": offsets,
-                               "mat": spec.MAT_SOURCE, "policy_table": spec.POLICY_TABLE_SOURCE}))
+                               "mat": spec.MAT_SOURCE, "policy_table": spec.POLICY_TABLE_SOURCE, "pace": spec.PACE}))
         if bad := teacher_mismatch(t, run):
             sys.exit(f"{args.teacher_result} was scored under a different {', '.join(bad)}: evaluate the teacher "
                      f"with this run's --seed (and --lone) on this code first")
@@ -241,9 +253,19 @@ def main():
         kept, count = [], torch.zeros(env.num_envs, dtype=torch.long)
         obs = wrapped.get_observations()
         t0, steps = time.time(), 0
+        log = {"reading": [], "command": [], "action": [], "episode_start": []} if args.log_joints else None
+        starting = torch.ones(env.num_envs, dtype=torch.bool, device=env.device)
         with torch.inference_mode():
             while (count < per_copy).any():
-                obs, _, dones, _ = wrapped.step(policy(obs))
+                if log is not None:       # the step's inputs: the readings and command it acts from
+                    log["reading"].append(mdp.readings(env).cpu().numpy().astype("float32"))
+                    log["command"].append(mdp.action_term(env).command.cpu().numpy().astype("float32"))
+                    log["episode_start"].append(starting.cpu().numpy())
+                actions = policy(obs)
+                if log is not None:
+                    log["action"].append(actions.clamp(-1, 1).cpu().numpy().astype("float32"))
+                obs, _, dones, _ = wrapped.step(actions)
+                starting = dones.bool()
                 if hasattr(policy, "reset"):
                     policy.reset(dones)
                 steps += 1
@@ -266,6 +288,7 @@ def main():
                   "seed": args.seed, "lone": args.lone, "look": args.look, "per_spot": args.per_spot, "commit": commit.strip(),
                   "offsets_deg": offsets,
                   "mat": spec.MAT_SOURCE, "mat_plane": spec.MAT_PLANE, "policy_table": spec.POLICY_TABLE_SOURCE,
+                  "pace": spec.PACE,
                   "bench_table_plane": spec.TABLE_PLANE,
                   "ranges": ranges,
                   "teacher_result": args.teacher_result, "seconds": round(time.time() - t0),
@@ -274,6 +297,12 @@ def main():
                             "student_gap_max": STUDENT_GAP_MAX},
                   "overall": overall, "spots": spots, "episodes": kept}
         (out / "evaluation.json").write_text(json.dumps(result, indent=1))
+        if log is not None:
+            import numpy as np
+            np.savez_compressed(out / "joints.npz", **{k: np.stack(v) for k, v in log.items()},
+                                spot=(np.arange(env.num_envs) % n_spots), joints=np.array(mdp.JOINTS),
+                                step=np.asarray(mdp.action_term(env).step.cpu()), pace=str(spec.PACE))
+            print(f"written: {out / 'joints.npz'}")
         print(f"\n{'spot':>4} {'clean':>6} {'low90':>6} {'band':>5} {'shove':>5} {'close bench/true mm':>20} "
               f"{'off/depth mm':>13} {'qual':>5}  fails")
         for s in spots:

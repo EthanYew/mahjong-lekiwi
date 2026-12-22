@@ -56,6 +56,8 @@ def save(scripted, out, name, checkpoint, probes, table=None):
     meta = {"format": FORMAT, "name": name, "checkpoint": str(Path(checkpoint).resolve()),
             "checkpoint_sha256": sha256(checkpoint), "picture_wh": list(real_frames.SIZE), "history": 2,
             "proprio": real_frames.PROPRIO, "step": list(kin.STEP), "probe_tolerance": PROBE_TOLERANCE,
+            # the pace it trained at (sim_twin/spec.py SIMTWIN_PACE) and the hover opening it starts from
+            "pace": spec.PACE, "hover_gripper": kin.HOVER_GRIPPER,
             # the table its height input is measured from: None for config's (as the bench), else the plane it trained
             # over and where that plane was measured (mahjong/student.py keeps to it)
             "table_plane": spec.touched_readings_plane() if table == "touched" else None,
@@ -72,15 +74,26 @@ def _touched_region():
     return {"x": [region["x"][0] - m, region["x"][1] + m], "y": [region["y"][0] - m, region["y"][1] + m]}
 
 
-def trained_table(checkpoint):
-    """The policy table the checkpoint's training run recorded (train.py's run.json above it: None or "touched"), or
-    "unknown" if there's no run.json (an averaged or edited checkpoint outside a run)."""
+def training_run(checkpoint):
+    """train.py's run.json above the checkpoint, or None (an averaged or edited checkpoint outside a run)."""
     for d in Path(checkpoint).resolve().parents:
         if (d / "run.json").exists():
             run = json.loads((d / "run.json").read_text())
             if "stage" in run:                 # train.py's, not the trainer's own run.json in its log folder
-                return run.get("policy_table")
-    return "unknown"
+                return run
+    return None
+
+
+def trained_table(checkpoint):
+    """The policy table the checkpoint's training run recorded (None or "touched"), or "unknown" without a run.json."""
+    run = training_run(checkpoint)
+    return "unknown" if run is None else run.get("policy_table")
+
+
+def trained_pace(checkpoint):
+    """The pace the checkpoint's training run recorded (None or "demo"), or "unknown" without a run.json."""
+    run = training_run(checkpoint)
+    return "unknown" if run is None else run.get("pace")
 
 
 def export(checkpoint, out=None, table=None):
@@ -88,6 +101,10 @@ def export(checkpoint, out=None, table=None):
     trained = trained_table(checkpoint)
     if trained != "unknown" and trained != table:
         raise SystemExit(f"{checkpoint} trained with its table {trained or 'config'}'s, not --table {table or 'config'}")
+    pace = trained_pace(checkpoint)
+    if pace != "unknown" and pace != spec.PACE:
+        raise SystemExit(f"{checkpoint} trained at SIMTWIN_PACE={pace or '(unset)'}, this export runs at "
+                         f"{spec.PACE or '(unset)'}: set SIMTWIN_PACE as it trained")
     import torch
     from tensordict import TensorDict
 

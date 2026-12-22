@@ -18,6 +18,7 @@ from isaaclab.utils.math import combine_frame_transforms, matrix_from_quat, quat
 from isaaclab_tutorial.tasks.place_vial.mdp.observations import camera_sampling_grid
 from isaaclab_tutorial.tasks.place_vial.mdp.observations import wrist_rgb as _tutorial_wrist_rgb
 
+from sim_twin import spec
 from sim_twin.arm_asset import ASSET_ROLL_DEG
 from sim_twin.rl import kin, look, mdp
 
@@ -69,13 +70,55 @@ class mount_wrist_camera(ManagerTermBase):
         cam.reset(env_ids=ids)
 
 
+# SIMTWIN_PACE=demo: the real wrist frames smear as the arm moves and soften up close (2026-12-22's arm run,
+# sessions/20261222_200000_simrl_swing_causes: 5-9 px at the policy's 128 px once the arm moved fast; sharpness fell with
+# speed and with a low camera), where the render is sharp every frame and training blurred under a pixel. The picture moves
+# by the camera's turn times the focal length plus its sideways travel over the distance to the mat; the shutter is open
+# for a share of the frame drawn per episode, and the smear is that move times the share. Below FOCUS_NEAR_M from the mat
+# the picture is softened toward a 5 px box, by a gain drawn per episode.
+SHUTTER_SHARE = (0.3, 1.0)
+BLUR_MAX_PX = 15.0
+BLUR_SAMPLES = 9
+FOCUS_NEAR_M = 0.10
+DEFOCUS_GAIN = (0.0, 1.0)
+
+
+def smear(image, flow_px, samples=BLUR_SAMPLES):
+    """image (n x c x h x w) averaged along each copy's flow (n x 2, pixels: right, down), centred on itself."""
+    n, _, h, w = image.shape
+    if not bool((flow_px.abs() > 0.25).any()):
+        return image
+    ys, xs = torch.meshgrid(torch.linspace(-1, 1, h, device=image.device), torch.linspace(-1, 1, w, device=image.device),
+                            indexing="ij")
+    base = torch.stack([xs, ys], -1).expand(n, h, w, 2)
+    scale = torch.tensor([2.0 / max(w - 1, 1), 2.0 / max(h - 1, 1)], device=image.device)
+    out = torch.zeros_like(image)
+    for t in torch.linspace(-0.5, 0.5, samples, device=image.device):
+        grid = base + (flow_px * t * scale)[:, None, None, :]
+        out += torch.nn.functional.grid_sample(image, grid, padding_mode="border", align_corners=True)
+    return out / samples
+
+
 class wrist_rgb(_tutorial_wrist_rgb):
     """IsaacLabTutorial's wrist image with the real lens's principal point (off the frame's middle by 6 and 20 px at
-    640 x 480) and its unequal focal lengths, on top of the per-episode variation."""
+    640 x 480) and its unequal focal lengths, on top of the per-episode variation; under SIMTWIN_PACE=demo, the real
+    camera's motion blur and its softness up close (smear, above)."""
+
+    def __init__(self, cfg, env):
+        n = env.num_envs
+        self.shutter = torch.zeros(n, 1, device=env.device)
+        self.defocus = torch.zeros(n, device=env.device)
+        self.last_pos = torch.zeros(n, 3, device=env.device)
+        self.last_rot = torch.eye(3, device=env.device).repeat(n, 1, 1)
+        self.fresh = torch.ones(n, dtype=torch.bool, device=env.device)
+        super().__init__(cfg, env)
 
     def reset(self, env_ids=None):
         super().reset(env_ids)
         ids = slice(None) if env_ids is None else env_ids
+        self.fresh[ids] = True
+        self.shutter[ids] = torch.empty_like(self.shutter[ids]).uniform_(*SHUTTER_SHARE)
+        self.defocus[ids] = torch.empty_like(self.defocus[ids]).uniform_(*DEFOCUS_GAIN)
         params = self.cfg.params
         h, w = params["projection_size"]
         scale = w / 640.0
@@ -86,6 +129,43 @@ class wrist_rgb(_tutorial_wrist_rgb):
                                               self.radial_distortion[ids], input_size=self.input_size,
                                               output_size=params["projection_size"],
                                               focal_length_pixels=params["focal_length_pixels"])
+
+    def camera_blur(self, env, cam, image, focal_px):
+        """The policy-size picture with this step's motion blur and closeness (SIMTWIN_PACE=demo)."""
+        pos = mdp._t(cam.data.pos_w).float()
+        rot = matrix_from_quat(mdp._t(cam.data.quat_w_ros).float())          # camera to world: x right, y down, z ahead
+        turn = rot.transpose(1, 2) @ self.last_rot                             # last frame's axes in this one's
+        spin = torch.stack([turn[:, 2, 1] - turn[:, 1, 2], turn[:, 0, 2] - turn[:, 2, 0]], -1) / 2   # about x, y (rad)
+        travel = (rot.transpose(1, 2) @ (pos - self.last_pos)[..., None])[..., 0]                    # camera axes (m)
+        xy_w = pos[:, :2] - mdp._t(env.scene.env_origins)[:, :2].float()
+        height = (pos[:, 2] - mdp.table_z_w(env, xy_w[:, None])[:, 0]).clamp_min(0.01)
+        depth = height / (-rot[:, 2, 2]).clamp_min(0.3)                       # along the view to the mat
+        flow = focal_px * (torch.stack([-spin[:, 1], spin[:, 0]], -1) + travel[:, :2] / depth[:, None])
+        flow = torch.where(self.fresh[:, None], torch.zeros_like(flow), flow * self.shutter)
+        flow = flow * (BLUR_MAX_PX / flow.norm(dim=-1, keepdim=True).clamp_min(BLUR_MAX_PX))
+        self.last_pos, self.last_rot, self.fresh[:] = pos, rot, False
+        image = smear(image, flow)
+        soft = (self.defocus * ((FOCUS_NEAR_M - depth) / FOCUS_NEAR_M).clamp(0, 1))[:, None, None, None]
+        box = torch.nn.functional.avg_pool2d(image, 5, stride=1, padding=2, count_include_pad=False)
+        return image.lerp(box, soft)
+
+    def __call__(self, env, sensor_cfg, projection_size, focal_length_pixels, exposure_range, contrast_range,
+                 white_balance_range, brightness_range, gamma_range=(1.0, 1.0), blur_range=(0.0, 0.0),
+                 focal_scale_range=(1.0, 1.0), principal_point_pixels=0.0, radial_distortion_range=(0.0, 0.0),
+                 history_length=1, **_):
+        """The tutorial's (same steps, same order), with camera_blur after the lens under SIMTWIN_PACE=demo."""
+        cam = env.scene.sensors[sensor_cfg.name]
+        image = cam.data.output["rgb"].torch[..., :3]
+        image = image.permute(0, 3, 1, 2).float() / 255.0
+        image = torch.nn.functional.grid_sample(image, self.grid, padding_mode="border", align_corners=False)
+        if spec.PACE == "demo":
+            image = self.camera_blur(env, cam, image, focal_length_pixels)
+        if env.cfg.observations.wrist_rgb.enable_corruption:
+            blurred = torch.nn.functional.avg_pool2d(image, 3, stride=1, padding=1, count_include_pad=False)
+            image = image.lerp(blurred, self.blur).pow(self.gamma)
+            image = (image - 0.5) * self.contrast + 0.5
+            image = (image * self.exposure * self.white_balance + self.brightness).clamp(0.0, 1.0)
+        return self.frames(image.permute(0, 2, 3, 1))
 
 
 def set_light(env, travel):

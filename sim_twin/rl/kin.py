@@ -11,10 +11,19 @@ import numpy as np
 import torch
 
 from mahjong import config, kinematics
+from sim_twin import spec
 
 STEP_DEG = 4.5                  # most a command moves a joint per step (the demos' fastest; rl_env's cap)
 GRIPPER_STEP_PCT = 10.0         # ... and the gripper's: a close in 2 steps (the drive takes its own time)
-STEP = (STEP_DEG,) * 5 + (GRIPPER_STEP_PCT,)       # an action of 1 moves each command this far (readings' units)
+STEP_FAST = (STEP_DEG,) * 5 + (GRIPPER_STEP_PCT,)  # every policy trained before the demo pace
+# SIMTWIN_PACE=demo (sim_twin/spec.py): the fwd demos (Yewy/mahjong_facedown_fwd, 70 episodes) move 1.1-1.5 deg a step
+# summed over the joints (p90), and pan at most 0.3 deg a step; their pan and roll correct a perturbed hover (2-5 deg)
+# slowly and never turn back. Lift, elbow and wrist flex 1.5 deg, pan and roll 0.5: a step can't swing the arm.
+STEP_DEMO = (0.5, 1.5, 1.5, 1.5, 0.5, GRIPPER_STEP_PCT)
+PACES = {None: STEP_FAST, "demo": STEP_DEMO}
+STEP = PACES[spec.PACE]         # an action of 1 moves each command this far (readings' units), joints in config.JOINTS order
+# the hover's gripper opening the policy starts from: v13's (data/policies.json), or the fwd demos' at the demo pace
+HOVER_GRIPPER = {None: 20.6, "demo": 27.2}[spec.PACE]
 COMMAND_LIMITS = {**kinematics.JOINT_LIMITS_DEG, "wrist_roll": (-170.0, 170.0), "gripper": (0.0, 100.0)}
 CLOSING_BELOW = 10.0            # a gripper command narrower than a tile (held ones read 8-11): closing on it
 

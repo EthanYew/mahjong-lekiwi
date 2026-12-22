@@ -159,6 +159,10 @@ LOW_SHARE = (0.2, 0.2, 0.2)  # low open, low at the tile, mid; for targets turne
 # docs/sim_rl_pickup.md "Reset events", accepted by the owner 2026-12-11
 RANDOM_RANGES = {**NOMINAL_RANGES, "offset_deg": 1.0, "grip_shift": (4.0, 6.0), "servo_scale": 0.3,
                  "table_dz_m": 0.003, "table_slope": 0.01, "hover_grip_pct": 2.0, "plate_x_m": 0.030, "plate_y_m": 0.010}
+# SIMTWIN_PACE=demo: the hover turned off its tile for the policy to correct, as the demos do (jitter_v3's hovers were up
+# to 15 mm off, 3-4 deg of pan at the near spots; the fwd demos turn the roll 4 deg median, 11 at p90)
+if spec.PACE == "demo":
+    RANDOM_RANGES.update({"hover_pan_deg": 4.0, "hover_roll_deg": 6.0})
 # The evaluation draws the joint offsets within the arm check's own error of its fit (mdp.ARM_CHECK_OFFSETS), as the
 # real arm is; training keeps RANDOM_RANGES' 1 deg so the policy is robust past it (owner, 2026-12-12)
 EVAL_OFFSET_DEG = 0.3
@@ -243,6 +247,16 @@ class RewardsCfg:
     action_rate = RewTerm(func=mdp.action_rate, weight=-0.002)
     joint_speed = RewTerm(func=mdp.joint_speed, weight=-0.0002)
     joint_limits = RewTerm(func=mdp.command_at_limit, weight=-0.1)
+    # SIMTWIN_PACE=demo only (None otherwise: the terms every earlier policy trained without). Pan and roll stay in the
+    # action, as the demos correct with them; turning them back, turning them in the lift and lifting toward the base cost
+    turn_reversal = RewTerm(func=mdp.turn_reversal, weight=-1.0)
+    turn_after_close = RewTerm(func=mdp.turn_after_close, weight=-0.5)
+    lift_inward = RewTerm(func=mdp.lift_inward, weight=-2.0, params={"free_mm": 5.0})
+    turn_rate = RewTerm(func=mdp.action_rate_joint, weight=-0.02, params={"weights": (1.0, 0.0, 0.0, 0.0, 1.0, 0.0)})
+
+    def __post_init__(self):
+        if spec.PACE != "demo":
+            self.turn_reversal = self.turn_after_close = self.lift_inward = self.turn_rate = None
 
 
 @configclass
