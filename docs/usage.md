@@ -518,6 +518,16 @@ seconds). It writes `<checkpoint>.student.pt` beside it:
 ~/IsaacLabTutorial/.venv/bin/python -m sim_twin.rl.export_student sessions/20261216_120624_simrl_lower025/model_by0.012.pt
 ```
 
+A student trained on the touched mat (`sim_twin/rl/README.md`, "Retrained on the touched mat") measures its height from that
+mat, not config's table, so export it with the same setting, which the export records and `run_student.py` follows:
+
+```
+SIMTWIN_MAT=touched SIMTWIN_POLICY_TABLE=touched ~/IsaacLabTutorial/.venv/bin/python -m sim_twin.rl.export_student \
+    sessions/20261222_113657_simrl_retrain_touched/student_avg.pt
+```
+
+The one retrained on 2026-12-22 is already exported: `sessions/20261222_113657_simrl_retrain_touched/student_avg.student.pt`.
+
 Then, from the main checkout:
 
 ```

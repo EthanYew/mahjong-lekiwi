@@ -419,8 +419,12 @@ twin's table across the layout, and tilts 0.18 against it along x, where trainin
   same code): the teacher 98.8% → 47.2% clean, the student 95.7-96.0% → 33.4-34.6% (both looks). Half the teacher's
   episodes and 37-41% of the student's end pressing the table; the student also shoves the tile (18-21%). By spot it
   follows the mat's rise: where it's 13-17 mm up (spots 1, 3, 5, 7, 9) the student picks 0-7%; where 4-8 mm (2, 4, 6, 8,
-  10, 12, 14) 14-84%. The teacher, which sees the tile's true place, still holds 96-100% at spots 10-14. Next is the
-  owner's: retrain over the measured mat (the teacher, then the student), or move the bench's own table.
+  10, 12, 14) 14-84%. The teacher, which sees the tile's true place, still holds 96-100% at spots 10-14.
+- **Retrained over it (owner, 2026-12-22;** `sim_twin/rl/README.md` "Retrained on the touched mat"): the policy now
+  measures its height from the touched mat (`SIMTWIN_POLICY_TABLE`; on the arm from the export's `table_plane`), and
+  teacher and student were fine-tuned there: teacher 98.9% clean, student 94.9-95.2% (three seeds, both looks). Both
+  fail the close band at spots 4, 5, 6 and 8, where the twin's two fits of the touches disagree by 1-2.5 mm; the true
+  closes there are like the passing spots'.
 
 ## Next: face-up tiles (planned, not built)
 
