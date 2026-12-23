@@ -4,7 +4,7 @@ policy.run runs it as it runs ACT: the same hover, the wrist camera's lost / tor
 arm nothing), the table floor, the joint limits, the stop once the tile is held and lifted, Esc, marks and the gamepad's
 takeover. What differs is how a step becomes a command, which is the sim's (sim_twin/rl/mdp.py ServoJointAction):
 - ACT predicts each command as an offset from the hover; the student moves its previous command by its action (each of
-  -1..1, times its export's step: kin.STEP_FAST's 4.5 deg a joint, or STEP_DEMO's 0.5-1.5 at the demo pace; 10 points
+  -1..1, times its export's step: kin.STEP_FAST's 4.5 deg a joint, or STEP_DEMO's 0.3-0.5 at the demo pace; 10 points
   the gripper), inside kin.COMMAND_LIMITS. So it is asked for the
   command itself (`next_command`), and its "previous command" is what the arm was last sent: the one the table floor held
   back, if it did, as the sim's is.

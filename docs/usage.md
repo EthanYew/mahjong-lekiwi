@@ -546,7 +546,7 @@ python scripts/run_student.py --student $S --policy student,pickup_mat_cl_v13 --
 Every option, the menu and the keys are the bench's (above). In `--policy`, `student` names the student and any other id a
 registered policy, so `student,pickup_mat_cl_v13` takes turns with v13 from the same hover offset. It hovers at v13's hover,
 which it was trained from; a student trained at the demo pace (`SIMTWIN_PACE=demo`, `sim_twin/rl/README.md`, "The demo
-pace") hovers with the fwd demos' opening, 27.2, and steps at that pace (0.3-1.5° a step): its export carries both. Esc stops it, and `--dagger-dataset` gives the gamepad's A, as with ACT. The wrist camera's stops are
+pace") hovers with the fwd demos' opening, 27.2, and steps at that pace (0.3-0.5° a step): its export carries both. Esc stops it, and `--dagger-dataset` gives the gamepad's A, as with ACT. The wrist camera's stops are
 ACT's too: five blank pictures with nothing held stop the attempt, and the arm is sent nothing on any of them.
 
 What's different from the bench:

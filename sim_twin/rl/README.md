@@ -583,7 +583,8 @@ The twin's policies step up to 4.5° a joint and the reward barely charges for m
 smeared 5-9 px once the arm moved fast (training blurred under a pixel), and ruled out stale, repeated or torn frames and the
 pan servo's speed. `SIMTWIN_PACE=demo` (`sim_twin/spec.py`; unset, the twin is as every earlier policy trained) changes, together:
 
-- the step (`kin.STEP_DEMO`): 1.5° a step for lift, elbow and wrist flex, 0.3° for pan and roll (0.5 until 2026-12-23). **Pan and roll stay in the
+- the step (`kin.STEP_DEMO`): 0.5° a step for lift, elbow and wrist flex (1.5 until 2026-12-24, when a teacher trained with the
+  `pace` penalty still moved 2.7° a step in all), 0.3° for pan and roll (0.5 until 2026-12-23). **Pan and roll stay in the
   action**: the demos correct a perturbed hover with them (owner: needed when the hover is off the tile), but slowly and
   without turning back;
 - the hover turned by up to ±4° of pan and ±6° of roll in training (`hover_pan_deg`, `hover_roll_deg`), for it to correct;
