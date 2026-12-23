@@ -583,7 +583,7 @@ The twin's policies step up to 4.5° a joint and the reward barely charges for m
 smeared 5-9 px once the arm moved fast (training blurred under a pixel), and ruled out stale, repeated or torn frames and the
 pan servo's speed. `SIMTWIN_PACE=demo` (`sim_twin/spec.py`; unset, the twin is as every earlier policy trained) changes, together:
 
-- the step (`kin.STEP_DEMO`): 1.5° a step for lift, elbow and wrist flex, 0.5° for pan and roll. **Pan and roll stay in the
+- the step (`kin.STEP_DEMO`): 1.5° a step for lift, elbow and wrist flex, 0.3° for pan and roll (0.5 until 2026-12-23). **Pan and roll stay in the
   action**: the demos correct a perturbed hover with them (owner: needed when the hover is off the tile), but slowly and
   without turning back;
 - the hover turned by up to ±4° of pan and ±6° of roll in training (`hover_pan_deg`, `hover_roll_deg`), for it to correct;
@@ -593,7 +593,9 @@ pan servo's speed. `SIMTWIN_PACE=demo` (`sim_twin/spec.py`; unset, the twin is a
 - the camera (`camera.wrist_rgb.camera_blur`): the picture smeared by its move between frames times a shutter share drawn
   per episode (0.3-1, at most 15 px), and softened within 10 cm of the mat;
 - rewards (`env_cfg.RewardsCfg`): turning pan or roll back (`turn_reversal`), turning them after the close
-  (`turn_after_close`), the tip moving toward the base in the lift past 5 mm (`lift_inward`), and pan and roll's action
+  (`turn_after_close`), the tip moving toward or away from the base in the lift past 7 mm (`lift_drift`; inward only
+  until 2026-12-23, when the teacher swung 91 mm out instead), rising past 75 mm (`lift_overshoot`), the arm commanded
+  past 1° a step in all (`pace`), and pan and roll's action
   changes (`turn_rate`).
 
 The fwd demos' held-out episodes (each spot's third attempt, `data/eval_split.json`) are never trained on or used as the

@@ -993,34 +993,60 @@ def turn_after_close(env):
     return torch.where(episode(env).closed, moved, torch.zeros_like(moved))
 
 
-class lift_inward(ManagerTermBase):
-    """After the close, the tip's travel toward the base (FK of the readings, mm) past `free_mm`, paid once as it grows.
-    The demos lift straight up, drifting ~3 mm outward; the twin's teacher folded the tile back over the LeKiwi
-    (sessions/20261222_230000_simrl_clips_current)."""
+class lift_drift(ManagerTermBase):
+    """After the close, the tip's farthest distance toward or away from the base from where it closed (FK of the
+    readings, mm) past `free_mm`, paid once as it grows. The demos lift straight up (3 mm outward, p90 7). Charged only
+    inward (the first version), the demo-paced teacher swung 91 mm outward instead of folding back
+    (sessions/20261223_160000_simrl_demo_nominal_eval; the fold-back: sessions/20261222_230000_simrl_clips_current)."""
 
     def __init__(self, cfg, env):
         super().__init__(cfg, env)
-        self.last_r = torch.full((env.num_envs,), float("nan"), device=env.device)
-        self.inward = torch.zeros(env.num_envs, device=env.device)
+        self.r0 = torch.full((env.num_envs,), float("nan"), device=env.device)
         self.paid = torch.zeros(env.num_envs, device=env.device)
 
     def reset(self, env_ids=None):
         ids = slice(None) if env_ids is None else env_ids
-        self.last_r[ids] = float("nan")
-        self.inward[ids] = 0.0
+        self.r0[ids] = float("nan")
         self.paid[ids] = 0.0
 
-    def __call__(self, env, free_mm: float = 5.0):
+    def __call__(self, env, free_mm: float = 7.0):
         tip = kin.pincer_tip(readings(env)[:, :5])
         r = tip[:, :2].norm(dim=-1) * 1000
         closed = episode(env).closed
-        step_in = torch.where(closed & torch.isfinite(self.last_r), torch.relu(self.last_r - r), torch.zeros_like(r))
-        self.inward += step_in
-        self.last_r = torch.where(closed, r, self.last_r)
-        owed = (self.inward - free_mm).clamp_min(0.0)
+        self.r0 = torch.where(closed & ~torch.isfinite(self.r0), r, self.r0)
+        drift = torch.where(closed & torch.isfinite(self.r0), (r - self.r0).abs(), torch.zeros_like(r))
+        owed = torch.maximum((drift - free_mm).clamp_min(0.0), self.paid)
         out = owed - self.paid
         self.paid = owed
         return out
+
+
+class lift_overshoot(ManagerTermBase):
+    """After the close, the tip's highest clearance past `top_m` (mm), paid once as it grows. Success asks 60 mm held
+    1.5 s, as on the arm; nothing charged the hold, and the demo-paced teacher carried the tile 192 mm up in it."""
+
+    def __init__(self, cfg, env):
+        super().__init__(cfg, env)
+        self.paid = torch.zeros(env.num_envs, device=env.device)
+
+    def reset(self, env_ids=None):
+        self.paid[slice(None) if env_ids is None else env_ids] = 0.0
+
+    def __call__(self, env, top_m: float = 0.075):
+        h = tracker(env).geometry.tip_clearance_readings
+        over = torch.where(episode(env).closed, (h - top_m).clamp_min(0.0) * 1000, torch.zeros_like(h))
+        owed = torch.maximum(over, self.paid)
+        out = owed - self.paid
+        self.paid = owed
+        return out
+
+
+def pace_excess(env, free_deg: float = 1.0):
+    """The arm joints' commanded degrees this step, summed, past `free_deg`: the fwd demos move 0.6-1.0 deg a step
+    (p10-p90, readings); at the step cap alone the demo-paced teacher moved 4.1 and shut the jaws at 0.7 s, not 8."""
+    a = action_term(env)
+    moved = (env.action_manager.action[:, :5].clamp(-1, 1).abs() * a.step[:5]).sum(-1)
+    return (moved - free_deg).clamp_min(0.0)
 
 
 def action_rate_joint(env, weights: tuple = (1.0,) * 6):
@@ -1048,7 +1074,8 @@ def _finite(fn):
 
 
 for _name in ("close_height", "milestones", "success", "bumped", "squeeze", "table_press", "failed", "action_rate",
-              "joint_speed", "command_at_limit", "turn_reversal", "turn_after_close", "action_rate_joint"):
+              "joint_speed", "command_at_limit", "turn_reversal", "turn_after_close", "action_rate_joint",
+              "pace_excess"):
     globals()[_name] = _finite(globals()[_name])
-for _cls in (approach, close_progress, close_still, lift, growth, lift_inward):
+for _cls in (approach, close_progress, close_still, lift, growth, lift_drift, lift_overshoot):
     _cls.__call__ = _finite(_cls.__call__)

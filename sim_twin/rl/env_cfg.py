@@ -248,15 +248,23 @@ class RewardsCfg:
     joint_speed = RewTerm(func=mdp.joint_speed, weight=-0.0002)
     joint_limits = RewTerm(func=mdp.command_at_limit, weight=-0.1)
     # SIMTWIN_PACE=demo only (None otherwise: the terms every earlier policy trained without). Pan and roll stay in the
-    # action, as the demos correct with them; turning them back, turning them in the lift and lifting toward the base cost
+    # action, as the demos correct with them; turning them back, turning them in the lift, the lift wandering toward or
+    # away from the base or rising past 75 mm, and moving faster than the demos cost. The first demo-paced teacher
+    # (lift charged inward only, no pace term) lifted 192 mm up and 91 mm out at 4.1 deg a step
+    # (sessions/20261223_160000_simrl_demo_nominal_eval): a growth term at -2 a mm puts that swing at about one success
     turn_reversal = RewTerm(func=mdp.turn_reversal, weight=-1.0)
     turn_after_close = RewTerm(func=mdp.turn_after_close, weight=-0.5)
-    lift_inward = RewTerm(func=mdp.lift_inward, weight=-2.0, params={"free_mm": 5.0})
+    lift_drift = RewTerm(func=mdp.lift_drift, weight=-2.0, params={"free_mm": 7.0})
+    lift_overshoot = RewTerm(func=mdp.lift_overshoot, weight=-1.0, params={"top_m": 0.075})
+    # at -0.3, resumed 50 iterations, the teacher's speed fell only 4.1 to 3.7 deg a step and pace cost a quarter of
+    # success (sessions/20261223_170000_simrl_lift_pace_check): discounting pays a quick pick more than that
+    pace = RewTerm(func=mdp.pace_excess, weight=-1.0, params={"free_deg": 1.0})
     turn_rate = RewTerm(func=mdp.action_rate_joint, weight=-0.02, params={"weights": (1.0, 0.0, 0.0, 0.0, 1.0, 0.0)})
 
     def __post_init__(self):
         if spec.PACE != "demo":
-            self.turn_reversal = self.turn_after_close = self.lift_inward = self.turn_rate = None
+            self.turn_reversal = self.turn_after_close = self.lift_drift = self.lift_overshoot = self.pace = None
+            self.turn_rate = None
 
 
 @configclass

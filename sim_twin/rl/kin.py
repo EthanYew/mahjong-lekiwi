@@ -19,7 +19,9 @@ STEP_FAST = (STEP_DEG,) * 5 + (GRIPPER_STEP_PCT,)  # every policy trained before
 # SIMTWIN_PACE=demo (sim_twin/spec.py): the fwd demos (Yewy/mahjong_facedown_fwd, 70 episodes) move 1.1-1.5 deg a step
 # summed over the joints (p90), and pan at most 0.3 deg a step; their pan and roll correct a perturbed hover (2-5 deg)
 # slowly and never turn back. Lift, elbow and wrist flex 1.5 deg, pan and roll 0.5: a step can't swing the arm.
-STEP_DEMO = (0.5, 1.5, 1.5, 1.5, 0.5, GRIPPER_STEP_PCT)
+# pan and roll 0.3: the fwd demos' largest pan step is 0.29 (p90); at 0.5 the demo-paced nominal teacher sat at its cap
+# (sessions/20261223_160000_simrl_demo_nominal_eval)
+STEP_DEMO = (0.3, 1.5, 1.5, 1.5, 0.3, GRIPPER_STEP_PCT)
 PACES = {None: STEP_FAST, "demo": STEP_DEMO}
 STEP = PACES[spec.PACE]         # an action of 1 moves each command this far (readings' units), joints in config.JOINTS order
 # the hover's gripper opening the policy starts from: v13's (data/policies.json), or the fwd demos' at the demo pace

@@ -113,7 +113,7 @@ def _spec(env):
 
 def test_the_pace_switch_is_off_by_default_and_refuses_what_it_doesnt_know():
     assert _spec({"SIMTWIN_PACE": ""}).stdout.split() == ["None", "4.5", "20.6"]
-    assert _spec({"SIMTWIN_PACE": "demo"}).stdout.split() == ["demo", "0.5", "27.2"]
+    assert _spec({"SIMTWIN_PACE": "demo"}).stdout.split() == ["demo", "0.3", "27.2"]
     assert "SIMTWIN_PACE='fast'" in _spec({"SIMTWIN_PACE": "fast"}).stderr
 
 
