@@ -197,10 +197,10 @@ def attempts(session_dir):
 
 
 def extra_raise_mm(row):
-    """How much higher than its layer's own hover an attempt started (--top-raise-mm), less what the arm couldn't reach of it;
-    0 for one logged without a raise."""
+    """How much higher than its layer's own hover an attempt started (--top-raise-mm), less what the arm couldn't reach of it
+    (to the nearest 5mm, or one run's tries would each get a row of their own); 0 for one logged without a raise."""
     own = HOVER_RAISE_M[row["layer"]]
-    return round((row.get("hover_raise_m", own) - own) * 1000 - row.get("hover_short_mm", 0.0))
+    return round((row.get("hover_raise_m", own) - own) * 1000) - 5 * round(row.get("hover_short_mm", 0.0) / 5)
 
 
 RAISE_SHORT_M = 0.004       # the settle lands within ~2mm of its target: further under it than this and it ran out of reach
