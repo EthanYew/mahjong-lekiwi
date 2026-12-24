@@ -125,6 +125,16 @@ def load_checkpoint(arg, sim=False):
     return folder, state
 
 
+def check_same_wall(folder, args):
+    """A resumed hand's wall is still where it was laid, and --resume may show no window: the station has to be the stopped
+    session's, not today's default. A session with no wall_layout is from before there were two."""
+    start = next(e for e in read_events(folder) if e["type"] == "session_start")
+    layout_then, station_then = start.get("wall_layout", wall_test.LAYOUT), start.get("station", args.station)
+    if (layout_then, station_then) != (args.wall_layout, args.station):
+        raise SystemExit(f"{folder.name}'s wall was laid at {station_then} of {layout_then}: "
+                         f"resume with --wall-layout {layout_then} --station {station_then}")
+
+
 class Player(crude_run.Run):
     """One hand: the crude run's turn, a hand the arm reads for itself, no end until a win or the wall runs out."""
 
@@ -591,6 +601,8 @@ def main(argv=None, ask=input):
     if reader is None and args.unattended:
         raise SystemExit(f"--unattended takes the reader's names, and there's no reader ({base_cam.READER}): base_cam_train.py --save-reader")
     resumed = load_checkpoint(args.resume, args.sim) if args.resume else None
+    if resumed:
+        check_same_wall(resumed[0], args)
     station = stations[args.station]
     print(f"Reader: {base_cam.READER.name}, knows {len(reader.classes)} names" if reader else f"No reader ({base_cam.READER}): you'll name every tile")
     rig = face_down_rig.Rig(args, [station, zone, *spots], poses, sim_empty=[zone])   # the sim's zone starts clear, as the real one does

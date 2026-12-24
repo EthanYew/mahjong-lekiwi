@@ -26,7 +26,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import numpy as np
 from scipy.spatial.transform import Rotation
 
-from mahjong import config, joint_check, kinematics, layout, markers
+from mahjong import config, joint_check, kinematics, layout, markers, wall_test
 from mahjong.hover_correction import HoverCorrection
 from mahjong.session import is_sim, read_events
 
@@ -142,7 +142,8 @@ def main(argv=None):
     print(f"The plain arm model's answer differs by up to {disagree:.1f}mm.")
 
     correction = HoverCorrection.load()
-    stations = [] if "wall-stations" in names else layouts.get("wall-stations", {}).get("spots", [])
+    stations = [s for name in (wall_test.LAYOUT, wall_test.MOVED_LAYOUT) if name not in names
+                for s in layouts.get(name, {}).get("spots", [])]
     unreachable, on_a_station = [], []
     print(f"\nAt the hover target, old -> new:\n{'spot':20}{'reach mm':>16}{'jaw tilt deg':>16}")
     for name in names:
