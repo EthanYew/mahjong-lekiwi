@@ -33,7 +33,7 @@ pressing A (the rightmost face button) hands it to you, from the pose the policy
 and training (make_policy.py --add) keeps only your frames, as deltas from the hover like every other
 episode. Record these into a dataset of their own.
 
-Wall picks (docs/face_down_plan.md, "The wall: one station"): --wall-station F aims at that saved station, because the detector can't see a
+Wall picks (docs/face_down_plan.md, "The wall: one station"): --wall-station L2 aims at that saved station, because the detector can't see a
 green back, and walks --wall-layers in turn. Each episode says what to lay, in words and a side view, from the same hovers wall_test.py uses: a top
 tile's is one tile higher and --wall-top-back-mm nearer the robot, a bottom tile's is the policy's own. A tile still held afterwards goes in the discard
 container, since it can't be put back on a stack. Each log row has wall_layer, hover_raise_m and hover_back_m.
@@ -50,7 +50,7 @@ scan can't see a green back to check where a return landed. Lay the rest of the 
     python scripts/record.py --dataset Yewy/mahjong_mat_eval_v1 --slice jitter --layout eval_new --repeats 2 \
         --hover-offsets-mm 6x,-6y
     python scripts/record.py --dataset Yewy/mahjong_mat_dagger_v3c --policy pickup_mat_cl_v3c
-    python scripts/record.py --dataset Yewy/mahjong_wall_dagger_v8 --policy pickup_mat_cl_v8 --wall-station F --hover-jitter-mm 6
+    python scripts/record.py --dataset Yewy/mahjong_wall_dagger_v8 --policy pickup_mat_cl_v8 --wall-station L2 --hover-jitter-mm 6
     python scripts/record.py --dataset Yewy/mahjong_zone_dagger_<v> --policy <ID> --wall-station zone --wall-layers flat --hover-jitter-mm 6
     python scripts/record.py --dataset Yewy/mahjong_facedown_dagger_<v> --policy <ID> --layout even-hand14 --face-down --start-spot S11 --repeats 3 --hover-jitter-mm 6
     python scripts/record.py --dataset Yewy/mahjong_facedown_eval_v1 --slice facedown --layout even-hand14 --face-down
@@ -137,7 +137,8 @@ def parse_args(argv=None):
     p.add_argument("--no-return", action="store_true",
                    help="don't set a held tile back down after an episode: it's released at rest, as before")
     p.add_argument("--wall-station", default=None, metavar="ID",
-                   help=f"record wall picks at this station of layout {wall_test.LAYOUT} (F or L), or {ZONE} for the drop zone, aiming at its saved position: the detector can't see green backs")
+                   help=f"record wall picks at this station of --wall-layout (e.g. L2), or {ZONE} for the drop zone, aiming at its saved position: the detector can't see green backs")
+    p.add_argument("--wall-layout", default=wall_test.MOVED_LAYOUT, help=wall_test.LAYOUT_HELP)
     p.add_argument("--wall-layers", default="top,bottom",
                    help="with --wall-station: the layers to record (top, bottom, flat: one tile alone), taken in turn; repeat one to get more of it, e.g. top,top,bottom (default %(default)s)")
     p.add_argument("--wall-top-back-mm", type=float, default=10.0,
@@ -151,20 +152,20 @@ def wall_setup(args):
         return None
     if args.layout:
         raise SystemExit("--wall-station or --layout, not both: a wall station is its own saved spot")
-    spots = {s["id"]: s for s in layout.load(wall_test.LAYOUT)["spots"]}
+    spots = {s["id"]: s for s in layout.load(args.wall_layout)["spots"]}
     if args.wall_station == ZONE:
         spots[ZONE] = markers.zone_spot()
         if spots[ZONE] is None:
             raise SystemExit("No drop zone saved for this RealSense calibration: teach it with play.py --teach-zone")
     if args.wall_station not in spots:
-        raise SystemExit(f"layout {wall_test.LAYOUT} has no station {args.wall_station} (has: {', '.join(spots)}; or {ZONE})")
+        raise SystemExit(f"layout {args.wall_layout} has no station {args.wall_station} (has: {', '.join(spots)}; or {ZONE})")
     layers = wall_test.parse_list(args.wall_layers)
     if not layers or set(layers) - {"top", "bottom", "flat"}:
         raise SystemExit("--wall-layers takes top, bottom and flat, comma separated")
     if abs(args.wall_top_back_mm) > wall_test.MAX_HOVER_BACK_MM:
         raise SystemExit(f"--wall-top-back-mm is at most {wall_test.MAX_HOVER_BACK_MM:.0f}mm either way")
     config.discard_pose(why="A drawn tile can't be put back on a stack")
-    return {"station": spots[args.wall_station], "layers": layers, "back_m": args.wall_top_back_mm / 1000}
+    return {"station": spots[args.wall_station], "layout": args.wall_layout, "layers": layers, "back_m": args.wall_top_back_mm / 1000}
 
 
 def wall_placement(wall, saved, episodes):
@@ -176,7 +177,7 @@ def wall_placement(wall, saved, episodes):
     if input("\nEnter once it's laid (q = quit): ").strip().lower() == "q":
         return None, None
     return (layout.saved_target(station, "wall"),
-            {"layout": wall_test.LAYOUT, "spot": station["id"], "spot_xy": station["xy"], "wall_layer": layer,
+            {"layout": wall["layout"], "spot": station["id"], "spot_xy": station["xy"], "wall_layer": layer,
              "hover_raise_m": wall_test.HOVER_RAISE_M[layer], "hover_back_m": wall["back_m"] if layer == "top" else 0.0})
 
 
@@ -424,7 +425,8 @@ def main(argv=None):
             if frames and fps < 0.9 * config.FPS:     # the policy and the gamepad both assume 30 steps a second
                 print(f"  recorded at {fps:.0f} fps, not {config.FPS}: the loop is running slow")
             held = {"tile_name": tile["tile_name"], "detection_xy": [x, y], "home_xy": home, "attempt_dir": None,
-                    "spot": placement.get("spot")}
+                    "spot": placement.get("spot"),
+                    "heading_deg": layout.jaw_heading({"yaw_deg": placement.get("spot_yaw_deg")})}
             arm.squeeze()              # jaws a person stopped closing on the tile: shut, so holding() sees it
             if wall or args.face_down:
                 returned = discard_tile(arm)       # it can't go back on a stack, and a scan can't see a green back land
@@ -539,7 +541,7 @@ def return_tile(arm, actions, hovered, held, returns, realsense, session, correc
     for k in RETURN_TOWARD_HOVER:
         x, y = tx + (hx - tx) * k, ty + (hy - ty) * k
         placed = arm.place(x, y, hovered["offset_m"], log=print if k == 0 else lambda *a: None,
-                           grasp_clearance_m=closed_at)
+                           grasp_clearance_m=closed_at, heading_deg=held.get("heading_deg", 0.0))
         if placed is not None:
             break
     else:
@@ -554,7 +556,7 @@ def return_tile(arm, actions, hovered, held, returns, realsense, session, correc
     session.event("detections", label="after_return", target_xy=home, **SCAN_MEMORY,
                   tiles=[{f: t[f] for f in ("tile_name", "xy", "confidence") if f in t} for t in tiles])
     _, reset = check_landing(held, placed["xy"], tiles, session, config.RETURN_CORRECTIONS, correction, hover,
-                             policy=policy_id, source="record", return_correction=returns.name)
+                             policy=policy_id, source="record", return_correction=returns.name, heading_deg=placed["heading_deg"])
     if reset:
         drain_stdin()
         input(f"  Put {name} back on its home, ({home[0]:.3f}, {home[1]:+.3f}), then Enter: ")

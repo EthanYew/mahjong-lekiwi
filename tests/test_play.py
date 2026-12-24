@@ -898,3 +898,13 @@ def test_a_hand_stopped_at_any_checkpoint_resumes_to_the_same_hand(tmp_path, mon
 def test_a_hand_stopped_before_its_first_checkpoint_can_t_be_resumed_and_says_why(tmp_path, monkeypatch):
     with pytest.raises(SystemExit, match="no checkpoint.json: it stopped before registering the hand"):
         hand_stopped_at(tmp_path, monkeypatch, 1, before=True)
+
+
+def test_a_slots_yaw_reaches_the_return_that_sets_its_own_tile_back(tmp_path, monkeypatch):
+    p = player(tmp_path, monkeypatch, ask=lambda prompt: "")
+    p.slots[0]["yaw_deg"] = 2.7
+    run = {"grasp_xy": None}
+    tile = {"tile_name": "1D", "xy": list(p.home("H1"))}
+    held = p.bench.held_tile(tile, run, {"hover_xy": tile["xy"], "offset_m": 0.045}, "001", p.spot("H1"))
+    assert held["heading_deg"] == pytest.approx(2.7 + config.JAW_OFFSET_DEG)
+    assert p.spot("zone")["yaw_deg"] == 0.0

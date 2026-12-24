@@ -131,6 +131,19 @@ F can't go much further: 10mm out leaves 5mm of reach (under `gamepad.REACH_WARN
 beyond the hover at F, and far spots sit 10-15mm lower than the FK says (CLAUDE.md), so F2's margin is thinner than F's on the arm too. Joint margins
 fall 3° (F2) and 4° (L2) from their stations'. L2 is further past the area the hover correction was measured in, so start each with `--hover-check`.
 
+**L2 after the arm moved forward (`wall-stations-fwd`, added 2026-12-25)**: L2 moved exactly as `even-hand14-fwd` was, 40mm closer, then turned +2.7° about (0.127, -0.012),
+to (0.0899, 0.2005), so the wall is parallel to the hand's rows and as far from S1/S2 as before. Computed at the point the arm goes to, with the main checkout's hover correction of 2026-12-25:
+
+| | L2, original | L2, `wall-stations-fwd` |
+|---|---|---|
+| Wrist roll (limit -170°); top tile 10mm nearer | -147°; -149° | -159°; -161° |
+| Joint margin, flat / top tile | 30° / 24° | 40° / 33° |
+| Gamepad reach left | 17mm | 49mm |
+
+The roll agrees with the arm's: it stood at -158° when the policies took over (`20261225_010158_wall`). An earlier version of this table said -167°: it was worked out in a worktree, where the correction's new samples
+weren't committed, so none was applied. In 127 logged picks starting past -140° the policy rolled at most 1.1° further toward the limit. The parked gripper is right beside L2's near edge in the RealSense view
+(`20261225_000612_bench`): check it clears a stack two high. If it doesn't, start the wall further out along its own line: 30mm out, (0.1199, 0.2019), the roll is -152°, with 30mm of reach left.
+
 The order, each step able to stop the next (`scripts/wall_test.py`, and `docs/usage.md`). Thresholds are the ones below:
 
 1. `--hover-check`: does the hover centre on a face-up tile on each station? The correction was measured only inside the hand's area, and L is past it.
@@ -210,6 +223,26 @@ It also tests what 7b asks: each drawn tile is set on the zone and picked up aga
 **A held tile's jaw reading has fallen:** 9.5 (2026-11-09 10:08), 7.8 (15:41), 7.0 (21:20), 6.3 (21:43), 3.7 (22:24), 3.0 (2026-11-10 00:19). A person's own grips fell with it, so it isn't how the tile is gripped. Under 5 `holds_tile` fails on a good pick, the policy runs to its 16s cap, and `wall_test.py` won't take `c`: the labels of the last three wall sessions may be forced. Check the gripper before scoring anything.
 
 **The crude run on v9, 2026-11-10/11:** the wall draw works (8 of 8 at F, one tile high), the read works on the reader's tiles, and picking the drawn tile back off the drop zone doesn't (2 of 8: the jaws come down right of the tile and close 12-17mm high, among green backs). Face up, the hand's right end beside the zone (S12-S14) has missed for both v8 and v9 since 2026-11-10. So the next corrections are at the zone: `record.py --wall-station zone --wall-layers flat`, with the hand laid. The held-tile reading is back at ~11, after the owner superglued a crack in the plastic gripper, the likely cause of the fall. `record.py --layout even-hand14 --face-down` records corrections at the hand's own spots with green backs. `docs/retrospectives/2026-11-11_crude_run_zone.md`.
+
+### After the arm moved: v13, v18 and v19 on a stack, 2026-12-25
+
+`wall_test.py --cases cycle`, night, no top shift (`--top-back-mm 0`), stopped after 1-2 draws each. Heights are the close above the tile's own grip level.
+
+| Policy, station | Top | Bottom |
+|---|---|---|
+| v13, `wall-stations` L2 (`20261225_005522_wall`) | dropped, +11.7mm | |
+| v18, `wall-stations` L2 (`20261225_005728_wall`) | **lifted two**, -5.0mm | pushed, held, +0.7mm |
+| v18, `wall-stations-fwd` L2 (`20261225_010158_wall`) | **lifted two**, -12.5mm | pushed, held, -5.4mm |
+| v13, `wall-stations-fwd` L2 (`20261225_010421_wall`) | pushed, missed, +13.5mm | pushed, missed, +16.7mm |
+| v19, `wall-stations-fwd` L2 (`20261225_010619_wall`) | pushed, missed, -26.4mm | |
+
+- **v18's double picks are the top tile and the one under it** (wrist video, both runs): it closes too low, not too far out, which is what `--top-back-mm` was for.
+- **The hover already starts a tile higher (20mm), but the close came out only 13-14mm higher than on the bottom tile.** On a flat tile at S2, beside the station, v18 also closed 5.0mm under its level (`20261225_004832_bench`), so it closes low in this area anyway.
+- **These runs didn't start top tiles where the policies learned them.** All 57 logged top-tile corrections in v13's and v18's data (41 at F, 12 at L, 4 at L2; `mahjong_wall_dagger_v8`, `mahjong_facedown_dagger_v9` and `_v10`) started
+  10mm nearer the robot, the default in `record.py`, `crude_run.py` and `play_face_down.py`; `wall_test.py` defaults to 0. So `--top-back-mm 10` comes first. It may not cure a low close,
+  and it wasn't always needed: v13 drew 6 of 6 clean (3 top) at the original L2 without it, before the arm moved (`20261119_141318_wall`).
+- **None of those stacks were at the moved arm**: v18's demos there are single tiles on the hand's spots. If the shift doesn't fix it, the options are a higher start for top tiles (`--top-raise-mm`, untried on the arm) or stack corrections of v18 at the new L2.
+- One try a cell: leads, not rates.
 
 ## The tests
 

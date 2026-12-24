@@ -146,6 +146,9 @@ def test_an_attempt_hovered_off_on_purpose_is_left_out(tmp_path):
     why = Counter()
     assert len(list(prior.attempts(folder, "pickup_mat_cl_v13", why=why))) == 1
     assert why == {"hover moved off on purpose": 1}
+    with (folder / "events.jsonl").open("a") as f:
+        f.write(json.dumps({"type": "bench_setup", "turn_hover": True}) + "\n")
+    assert not list(prior.attempts(folder, "pickup_mat_cl_v13"))
 
 
 def test_the_script_reports_and_a_dry_run_writes_nothing(tmp_path, monkeypatch, capsys):

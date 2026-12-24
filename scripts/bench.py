@@ -291,7 +291,7 @@ class Bench:
                            layout=args.layout, spots=self.spots, unattended=args.unattended, carry=args.carry,
                            correction=self.correction.summary(), return_correction=self.returns.summary(),
                            hover_perturb_offsets_m=args.hover_perturb_mm, hover_gripper_override=args.hover_gripper,
-                           hover_lower_mm=args.hover_lower_mm, face_down=args.face_down,
+                           hover_lower_mm=args.hover_lower_mm, turn_hover=args.turn_hover, face_down=args.face_down,
                            dagger_dataset=args.dagger_dataset if self.takeover else None)
         if args.face_down:
             self.session.event("face_down_setup", sees_backs=self.sees_backs, detector=self.weights_name)
@@ -773,14 +773,23 @@ class Bench:
                                   reason="repositioned: not detected", **({"spot": spot["id"]} if spot else {}))
         return True
 
-    def hover_over(self, tile, perturb=(0.0, 0.0)):
+    def heading(self, tile, spot=None):
+        """The jaws' turn for this tile (layout.jaw_heading): its spot's, or, for a tile chosen by name at the menu, that of
+        the --layout spot it lies on."""
+        if spot is None and self.spots:
+            near = min(self.spots, key=lambda s: math.dist(s["xy"], tile["xy"]))
+            spot = near if math.dist(near["xy"], tile["xy"]) <= config.TILE_MERGE_RADIUS_M else None
+        return layout.jaw_heading(spot)
+
+    def hover_over(self, tile, perturb=(0.0, 0.0), spot=None):
         x, y = tile["xy"]
         hx, hy = self.correction.apply(x, y)
         if any(perturb):
             hx, hy = hx + perturb[0], hy + perturb[1]
             print(f"  hover perturbed by ({perturb[0] * 1000:+.0f}, {perturb[1] * 1000:+.0f})mm on purpose")
         h = self.hover_of(self.policy)
-        result = self.arm.hover(hx, hy, h["offset_m"], h["clearance_m"], h["gripper"])
+        result = self.arm.hover(hx, hy, h["offset_m"], h["clearance_m"], h["gripper"],
+                                heading_deg=self.heading(tile, spot) if self.args.turn_hover else 0.0)
         if result is None:
             print("Unreachable from the closed-loop hover.")
             self.session.event("attempt_skipped", reason="unreachable", tile=tile["tile_name"], hover_xy=[hx, hy])
@@ -800,7 +809,7 @@ class Bench:
             return print(f"Holding {self.held['tile_name']} — return or discard it first.")
         spot = self.ask_spot() if self.args.face_down else None
         tile = self.choose(spot=spot)
-        if tile and (result := self.hover_over(tile)):
+        if tile and (result := self.hover_over(tile, spot=spot)):
             self.session.event("hover", tile=tile["tile_name"], detection_xy=tile["xy"],
                                attempt_dir=self.hover_photo(tile["tile_name"]), **result)
 
@@ -841,7 +850,7 @@ class Bench:
         self.snapshot(attempt / "overview_before.jpg")
         self.keys.start("pickup")
         recoveries = self.arm.recoveries
-        hover = self.hover_over(tile, perturb)
+        hover = self.hover_over(tile, perturb, spot)
         if hover is None:
             self.keys.stop()
             return None
@@ -917,9 +926,10 @@ class Bench:
                            detection_xy=tile["xy"], hover_perturb_xy=list(perturb), hover_sag_xyz_m=hover.get("sag_xyz_m"),
                            hover_gripper=self.hover_of(self.policy)["gripper"], **takeover.policy_view(run), **review)
         self.last_attempt = attempt.name
-        # a lowered hover says nothing about the usual one; a saved position isn't a detection, which the correction is fitted from
+        # a lowered or turned hover says nothing about the usual one; a saved position isn't a detection, which the correction is fitted from
         # ...and a person's grasp after a takeover isn't the policy's
-        if success and run["grasp_xy"] and not self.args.hover_lower_mm and not tile.get("saved_position") \
+        if success and run["grasp_xy"] and not self.args.hover_lower_mm and not self.args.turn_hover \
+                and not tile.get("saved_position") \
                 and run.get("takeover_step") is None:
             sample = grasp_record("bench", tile["xy"], run["grasp_xy"], tile_name=tile["tile_name"],
                                   hover_xy=hover["hover_xy"], hover_perturb_xy=list(perturb), policy=self.policy.id,
@@ -939,7 +949,7 @@ class Bench:
                 "home_xy": self.homes(tile, spot), "grasp_xy": run["grasp_xy"] or hover["hover_xy"],
                 "approach_offset_m": hover["offset_m"], "attempt_dir": attempt_dir,
                 "grasp_clearance_m": run.get("grasp_clearance_m"),
-                "spot": spot["id"] if spot else None, "saved_position": bool(tile.get("saved_position"))}
+                "spot": spot["id"] if spot else None, "heading_deg": self.heading(tile, spot), "saved_position": bool(tile.get("saved_position"))}
 
     def log_keys(self, attempt_dir, during, presses):
         """The keys pressed during a pickup or a return (KeyMarks), as a `keys` event; what that phase's scan is
@@ -986,7 +996,7 @@ class Bench:
         self.keys.start("return")
         try:
             placed = self.arm.place(x, y, held["approach_offset_m"], grasp_clearance_m=held.get("grasp_clearance_m"),
-                                    direct=self.direct)
+                                    direct=self.direct, heading_deg=held.get("heading_deg", 0.0))
         finally:
             presses = self.keys.stop()
         self.log_keys(held["attempt_dir"], "return", presses)
@@ -1015,7 +1025,8 @@ class Bench:
         home, name = held["home_xy"], held["tile_name"]
         tile, reset = check_landing(held, placed["xy"], tiles, self.session, self.returns_path, self.correction,
                                     self.hover_of(self.policy), policy=self.policy.id,
-                                    return_correction=self.returns.name, **back_excluded(held, self.backs_checked))
+                                    return_correction=self.returns.name, heading_deg=placed["heading_deg"],
+                                    **back_excluded(held, self.backs_checked))
         if not reset:
             return
         # landing this far off, the returned tile showed in the after-return scan as one that appeared: that
@@ -1234,7 +1245,8 @@ class Bench:
                         return print("Couldn't set it down — stopping the carries.")
                     if not success or not self.held:
                         return print(f"Nothing picked up at {frm['id']} — stopping the carries.")
-                    self.held.update(home_xy=self.homes.get(to["id"]), spot=to["id"])
+                    self.held.update(home_xy=self.homes.get(to["id"]), spot=to["id"],
+                                     heading_deg=layout.jaw_heading(to))
                     name = self.held["tile_name"]
                     self.return_tile()
                     if self.held:
@@ -1386,6 +1398,10 @@ def add_arguments(p):
                    help="hover this many mm lower than the policy's own (its offset and clearance both), e.g. 8 at a spot "
                         "where it closes high (v8 at S8, 2026-11-05: 28mm up, missed). An experiment: its attempts save no "
                         "hover samples and the session is no counted result. At most 10 (the arm's own limit)")
+    p.add_argument("--turn-hover", action="store_true",
+                   help="with --layout: turn the jaws at the hover to how each spot's tile lies, as returns always do (its yaw "
+                        "plus config.JAW_OFFSET_DEG; ~8 deg on even-hand14-fwd). Off by default: the policies learned from the "
+                        "unturned hover. An experiment: its attempts save no hover samples and the session is no counted result")
     p.add_argument("--face-down", action="store_true",
                    help="with --layout: tiles lie GREEN side up. With detector weights that have the 'back' class, pickups aim "
                         "at the back the scan finds and returns are checked, so --unattended works; with older weights, at each "
@@ -1413,6 +1429,10 @@ def check_args(p, args):
         p.error("--face-down needs --layout (each tile has a spot, its home) and no --tile: every back has the same name")
     if args.hover_lower_mm is not None and not -15 <= args.hover_lower_mm <= 10:
         p.error("--hover-lower-mm is from -15 (higher) to 10 (lower): the settle only goes 10mm under the hover's offset")
+    if args.turn_hover and not args.layout:
+        p.error("--turn-hover needs --layout: the turn comes from each spot's yaw")
+    if args.turn_hover and args.dagger_dataset:
+        p.error("--turn-hover can't record corrections: they are changes from the hover, and these would start from another one")
     if args.unattended and not (args.trials and (args.tile or args.tiles or args.layout)):
         p.error("--unattended needs --trials and --tile, --tiles or --layout: at the menu, or asked which tile, it would wait for you")
     if args.carry and (len(args.carry) != 2 or len(set(args.carry)) != 2 or not args.layout or args.unattended

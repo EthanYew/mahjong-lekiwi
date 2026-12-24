@@ -18,7 +18,7 @@ TWO_EPISODES = [("hover", {}), ("rec", {}), ("hover", {}), ("rec", {})]
 def run_wall(tmp_path, monkeypatch, script, argv=(), prompts=None):
     import mahjong.policy
     monkeypatch.setattr(mahjong.policy, "Policy", DescendingPolicy)
-    return run_record(tmp_path, monkeypatch, ["--policy", "fake_v3c", "--wall-station", "F", *argv], script, prompts=prompts, gamepad=TouchedAt)
+    return run_record(tmp_path, monkeypatch, ["--policy", "fake_v3c", "--wall-station", "F", "--wall-layout", wall_test.LAYOUT, *argv], script, prompts=prompts, gamepad=TouchedAt)
 
 
 def test_wall_episodes_aim_at_the_station_and_take_the_layers_in_turn(tmp_path, monkeypatch):
@@ -56,7 +56,7 @@ def test_a_repeated_layer_gets_more_of_its_episodes(tmp_path, monkeypatch):
 def test_q_at_the_laying_prompt_ends_the_recording(tmp_path, monkeypatch):
     import mahjong.policy
     monkeypatch.setattr(mahjong.policy, "Policy", DescendingPolicy)
-    dataset, _ = run_record(tmp_path, monkeypatch, ["--policy", "fake_v3c", "--wall-station", "F"], [], answers={"once it's laid": "q"}, gamepad=TouchedAt)
+    dataset, _ = run_record(tmp_path, monkeypatch, ["--policy", "fake_v3c", "--wall-station", "L2"], [], answers={"once it's laid": "q"}, gamepad=TouchedAt)
     assert dataset.saved == []
 
 
@@ -165,3 +165,11 @@ def test_face_down_needs_a_layout(monkeypatch):
     monkeypatch.setitem(sys.modules, "lerobot.common.control_utils", types.SimpleNamespace(init_keyboard_listener=None))
     with pytest.raises(SystemExit, match="needs --layout"):
         record.main(["--dataset", "test/record", "--face-down"])
+
+
+def test_wall_picks_default_to_the_moved_station(tmp_path, monkeypatch):
+    import mahjong.policy
+    monkeypatch.setattr(mahjong.policy, "Policy", DescendingPolicy)
+    dataset, _ = run_record(tmp_path, monkeypatch, ["--policy", "fake_v3c", "--wall-station", "L2"], TWO_EPISODES, gamepad=TouchedAt)
+    station = next(s for s in layout.load("wall-stations-fwd")["spots"] if s["id"] == "L2")
+    assert [(r["layout"], r["detection_xy"]) for r in episode_rows(dataset)] == [("wall-stations-fwd", station["xy"])] * 2

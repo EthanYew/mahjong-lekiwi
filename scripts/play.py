@@ -145,7 +145,9 @@ class Player:
         return self.bench.homes.get(slot) or next(s["xy"] for s in self.slots if s["id"] == slot)
 
     def spot(self, slot):
-        return {"id": slot, "xy": self.home(slot)}
+        """The slot as a layout spot. Its yaw too: a tile set back on it is turned to it (layout.jaw_heading)."""
+        spot = next((s for s in self.slots if s["id"] == slot), {"yaw_deg": 0.0})      # the zone: markers.zone_spot's yaw
+        return {"id": slot, "xy": self.home(slot), "yaw_deg": spot.get("yaw_deg")}
 
     def seen_at(self, slot):
         """Where the latest scan saw the slot's tile, else where it belongs: for outlining it on screen."""
@@ -706,6 +708,7 @@ class Player:
         if picked:
             self.bench.held["home_xy"] = list(self.home(slot))
             self.bench.held["spot"] = slot
+            self.bench.held["heading_deg"] = layout.jaw_heading(self.spot(slot))
             self.bench.return_tile()
             if self.bench.held:
                 raise SystemExit(f"Couldn't set {name} down at {slot} (out of reach) and it's still held: take it "

@@ -92,6 +92,13 @@ GRIPPER_RELEASE = 25.0   # p90 of the opening held around a tile in 104 recorded
 # A return opens only this far past the jaws' reading on the tile (~11), not to GRIPPER_RELEASE: the
 # 25% release turned a neighbour on 2026-10-23. Not yet checked on hardware: raise it if a tile sticks.
 GRIPPER_RELEASE_PAST_HELD = 6.0
+# The jaws' real heading over the mat is this far clockwise of the arm's x axis when the IK holds them "square"
+# (wrist_roll = pan - 90), so this is added to a spot's yaw to line them up with its tile (layout.jaw_heading). Read off
+# the RealSense: returned tiles lay at -5.4 deg (median of 9 clean reads, 2026-12-25), and 26 line-ups by gamepad trimmed the wrist
+# +7.4 (2026-12-10). It goes with the arm's mounting: -2.3 before the 2026-12-10 move (46 returns), so measure it again after
+# another one. Unconfirmed on the arm as a correction.
+JAW_OFFSET_DEG = 5.0
+JAW_TURN_MAX_YAW_DEG = 15.0     # a spot turned further than this gets no turn: the wrist runs out of roll at the left edge
 TIP_FLOOR_BELOW_TABLE_M = 0.005        # ACT steps putting the pincer tip lower than this get scaled back
 # The gripper counts as shut when commanded below GRIP_CLOSED_BELOW (policies grip by commanding 0), and as
 # holding a tile when shut but measured HOLDING_MARGIN wider: a tile between the jaws reads ~11 above the

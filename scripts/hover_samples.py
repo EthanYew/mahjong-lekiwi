@@ -28,7 +28,7 @@ from mahjong import config, hover_correction
 from mahjong.dataset import EPISODE_LOGS, episode_log
 from mahjong.hover_correction import grasp_record, load_records, source_of
 from mahjong.kinematics import grasp_point
-from mahjong.session import read_events
+from mahjong.session import read_events, turned_hover
 
 
 def row_time(row):
@@ -68,9 +68,9 @@ def load_demos(repo):
 
 
 def bench_records(session_dir):
-    """Samples from a bench session's successful, real (not --sim) attempts."""
+    """Samples from a bench session's successful, real (not --sim) attempts; none with --turn-hover."""
     events = read_events(session_dir)
-    if any(e["type"] == "session_start" and e.get("sim") for e in events):
+    if any(e["type"] == "session_start" and e.get("sim") for e in events) or turned_hover(events):
         return []
     return [grasp_record("bench", e["detection_xy"], e["grasp_xy"], timestamp=e["time"], tile_name=e["tile"],
                          hover_xy=e["hover_xy"], hover_perturb_xy=e.get("hover_perturb_xy"), policy=e["policy"],

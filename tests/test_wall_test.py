@@ -1,5 +1,6 @@
 """The wall test: what's tried in what order, how it's scored, and the whole script on the simulated arm."""
 import json
+import math
 import sys
 from pathlib import Path
 
@@ -68,6 +69,18 @@ def test_the_stations_are_in_the_layouts_file_and_every_outcome_key_is_one_chara
     assert spots["F2"][0] > spots["F"][0] and spots["F2"][1] == spots["F"][1]
     assert spots["L2"][1] > spots["L"][1] and spots["L2"][0] == spots["L"][0]
     assert all(len(k) == 1 for k in wall_test.OUTCOMES) and "q" not in wall_test.OUTCOMES   # q quits
+
+
+def test_the_moved_station_sits_beside_the_moved_hand_as_the_original_did():
+    layouts = json.loads((config.DATA / "layouts.json").read_text())     # the real file: the tests' copy predates it
+
+    def beside_s1(stations, hand):
+        """L2 from S1, along and across the hand's rows, in mm; and its turn from theirs."""
+        l2, s1 = (next(s for s in layouts[name]["spots"] if s["id"] == i) for name, i in ((stations, "L2"), (hand, "S1")))
+        a, dx, dy = math.radians(s1["yaw_deg"]), l2["xy"][0] - s1["xy"][0], l2["xy"][1] - s1["xy"][1]
+        return [1000 * (dx * math.cos(a) + dy * math.sin(a)), 1000 * (dy * math.cos(a) - dx * math.sin(a)), l2["yaw_deg"] - s1["yaw_deg"]]
+
+    assert beside_s1("wall-stations-fwd", "even-hand14-fwd") == pytest.approx(beside_s1("wall-stations", "even-hand14"), abs=0.2)
 
 
 ALL_STEPS = [*(wall_test.lay_step(case, "F", f"{case}, try 10/10") for case in wall_test.CASES), wall_test.hover_step("F"), wall_test.push_step("F"),
@@ -142,7 +155,7 @@ def test_a_shifted_hover_starts_nearer_the_robot_and_is_logged(monkeypatch, tmp_
     from mahjong import layout
     from mahjong.hover_correction import HoverCorrection
     script = script_in(monkeypatch, tmp_path)
-    folder = run(script, ["--cases", "top", "--trials", "1", "--hover-back-mm", "10"], [*LIGHT, "n", "", "w"])
+    folder = run(script, ["--layout", "wall-stations", "--stations", "F", "--cases", "top", "--trials", "1", "--hover-back-mm", "10"], [*LIGHT, "n", "", "w"])
     row = attempts_of(folder)[0]
     station = next(s for s in layout.load(wall_test.LAYOUT)["spots"] if s["id"] == "F")
     x, y = HoverCorrection.load().apply(*station["xy"])
@@ -186,7 +199,9 @@ def test_only_top_tiles_get_the_top_shift(monkeypatch, tmp_path):
 
 
 @pytest.mark.parametrize("argv", [["--top-back-mm", "25", "--cases", "top"], ["--top-back-mm", "10", "--hover-back-mm", "10", "--cases", "top"],
-                                  ["--top-back-mm", "10", "--cases", "flat"], ["--top-back-mm", "10", "--cases", "bottom"], ["--top-back-mm", "10", "--push-check"]])
+                                  ["--top-back-mm", "10", "--cases", "flat"], ["--top-back-mm", "10", "--cases", "bottom"], ["--top-back-mm", "10", "--push-check"],
+                                  ["--top-raise-mm", "25", "--cases", "top"], ["--top-raise-mm", "-5", "--cases", "top"], ["--top-raise-mm", "10", "--cases", "bottom"],
+                                  ["--top-raise-mm", "10", "--hover-check"], ["--top-raise-mm", "10", "--cases", "top", "--dagger-dataset", "test/x"]])
 def test_a_top_shift_that_wouldnt_do_what_it_says_fails_before_any_hardware(monkeypatch, tmp_path, argv):
     script = script_in(monkeypatch, tmp_path)
     with pytest.raises(SystemExit):
@@ -261,7 +276,7 @@ def attempts_of(folder):
 
 def test_a_simulated_session_alternates_stations_and_keeps_what_each_attempt_needs(monkeypatch, tmp_path):
     script = script_in(monkeypatch, tmp_path)
-    folder = run(script, ["--stations", "F,L", "--cases", "flat", "--trials", "2"],
+    folder = run(script, ["--layout", "wall-stations", "--stations", "F,L", "--cases", "flat", "--trials", "2"],
                  [*LIGHT, "n", "y", "", "c", "", "a", "", "c", "", "2"])     # lighting, whites per station, then lay + outcome per attempt
     rows = attempts_of(folder)
     assert [(r["station"], r["outcome"]) for r in rows] == [("F", wall_test.CLEAN), ("L", "closed on air"), ("L", wall_test.CLEAN), ("F", "lifted two tiles")]
@@ -346,7 +361,7 @@ def test_a_try_the_arm_was_lost_in_is_void_even_holding_the_tile(monkeypatch, tm
     def ask(prompt):
         prompts.append(prompt)
         return next(answers, "q")
-    folder = script.main(["--sim", "--stations", "F", "--cases", "flat", "--trials", "1"], ask=ask)
+    folder = script.main(["--sim", "--layout", "wall-stations", "--stations", "F", "--cases", "flat", "--trials", "1"], ask=ask)
     assert picks[0]["holding"] and picks[0]["arm_lost"] and not picks[1]["arm_lost"]
     (void,) = [e for e in read_events(folder) if e["type"] == "wall_void"]
     assert void["why"] == "arm stopped answering" and any("went in the container" in p for p in prompts)
@@ -372,6 +387,7 @@ def test_the_jaws_must_have_read_a_tile_for_an_attempt_to_be_clean(monkeypatch, 
 def test_a_push_check_scans_each_push_and_records_the_verdict_without_an_arm(monkeypatch, tmp_path):
     script = script_in(monkeypatch, tmp_path)
     folder = run(script, ["--push-check", "--trials", "3"], ["", "", "", ""])
+    assert wall_test.layout_of(folder) == "wall-stations-fwd"
     events = read_events(folder)
     assert len([e for e in events if e["type"] == "wall_push"]) == 3
     summary = next(e for e in events if e["type"] == "wall_push_summary")
@@ -380,7 +396,7 @@ def test_a_push_check_scans_each_push_and_records_the_verdict_without_an_arm(mon
 
 def test_a_hover_check_goes_to_each_station_and_saves_the_wrist_view(monkeypatch, tmp_path):
     script = script_in(monkeypatch, tmp_path)
-    folder = run(script, ["--hover-check", "--stations", "F,L"], ["", ""])
+    folder = run(script, ["--hover-check", "--layout", "wall-stations", "--stations", "F,L"], ["", ""])
     hovers = [e for e in read_events(folder) if e["type"] == "wall_hover"]
     assert [e["station"] for e in hovers] == ["F", "L"] and all(e["reachable"] for e in hovers)
     assert (folder / "hover_F.jpg").exists() and (folder / "hover_L.jpg").exists() and folder.name.endswith("_wall_hover")
@@ -401,9 +417,32 @@ def test_the_report_scores_real_sessions_and_leaves_out_simulated_ones(monkeypat
     assert real.name in out and "All 1 session" in out and "1/1" in out
 
 
-@pytest.mark.parametrize("argv", [["--stations", "X"], ["--cases", "nope"], ["--cases", "cycle,flat"], ["--cases", "cycle", "--stations", "F,L"],
-                                  ["--trials", "0"], ["--push-check", "--stations", "F,L"]])
+@pytest.mark.parametrize("argv", [["--stations", "X"], ["--cases", "nope"], ["--cases", "cycle,flat"], ["--cases", "cycle", "--layout", "wall-stations", "--stations", "F,L"],
+                                  ["--trials", "0"], ["--push-check", "--layout", "wall-stations", "--stations", "F,L"]])
 def test_a_bad_request_fails_before_any_hardware(monkeypatch, tmp_path, argv):
     script = script_in(monkeypatch, tmp_path)
     with pytest.raises(SystemExit):
         script.main(["--sim", *argv], ask=lambda prompt: pytest.fail("asked a question"))
+
+
+def test_the_default_is_the_moved_l2_and_the_two_l2s_are_never_scored_together(monkeypatch, tmp_path):
+    folder = run(script_in(monkeypatch, tmp_path), ["--cases", "flat", "--trials", "1"], [*LIGHT, "n", "", "c"])
+    (moved,) = wall_test.attempts(folder)
+    assert (moved["layout"], moved["station"]) == ("wall-stations-fwd", "L2")
+    groups = wall_test.summarize([moved, {**moved, "layout": "wall-stations", "outcome": "closed on air"}])
+    assert [(g["layout"], g["clean"], g["tries"]) for g in groups] == [("wall-stations", 0, 1), ("wall-stations-fwd", 1, 1)]
+    assert sum("L2" in line for line in wall_test.table(groups)) == 2
+
+
+def test_only_top_tiles_get_the_extra_height_and_its_tries_are_scored_apart(monkeypatch, tmp_path):
+    folder = run(script_in(monkeypatch, tmp_path), ["--cases", "cycle", "--trials", "2", "--top-back-mm", "10", "--top-raise-mm", "10"], [*LIGHT, "n", "", "c", "c"])
+    top, bottom = wall_test.attempts(folder)
+    assert (top["hover_raise_m"], top["hover_back_m"], bottom["hover_raise_m"]) == (pytest.approx(config.TILE_THICKNESS_M + 0.010), 0.010, 0.0)
+    assert top["hover_clearance_m"] - bottom["hover_clearance_m"] == pytest.approx(config.TILE_THICKNESS_M + 0.010, abs=0.004)
+    assert top["above_own_level_m"] == pytest.approx(top["grasp_clearance_m"] - config.TILE_THICKNESS_M)     # the tile is where it was
+    usual = {**top, "hover_raise_m": config.TILE_THICKNESS_M}
+    unlogged = {k: v for k, v in top.items() if k != "hover_raise_m"}
+    assert [(g["extra_raise_mm"], g["tries"]) for g in wall_test.summarize([top, usual, unlogged])] == [(0, 2), (10, 1)]
+    assert top["hover_short_mm"] == 0.0 and "hover_short_mm" not in bottom
+    assert {wall_test.extra_raise_mm({**top, "hover_short_mm": mm}) for mm in (4.1, 5.6, 6.4, 7.2)} == {5}      # the arm ran out of reach: scored at what it got
+    assert wall_test.raise_short_mm(0.040, 0.030, 0.060) == 10.0 and wall_test.raise_short_mm(0.040, 0.030, 0.068) == 0.0

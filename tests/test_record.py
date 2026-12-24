@@ -330,9 +330,9 @@ def test_a_return_beyond_the_ik_walks_back_toward_the_hover(monkeypatch):
         def holding(self):
             return True, 0.0, 11.0
 
-        def place(self, x, y, offset, log=print, grasp_clearance_m=None):
+        def place(self, x, y, offset, log=print, grasp_clearance_m=None, heading_deg=0.0):
             calls.append((x, y))
-            return {"xy": [x, y], "shift_m": 0.0} if len(calls) == 3 else None
+            return {"heading_deg": heading_deg, "xy": [x, y], "shift_m": 0.0} if len(calls) == 3 else None
 
     events = []
     session = types.SimpleNamespace(event=lambda kind, **kw: events.append((kind, kw)))

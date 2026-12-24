@@ -109,6 +109,8 @@ def test_only_the_standard_surface_and_layout_count():
     assert scorecard.off_standard(simulated) == ["a simulated run (--sim)"]
     lowered = [{**e, "hover_lower_mm": 3.0} if e["type"] == "bench_setup" else e for e in on_standard(events)]
     assert scorecard.off_standard(lowered) == ["hover 3mm lower than the policy's own (--hover-lower-mm): an experiment"]
+    turned = [{**e, "turn_hover": True} if e["type"] == "bench_setup" else e for e in on_standard(events)]
+    assert scorecard.off_standard(turned) == ["jaws turned to the tiles at the hover (--turn-hover): an experiment"]
     text = "\n".join(scorecard.report(events))
     assert "gates don't apply" in text and "iteration check" not in text
     text = "\n".join(scorecard.report(on_standard(paired(14, a_clean=lambda i: i > 2))))

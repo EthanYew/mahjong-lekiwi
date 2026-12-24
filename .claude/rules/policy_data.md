@@ -17,7 +17,7 @@ paths:
 ---
 Recording, datasets, training and scoring a policy. Evidence in `docs/invariant_notes.md`.
 
-- DAgger (on the default policy; wall picks add `--wall-station F`): `record.py --dataset Yewy/<new> --policy pickup_mat_cl_v13`. The policy drives, and a press of A
+- DAgger (on the default policy; wall picks add `--wall-station L2`): `record.py --dataset Yewy/<new> --policy pickup_mat_cl_v13`. The policy drives, and a press of A
   (the rightmost face button, `gamepad.TAKEOVER_KEY`) hands you the arm. Training uses only the frames from the takeover on, as deltas from
   the hover: `make_policy.py --source <main> --add <dagger>`. The same from wherever a pickup fails in `bench.py`, `base_cam_collect.py`,
   `wall_test.py` or `crude_run.py`: `--dagger-dataset Yewy/<new>` (`mahjong/takeover.py`; A again saves, Esc throws away; a takeover is a
@@ -35,7 +35,8 @@ Recording, datasets, training and scoring a policy. Evidence in `docs/invariant_
   start from the same hover (v3 vs v2n: record v3 at `--hover-gripper 27.2`). `--hover-gripper` below a policy's own
   hover closes the jaws that much further on the way down: v6 and v7 at 21% commanded 12-15%, a tile reads ~11%, and 22 of
   28 attempts pushed the tile (2026-11-03, the likely cause, not proven). Mixing recordings needs their gripper deltas to
-  agree; deltas start from the measured reading, which lags the command. `docs/retrospectives/2026-11-03_standard_mat_data_review.md`.
+  agree; deltas start from the measured reading, which lags the command. v18 (2026-12-24) mixed 27.2 demos into 20.6 data and
+  took its source's 20.6: jaws ~10% on the way down, 0/4; at 26.8, 4/4. `make_policy.py` registers the source's opening, so check it against the new recording's. `docs/retrospectives/2026-11-03_standard_mat_data_review.md`.
 - **Idle frames teach waiting.** A policy has no clock; still frames all look the same, so it learns to
   wait at the hover forever (v1). Training datasets drop idle frames (`dataset.build`); new
   recordings should avoid pauses before the descent.

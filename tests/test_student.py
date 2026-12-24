@@ -127,6 +127,13 @@ def _trajectory(n=12, seed=3):
     return state, command
 
 
+def test_a_replayed_attempt_keeps_the_opening_it_ran_at():
+    """v18's registered opening changed after its first bench: replaying that bench must not pick up the new one."""
+    assert real_frames.hover_opening({"policy": "pickup_mat_cl_v18", "hover_gripper": 20.6}) == 20.6
+    assert real_frames.hover_opening({"policy": "pickup_mat_cl_v13"}) == 20.6      # not logged: the registry's
+    assert real_frames.hover_opening({"policy": "not_registered"}) is None
+
+
 def test_the_inputs_are_the_ones_real_frames_builds_as_the_sim_does(tmp_path):
     from mahjong.student import Student
     student = Student(export(tmp_path))

@@ -125,9 +125,9 @@ class TrainingBench(bench.Bench):
     def sim_policies(self, ids):
         return list(self.pickups)
 
-    def hover_over(self, tile, perturb=(0.0, 0.0)):
+    def hover_over(self, tile, perturb=(0.0, 0.0), spot=None):
         self.target = tile
-        return super().hover_over(tile, perturb)
+        return super().hover_over(tile, perturb, spot)
 
     def at_hover(self, spot, attempt):
         self.target_spot = spot
