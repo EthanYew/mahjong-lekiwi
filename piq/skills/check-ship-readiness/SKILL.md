@@ -18,7 +18,7 @@ The user may not know which session to use. Work it out for them. Each command g
 
 **If the candidate's last bench differs from the default's, or the candidate shows `-` / `never`,** don't guess. Say what you see (for example "v14's last bench is X, v13's is Y, so I can't tell which is the paired run"), and ask the user to run `!ls -t sessions | grep _bench | head -8` (newest first) and say which one was the v13-vs-candidate run. A session that benched the candidate alone is not a pairing and can't give an iteration-check verdict: say so.
 
-Do not read `status.py`'s source, `data/policies.json` (37 KB) or list `sessions/`: they don't answer the question and cost ~15k tokens.
+Do not read `status.py`'s source, `data/policies.json` (52 KB) or list `sessions/`: they don't answer the question and cost ~20k tokens.
 State lives in `data/`; take the default and the numbers from these two reports, never from memory or from an old note.
 
 ## 2. Read the rules, narrowly

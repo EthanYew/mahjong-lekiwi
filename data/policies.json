@@ -300,6 +300,33 @@
         "Yewy/mahjong_facedown_dagger_v11"
       ],
       "notes": "make_policy.py from Yewy/mahjong_facedown_fwd; 21234 frames, 29000 steps; colour jitter (AUGMENT); held out: 0 episodes; checkpoints (replay, onset, eval slices): [('004142', 0.69, 32.333333333333336, {'familiar': {'arm_mae': 2.08, 'freezes': 0}, 'heldout': {'arm_mae': 1.78, 'freezes': 0}, 'jitter': {'arm_mae': 2.25, 'freezes': 0}, 'new': {'arm_mae': 1.9, 'freezes': 0}, 'tilt': {'arm_mae': 6.87, 'freezes': 0}}), ('008284', 0.58, 38.0, {'familiar': {'arm_mae': 2.08, 'freezes': 0}, 'heldout': {'arm_mae': 1.74, 'freezes': 0}, 'jitter': {'arm_mae': 2.53, 'freezes': 0}, 'new': {'arm_mae': 2.01, 'freezes': 0}, 'tilt': {'arm_mae': 6.79, 'freezes': 0}}), ('012426', 0.44, 47.333333333333336, {'familiar': {'arm_mae': 2.07, 'freezes': 0}, 'heldout': {'arm_mae': 1.66, 'freezes': 0}, 'jitter': {'arm_mae': 2.32, 'freezes': 0}, 'new': {'arm_mae': 1.93, 'freezes': 0}, 'tilt': {'arm_mae': 6.76, 'freezes': 0}}), ('016568', 0.35, 43.666666666666664, {'familiar': {'arm_mae': 2.08, 'freezes': 0}, 'heldout': {'arm_mae': 1.66, 'freezes': 0}, 'jitter': {'arm_mae': 2.34, 'freezes': 0}, 'new': {'arm_mae': 1.93, 'freezes': 0}, 'tilt': {'arm_mae': 6.94, 'freezes': 0}}), ('020710', 0.34, 50.666666666666664, {'familiar': {'arm_mae': 2.11, 'freezes': 0}, 'heldout': {'arm_mae': 1.64, 'freezes': 0}, 'jitter': {'arm_mae': 2.33, 'freezes': 0}, 'new': {'arm_mae': 1.94, 'freezes': 0}, 'tilt': {'arm_mae': 7.09, 'freezes': 0}}), ('024852', 0.35, 52.0, {'familiar': {'arm_mae': 2.2, 'freezes': 0}, 'heldout': {'arm_mae': 1.7, 'freezes': 0}, 'jitter': {'arm_mae': 2.39, 'freezes': 0}, 'new': {'arm_mae': 2.03, 'freezes': 0}, 'tilt': {'arm_mae': 7.26, 'freezes': 0}}), ('028994', 0.31, 60.0, {'familiar': {'arm_mae': 2.13, 'freezes': 0}, 'heldout': {'arm_mae': 1.65, 'freezes': 0}, 'jitter': {'arm_mae': 2.3, 'freezes': 0}, 'new': {'arm_mae': 1.93, 'freezes': 0}, 'tilt': {'arm_mae': 7.38, 'freezes': 0}}), ('029000', 0.28, 57.0, {'familiar': {'arm_mae': 2.13, 'freezes': 0}, 'heldout': {'arm_mae': 1.63, 'freezes': 0}, 'jitter': {'arm_mae': 2.25, 'freezes': 0}, 'new': {'arm_mae': 1.91, 'freezes': 0}, 'tilt': {'arm_mae': 7.37, 'freezes': 0}})]"
+    },
+    "pickup_mat_cl_v18": {
+      "repo": "Yewy/mahjong_surfaces_standard_mat_v1_v18_policy",
+      "dataset": "Yewy/mahjong_surfaces_standard_mat_v1_v18_224",
+      "hover": {
+        "offset_m": 0.045,
+        "clearance_m": 0.04,
+        "gripper": 20.6
+      },
+      "datasets": [
+        "mahjong_surfaces_standard_mat_v1",
+        "Yewy/mahjong_surfaces_mat_v1",
+        "Yewy/mahjong_mat_pickup_jitter_v3",
+        "Yewy/mahjong_wall_dagger_v8",
+        "Yewy/mahjong_facedown_dagger_v9",
+        "Yewy/mahjong_facedown_dagger_v10",
+        "Yewy/mahjong_facedown_dagger_v11",
+        "Yewy/mahjong_facedown_fwd"
+      ],
+      "options": {
+        "augment": true,
+        "replace_mat": 0.7,
+        "trim_narrowing": false
+      },
+      "frames": 111976,
+      "steps": 153000,
+      "notes": "make_policy.py from mahjong_surfaces_standard_mat_v1 + Yewy/mahjong_surfaces_mat_v1 + Yewy/mahjong_mat_pickup_jitter_v3 + Yewy/mahjong_wall_dagger_v8 + Yewy/mahjong_facedown_dagger_v9 + Yewy/mahjong_facedown_dagger_v10 + Yewy/mahjong_facedown_dagger_v11 + Yewy/mahjong_facedown_fwd; 111976 frames, 153000 steps; mat swapped in 70% of episodes; colour jitter (AUGMENT); held out: 14 episodes; checkpoints (replay, onset, eval slices): [('021857', 0.38, 76.66666666666667, {'familiar': {'arm_mae': 0.87, 'freezes': 0}, 'heldout': {'arm_mae': 0.69, 'freezes': 0}, 'jitter': {'arm_mae': 0.75, 'freezes': 0}, 'new': {'arm_mae': 0.7, 'freezes': 0}, 'tilt': {'arm_mae': 3.83, 'freezes': 0}}), ('043714', 0.31, 77.33333333333333, {'familiar': {'arm_mae': 0.83, 'freezes': 0}, 'heldout': {'arm_mae': 0.66, 'freezes': 0}, 'jitter': {'arm_mae': 0.69, 'freezes': 0}, 'new': {'arm_mae': 0.66, 'freezes': 0}, 'tilt': {'arm_mae': 3.95, 'freezes': 0}}), ('065571', 0.23, 84.66666666666667, {'familiar': {'arm_mae': 0.78, 'freezes': 0}, 'heldout': {'arm_mae': 0.61, 'freezes': 0}, 'jitter': {'arm_mae': 0.64, 'freezes': 0}, 'new': {'arm_mae': 0.58, 'freezes': 0}, 'tilt': {'arm_mae': 3.94, 'freezes': 0}}), ('087428', 0.21, 86.66666666666667, {'familiar': {'arm_mae': 0.78, 'freezes': 0}, 'heldout': {'arm_mae': 0.6, 'freezes': 0}, 'jitter': {'arm_mae': 0.64, 'freezes': 0}, 'new': {'arm_mae': 0.59, 'freezes': 0}, 'tilt': {'arm_mae': 4.08, 'freezes': 0}}), ('109285', 0.19, 88.0, {'familiar': {'arm_mae': 0.78, 'freezes': 0}, 'heldout': {'arm_mae': 0.58, 'freezes': 0}, 'jitter': {'arm_mae': 0.58, 'freezes': 0}, 'new': {'arm_mae': 0.55, 'freezes': 0}, 'tilt': {'arm_mae': 4.08, 'freezes': 0}}), ('131142', 0.22, 87.33333333333333, {'familiar': {'arm_mae': 0.77, 'freezes': 0}, 'heldout': {'arm_mae': 0.58, 'freezes': 0}, 'jitter': {'arm_mae': 0.6, 'freezes': 0}, 'new': {'arm_mae': 0.55, 'freezes': 0}, 'tilt': {'arm_mae': 4.19, 'freezes': 0}}), ('152999', 0.18, 88.33333333333333, {'familiar': {'arm_mae': 0.78, 'freezes': 0}, 'heldout': {'arm_mae': 0.59, 'freezes': 0}, 'jitter': {'arm_mae': 0.61, 'freezes': 0}, 'new': {'arm_mae': 0.56, 'freezes': 0}, 'tilt': {'arm_mae': 4.19, 'freezes': 0}}), ('153000', 0.18, 88.0, {'familiar': {'arm_mae': 0.78, 'freezes': 0}, 'heldout': {'arm_mae': 0.59, 'freezes': 0}, 'jitter': {'arm_mae': 0.6, 'freezes': 0}, 'new': {'arm_mae': 0.55, 'freezes': 0}, 'tilt': {'arm_mae': 4.2, 'freezes': 0}})]"
     }
   }
 }
