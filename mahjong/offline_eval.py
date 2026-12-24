@@ -25,6 +25,7 @@ import hashlib
 import json
 import math
 import random
+import re
 from datetime import datetime
 
 import numpy as np
@@ -169,8 +170,10 @@ def excluded_episodes(src_repo, split=None):
 
 def trained_on_anyway(policy_id, src_repo, split):
     """Did this policy train on src_repo before its episodes were held out? v18 and v19 were built from all 70 fwd demos
-    while the split that holds 14 out waited on a branch: they'd be scored on frames they learned."""
-    return str(policy_id).split("@")[0] in split.get("trained_before_heldout", {}).get(src_repo, [])
+    while the split that holds 14 out waited on a branch: they'd be scored on frames they learned.
+    policy_id is a registered id (@checkpoint or not), or a checkpoint's folder or repo with its version (v18) in the name."""
+    versions = [p.rsplit("_", 1)[-1] for p in split.get("trained_before_heldout", {}).get(src_repo, [])]
+    return any(re.search(rf"(?<![a-zA-Z0-9]){v}(?![0-9])", str(policy_id)) for v in versions)
 
 
 def lighting(conditions):
@@ -289,16 +292,21 @@ def summarise(rows, by="slice"):
 
 def gates(candidate_rows, reference_rows=None):
     """[(passed, message)] per gated slice: no freezes; with a reference, arm error and grasp point not much
-    worse than its. Descent lag and close timing are in the table, not gated (see above)."""
+    worse than its, over the episodes both were scored on (evaluate leaves some out for a policy that learned them).
+    Descent lag and close timing are in the table, not gated (see above)."""
     results = []
     candidate = summarise(candidate_rows)
-    reference = summarise(reference_rows) if reference_rows else {}
+    def key(row):
+        return row.get("source"), row.get("episode")
+    shared = {key(r) for r in candidate_rows} & {key(r) for r in reference_rows or []}
+    compared = summarise([r for r in candidate_rows if key(r) in shared])
+    reference = summarise([r for r in reference_rows or [] if key(r) in shared])
     for name, c in candidate.items():
         if name in NOT_GATED:
             continue
         results.append((c["freezes"] == 0, f"{name}: {c['freezes']} freezes"))
-        r = reference.get(name)
-        if r:
+        c, r = compared.get(name), reference.get(name)
+        if c and r:
             limit = GATE_ARM_MAE_RATIO * r["arm_mae"] + GATE_ARM_MAE_SLACK
             results.append((c["arm_mae"] <= limit, f"{name}: arm error {c['arm_mae']:.2f}° (limit {limit:.2f}°)"))
             if c["grasp_mm"] is not None and r["grasp_mm"] is not None:
