@@ -1648,6 +1648,8 @@ and from the main checkout.
 
 `wall_test.py` (moves the arm: asks a person to run it; `docs/face_down_plan.md`, "The wall: one station"): v8 draws face-down tiles from one saved spot, a station, while
 you feed the wall by hand. Stations are in the layout `wall-stations` (`F` in front of the hand, `L` on its left; `F2` 5mm further out and `L2` 10mm further left, for more room beside the hand's tiles, e.g. `--stations F2,L2`, `record.py --wall-station L2`): lay a tile face up to green with `layout.py --name wall-stations`, tape around it, then flip it.
+For the arm's position since 2026-12-10, the layout `wall-stations-fwd` has `L2` moved as `even-hand14-fwd` was, parallel to its rows and level with the near one: add `--layout wall-stations-fwd --stations L2` here
+(start with `--hover-check`), or record flat face-down picks there with `record.py --layout wall-stations-fwd --face-down`. `record.py --wall-station`, `crude_run.py` and `play_face_down.py` still read `wall-stations`.
 
 ```
 python scripts/wall_test.py --hover-check --stations F,L                  # 1. no policy: is the hover centred on a face-up tile?

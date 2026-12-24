@@ -1,5 +1,6 @@
 """The wall test: what's tried in what order, how it's scored, and the whole script on the simulated arm."""
 import json
+import math
 import sys
 from pathlib import Path
 
@@ -68,6 +69,18 @@ def test_the_stations_are_in_the_layouts_file_and_every_outcome_key_is_one_chara
     assert spots["F2"][0] > spots["F"][0] and spots["F2"][1] == spots["F"][1]
     assert spots["L2"][1] > spots["L"][1] and spots["L2"][0] == spots["L"][0]
     assert all(len(k) == 1 for k in wall_test.OUTCOMES) and "q" not in wall_test.OUTCOMES   # q quits
+
+
+def test_the_moved_station_sits_beside_the_moved_hand_as_the_original_did():
+    layouts = json.loads((config.DATA / "layouts.json").read_text())     # the real file: the tests' copy predates it
+
+    def beside_s1(stations, hand):
+        """L2 from S1, along and across the hand's rows, in mm; and its turn from theirs."""
+        l2, s1 = (next(s for s in layouts[name]["spots"] if s["id"] == i) for name, i in ((stations, "L2"), (hand, "S1")))
+        a, dx, dy = math.radians(s1["yaw_deg"]), l2["xy"][0] - s1["xy"][0], l2["xy"][1] - s1["xy"][1]
+        return [1000 * (dx * math.cos(a) + dy * math.sin(a)), 1000 * (dy * math.cos(a) - dx * math.sin(a)), l2["yaw_deg"] - s1["yaw_deg"]]
+
+    assert beside_s1("wall-stations-fwd", "even-hand14-fwd") == pytest.approx(beside_s1("wall-stations", "even-hand14"), abs=0.2)
 
 
 ALL_STEPS = [*(wall_test.lay_step(case, "F", f"{case}, try 10/10") for case in wall_test.CASES), wall_test.hover_step("F"), wall_test.push_step("F"),
