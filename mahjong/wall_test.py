@@ -12,8 +12,8 @@ from pathlib import Path
 from . import config
 from .session import append_jsonl, read_events
 
-LAYOUT = "wall-stations"      # wall_test.py's own stations, placed before the arm moved forward (2026-12-10)
-MOVED_LAYOUT = "wall-stations-fwd"   # L2 moved with even-hand14-fwd: what recording and face-down play draw from
+LAYOUT = "wall-stations"      # the stations placed before the arm moved forward (2026-12-10)
+MOVED_LAYOUT = "wall-stations-fwd"   # L2 moved with even-hand14-fwd: every script's default
 LAYOUT_HELP = f"the layout holding the station (default %(default)s; {LAYOUT}: the stations from before the arm moved)"
 PUSH_LIMIT_MM = 3.0         # half the jaws' ~6mm tolerance (a judgement, not a measurement): what a push may stray from where it usually lands
 PUSH_RADIUS_M = 0.030       # the lead tile is the one read this close to the station
@@ -181,28 +181,35 @@ def exclude(session_dir, why):
                  [{"time": datetime.now().isoformat(timespec="seconds"), "type": "wall_excluded", "why": why}])
 
 
+def layout_of(session_dir):
+    """The layout a session's stations are in; one that didn't say is from when there was only `wall-stations`."""
+    return next((e.get("layout") for e in read_events(Path(session_dir)) if e["type"] == "session_start"), None) or LAYOUT
+
+
 def attempts(session_dir):
     """The answered attempts of one session (quit or voided ones have no outcome), none if a person left it out."""
     if excluded(session_dir):
         return []
-    return [e for e in read_events(Path(session_dir)) if e["type"] == "wall_attempt" and e.get("outcome")]
+    events = read_events(Path(session_dir))
+    where = layout_of(session_dir)
+    return [{"layout": where, **e} for e in events if e["type"] == "wall_attempt" and e.get("outcome")]
 
 
 def summarize(rows):
-    """One entry per station, case, layer and hover shift: tries, clean, what went wrong, and the close heights above the
+    """One entry per layout, station, case, layer and hover shift (both layouts have an L2, 50mm apart): tries, clean, what went wrong, and the close heights above the
     target's own level. A shifted hover is a different test, so it's never pooled with the unshifted tries."""
     groups = {}
     for row in rows:
-        groups.setdefault((row["station"], row["case"], row["layer"], round(row.get("hover_back_m", 0.0) * 1000)), []).append(row)
+        groups.setdefault((row.get("layout", LAYOUT), row["station"], row["case"], row["layer"], round(row.get("hover_back_m", 0.0) * 1000)), []).append(row)
     out = []
-    for (station, case, layer, back_mm), group in sorted(groups.items()):
+    for (where, station, case, layer, back_mm), group in sorted(groups.items()):
         closes = [r["above_own_level_m"] * 1000 for r in group if r.get("above_own_level_m") is not None]
         clean = sum(r["outcome"] == CLEAN for r in group)
         not_clean = {}
         for r in group:
             if r["outcome"] != CLEAN:
                 not_clean[r["outcome"]] = not_clean.get(r["outcome"], 0) + 1
-        out.append({"station": station, "case": case, "layer": layer, "hover_back_mm": back_mm, "tries": len(group), "clean": clean,
+        out.append({"layout": where, "station": station, "case": case, "layer": layer, "hover_back_mm": back_mm, "tries": len(group), "clean": clean,
                     "held": sum(bool(r["held"]) for r in group), "not_clean": not_clean,
                     "close_median_mm": round(statistics.median(closes), 1) if closes else None,
                     "close_max_mm": round(max(closes), 1) if closes else None,
@@ -212,11 +219,11 @@ def summarize(rows):
 
 def table(groups):
     """The summary as lines of text."""
-    lines = [f"{'station':8}{'case':9}{'layer':8}{'back mm':>8}{'clean':>7}{'held':>6}{'close mm (median, max)':>25}  verdict"]
+    lines = [f"{'layout':19}{'station':8}{'case':9}{'layer':8}{'back mm':>8}{'clean':>7}{'held':>6}{'close mm (median, max)':>25}  verdict"]
     for g in groups:
         close = "-" if g["close_median_mm"] is None else f"{g['close_median_mm']:.1f}, {g['close_max_mm']:.1f}"
-        lines.append(f"{g['station']:8}{g['case']:9}{g['layer']:8}{g['hover_back_mm']:>8}{g['clean']:>4}/{g['tries']:<2}{g['held']:>6}{close:>25}  {g['verdict']}")
-        lines += [f"{'':33}{count} x {what}" for what, count in sorted(g["not_clean"].items())]
+        lines.append(f"{g['layout']:19}{g['station']:8}{g['case']:9}{g['layer']:8}{g['hover_back_mm']:>8}{g['clean']:>4}/{g['tries']:<2}{g['held']:>6}{close:>25}  {g['verdict']}")
+        lines += [f"{'':52}{count} x {what}" for what, count in sorted(g["not_clean"].items())]
     return lines
 
 

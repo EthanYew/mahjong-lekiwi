@@ -1,14 +1,14 @@
 """Test draws from a wall on the arm (docs/face_down_plan.md, "The wall: one station"): v8 at a saved spot, a person says how each went.
 
-    python scripts/wall_test.py --push-check --stations F --trials 10     # no arm: does a pushed row land in the same place?
-    python scripts/wall_test.py --hover-check --stations F,L              # the arm hovers over a face-up tile on each station, no policy
-    python scripts/wall_test.py --stations F,L --cases control,flat --trials 5     # which station: 5 of each, alternating
-    python scripts/wall_test.py --stations F --cases strip --trials 10    # then at that station: strip, top, bottom in turn
-    python scripts/wall_test.py --stations F --cases cycle --trials 12    # the real thing: 12 draws, fed by hand every second draw
+    python scripts/wall_test.py --push-check --trials 10     # no arm: does a pushed row land in the same place?
+    python scripts/wall_test.py --hover-check              # the arm hovers over a face-up tile on each station, no policy
+    python scripts/wall_test.py --cases control,flat --trials 5     # face up against face down: 5 of each, alternating
+    python scripts/wall_test.py --cases strip --trials 10    # then at that station: strip, top, bottom in turn
+    python scripts/wall_test.py --cases cycle --trials 12    # the real thing: 12 draws, fed by hand every second draw
     python scripts/wall_test.py --report                                  # every real session so far, scored
     python scripts/wall_test.py --sim ...                                 # simulated arm and cameras, no hardware
 
-A station is one saved spot in data/layouts.json (`wall-stations`). Put a tile on it face up to green with `layout.py --name wall-stations`,
+A station is one saved spot in data/layouts.json (`wall-stations-fwd`, station L2). Put a tile on it face up to green with `layout.py --name wall-stations-fwd`,
 tape around it, then flip: the detector can't see a back, so nothing else says a face-down tile is in place. The layout's xy stands in
 for a detection; a top tile's hover is one tile higher. Before each attempt a window shows the station, says what to lay and draws it from
 the side; the terminal has the same words and picture.
@@ -42,7 +42,7 @@ CROP_PX = 150               # table_before_after.jpg: this far around the statio
 
 def parse_args(argv=None):
     p = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    p.add_argument("--stations", default="F", help="station ids in the layout, comma separated (default %(default)s; the layout has F, in front of the hand, and L, on its left, and F2 and L2 with more room beside the hand)")
+    p.add_argument("--stations", default="L2", help="station ids in --layout, comma separated (default %(default)s; wall-stations has F, in front of the hand, L, on its left, and F2 and L2 with more room beside the hand)")
     p.add_argument("--cases", default="flat", help=f"what to try, comma separated: {', '.join(wall_test.CASES)}; or {wall_test.CYCLE} alone (default %(default)s)")
     p.add_argument("--trials", type=int, default=10, help="tries of each station and case; in a cycle, draws; in a push check, pushes (default %(default)s)")
     p.add_argument("--hover-back-mm", type=float, default=0.0,
@@ -52,7 +52,7 @@ def parse_args(argv=None):
                    help="the same, for top tiles only: bottom tiles keep the regular hover. At F, 10 worked for top tiles and broke bottom ones, 2026-11-09 (default %(default)s)")
     p.add_argument("--exclude-session", default=None, metavar="SESSION", help="leave this session out of --report, because it wasn't the test it was logged as (needs --why); no hardware")
     p.add_argument("--why", default=None, help="with --exclude-session: the reason, kept with the session")
-    p.add_argument("--layout", default=wall_test.LAYOUT, help="the layout holding the stations (default %(default)s)")
+    p.add_argument("--layout", default=wall_test.MOVED_LAYOUT, help=wall_test.LAYOUT_HELP)
     p.add_argument("--push-check", action="store_true", help="no arm: scan a face-up lead tile after each push, and say how far pushes stray")
     p.add_argument("--hover-check", action="store_true", help="no policy: hover over a face-up tile on each station and save the wrist view")
     p.add_argument("--report", action="store_true", help="score every real wall-test session so far; no hardware")
@@ -217,7 +217,7 @@ def push_check(args, station, ask):
     try:
         if ask("Enter once it's laid (q = quit): ").strip().lower() == "q":
             return None
-        session = Session("wall_push", ask_setup=False, sim=args.sim, station=station["id"], station_xy=station["xy"])
+        session = Session("wall_push", ask_setup=False, sim=args.sim, station=station["id"], station_xy=station["xy"], layout=args.layout)
 
         def read():
             tile = layout.nearest_tile(table.detect_tiles(), station["xy"], radius_m=wall_test.PUSH_RADIUS_M)
@@ -284,7 +284,7 @@ def report(root=None):
             print(f"{folder.name}: left out ({why})")
             continue
         for e in (e for e in read_events(folder) if e["type"] == "wall_push_summary"):
-            print(f"{folder.name}: push check at {e['station']}: worst {e['worst_mm']}mm of {e['pushes']} pushes "
+            print(f"{folder.name}: push check at {e['station']} of {wall_test.layout_of(folder)}: worst {e['worst_mm']}mm of {e['pushes']} pushes "
                   f"(detector wander {e['baseline_mm']}mm), {'pass' if e['passed'] else 'FAIL'}")
         rows = wall_test.attempts(folder)
         if rows:

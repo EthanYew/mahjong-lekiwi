@@ -141,7 +141,7 @@ moving the arm. `setup_check.py` grades and saves nothing if the arm didn't clos
 | Try a whole face-down turn: draw, show, read, you check, discard (crude, to find where it breaks) | `python scripts/crude_run.py --hand <13 names> --turns 6` |
 | Play a face-down hand: the arm reads its own hand, then draws from the wall until a win or the wall runs out | `python scripts/play_face_down.py` (`--unattended`: no names asked, only the wall) ([below](#face-down-play-scriptsplay_face_downpy)) |
 | Check the photos face-down play saved before the reader trains on them, then score its reads | `python scripts/base_cam_review.py --play`, then `python scripts/play_face_down.py --report` |
-| Test drawing face-down tiles from a wall, at one station you feed by hand | `python scripts/wall_test.py --stations F --cases flat --trials 10`; `--report` scores every session so far |
+| Test drawing face-down tiles from a wall, at one station you feed by hand | `python scripts/wall_test.py --cases flat --trials 10`; `--report` scores every session so far |
 | Re-split a Roboflow download so no scene is in train and valid | `python scripts/split_by_scene.py --data <download>/data.yaml --out data/detector/train_<v> --list` (then drop `--list`) |
 | Score a played hand frame by frame against a person's names, or build training frames from it | `python scripts/hand_frames.py <session>` (`--out`, `--onto`) |
 | Retrain the tile detector | `python scripts/train_detector.py --data <export>/data.yaml --name <name> --dry-run` (then drop `--dry-run`) |
@@ -1659,18 +1659,19 @@ the bench hasn't checked is a warning, not a refusal as in `play.py`: scans can'
 and from the main checkout.
 
 `wall_test.py` (moves the arm: asks a person to run it; `docs/face_down_plan.md`, "The wall: one station"): v8 draws face-down tiles from one saved spot, a station, while
-you feed the wall by hand. Stations are in the layout `wall-stations` (`F` in front of the hand, `L` on its left; `F2` 5mm further out and `L2` 10mm further left, for more room beside the hand's tiles, e.g. `--stations F2,L2`, `record.py --wall-layout wall-stations --wall-station L2`): lay a tile face up to green with `layout.py --name wall-stations`, tape around it, then flip it.
-For the arm's position since 2026-12-10, the layout `wall-stations-fwd` has `L2` moved as `even-hand14-fwd` was, parallel to its rows and level with the near one: add `--layout wall-stations-fwd --stations L2` here
-(start with `--hover-check`), or record flat face-down picks there with `record.py --layout wall-stations-fwd --face-down`. `record.py --wall-station`, `crude_run.py` and `play_face_down.py` use `wall-stations-fwd` by default (`--wall-layout`); `wall_test.py` still defaults to `wall-stations`.
+you feed the wall by hand. The default is `L2` of the layout `wall-stations-fwd`, on the hand's left: moved as `even-hand14-fwd` was, parallel to its rows and level with the near one. Lay a tile face up to green with
+`layout.py --name wall-stations-fwd`, tape around it, then flip it, and start with `--hover-check`. `record.py --wall-station`, `crude_run.py` and `play_face_down.py` use the same layout (`--wall-layout`); for flat face-down
+picks there, `record.py --layout wall-stations-fwd --face-down`. The stations from before the arm moved (2026-12-10) are in `wall-stations`: `F` in front of the hand, `F2` 5mm further out, `L` on its left, `L2` 10mm further
+left. Name both to use one: `--layout wall-stations --stations F`. `--report` keeps the two layouts' `L2`s apart.
 
 ```
-python scripts/wall_test.py --hover-check --stations F,L                  # 1. no policy: is the hover centred on a face-up tile?
-python scripts/wall_test.py --push-check --stations F --trials 10         # 2. no arm: does a pushed row land in the same place?
-python scripts/wall_test.py --stations F,L --cases control,flat --trials 5    # 3. which station, alternating
-python scripts/wall_test.py --stations F --cases strip --trials 10        # 4. tiles touching end to end (then top, then bottom)
-python scripts/wall_test.py --stations F --cases cycle --trials 12        # 7. the real thing: top, bottom, you feed, and so on
+python scripts/wall_test.py --hover-check                  # 1. no policy: is the hover centred on a face-up tile?
+python scripts/wall_test.py --push-check --trials 10         # 2. no arm: does a pushed row land in the same place?
+python scripts/wall_test.py --cases control,flat --trials 5    # 3. face up against face down, alternating
+python scripts/wall_test.py --cases strip --trials 10        # 4. tiles touching end to end (then top, then bottom)
+python scripts/wall_test.py --cases cycle --trials 12        # 7. the real thing: top, bottom, you feed, and so on
 python scripts/wall_test.py --report                                      # every real session so far, scored
-python scripts/wall_test.py --sim --stations F,L --cases flat --trials 2  # simulated arm and cameras
+python scripts/wall_test.py --sim --cases flat --trials 2  # simulated arm and cameras
 ```
 
 `--cases`: `control` (face up), `flat`, `strip` (a tile touching its far end), `top` (the hover one tile higher, the next stack behind), `bottom` (the next stack behind), or `cycle` alone at one station, where
@@ -1678,8 +1679,8 @@ python scripts/wall_test.py --sim --stations F,L --cases flat --trials 2  # simu
 `t` a person touched it, `2` lifted two tiles, `w` took the wrong tile, `k` knocked the top tile off, `n` moved the next stack, `p` pushed its own tile, `d` dropped it on the way, `a` closed on air, `c` clean (`q` quits). Enter isn't an answer. A cycle's non-clean
 draw asks you to put the wall right. `--push-check` wants the wall laid with the lead stack's top tile face up, and passes if the worst push is within 3mm of where pushes usually land.
 `--hover-back-mm N` starts every pick N mm nearer the robot than the station (up to 20; negative is further out), to test whether a pick landing too far out is an aiming error, e.g.
-`--stations F,L --cases top --trials 5 --hover-back-mm 10`; `--report` keeps shifted tries apart from unshifted ones. Leave the mat alone until the outcome keys appear, since the photo after each try is taken just before them.
-`--top-back-mm N` shifts top tiles only and leaves bottom tiles at the regular hover, which is what worked at F: `--stations F --cases cycle --trials 12 --top-back-mm 10`. A run that wasn't the test it was logged as (a wall laid another way, say)
+`--cases top --trials 5 --hover-back-mm 10`; `--report` keeps shifted tries apart from unshifted ones. Leave the mat alone until the outcome keys appear, since the photo after each try is taken just before them.
+`--top-back-mm N` shifts top tiles only and leaves bottom tiles at the regular hover, which is what worked at F: `--cases cycle --trials 12 --top-back-mm 10`. A run that wasn't the test it was logged as (a wall laid another way, say)
 is left out of `--report` with `--exclude-session SESSION --why "..."`; its files stay.
 Other options: `--layout`, `--policy`, `--dagger-dataset REPO` (A takes over a pick going wrong; [Taking over mid-pickup](#taking-over-mid-pickup---dagger-dataset)). Sessions: `sessions/<time>_wall/` (`wall_attempt` events; per attempt `wrist.mp4`, `table_before_after.jpg`, `base.jpg`; `wall_summary.json`), `_wall_push`, `_wall_hover`. It needs a discard pose (`bench.py`'s teach-discard) and a saved `base_view_*` pose. Run `setup_check.py` first, and from the main checkout.
 
