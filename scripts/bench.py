@@ -773,6 +773,14 @@ class Bench:
                                   reason="repositioned: not detected", **({"spot": spot["id"]} if spot else {}))
         return True
 
+    def heading(self, tile, spot=None):
+        """The jaws' turn for this tile (layout.jaw_heading): its spot's, or, for a tile chosen by name at the menu, that of
+        the --layout spot it lies on."""
+        if spot is None and self.spots:
+            near = min(self.spots, key=lambda s: math.dist(s["xy"], tile["xy"]))
+            spot = near if math.dist(near["xy"], tile["xy"]) <= config.TILE_MERGE_RADIUS_M else None
+        return layout.jaw_heading(spot)
+
     def hover_over(self, tile, perturb=(0.0, 0.0), spot=None):
         x, y = tile["xy"]
         hx, hy = self.correction.apply(x, y)
@@ -781,7 +789,7 @@ class Bench:
             print(f"  hover perturbed by ({perturb[0] * 1000:+.0f}, {perturb[1] * 1000:+.0f})mm on purpose")
         h = self.hover_of(self.policy)
         result = self.arm.hover(hx, hy, h["offset_m"], h["clearance_m"], h["gripper"],
-                                heading_deg=layout.jaw_heading(spot) if self.args.turn_hover else 0.0)
+                                heading_deg=self.heading(tile, spot) if self.args.turn_hover else 0.0)
         if result is None:
             print("Unreachable from the closed-loop hover.")
             self.session.event("attempt_skipped", reason="unreachable", tile=tile["tile_name"], hover_xy=[hx, hy])
@@ -941,7 +949,7 @@ class Bench:
                 "home_xy": self.homes(tile, spot), "grasp_xy": run["grasp_xy"] or hover["hover_xy"],
                 "approach_offset_m": hover["offset_m"], "attempt_dir": attempt_dir,
                 "grasp_clearance_m": run.get("grasp_clearance_m"),
-                "spot": spot["id"] if spot else None, "heading_deg": layout.jaw_heading(spot), "saved_position": bool(tile.get("saved_position"))}
+                "spot": spot["id"] if spot else None, "heading_deg": self.heading(tile, spot), "saved_position": bool(tile.get("saved_position"))}
 
     def log_keys(self, attempt_dir, during, presses):
         """The keys pressed during a pickup or a return (KeyMarks), as a `keys` event; what that phase's scan is

@@ -186,6 +186,19 @@ def test_returns_turn_to_the_spots_yaw_and_the_hover_only_when_asked(tmp_path, m
     assert (session / "hover_corrections.jsonl").exists() is not turn_hover
 
 
+def test_a_tile_chosen_by_name_turns_as_the_layout_spot_it_lies_on(tmp_path, monkeypatch):
+    import bench
+    from mahjong import layout
+    monkeypatch.setattr(config, "SESSIONS", tmp_path)
+    b = bench.Bench(bench.parse_args(["--sim", "--layout", "hand14"]))
+    try:
+        spot = next(s for s in b.spots if s["id"] == TURNED_SPOT)
+        assert b.heading({"xy": [spot["xy"][0] + 0.005, spot["xy"][1]]}) == layout.jaw_heading(spot) != 0
+        assert b.heading({"xy": [0.5, 0.5]}) == 0.0          # on no spot
+    finally:
+        b.close()
+
+
 def test_turn_hover_needs_a_layout_and_never_records_corrections():
     import bench
     for argv in (["--turn-hover"], ["--turn-hover", "--layout", "hand14", "--dagger-dataset", "x/y"]):
