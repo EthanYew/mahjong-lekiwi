@@ -115,7 +115,7 @@ def release_height(grasp_clearance_m=None):
     return float(min(max(grasp_clearance_m + RELEASE_ABOVE_GRASP_M, RELEASE_MIN_M), RELEASE_MAX_M))
 
 
-def place_point(x, y, approach_offset_m, gripper, release_m=PLACE_TIP_CLEARANCE_M):
+def place_point(x, y, approach_offset_m, gripper, release_m=PLACE_TIP_CLEARANCE_M, heading_deg=0.0):
     """(x, y), or the nearest point toward the shoulder (at most PLACE_MAX_SHIFT_M in), from which the
     whole set-down is reachable: every height from the release up to the approach. (x, y, shift_m), or
     None. 2026-10-23: the policy closed on 4D 11-12mm beyond its hover, ~0.29m from the shoulder and
@@ -127,7 +127,7 @@ def place_point(x, y, approach_offset_m, gripper, release_m=PLACE_TIP_CLEARANCE_
     for shift in np.arange(0.0, PLACE_MAX_SHIFT_M + 1e-9, 0.001):
         k = 1 - shift / r
         px, py = kinematics.SHOULDER_PAN_X + (x - kinematics.SHOULDER_PAN_X) * k, y * k
-        if all(kinematics.hover_command(px, py, h, gripper)[0] is not None for h in heights):
+        if all(kinematics.hover_command(px, py, h, gripper, heading_deg=heading_deg)[0] is not None for h in heights):
             return float(px), float(py), float(shift)
     return None
 
@@ -425,12 +425,12 @@ class Arm:
         self.sleep(SQUEEZE_SETTLE_S)
         return command
 
-    def rise(self, x, y, from_offset, to_offset):
+    def rise(self, x, y, from_offset, to_offset, heading_deg=0.0):
         """Straight up over tool point (x, y), RISE_STEP_M at a time (wrist roll and gripper as they are), so
         nothing near the jaws gets swept: each step is a short move over the same point."""
         command = self.commanded()
         for offset in np.append(np.arange(from_offset + RISE_STEP_M, to_offset, RISE_STEP_M), to_offset):
-            step, _ = kinematics.hover_command(x, y, float(offset), command["gripper"])
+            step, _ = kinematics.hover_command(x, y, float(offset), command["gripper"], heading_deg=heading_deg)
             if step is None:
                 return
             step["wrist_roll"] = command["wrist_roll"]
@@ -454,16 +454,17 @@ class Arm:
         self.move_to({j: config.RAISED_REST[j] for j in config.ARM_JOINTS}, MOVE_TIME_S)
         self.move_to({j: rest[j] for j in config.ARM_JOINTS}, RAISE_TIME_S)
 
-    def hover(self, x, y, offset_m, clearance_m, gripper, log=print, direct=False):
+    def hover(self, x, y, offset_m, clearance_m, gripper, log=print, direct=False, heading_deg=0.0):
         """Hover the tool point over closed-loop target (x, y) and settle until the measured pincer tip
         is clearance_m above the grasp point. Goes SETTLE_FROM_ABOVE_M high first, measures the sag
         there, then comes down (an upward correction overshoots and comes back down), so the jaws never
         dip below the target while settling. Commanded offsets stay within
         [offset_m - MAX_LOWER_M, offset_m + MAX_EXTRA_RAISE_M]. `direct`: from wherever the arm is (over the
-        mat, a camera pose, the container) straight there (travel), not via rest. Returns a dict, or None if unreachable."""
+        mat, a camera pose, the container) straight there (travel), not via rest. `heading_deg`
+        turns the jaws (kinematics.inverse). Returns a dict, or None if unreachable."""
         first = None
         for extra in (SETTLE_FROM_ABOVE_M, SETTLE_FROM_ABOVE_M / 2, 0.0):
-            first, tilt = kinematics.hover_command(x, y, offset_m + extra, gripper)
+            first, tilt = kinematics.hover_command(x, y, offset_m + extra, gripper, heading_deg=heading_deg)
             if first is not None:
                 break
         if first is None:
@@ -477,14 +478,14 @@ class Arm:
             self.move_to(first, MOVE_TIME_S)
         self.sleep(SETTLE_S)
         settled = self._settle(x, y, offset_m + extra, clearance_m, gripper,
-                               offset_m - MAX_LOWER_M, offset_m + MAX_EXTRA_RAISE_M, log)
+                               offset_m - MAX_LOWER_M, offset_m + MAX_EXTRA_RAISE_M, log, heading_deg)
         log(f"  hover settled: tip {settled['clearance_m'] * 1000:.0f}mm above the grasp point "
             f"(~{settled['tile_top_gap_m'] * 1000:.0f}mm above the tile top), commanded offset "
             f"{settled['offset_m'] * 1000:.0f}mm")
         return {"hover_xy": [x, y], **settled, "tilt_deg": settled["tilt_deg"] or tilt,
                 "command": self.commanded()}
 
-    def _settle(self, x, y, offset, target_m, gripper, min_offset, max_offset, log):
+    def _settle(self, x, y, offset, target_m, gripper, min_offset, max_offset, log, heading_deg=0.0):
         """From a hover at commanded `offset` over (x, y), correct the commanded offset from the
         measured clearance until it is target_m (within CLEARANCE_TOLERANCE_M), at most MAX_ADJUSTS
         times, within [min_offset, max_offset]. Going up overshoots by APPROACH_M and comes back
@@ -503,14 +504,14 @@ class Arm:
             command = None
             for fraction in (1.0, 0.5, 0.25):
                 new_offset = offset + fraction * (goal - offset)
-                command, tilt = kinematics.hover_command(x, y, new_offset, gripper)
+                command, tilt = kinematics.hover_command(x, y, new_offset, gripper, heading_deg=heading_deg)
                 if command is not None:
                     break
             if command is None:
                 log(f"  can't go higher here (out of reach); clearance stays {clearance * 1000:.0f}mm")
                 break
             if new_offset > offset:
-                above, _ = kinematics.hover_command(x, y, new_offset + APPROACH_M, gripper)
+                above, _ = kinematics.hover_command(x, y, new_offset + APPROACH_M, gripper, heading_deg=heading_deg)
                 if above is not None:
                     self.move_to(above, ADJUST_TIME_S)
             self.move_to(command, ADJUST_TIME_S if abs(new_offset - offset) < 0.03 else PLACE_DESCEND_TIME_S)
@@ -521,7 +522,7 @@ class Arm:
         return {"offset_m": offset, "clearance_m": clearance, "tile_top_gap_m": gap, "adjusts": adjusts,
                 "tilt_deg": tilt, "first_sag_xyz_m": first_sag, "sag_xyz_m": self.tool_sag()}
 
-    def _set_down(self, x, y, offset, target_m, gripper):
+    def _set_down(self, x, y, offset, target_m, gripper, heading_deg=0.0):
         """From commanded `offset` over (x, y), lower until the measured tip is within PLACE_TOLERANCE_M above
         target_m: never up, SET_DOWN_GAIN of what's left each time. Returns {offset_m, clearance_m, adjusts}."""
         clearance, _ = self.tip_clearance()
@@ -531,7 +532,7 @@ class Arm:
             if left <= PLACE_TOLERANCE_M:
                 break
             new_offset = max(offset - SET_DOWN_GAIN * left, PLACE_MIN_OFFSET_M)
-            command, _ = kinematics.hover_command(x, y, new_offset, gripper)
+            command, _ = kinematics.hover_command(x, y, new_offset, gripper, heading_deg=heading_deg)
             if command is None or new_offset >= offset:
                 break
             self.move_to(command, ADJUST_TIME_S if offset - new_offset < 0.03 else PLACE_DESCEND_TIME_S)
@@ -541,18 +542,20 @@ class Arm:
             adjusts.append({"offset_m": offset, "clearance_m": clearance})
         return {"offset_m": offset, "clearance_m": clearance, "adjusts": adjusts}
 
-    def place(self, x, y, approach_offset_m, log=print, grasp_clearance_m=None, direct=False, rest_after=True):
+    def place(self, x, y, approach_offset_m, log=print, grasp_clearance_m=None, direct=False, rest_after=True,
+              heading_deg=0.0):
         """Set a held tile down with the tool point over (x, y): approach from above (extra height for
         the swing), measure the sag, descend until the measured tip is at release_height(grasp_clearance_m)
         (just above where the jaws closed on this tile, kinematics.grasp_clearance), release, lift, rest.
         Beyond reach, (x, y) moves toward the shoulder (place_point). `direct`: from over the mat straight to the
         approach (travel), not in MOVE_TIME_S. `rest_after` False: stay over the tile at the swing height (the next move
-        starts from there; face-down play). Returns {released_at_m (the measured
+        starts from there; face-down play). `heading_deg`: the jaws' turn as they let go, so the tile lies as its spot
+        has it (layout.jaw_heading; held square to the arm, returned tiles lay ~8 deg clockwise, 2026-12-25). Returns {released_at_m (the measured
         clearance at release), release_target_m, xy, shift_m, ...}, or None if out of reach even so (nothing
         moved)."""
         held = self.commanded()["gripper"]
         target = release_height(grasp_clearance_m)
-        point = place_point(x, y, approach_offset_m, held, target)
+        point = place_point(x, y, approach_offset_m, held, target, heading_deg)
         if point is None:
             log(f"  ({x:.3f}, {y:+.3f}) is out of reach, even {PLACE_MAX_SHIFT_M * 1000:.0f}mm closer — not moving")
             return None
@@ -562,7 +565,7 @@ class Arm:
         x, y, shift = point
         for extra in (SETTLE_FROM_ABOVE_M + RETURN_EXTRA_CLEARANCE_M, SETTLE_FROM_ABOVE_M, 0.0):
             above_offset = approach_offset_m + extra
-            above, _ = kinematics.hover_command(x, y, above_offset, held)
+            above, _ = kinematics.hover_command(x, y, above_offset, held, heading_deg=heading_deg)
             if above is not None:       # at the latest with extra 0: place_point checked that height
                 break
         self.lift()                     # from where a recording ended, low over the table
@@ -572,7 +575,7 @@ class Arm:
             self.raise_from_rest()
             self.move_to(above, MOVE_TIME_S)
         self.sleep(SETTLE_S)
-        settled = self._set_down(x, y, above_offset, target, held)
+        settled = self._set_down(x, y, above_offset, target, held, heading_deg)
         released_at = settled["clearance_m"]
         log(f"  setting down: tip {released_at * 1000:.0f}mm above the grasp point "
             f"(commanded {settled['offset_m'] * 1000:.0f}mm; "
@@ -582,7 +585,7 @@ class Arm:
         self.set_gripper(release)
         self.sleep(0.3)
         at_release = self.measured_tip()
-        self.rise(x, y, settled["offset_m"], settled["offset_m"] + RELEASE_RISE_M)
+        self.rise(x, y, settled["offset_m"], settled["offset_m"] + RELEASE_RISE_M, heading_deg)
         after_rise = self.measured_tip()
         self.move_to({j: above[j] for j in config.ARM_JOINTS}, ADJUST_TIME_S)
         self.sleep(SETTLE_S)
@@ -590,14 +593,14 @@ class Arm:
         if swing_from < SWING_CLEARANCE_M:      # still low over the tile: higher, over the same point, first
             log(f"  {swing_from * 1000:.0f}mm over the grasp point after the rise: raising before the swing to rest")
             raised = self._settle(x, y, above_offset, SWING_CLEARANCE_M, self.commanded()["gripper"], above_offset,
-                                  above_offset + MAX_EXTRA_RAISE_M, log)
+                                  above_offset + MAX_EXTRA_RAISE_M, log, heading_deg)
             swing_from = raised["clearance_m"]
         if rest_after:
             self.rest()
         rise = {"up_m": float(after_rise[2] - at_release[2]),
                 "sideways_m": float(np.hypot(*(after_rise[:2] - at_release[:2]))), "swing_from_m": swing_from}
         return {"released_at_m": released_at, "release_target_m": target, "xy": [x, y], "shift_m": shift,
-                "release_gripper": release, "rise": rise}
+                "release_gripper": release, "rise": rise, "heading_deg": heading_deg}
 
     def go_to_pose(self, pose, duration=MOVE_TIME_S, direct=False):
         """A taught arm pose (e.g. over the discard container), via the raised rest; gripper untouched. `direct`: a

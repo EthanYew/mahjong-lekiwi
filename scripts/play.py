@@ -706,6 +706,7 @@ class Player:
         if picked:
             self.bench.held["home_xy"] = list(self.home(slot))
             self.bench.held["spot"] = slot
+            self.bench.held["heading_deg"] = layout.jaw_heading(next(s for s in self.slots if s["id"] == slot))
             self.bench.return_tile()
             if self.bench.held:
                 raise SystemExit(f"Couldn't set {name} down at {slot} (out of reach) and it's still held: take it "

@@ -192,3 +192,10 @@ def test_reach_mask_tints_the_bands_where_the_camera_sees_them(monkeypatch):
     assert masks["edge"].any()
     out = layout.draw_reach(np.zeros((480, 848, 3), np.uint8), masks)
     assert out[near[1], near[0]].any()
+
+
+def test_jaw_heading_is_the_spots_yaw_plus_the_jaws_offset_and_nothing_without_a_usable_yaw():
+    assert layout.jaw_heading({"yaw_deg": 2.7}) == pytest.approx(2.7 + config.JAW_OFFSET_DEG)
+    assert layout.jaw_heading({"yaw_deg": 0.0}) == config.JAW_OFFSET_DEG
+    for spot in (None, {}, {"yaw_deg": None}, {"yaw_deg": -45.0}, {"yaw_deg": 30.0}):
+        assert layout.jaw_heading(spot) == 0.0

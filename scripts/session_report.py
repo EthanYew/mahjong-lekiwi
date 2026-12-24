@@ -394,6 +394,8 @@ def main():
     if bench_setup.get("hover_lower_mm"):
         print(f"  hover {bench_setup['hover_lower_mm']:g}mm lower than the policy's own (bench --hover-lower-mm): an experiment, "
               "not a counted result")
+    if bench_setup.get("turn_hover"):
+        print("  jaws turned to the tiles at the hover (bench --turn-hover): an experiment, not a counted result")
     if bench_setup.get("face_down"):
         aim = scorecard.face_down_aim(events)
         away = scorecard.off_standard(events, folder=session_dir)           # the gates' own test, so the two lines agree

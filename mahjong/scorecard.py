@@ -143,6 +143,7 @@ def off_standard(events, standard=None, folder=None):
         + (["carries between two spots, not a walk of the layout"] if setup.get("carry") else []) \
         + ([f"hover {abs(setup['hover_lower_mm']):g}mm {'lower' if setup['hover_lower_mm'] > 0 else 'higher'} than the "
             "policy's own (--hover-lower-mm): an experiment"] if setup.get("hover_lower_mm") else []) \
+        + (["jaws turned to the tiles at the hover (--turn-hover): an experiment"] if setup.get("turn_hover") else []) \
         + ([f"face-down tiles, {face_down_aim(events)}"] if setup.get("face_down") and not face_down_counts else [])
 
 

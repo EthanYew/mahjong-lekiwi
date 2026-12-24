@@ -93,6 +93,16 @@ def wrap_yaw(deg):
     return 90.0 if deg == -90.0 else deg
 
 
+def jaw_heading(spot):
+    """The heading_deg (kinematics.inverse) that lines the jaws up with a tile lying as `spot` has it: its yaw plus how far
+    the jaws really sit off square (config.JAW_OFFSET_DEG). 0, the IK's own square, without a spot or a taught yaw, or for one
+    turned past JAW_TURN_MAX_YAW_DEG."""
+    yaw = (spot or {}).get("yaw_deg")
+    if yaw is None or abs(yaw) > config.JAW_TURN_MAX_YAW_DEG:
+        return 0.0
+    return float(yaw) + config.JAW_OFFSET_DEG
+
+
 # --- finding the tile at a spot ---
 
 def find_tile(image_bgr, spot, intrinsics, T_cam_to_base, size=None, boxes=None):

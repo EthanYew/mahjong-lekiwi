@@ -156,6 +156,43 @@ def test_hover_lower_mm_is_limited_to_what_the_settle_can_reach():
     assert bench.parse_args(["--sim", "--hover-lower-mm", "-8"]).hover_lower_mm == -8.0
 
 
+TURNED_SPOT = "S5"          # of hand14, whose spots were taught a few degrees off square
+
+
+@pytest.mark.parametrize("turn_hover", [False, True])
+def test_returns_turn_to_the_spots_yaw_and_the_hover_only_when_asked(tmp_path, monkeypatch, turn_hover):
+    import bench
+    from mahjong import layout
+    monkeypatch.setattr(config, "SESSIONS", tmp_path)
+    b = bench.Bench(bench.parse_args(["--sim", "--trials", "1", "--layout", "hand14", "--face-down", "--spots", TURNED_SPOT]
+                                     + (["--turn-hover"] if turn_hover else [])))
+    turn, hovered, run = layout.jaw_heading(next(s for s in b.spots if s["id"] == TURNED_SPOT)), [], b.policy.run
+
+    def wrapped(arm, *args, **kwargs):
+        q = arm.commanded()
+        hovered.append(q["wrist_roll"] - q["shoulder_pan"] + 90)
+        return run(arm, *args, **kwargs)
+    b.policy.run = wrapped
+    try:
+        b.arm.rest()
+        b.trials(1)
+    finally:
+        b.close()
+    session = next(tmp_path.iterdir())
+    events = read_events(session)
+    assert turn > 5 and hovered == [pytest.approx(turn if turn_hover else 0.0, abs=0.01)]
+    assert next(e for e in events if e["type"] == "return")["heading_deg"] == pytest.approx(turn)
+    assert next(e for e in events if e["type"] == "bench_setup")["turn_hover"] is turn_hover
+    assert (session / "hover_corrections.jsonl").exists() is not turn_hover
+
+
+def test_turn_hover_needs_a_layout_and_never_records_corrections():
+    import bench
+    for argv in (["--turn-hover"], ["--turn-hover", "--layout", "hand14", "--dagger-dataset", "x/y"]):
+        with pytest.raises(SystemExit):
+            bench.parse_args(["--sim", *argv])
+
+
 def sim_bench(tmp_path, monkeypatch, trials=2):
     import bench
     monkeypatch.setattr(config, "SESSIONS", tmp_path)
