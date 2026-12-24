@@ -30,7 +30,7 @@ import numpy as np
 
 from . import config, held_tile, kinematics, layout, rl_actions, rl_env, rl_obs, rl_prior, rl_reward
 from .rl_data import joints
-from .session import read_jsonl
+from .session import read_jsonl, turned_hover
 
 SPOTS = ("S1", "S2", "S3", "S6", "S8", "S10")        # the problem spots (owner, 2026-11-30)
 # One attempt in this many is held out for the learner's check (owner, 2026-12-01). rl_prior's 1 in 10 left 5 of 83, one at
@@ -148,7 +148,7 @@ def attempts(folder, policy_id, spots=SPOTS, why=None):
         if attempt.get("takeover_step") is not None:
             why["a person took over"] += 1
             continue
-        if any(attempt.get("hover_perturb_xy") or ()):
+        if any(attempt.get("hover_perturb_xy") or ()) or turned_hover(events):
             why["hover moved off on purpose"] += 1
             continue
         if attempt.get("hover_sag_xyz_m") is None:

@@ -54,3 +54,8 @@ Setting a held tile back down. Evidence in `docs/invariant_notes.md`.
   ~0.29m from the shoulder, outside the IK's envelope (15° tilt, 10° joint margins), so the return
   was refused. `Arm.place` moves a return up to 15mm toward the shoulder, checking every height down
   to the release (reachable at the approach alone would drop the tile from there).
+- **A return turns the jaws to the tile's lay** (`layout.jaw_heading`: the spot's yaw + `config.JAW_OFFSET_DEG`). The IK's square
+  (`wrist_roll = pan - 90`) ignores the layout's yaw and isn't square on the arm: on `even-hand14-fwd` (turned 2.7°) tiles came back
+  ~8° clockwise, so in a pair the second policy got a tile already turned to the jaws. The offset goes with the arm's
+  mounting; measure it again after a move. The hover stays unturned (policies are deltas from it) except with `bench.py --turn-hover`.
+  `face_down_rig.set_down` (the wall, face-down play) isn't turned. Unconfirmed on the arm. Evidence: `docs/invariant_notes.md`.

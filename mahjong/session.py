@@ -320,3 +320,9 @@ def void_reason(folder, path=None):
 def counted_real(session_dir):
     """A real session that counts: not simulated and not voided. Every total over bench sessions goes through this."""
     return not is_sim(session_dir) and not void_reason(session_dir)
+
+
+def turned_hover(events):
+    """A bench session run with --turn-hover: its attempts started from another hover than the policies' own, so they
+    say nothing about the usual one."""
+    return any(e.get("type") == "bench_setup" and e.get("turn_hover") for e in events)

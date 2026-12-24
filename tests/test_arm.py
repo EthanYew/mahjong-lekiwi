@@ -444,3 +444,18 @@ def test_a_straight_swing_between_the_mat_and_the_base_cameras_poses_stays_clear
         assert tips[:, 0].min() >= min(tips[0, 0], tips[-1, 0]) - 0.003, what
         assert height.min() >= min(height[0], height[-1]) - 0.003, what
 
+
+
+@pytest.mark.parametrize("spot", layout.load("even-hand14-fwd", config.DATA / "layouts.json")["spots"], ids=lambda s: s["id"])
+def test_a_return_and_a_hover_can_turn_the_jaws_to_the_tile_at_every_forward_spot(spot):
+    """2026-12-25: returns set tiles ~8 deg clockwise of how they had lain, with the jaws held square to the arm."""
+    turn = layout.jaw_heading(spot)
+    arm, robot = make_arm(start={**config.REST_POSE, "gripper": 0.0}, holding=True)
+    x, y = spot["xy"]
+    placed = arm.place(x, y, approach_offset_m=config.HOVER_OFFSET_M, log=lambda *a: None, heading_deg=turn)
+    assert placed["heading_deg"] == turn and placed["shift_m"] == 0.0
+    let_go = next(c for c in robot.sent if c["gripper"] > 0)
+    assert let_go["wrist_roll"] - let_go["shoulder_pan"] + 90 == pytest.approx(turn, abs=0.01)
+    hover = arm.hover(x, y, config.HOVER_OFFSET_M, config.HOVER_CLEARANCE_M, 26.8, log=lambda *a: None, heading_deg=turn)
+    assert hover["command"]["wrist_roll"] - hover["command"]["shoulder_pan"] + 90 == pytest.approx(turn, abs=0.01)
+    assert_no_jumps(robot, {**config.REST_POSE, "gripper": 0.0})

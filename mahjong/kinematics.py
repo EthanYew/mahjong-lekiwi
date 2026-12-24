@@ -159,9 +159,9 @@ def _wrist_flex_target(target, tilt_deg, wrist_roll_deg):
     return wrist[:3, 3], wrist[:3, :3]
 
 
-def _closed_form(target, tilt_deg):
+def _closed_form(target, tilt_deg, heading_deg=0.0):
     pan = -math.degrees(math.atan2(target[1], target[0] - SHOULDER_PAN_X))   # negated: mounting flip
-    roll = pan - 90
+    roll = pan - 90 + heading_deg
     wrist_position, wrist_rotation = _wrist_flex_target(target, tilt_deg, roll)
     pivot = (joint_frame("shoulder_pan", pan) @ joint_frame("shoulder_lift", 0))[:3, 3]
     d = math.hypot(wrist_position[0] - pivot[0], wrist_position[1] - pivot[1])
@@ -178,18 +178,18 @@ def _closed_form(target, tilt_deg):
     return np.array([pan, lift, elbow, flex])
 
 
-def _tool_point_4(theta):
+def _tool_point_4(theta, heading_deg=0.0):
     pan, lift, elbow, flex = theta
     return tool_point({"shoulder_pan": pan, "shoulder_lift": lift, "elbow_flex": elbow,
-                       "wrist_flex": flex, "wrist_roll": pan - 90})
+                       "wrist_flex": flex, "wrist_roll": pan - 90 + heading_deg})
 
 
-def _refine(target, theta, iterations=20, tol=1e-6, damping=1e-3, eps=1e-4):
+def _refine(target, theta, heading_deg=0.0, iterations=20, tol=1e-6, damping=1e-3, eps=1e-4):
     """Damped least-squares on the true tool point. The closed form assumes the shoulder/elbow sweep
     a clean vertical plane, which the URDF's small lateral offsets break: alone it lands 17-27mm off."""
     target = np.asarray(target, dtype=float)
     for _ in range(iterations):
-        current = _tool_point_4(theta)
+        current = _tool_point_4(theta, heading_deg)
         error = target - current
         if np.linalg.norm(error) < tol:
             break
@@ -197,26 +197,27 @@ def _refine(target, theta, iterations=20, tol=1e-6, damping=1e-3, eps=1e-4):
         for i in range(4):
             step = theta.copy()
             step[i] += eps
-            jacobian[:, i] = (_tool_point_4(step) - current) / eps
+            jacobian[:, i] = (_tool_point_4(step, heading_deg) - current) / eps
         theta = theta + jacobian.T @ np.linalg.solve(jacobian @ jacobian.T + damping ** 2 * np.eye(3), error)
     return theta
 
 
-def inverse(target, tilt_deg=0.0):
+def inverse(target, tilt_deg=0.0, heading_deg=0.0):
     """Joint config putting the tool point at `target`, pointing down (tilted by tilt_deg), with
-    wrist_roll = shoulder_pan - 90 (jaws keep the same world heading everywhere)."""
-    pan, lift, elbow, flex = _refine(target, _closed_form(target, tilt_deg))
+    wrist_roll = shoulder_pan - 90 + heading_deg (jaws keep the same world heading everywhere; heading_deg turns it,
+    + anticlockwise seen from above, as a layout's yaw_deg)."""
+    pan, lift, elbow, flex = _refine(target, _closed_form(target, tilt_deg, heading_deg), heading_deg)
     return {"shoulder_pan": pan, "shoulder_lift": lift, "elbow_flex": elbow, "wrist_flex": flex,
-            "wrist_roll": pan - 90}
+            "wrist_roll": pan - 90 + heading_deg}
 
 
 def joint_margin(q):
     return min(min(q[j] - lo, hi - q[j]) for j, (lo, hi) in JOINT_LIMITS_DEG.items())
 
 
-def _reachable(target, tilt_deg, tolerance):
+def _reachable(target, tilt_deg, tolerance, heading_deg=0.0):
     try:
-        q = inverse(target, tilt_deg)
+        q = inverse(target, tilt_deg, heading_deg)
     except (ValueError, RuntimeError, np.linalg.LinAlgError):
         return None
     wanted, _ = _wrist_flex_target(target, tilt_deg, q["wrist_roll"])
@@ -228,12 +229,12 @@ def _reachable(target, tilt_deg, tolerance):
     return q
 
 
-def find_reachable_pose(target, max_tilt_deg=15, min_margin_deg=10, tolerance=0.03):
+def find_reachable_pose(target, max_tilt_deg=15, min_margin_deg=10, tolerance=0.03, heading_deg=0.0):
     """Smallest tilt (0, then +-1, +-2 ... deg) that reaches `target` with min_margin_deg to every joint
     limit. Returns (q, tilt) or (None, None). Lowering the margin re-tilts every pose, not just the
     marginal ones (tried 2026-09-03, more collisions) — pass a smaller margin per call if needed."""
     for tilt in [0] + [s * m for m in range(1, max_tilt_deg + 1) for s in (-1, 1)]:
-        q = _reachable(target, tilt, tolerance)
+        q = _reachable(target, tilt, tolerance, heading_deg)
         if q is not None and joint_margin(q) >= min_margin_deg:
             return q, tilt
     return None, None
@@ -273,21 +274,21 @@ def straight_up(q, dz, keep_axis=True, iterations=20):
     return moved
 
 
-def hover_command(x, y, offset_m, gripper, tilt_deg=None, min_margin_deg=10):
+def hover_command(x, y, offset_m, gripper, tilt_deg=None, min_margin_deg=10, heading_deg=0.0):
     """Joint command hovering the tool point over closed-loop target (x, y) with the pincer tip
     offset_m above the grasp point there, gripper at `gripper`. The tool point and the pincer tip sit
     at different heights, so the tool target's z is iterated until the pincer tip lands. Returns
     (command, tilt) or (None, None) if out of reach. tilt_deg: that tilt and no other (the smallest
     reachable one otherwise), so a step in height can't change the jaws' lean (touch_test.py). Either way every joint
-    stays min_margin_deg inside its limits."""
+    stays min_margin_deg inside its limits. heading_deg turns the jaws over the mat (inverse; layout.jaw_heading gives a spot's)."""
     tip_target = config.grasp_z(x, y) + offset_m
     z = tip_target
     q = tilt = None
     for _ in range(3):
         if tilt_deg is None:
-            q, tilt = find_reachable_pose([x, y, z], min_margin_deg=min_margin_deg)
+            q, tilt = find_reachable_pose([x, y, z], min_margin_deg=min_margin_deg, heading_deg=heading_deg)
         else:
-            q, tilt = _reachable([x, y, z], tilt_deg, 0.03), tilt_deg
+            q, tilt = _reachable([x, y, z], tilt_deg, 0.03, heading_deg), tilt_deg
             if q is not None and joint_margin(q) < min_margin_deg:
                 q = None
         if q is None:
