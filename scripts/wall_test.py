@@ -135,6 +135,11 @@ def attempt(rig, rng, station, case, ask, ctx, layer=None, **extra):
             return "quit"
     run, hover = pick["run"], pick["hover"]
     held = bool(pick["holding"])
+    if layer == "top" and ctx["top_raise_m"]:
+        short_mm = wall_test.raise_short_mm(rig.policy.hover["clearance_m"], raise_m, hover["clearance_m"])
+        extra["hover_short_mm"] = short_mm
+        if short_mm:
+            print(f"The hover stopped {short_mm:.0f}mm under the height asked for (out of reach): scored at the height it got to.")
     photo, problem = None, ""
     if held:
         frames, _, problem = rig.show(rng)
@@ -322,6 +327,8 @@ def check_cases(args, cases, stations):
         raise SystemExit(f"--top-raise-mm is 0 to {wall_test.MAX_TOP_RAISE_MM:.0f}mm")
     if args.top_raise_mm and (args.push_check or args.hover_check or not {"top", wall_test.CYCLE} & set(cases)):
         raise SystemExit("--top-raise-mm needs a run that picks top tiles: --cases top or cycle")
+    if args.top_raise_mm and args.dagger_dataset:
+        raise SystemExit("--top-raise-mm or --dagger-dataset, not both: corrections are learned from the usual top-tile height")
 
 
 def exclude_session(name, why):

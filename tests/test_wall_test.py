@@ -201,7 +201,7 @@ def test_only_top_tiles_get_the_top_shift(monkeypatch, tmp_path):
 @pytest.mark.parametrize("argv", [["--top-back-mm", "25", "--cases", "top"], ["--top-back-mm", "10", "--hover-back-mm", "10", "--cases", "top"],
                                   ["--top-back-mm", "10", "--cases", "flat"], ["--top-back-mm", "10", "--cases", "bottom"], ["--top-back-mm", "10", "--push-check"],
                                   ["--top-raise-mm", "25", "--cases", "top"], ["--top-raise-mm", "-5", "--cases", "top"], ["--top-raise-mm", "10", "--cases", "bottom"],
-                                  ["--top-raise-mm", "10", "--hover-check"]])
+                                  ["--top-raise-mm", "10", "--hover-check"], ["--top-raise-mm", "10", "--cases", "top", "--dagger-dataset", "test/x"]])
 def test_a_top_shift_that_wouldnt_do_what_it_says_fails_before_any_hardware(monkeypatch, tmp_path, argv):
     script = script_in(monkeypatch, tmp_path)
     with pytest.raises(SystemExit):
@@ -443,3 +443,6 @@ def test_only_top_tiles_get_the_extra_height_and_its_tries_are_scored_apart(monk
     usual = {**top, "hover_raise_m": config.TILE_THICKNESS_M}
     unlogged = {k: v for k, v in top.items() if k != "hover_raise_m"}
     assert [(g["extra_raise_mm"], g["tries"]) for g in wall_test.summarize([top, usual, unlogged])] == [(0, 2), (10, 1)]
+    assert top["hover_short_mm"] == 0.0 and "hover_short_mm" not in bottom
+    assert wall_test.extra_raise_mm({**top, "hover_short_mm": 6.0}) == 4      # the arm ran out of reach: scored at what it got
+    assert wall_test.raise_short_mm(0.040, 0.030, 0.060) == 10.0 and wall_test.raise_short_mm(0.040, 0.030, 0.068) == 0.0
