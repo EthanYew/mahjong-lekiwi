@@ -167,6 +167,12 @@ def excluded_episodes(src_repo, split=None):
     return sorted(split.get("heldout", {}).get(src_repo, []))
 
 
+def trained_on_anyway(policy_id, src_repo, split):
+    """Did this policy train on src_repo before its episodes were held out? v18 and v19 were built from all 70 fwd demos
+    while the split that holds 14 out waited on a branch: they'd be scored on frames they learned."""
+    return str(policy_id).split("@")[0] in split.get("trained_before_heldout", {}).get(src_repo, [])
+
+
 def lighting(conditions):
     """A short label from a session's setup answers, or 'unrecorded'."""
     if not conditions:
@@ -234,8 +240,11 @@ def bgr_frame(ds, index):
 def evaluate(policy, split=None, max_episodes=None, stride=EVAL_STRIDE, log=print):
     """Score `policy` (policy.Policy) on every eval episode. Returns a list of rows (labels + metrics)."""
     narrowed = policy.hover["gripper"] < NARROWED_HOVER_BELOW
-    rows = []
+    rows, split = [], split or load_split()
     for src, episodes, default_slice in eval_items(split):
+        if trained_on_anyway(getattr(policy, "id", ""), src, split):
+            log(f"  {src.split('/')[-1]}: left out, {policy.id} trained on these episodes before they were held out")
+            continue
         records = episode_log(src)
         ds, summary = eval_dataset(src, episodes, narrowed, log=log)
         h = ds.hf_dataset

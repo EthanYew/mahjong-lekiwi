@@ -512,7 +512,8 @@ and the sim student's evaluation should run again over it. Saved in `sessions/<t
 
 The bench with the student from the simulator (`docs/sim_rl_pickup.md`) picking up in ACT's place. Before the arm: the new
 jaw, a camera re-sweep (`setup_check.py`), and the remounted table touch-tested (`touch_test.py`, above). The student to run is
-the one retrained on the touched mat, `sessions/20261222_113657_simrl_retrain_touched/student_avg.student.pt`: it measures its height, and its floor, from that mat, so the arm and the mat
+the demo-paced one, `sessions/20261225_000117_simrl_demo_student/student_up0.03.student.pt` (the one before it,
+`sessions/20261222_113657_simrl_retrain_touched/student_avg.student.pt`, swung on the arm): it measures its height, and its floor, from that mat, so the arm and the mat
 must be where they were on 2026-12-21 (touch a spot or two again if either moved). Lay the tiles on `even-hand14-fwd`: the
 mat was touched there, and past it (20 mm wider) the student says it's off the touched region.
 
@@ -520,7 +521,7 @@ Once per checkpoint, turn the training checkpoint into a file this python can ru
 seconds). It writes `<checkpoint>.student.pt` beside it:
 
 ```
-~/IsaacLabTutorial/.venv/bin/python -m sim_twin.rl.export_student sessions/20261216_120624_simrl_lower025/model_by0.012.pt --table config
+~/IsaacLabTutorial/.venv/bin/python -m sim_twin.rl.export_student sessions/20261216_120624_simrl_lower025/model_by0.012.pt --table config --pace none
 ```
 
 `--table` says which table the student measures its height from, as it trained: `config` (the bench's), or `touched` for
@@ -529,17 +530,18 @@ one trained on the touched mat (`sim_twin/rl/README.md`, "Retrained on the touch
 plane at the edge of where it was touched (20 mm wider), and says so, past it:
 
 ```
-~/IsaacLabTutorial/.venv/bin/python -m sim_twin.rl.export_student sessions/20261222_113657_simrl_retrain_touched/student_avg.pt --table touched
+~/IsaacLabTutorial/.venv/bin/python -m sim_twin.rl.export_student sessions/20261222_113657_simrl_retrain_touched/student_avg.pt --table touched --pace none
 ```
 
-The one retrained on 2026-12-22 is already exported: `sessions/20261222_113657_simrl_retrain_touched/student_avg.student.pt`.
-A student trained at the demo pace is exported with `SIMTWIN_PACE=demo` set, as it trained (a checkpoint whose run says
-another pace is refused).
+Both students above are already exported.
+A student trained at the demo pace is exported with `SIMTWIN_PACE=demo` set, as it trained. A checkpoint outside its
+training run (an averaged one) must say its pace: `--pace none` (before the demo pace) or `--pace demo`. Another pace, or
+a demo-paced run at another step than today's (`kin.STEP_DEMO`, 0.3-0.5°), is refused: the arm would move another distance.
 
 Then, from the main checkout:
 
 ```
-S=sessions/20261222_113657_simrl_retrain_touched/student_avg.student.pt
+S=sessions/20261225_000117_simrl_demo_student/student_up0.03.student.pt
 python scripts/run_student.py --student $S --sim --trials 2 --tile 8D                  # no hardware
 python scripts/run_student.py --student $S --layout even-hand14-fwd --face-down --spots S6,S7 --trials 1   # a few, watched
 python scripts/run_student.py --student $S --policy student,pickup_mat_cl_v13 --layout even-hand14-fwd --face-down --trials 2

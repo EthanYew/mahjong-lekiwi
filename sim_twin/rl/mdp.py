@@ -486,7 +486,7 @@ class reset_pickup(ManagerTermBase):
         if spec.PACE == "demo":
             lo, hi = DEMO_DELAY_STEPS
             ep.delay[ids] = torch.randint(lo, hi + 1, (n,), device=self.device, generator=self.generator)
-        # a hover off its tile, for the policy to correct with pan and roll as the demos do (training: hover_pan_deg)
+        # a hover off its tile, for the policy to correct with pan and roll as the demos do (hover_pan_deg: training and the evaluation both)
         turn = torch.zeros(n, 5, device=self.device)
         turn[:, 0] = self._u(-1, 1, n) * r.get("hover_pan_deg", 0.0)
         turn[:, 4] = self._u(-1, 1, n) * r.get("hover_roll_deg", 0.0)

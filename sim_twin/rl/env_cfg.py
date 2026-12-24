@@ -255,6 +255,8 @@ class RewardsCfg:
     turn_reversal = RewTerm(func=mdp.turn_reversal, weight=-1.0)
     turn_after_close = RewTerm(func=mdp.turn_after_close, weight=-0.5)
     lift_drift = RewTerm(func=mdp.lift_drift, weight=-2.0, params={"free_mm": 7.0})
+    # lift still pays 1.6 a mm up to a tile 80 mm up (the tip ~85), so a mm from 75 to 85 nets +0.6 and only past that costs:
+    # it stops the 192 mm swing, not the last 10 mm. For the next teacher: lift's top at 0.070
     lift_overshoot = RewTerm(func=mdp.lift_overshoot, weight=-1.0, params={"top_m": 0.075})
     # at -0.3, resumed 50 iterations, the teacher's speed fell only 4.1 to 3.7 deg a step and pace cost a quarter of
     # success (sessions/20261223_170000_simrl_lift_pace_check): discounting pays a quick pick more than that

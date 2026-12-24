@@ -105,21 +105,28 @@ def joints_episodes(path):
 
 
 def session_episodes(folder):
-    """[(attempt, readings, commands)] from a session's attempts (act_trace.npz: state, action)."""
-    out = []
+    """{who drove: [(attempt, readings, commands)]} from a session's attempts (act_trace.npz: state, action): "student"
+    where the attempt has a student.json, else "policy" (a paired session has both). One a person took over is left
+    out: the rows after takeover_step are theirs."""
+    out = {}
     for f in sorted(Path(folder).glob("*/act_trace.npz")):
         z = np.load(f, allow_pickle=True)
-        out.append((f.parent.name, z["state"], z["action"]))
+        if "takeover_step" in z.files and int(z["takeover_step"]) >= 0:
+            print(f"{f.parent.name}: a person took over, left out")
+            continue
+        who = "student" if (f.parent / "student.json").exists() else "policy"
+        out.setdefault(who, []).append((f.parent.name, z["state"], z["action"]))
     return out
 
 
 def episodes_of(source):
+    """[(kind, episodes)]: one group, or one per driver for a session folder."""
     p = Path(source)
     if p.suffix == ".npz":
-        return "twin", joints_episodes(p)
+        return [("twin", joints_episodes(p))]
     if p.is_dir():
-        return "real", session_episodes(p)
-    return "demos", dataset_episodes(source, skip=heldout(source))
+        return list(session_episodes(p).items())
+    return [("demos", dataset_episodes(source, skip=heldout(source)))]
 
 
 def summary(rows):
@@ -150,8 +157,7 @@ def compare(sources, ref_path=REF):
     print(f"{'demos p10-p90 (' + ref['dataset'].split('/')[-1] + ')':34s}"
           + "".join(f"{str(ref[m][0]) + '-' + str(ref[m][2]):>13s}" for m in METRICS))
     verdicts = {}
-    for s in sources:
-        kind, eps = episodes_of(s)
+    for s, kind, eps in ((s, kind, eps) for s in sources for kind, eps in episodes_of(s)):
         got = summary([measure(r, c) for _, r, c in eps])
         name = f"{Path(s).parent.name if kind == 'twin' else Path(s).name} ({kind}, {got['episodes']})"
         if not got["episodes"]:
@@ -159,8 +165,8 @@ def compare(sources, ref_path=REF):
             continue
         print(f"{name[:34]:34s}" + "".join(f"{got[m][1]:>13}" for m in METRICS))
         if kind != "demos":
-            verdicts[s] = outside(ref, got)
-            print(f"{'':34s}outside the demos' p10-p90: {', '.join(verdicts[s]) or 'none'}")
+            verdicts[s if kind == "twin" else f"{s} ({kind})"] = out = outside(ref, got)
+            print(f"{'':34s}outside the demos' p10-p90: {', '.join(out) or 'none'}")
     return verdicts
 
 

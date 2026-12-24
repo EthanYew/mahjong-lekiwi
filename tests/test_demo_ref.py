@@ -96,8 +96,18 @@ def test_the_reference_leaves_out_the_held_out_episodes_and_compare_flags_whats_
     session.mkdir(parents=True)
     r, c = _episode(pan_wobble=1.0)
     np.savez(session / "act_trace.npz", state=r, action=c)
+    student, taken = (tmp_path / "session" / n for n in ("002_attempt", "003_attempt"))
+    for d in (student, taken):
+        d.mkdir()
+    r, c = _episode()
+    np.savez(student / "act_trace.npz", state=r, action=c)
+    (student / "student.json").write_text("{}")
+    np.savez(taken / "act_trace.npz", state=r, action=c, takeover_step=np.array(12))
+    # each driver's attempts on their own, and a person's driving is nobody's
     verdicts = demo_ref.compare([str(tmp_path / "session")], ref_path=tmp_path / "ref.json")
-    assert "reversals" in verdicts[str(tmp_path / "session")]
+    assert "reversals" in verdicts[f"{tmp_path / 'session'} (policy)"]
+    assert "reversals" not in verdicts[f"{tmp_path / 'session'} (student)"]
+    assert [len(v) for v in demo_ref.session_episodes(tmp_path / "session").values()] == [1, 1]
 
 
 def test_the_held_out_fwd_demos_are_each_spots_third_attempt():
@@ -128,3 +138,22 @@ def test_a_student_is_held_only_to_a_teacher_at_its_pace():
     assert teacher_mismatch(dict(demo), demo) == []
     assert teacher_mismatch({**demo, "step": [0.3, 1.5]}, demo) == ["step"]
     assert teacher_mismatch({**run, "pace": "demo"}, demo) == ["step"]
+
+
+def test_a_policy_isnt_scored_on_demos_it_trained_on_before_they_were_held_out(monkeypatch):
+    from types import SimpleNamespace
+
+    from mahjong import offline_eval
+    split = json.loads((REPO / "data" / "eval_split.json").read_text())
+    built = []
+
+    def dataset(src, episodes, narrowed, log=print):
+        built.append(src)
+        return SimpleNamespace(hf_dataset=None), {"source_episodes": []}
+
+    monkeypatch.setattr(offline_eval, "eval_dataset", dataset)
+    monkeypatch.setattr(offline_eval, "episode_log", lambda src: {})
+    for policy, seen in (("pickup_mat_cl_v19", False), ("pickup_mat_cl_v18@153000", False), ("pickup_mat_cl_v13", True)):
+        built.clear()
+        offline_eval.evaluate(SimpleNamespace(id=policy, hover={"gripper": 27.2}), {**split, "eval_sets": []}, log=lambda *_: None)
+        assert ("Yewy/mahjong_facedown_fwd" in built) == seen and "Yewy/mahjong_surfaces_mat_v1" in built
