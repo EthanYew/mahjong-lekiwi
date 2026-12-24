@@ -1,7 +1,7 @@
 """Face-down play on the arm: the robot reads its own face-down hand, then plays turns from the wall until a win or the wall
 runs out. Built on the crude run's turn (mahjong/crude_run.py), with every tile found by its saved position.
 
-    python scripts/play_face_down.py                         # even-hand13, the wall at L2; you check the hand and every draw
+    python scripts/play_face_down.py                         # even-hand13, the wall at L2 (wall-stations-fwd); you check the hand and every draw
     python scripts/play_face_down.py --unattended            # the reader's name is taken: you only lay the hand and feed the wall
     python scripts/play_face_down.py --resume                # carry on the latest hand from its last finished turn
     python scripts/play_face_down.py --end-check             # the end check the latest hand never got (a stop there), no hardware
@@ -54,7 +54,8 @@ ZONE = play_log.ZONE.upper()     # what a person types for the drop zone in the 
 def parse_args(argv=None):
     p = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     p.add_argument("--layout", default="even-hand13", help="the hand's 13 slots (default %(default)s)")
-    p.add_argument("--station", default="L2", help=f"the wall's station in layout {wall_test.LAYOUT} (default %(default)s)")
+    p.add_argument("--station", default="L2", help="the wall's station in --wall-layout (default %(default)s)")
+    p.add_argument("--wall-layout", default=wall_test.MOVED_LAYOUT, help=wall_test.LAYOUT_HELP)
     p.add_argument("--wall-stacks", type=int, default=4, help="stacks of 2 to lay the wall with at the start (default %(default)s)")
     p.add_argument("--top-back-mm", type=float, default=10.0, help="a top tile's hover starts this much nearer the robot (default %(default)s)")
     p.add_argument("--unattended", action="store_true", help="take the reader's names: no name is asked, only the wall's feed and steps the arm couldn't do")
@@ -574,9 +575,9 @@ def main(argv=None, ask=input):
     slots = [s["id"] for s in spots]
     if len(slots) != game.HAND_SIZE:
         raise SystemExit(f"layout {args.layout} has {len(slots)} spots: a hand has {game.HAND_SIZE}")
-    stations = {s["id"]: s for s in layout.load(wall_test.LAYOUT)["spots"]}
+    stations = {s["id"]: s for s in layout.load(args.wall_layout)["spots"]}
     if args.station not in stations:
-        raise SystemExit(f"layout {wall_test.LAYOUT} has no station {args.station} (has: {', '.join(stations)})")
+        raise SystemExit(f"layout {args.wall_layout} has no station {args.station} (has: {', '.join(stations)})")
     if args.wall_stacks < 1:
         raise SystemExit("--wall-stacks has to be at least 1")
     poses = base_cam_collect.pose_names()
@@ -597,7 +598,7 @@ def main(argv=None, ask=input):
     player, window, result, desk = None, None, "quit", None
     try:
         conditions = base_cam.ask_lighting(ask)
-        rig.open_session(face_down_play.PLAY_KIND, station=args.station, unattended=args.unattended, zone_xy=zone["xy"],
+        rig.open_session(face_down_play.PLAY_KIND, station=args.station, wall_layout=args.wall_layout, unattended=args.unattended, zone_xy=zone["xy"],
                          reader=base_cam.READER.name if reader else None, wall_stacks=args.wall_stacks,
                          resumed_from=resumed[0].name if resumed else None)
         rig.session.conditions = conditions

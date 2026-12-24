@@ -12,7 +12,9 @@ from pathlib import Path
 from . import config
 from .session import append_jsonl, read_events
 
-LAYOUT = "wall-stations"
+LAYOUT = "wall-stations"      # wall_test.py's own stations, placed before the arm moved forward (2026-12-10)
+MOVED_LAYOUT = "wall-stations-fwd"   # L2 moved with even-hand14-fwd: what recording and face-down play draw from
+LAYOUT_HELP = f"the layout holding the station (default %(default)s; {LAYOUT}: the stations from before the arm moved)"
 PUSH_LIMIT_MM = 3.0         # half the jaws' ~6mm tolerance (a judgement, not a measurement): what a push may stray from where it usually lands
 PUSH_RADIUS_M = 0.030       # the lead tile is the one read this close to the station
 MAX_HOVER_BACK_MM = 20.0    # more than half a tile's length: past this the jaws aren't over the tile being tested

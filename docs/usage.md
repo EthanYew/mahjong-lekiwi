@@ -827,7 +827,7 @@ python scripts/record.py --dataset Yewy/mahjong_mat_eval_v1 --slice new --layout
 python scripts/record.py --dataset Yewy/mahjong_mat_pickup_v3_jitter --hover-jitter-mm 6      # training: random hover offsets
 python scripts/record.py --dataset Yewy/mahjong_mat_eval_v1 --slice jitter --layout eval_new --hover-offsets-mm 6x,-6y
 python scripts/record.py --dataset Yewy/mahjong_mat_dagger_v13 --policy pickup_mat_cl_v13                 # DAgger corrections
-python scripts/record.py --dataset Yewy/mahjong_wall_dagger_v13 --policy pickup_mat_cl_v13 --wall-station F --hover-jitter-mm 6   # DAgger on wall picks
+python scripts/record.py --dataset Yewy/mahjong_wall_dagger_v13 --policy pickup_mat_cl_v13 --wall-station L2 --hover-jitter-mm 6   # DAgger on wall picks
 python scripts/record.py --dataset Yewy/mahjong_zone_dagger_<v> --policy <ID> --wall-station zone --wall-layers flat --hover-jitter-mm 6   # DAgger at the drop zone, on the policy crude_run.py drove
 python scripts/record.py --dataset Yewy/mahjong_facedown_dagger_<v> --policy <ID> --layout even-hand14 --face-down --start-spot S11 --repeats 3 --hover-jitter-mm 6   # DAgger on green-back tiles at layout spots
 ```
@@ -865,7 +865,7 @@ Each takeover is logged as a `takeover` rescue on its attempt, so the attempt is
 The attempt's `grasp_clearance_m` is still the policy's own close, so close-height reports judge the policy. The return aims from where your jaws closed.
 A takeover's grasp saves no hover sample. With `--sim` the option does nothing, because there's no gamepad.
 
-**Wall picks (`--wall-station ID`)**: aims at that station of the layout `wall-stations` instead of a tile the detector found, because it can't see green backs. Before each episode the terminal says what to lay, with a side view, and
+**Wall picks (`--wall-station ID`)**: aims at that station of the layout `wall-stations-fwd` (`L2`; `--wall-layout wall-stations` for the stations from before the arm moved) instead of a tile the detector found, because it can't see green backs. Before each episode the terminal says what to lay, with a side view, and
 waits for Enter. The layers in `--wall-layers` are taken in turn, and a discarded episode tries the same layer again. The hovers are `wall_test.py`'s: a top tile's is one tile higher and `--wall-top-back-mm` nearer the robot, and a bottom tile's is the policy's own. A
 tile still held afterwards goes in the discard container, which needs a discard pose. For DAgger, take over before the jaws close and bring them down so they close low on the tile and centred along it: a grip near the top edge lets the tile swing round in the jaws.
 
@@ -894,7 +894,8 @@ hover jitter stands in for where the arm's own set-down leaves it.
 | `--no-view` | no wrist camera window |
 | `--no-return` | don't set a held tile back down: it's released at rest, as before |
 | `--policy ID` | DAgger: this registered policy drives from its own hover until you press A on the gamepad (see above) |
-| `--wall-station ID` | record wall picks at this station of `wall-stations` (see above), or `zone` for the drop zone's saved position (`data/drop_zone.json`); not with `--layout` |
+| `--wall-station ID` | record wall picks at this station of `--wall-layout` (see above), or `zone` for the drop zone's saved position (`data/drop_zone.json`); not with `--layout` |
+| `--wall-layout NAME` | the layout holding the wall's station (default `wall-stations-fwd`; `wall-stations` has `F`, `L`, `F2`, `L2` from before the arm moved) |
 | `--wall-layers LIST` | with `--wall-station`: `top`, `bottom` and `flat` (one tile on its own, as on the zone), taken in turn (default `top,bottom`); repeat one for more of it, e.g. `top,top,bottom` |
 | `--wall-top-back-mm N` | with `--wall-station`: a top tile's hover starts this much nearer the robot (default 10, what worked at F) |
 | `--stick-commit-s S` | a gamepad stick moves the arm only once held that long (default 0.1), so flicks don't. The right stick moves height *or* wrist roll: whichever moves first, until it's back at centre |
@@ -1579,7 +1580,7 @@ python scripts/crude_run.py --hand ... --sim                                    
 
 A turn: the arm draws from the station and holds the tile up at each saved `base_view_*` pose. It keeps the tile in the jaws while a window shows the photos and the reader's guess: Enter accepts it, or type the name, and `X` says the face wasn't visible. `game.py` chooses the discard: a drawn tile that's thrown goes straight from the jaws to the container; one that's kept is set on the drop zone while its slot's tile goes to the container, then put in that slot. A win's tile is set on the drop zone. Where the photos can't name the tile for you (`X`, no frames, `--no-view`, or an unattended read with no name), it's set on the drop zone first, for you to look at. Whatever fails is written down
 (`crude_break`, printed as "Noted for the list") and you do that step by hand, in the outline the window shows; each turn ends by asking if anything else went wrong. If the jaws read too low for the held check but not as low as empty (the held reading fell from 9.5 to 3.0 over 2026-11-09), it asks whether there's a tile in them, and carries on if so.
-`--dagger-dataset REPO`: A on the gamepad takes over a draw or a pick going wrong, and your recovery is saved ([Taking over mid-pickup](#taking-over-mid-pickup---dagger-dataset)). `--leave-empty S7` is for a slot with no tile on the mat: still named in `--hand`, never chosen as a discard. A tile on S7 sits right behind station F and threw the draw off.
+`--dagger-dataset REPO`: A on the gamepad takes over a draw or a pick going wrong, and your recovery is saved ([Taking over mid-pickup](#taking-over-mid-pickup---dagger-dataset)). `--leave-empty S7` is for a slot with no tile on the mat: still named in `--hand`, never chosen as a discard. The wall's station is `L2` of `wall-stations-fwd` (`--station`, `--wall-layout`; the default was `F` until 2026-12-25). At `F` (`--wall-layout wall-stations --station F`) a tile on S7 sits right behind the wall and threw the draw off.
 **The arm goes straight from one move to the next** (the pick, the base camera's poses, the set-down, the container). It goes to rest only before it asks you something, before the RealSense window, after a miss, and at the end: in the sim that's 2 trips to rest a turn. The swings to and from the base camera go straight too: the poses are in front of the LeKiwi base, and the old way past the raised rest turned the arm back toward the base's side. A sim turn (no photo window: on the arm the window rests first, holding the tile) that throws the drawn tile moves for ~27s (was ~50s); one that keeps it, ~59s (was ~66s). `--via-rest` goes back to rest between every move, as before. Other options: `--station ID` (default `F`), `--layout NAME` (default `even-hand13`), `--policy ID`. The reader only knows the tiles it trained on (`--save-reader`, saved to `assets/holdup_reader.pt`); without it you name every tile. Results: `sessions/<time>_crude/`, with `crude_summary.json`. It needs a discard pose and a taught drop zone.
 
 ### Face-down play: `scripts/play_face_down.py`
@@ -1588,7 +1589,7 @@ Moves the arm (asks a person to run it). A hand of play with face-down tiles, bu
 own hand, so you don't name it, and it plays until a win or the wall runs out. Every tile is found by its saved position.
 
 ```
-python scripts/play_face_down.py                          # even-hand13, the wall at L2: you check the hand once, then each drawn tile
+python scripts/play_face_down.py                          # even-hand13, the wall at L2 of wall-stations-fwd: you check the hand once, then each drawn tile
 python scripts/play_face_down.py --unattended             # the reader's names are taken: you lay the hand and feed the wall, nothing else
 python scripts/play_face_down.py --resume                 # carry on the latest hand from its last finished turn (one that stopped
                                                           # part-way: you're told how to put the table right first)
@@ -1647,9 +1648,9 @@ the bench hasn't checked is a warning, not a refusal as in `play.py`: scans can'
 and from the main checkout.
 
 `wall_test.py` (moves the arm: asks a person to run it; `docs/face_down_plan.md`, "The wall: one station"): v8 draws face-down tiles from one saved spot, a station, while
-you feed the wall by hand. Stations are in the layout `wall-stations` (`F` in front of the hand, `L` on its left; `F2` 5mm further out and `L2` 10mm further left, for more room beside the hand's tiles, e.g. `--stations F2,L2`, `record.py --wall-station L2`): lay a tile face up to green with `layout.py --name wall-stations`, tape around it, then flip it.
+you feed the wall by hand. Stations are in the layout `wall-stations` (`F` in front of the hand, `L` on its left; `F2` 5mm further out and `L2` 10mm further left, for more room beside the hand's tiles, e.g. `--stations F2,L2`, `record.py --wall-layout wall-stations --wall-station L2`): lay a tile face up to green with `layout.py --name wall-stations`, tape around it, then flip it.
 For the arm's position since 2026-12-10, the layout `wall-stations-fwd` has `L2` moved as `even-hand14-fwd` was, parallel to its rows and level with the near one: add `--layout wall-stations-fwd --stations L2` here
-(start with `--hover-check`), or record flat face-down picks there with `record.py --layout wall-stations-fwd --face-down`. `record.py --wall-station`, `crude_run.py` and `play_face_down.py` still read `wall-stations`.
+(start with `--hover-check`), or record flat face-down picks there with `record.py --layout wall-stations-fwd --face-down`. `record.py --wall-station`, `crude_run.py` and `play_face_down.py` use `wall-stations-fwd` by default (`--wall-layout`); `wall_test.py` still defaults to `wall-stations`.
 
 ```
 python scripts/wall_test.py --hover-check --stations F,L                  # 1. no policy: is the hover centred on a face-up tile?

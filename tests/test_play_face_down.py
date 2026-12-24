@@ -63,7 +63,7 @@ def run(script, argv, answers):
     def ask(text):
         prompts.append(text)
         return next(answers, "q")
-    return script.main(["--sim", "--station", "F", *argv], ask=ask), prompts
+    return script.main(["--sim", "--wall-layout", "wall-stations", "--station", "F", *argv], ask=ask), prompts
 
 
 def events_of(folder, kind):
@@ -355,7 +355,7 @@ def stopped_at_the_end_check(script, argv, answers):
             raise RuntimeError("stopped at the end check")
         return next(answers, "q")
     with pytest.raises(RuntimeError):
-        script.main(["--sim", "--station", "F", *argv], ask=ask)
+        script.main(["--sim", "--wall-layout", "wall-stations", "--station", "F", *argv], ask=ask)
     (folder,) = config.SESSIONS.glob("*_play_fd")
     return folder
 
@@ -365,7 +365,7 @@ def test_a_hand_that_stopped_at_its_end_check_is_finished_without_the_arm(monkey
     folder = stopped_at_the_end_check(script, ["--unattended"], [*LIGHT, ""])
     assert not events_of(folder, "hand_end")
     with pytest.raises(SystemExit, match="--end-check"):
-        script.main(["--sim", "--station", "F", "--resume", str(folder)], ask=lambda text: "q")
+        script.main(["--sim", "--wall-layout", "wall-stations", "--station", "F", "--resume", str(folder)], ask=lambda text: "q")
     monkeypatch.setattr(face_down_rig, "Rig", None)        # no hardware: not even the sim's
     assert script.main(["--sim", "--end-check"], ask=lambda text: "ZONE=6D") == folder
     (end,) = events_of(folder, "hand_end")
