@@ -181,12 +181,17 @@ def exclude(session_dir, why):
                  [{"time": datetime.now().isoformat(timespec="seconds"), "type": "wall_excluded", "why": why}])
 
 
+def layout_of(session_dir):
+    """The layout a session's stations are in; one that didn't say is from when there was only `wall-stations`."""
+    return next((e.get("layout") for e in read_events(Path(session_dir)) if e["type"] == "session_start"), None) or LAYOUT
+
+
 def attempts(session_dir):
     """The answered attempts of one session (quit or voided ones have no outcome), none if a person left it out."""
     if excluded(session_dir):
         return []
     events = read_events(Path(session_dir))
-    where = next((e.get("layout") for e in events if e["type"] == "session_start"), None) or LAYOUT
+    where = layout_of(session_dir)
     return [{"layout": where, **e} for e in events if e["type"] == "wall_attempt" and e.get("outcome")]
 
 

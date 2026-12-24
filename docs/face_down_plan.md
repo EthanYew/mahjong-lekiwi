@@ -239,7 +239,8 @@ It also tests what 7b asks: each drawn tile is set on the zone and picked up aga
 - **v18's double picks are the top tile and the one under it** (wrist video, both runs): it closes too low, not too far out, which is what `--top-back-mm` was for.
 - **The hover already starts a tile higher (20mm), but the close came out only 13-14mm higher than on the bottom tile.** On a flat tile at S2, beside the station, v18 also closed 5.0mm under its level (`20261225_004832_bench`), so it closes low in this area anyway.
 - **These runs didn't start top tiles where the policies learned them.** All 57 logged top-tile corrections in v13's and v18's data (41 at F, 12 at L, 4 at L2; `mahjong_wall_dagger_v8`, `mahjong_facedown_dagger_v9` and `_v10`) started
-  10mm nearer the robot, the default in `record.py`, `crude_run.py` and `play_face_down.py`; `wall_test.py` defaults to 0. So `--top-back-mm 10` comes first. It may not cure a low close.
+  10mm nearer the robot, the default in `record.py`, `crude_run.py` and `play_face_down.py`; `wall_test.py` defaults to 0. So `--top-back-mm 10` comes first. It may not cure a low close,
+  and it wasn't always needed: v13 drew 6 of 6 clean (3 top) at the original L2 without it, before the arm moved (`20261119_141318_wall`).
 - **None of those stacks were at the moved arm**: v18's demos there are single tiles on the hand's spots. If the shift doesn't fix it, the options are a higher start for top tiles (no option for that yet) or stack corrections of v18 at the new L2.
 - One try a cell: leads, not rates.
 

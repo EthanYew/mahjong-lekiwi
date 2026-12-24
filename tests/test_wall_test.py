@@ -385,6 +385,7 @@ def test_the_jaws_must_have_read_a_tile_for_an_attempt_to_be_clean(monkeypatch, 
 def test_a_push_check_scans_each_push_and_records_the_verdict_without_an_arm(monkeypatch, tmp_path):
     script = script_in(monkeypatch, tmp_path)
     folder = run(script, ["--push-check", "--trials", "3"], ["", "", "", ""])
+    assert wall_test.layout_of(folder) == "wall-stations-fwd"
     events = read_events(folder)
     assert len([e for e in events if e["type"] == "wall_push"]) == 3
     summary = next(e for e in events if e["type"] == "wall_push_summary")

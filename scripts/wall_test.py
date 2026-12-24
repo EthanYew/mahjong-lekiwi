@@ -217,7 +217,7 @@ def push_check(args, station, ask):
     try:
         if ask("Enter once it's laid (q = quit): ").strip().lower() == "q":
             return None
-        session = Session("wall_push", ask_setup=False, sim=args.sim, station=station["id"], station_xy=station["xy"])
+        session = Session("wall_push", ask_setup=False, sim=args.sim, station=station["id"], station_xy=station["xy"], layout=args.layout)
 
         def read():
             tile = layout.nearest_tile(table.detect_tiles(), station["xy"], radius_m=wall_test.PUSH_RADIUS_M)
@@ -284,7 +284,7 @@ def report(root=None):
             print(f"{folder.name}: left out ({why})")
             continue
         for e in (e for e in read_events(folder) if e["type"] == "wall_push_summary"):
-            print(f"{folder.name}: push check at {e['station']}: worst {e['worst_mm']}mm of {e['pushes']} pushes "
+            print(f"{folder.name}: push check at {e['station']} of {wall_test.layout_of(folder)}: worst {e['worst_mm']}mm of {e['pushes']} pushes "
                   f"(detector wander {e['baseline_mm']}mm), {'pass' if e['passed'] else 'FAIL'}")
         rows = wall_test.attempts(folder)
         if rows:
