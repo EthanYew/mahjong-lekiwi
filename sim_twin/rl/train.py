@@ -3,7 +3,8 @@
     ~/IsaacLabTutorial/.venv/bin/python -m sim_twin.rl.train STAGE [isaaclab train options]
 
 Set SIMTWIN_MAT=touched (and SIMTWIN_POLICY_TABLE=touched) in the environment to train on the touched mat, and
-SIMTWIN_PACE=demo to train at the demos' pace (sim_twin/spec.py); run.json records all three.
+SIMTWIN_PACE=demo to train at the demos' pace (sim_twin/spec.py); run.json records all three, and the step
+(kin.STEP): the demo pace's has changed, and an action is a share of it.
 
 STAGE is `nominal` (the teacher, nominal scene), `random` (the teacher under randomisation; pass --checkpoint the
 nominal model to start from it), `student` (distilled from the wrist camera; --checkpoint the teacher) or `student_looks`
@@ -43,15 +44,16 @@ def main():
     folder = SESSIONS / f"{time.strftime('%Y%m%d_%H%M%S')}_simrl_{stage}"
     folder.mkdir(parents=True)
     argv = ["--task", TASKS[stage], "--visualizer", "none", *rest]
+    sys.path.insert(0, str(REPO))
+    from sim_twin.rl import kin      # torch and mahjong only: no Isaac before its launcher
     (folder / "run.json").write_text(json.dumps({
         "stage": stage, "argv": argv, "commit": git("rev-parse", "HEAD"), "branch": git("branch", "--show-current"),
         "uncommitted": git("status", "--porcelain", "--", "sim_twin", "mahjong", "assets"),
         "mat": os.environ.get("SIMTWIN_MAT"), "policy_table": os.environ.get("SIMTWIN_POLICY_TABLE"),
-        "pace": os.environ.get("SIMTWIN_PACE") or None,
+        "pace": os.environ.get("SIMTWIN_PACE") or None, "step": list(kin.STEP),
         "started": time.strftime("%Y-%m-%d %H:%M:%S")}, indent=2))
     print(f"session: {folder}", flush=True)
     os.chdir(folder)
-    sys.path.insert(0, str(REPO))
     log = open(folder / "train.log", "w", buffering=1)
 
     class Tee:

@@ -491,7 +491,8 @@ class reset_pickup(ManagerTermBase):
         turn[:, 0] = self._u(-1, 1, n) * r.get("hover_pan_deg", 0.0)
         turn[:, 4] = self._u(-1, 1, n) * r.get("hover_roll_deg", 0.0)
         q_true = q_true + turn
-        q_start = q_start + turn
+        # ... a low start is already corrected: turned too, its open jaws would begin inside the tile (4 deg is 14 mm at 0.2 m)
+        q_start = q_start + turn * (phase == 0)[:, None]
         dz, slope = r.get("table_dz_m", 0.0), r.get("table_slope", 0.0)
         ep.table[ids] = torch.stack([self._u(-dz, dz, n), self._u(-slope, slope, n), self._u(-slope, slope, n)], -1)
         hover_grip = HOVER_GRIPPER + self._u(-1, 1, n) * r.get("hover_grip_pct", 0.0)

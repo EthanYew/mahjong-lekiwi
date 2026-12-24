@@ -143,7 +143,8 @@ class wrist_rgb(_tutorial_wrist_rgb):
         flow = focal_px * (torch.stack([-spin[:, 1], spin[:, 0]], -1) + travel[:, :2] / depth[:, None])
         flow = torch.where(self.fresh[:, None], torch.zeros_like(flow), flow * self.shutter)
         flow = flow * (BLUR_MAX_PX / flow.norm(dim=-1, keepdim=True).clamp_min(BLUR_MAX_PX))
-        self.last_pos, self.last_rot, self.fresh[:] = pos, rot, False
+        # a copy: pos is a view of the buffer the camera writes its next pose into, so kept as it is the travel read 0
+        self.last_pos, self.last_rot, self.fresh[:] = pos.clone(), rot, False
         image = smear(image, flow)
         soft = (self.defocus * ((FOCUS_NEAR_M - depth) / FOCUS_NEAR_M).clamp(0, 1))[:, None, None, None]
         box = torch.nn.functional.avg_pool2d(image, 5, stride=1, padding=2, count_include_pad=False)

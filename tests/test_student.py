@@ -218,11 +218,25 @@ def test_an_export_at_another_pace_than_its_run_is_refused(tmp_path, monkeypatch
     import json as _json
     run = tmp_path / "run"
     (run / "logs").mkdir(parents=True)
-    (run / "run.json").write_text(_json.dumps({"stage": "student", "policy_table": None, "pace": "demo"}))
-    assert export_student.trained_pace(run / "logs" / "model_1.pt") == "demo"
-    assert export_student.trained_pace(tmp_path / "model_avg.pt") == "unknown"
+    model, record = run / "logs" / "model_1.pt", {"stage": "student", "policy_table": None, "pace": "demo"}
+    (run / "run.json").write_text(_json.dumps(record))
     with pytest.raises(SystemExit, match="SIMTWIN_PACE=demo"):
-        export_student.export(run / "logs" / "model_1.pt", table=None)
+        export_student.export(model, table=None)
+    # an averaged checkpoint, outside its run, has to say
+    with pytest.raises(SystemExit, match="--pace none"):
+        export_student.export(tmp_path / "model_avg.pt", table=None)
+    with pytest.raises(SystemExit, match="SIMTWIN_PACE=demo"):
+        export_student.check_pace(tmp_path / "model_avg.pt", "demo")
+    export_student.check_pace(tmp_path / "model_avg.pt", "none")
+    # the demo pace at another step (0.5/1.5 deg until 2026-12-24), or at one its run didn't record
+    monkeypatch.setattr(export_student.spec, "PACE", "demo")
+    monkeypatch.setattr(kin, "STEP", kin.STEP_DEMO)
+    for step in (None, [0.5, 1.5, 1.5, 1.5, 0.5, 10.0]):
+        (run / "run.json").write_text(_json.dumps({**record, "step": step}))
+        with pytest.raises(SystemExit, match="trained at step"):
+            export_student.check_pace(model)
+    (run / "run.json").write_text(_json.dumps({**record, "step": list(kin.STEP_DEMO)}))
+    export_student.check_pace(model)
 
 
 def _limits():

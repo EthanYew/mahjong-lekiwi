@@ -188,14 +188,18 @@ def eval_ranges(ranges: dict | None, offset_deg: float, table_dz_m: float) -> di
     return out
 
 
-SAME_AS_TEACHER = ("seed", "lone", "ranges", "offsets_deg", "mat", "policy_table", "pace")
+SAME_AS_TEACHER = ("seed", "lone", "ranges", "offsets_deg", "mat", "policy_table", "pace")      # and the demo pace's step
 
 
 def teacher_mismatch(teacher: dict, run: dict) -> list[str]:
     """What a teacher's evaluation.json was scored under that this run isn't: a student is held to its teacher only
     over the same draws. A file from before the evaluation recorded its draws (2026-12-12) has none to compare; one from
-    before it recorded the mat (2026-12-21) was over config's table, as "mat": None says."""
-    return [k for k in SAME_AS_TEACHER if teacher.get(k) != run.get(k)]
+    before it recorded the mat (2026-12-21) was over config's table, as "mat": None says. The demo pace's step has changed (kin.STEP_DEMO): one scored at it before the
+    evaluation recorded the step (2026-12-25) can't be told from another."""
+    bad = [k for k in SAME_AS_TEACHER if teacher.get(k) != run.get(k)]
+    if run.get("pace") == "demo" and teacher.get("step") != run.get("step"):
+        bad.append("step")
+    return bad
 
 
 def main():
@@ -207,7 +211,7 @@ def main():
         handle_deprecated_rsl_rl_cfg
     from isaaclab_tasks.utils.parse_cfg import load_cfg_from_registry
     from sim_twin import spec
-    from sim_twin.rl import env_cfg, mdp
+    from sim_twin.rl import env_cfg, kin, mdp
 
     task = TASKS[args.stage]
     cfg = load_cfg_from_registry(task, "env_cfg_entry_point")
@@ -228,7 +232,8 @@ def main():
         t = json.loads(Path(args.teacher_result).read_text())
         # through json, as the teacher's file went, so tuples and lists compare alike
         run = json.loads(json.dumps({"seed": args.seed, "lone": args.lone, "ranges": ranges, "offsets_deg": offsets,
-                               "mat": spec.MAT_SOURCE, "policy_table": spec.POLICY_TABLE_SOURCE, "pace": spec.PACE}))
+                               "mat": spec.MAT_SOURCE, "policy_table": spec.POLICY_TABLE_SOURCE, "pace": spec.PACE,
+                               "step": list(kin.STEP)}))
         if bad := teacher_mismatch(t, run):
             sys.exit(f"{args.teacher_result} was scored under a different {', '.join(bad)}: evaluate the teacher "
                      f"with this run's --seed (and --lone) on this code first")
@@ -288,7 +293,7 @@ def main():
                   "seed": args.seed, "lone": args.lone, "look": args.look, "per_spot": args.per_spot, "commit": commit.strip(),
                   "offsets_deg": offsets,
                   "mat": spec.MAT_SOURCE, "mat_plane": spec.MAT_PLANE, "policy_table": spec.POLICY_TABLE_SOURCE,
-                  "pace": spec.PACE,
+                  "pace": spec.PACE, "step": list(kin.STEP),
                   "bench_table_plane": spec.TABLE_PLANE,
                   "ranges": ranges,
                   "teacher_result": args.teacher_result, "seconds": round(time.time() - t0),

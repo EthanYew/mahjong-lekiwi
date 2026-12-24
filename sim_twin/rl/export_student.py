@@ -90,21 +90,31 @@ def trained_table(checkpoint):
     return "unknown" if run is None else run.get("policy_table")
 
 
-def trained_pace(checkpoint):
-    """The pace the checkpoint's training run recorded (None or "demo"), or "unknown" without a run.json."""
-    run = training_run(checkpoint)
-    return "unknown" if run is None else run.get("pace")
+def check_pace(checkpoint, pace=None):
+    """Refuse an export at another pace or step than the checkpoint trained at: its actions are shares of the step, so the
+    arm would move another distance for each. pace: "none" or "demo", for a checkpoint with no run.json above it (an
+    averaged or edited one), which must say."""
+    run, now = training_run(checkpoint), spec.PACE or "none"
+    if run is None and pace is None:
+        raise SystemExit(f"{checkpoint}: no training run's run.json above it, so say the pace it trained at: --pace none "
+                         "(every student before the demo pace) or --pace demo")
+    trained = (run.get("pace") or "none") if run is not None else pace
+    if pace is not None and pace != trained:
+        raise SystemExit(f"{checkpoint} trained at pace {trained}, not --pace {pace}")
+    if trained != now:
+        raise SystemExit(f"{checkpoint} trained at SIMTWIN_PACE={'(unset)' if trained == 'none' else trained}, this export "
+                         f"runs at {spec.PACE or '(unset)'}: set SIMTWIN_PACE as it trained")
+    if run is not None and trained == "demo" and run.get("step") != list(kin.STEP):
+        raise SystemExit(f"{checkpoint} trained at step {run.get('step') or 'unrecorded'}, the demo pace's is now "
+                         f"{list(kin.STEP)}: export it from the commit in its run.json ({run.get('commit')})")
 
 
-def export(checkpoint, out=None, table=None):
+def export(checkpoint, out=None, table=None, pace=None):
     checkpoint = Path(checkpoint)
     trained = trained_table(checkpoint)
     if trained != "unknown" and trained != table:
         raise SystemExit(f"{checkpoint} trained with its table {trained or 'config'}'s, not --table {table or 'config'}")
-    pace = trained_pace(checkpoint)
-    if pace != "unknown" and pace != spec.PACE:
-        raise SystemExit(f"{checkpoint} trained at SIMTWIN_PACE={pace or '(unset)'}, this export runs at "
-                         f"{spec.PACE or '(unset)'}: set SIMTWIN_PACE as it trained")
+    check_pace(checkpoint, pace)
     import torch
     from tensordict import TensorDict
 
@@ -131,8 +141,11 @@ def main(argv=None):
     p.add_argument("--table", choices=("config", "touched"), required=True,
                    help="the table the student measures its height from, as it trained: config's (the bench's) or the "
                         "touched mat (SIMTWIN_POLICY_TABLE=touched); refused if its run.json says otherwise")
+    p.add_argument("--pace", choices=("none", "demo"),
+                   help="the pace it trained at, needed for a checkpoint outside its training run (an averaged one): none "
+                        "(SIMTWIN_PACE unset) or demo; refused if its run.json says otherwise")
     args = p.parse_args(argv)
-    export(args.checkpoint, args.out, None if args.table == "config" else "touched")
+    export(args.checkpoint, args.out, None if args.table == "config" else "touched", args.pace)
 
 
 if __name__ == "__main__":

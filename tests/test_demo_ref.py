@@ -123,3 +123,8 @@ def test_a_student_is_held_only_to_a_teacher_at_its_pace():
     run = {"seed": 1, "lone": False, "ranges": {}, "offsets_deg": {}, "mat": None, "policy_table": None, "pace": "demo"}
     assert teacher_mismatch({**run, "pace": None}, run) == ["pace"]
     assert teacher_mismatch(dict(run), run) == []
+    # the demo pace's step has changed: a teacher scored at another, or at one not recorded, isn't the same pace
+    demo = {**run, "pace": "demo", "step": [0.3, 0.5]}
+    assert teacher_mismatch(dict(demo), demo) == []
+    assert teacher_mismatch({**demo, "step": [0.3, 1.5]}, demo) == ["step"]
+    assert teacher_mismatch({**run, "pace": "demo"}, demo) == ["step"]
