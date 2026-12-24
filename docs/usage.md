@@ -1680,7 +1680,9 @@ python scripts/wall_test.py --sim --cases flat --trials 2  # simulated arm and c
 draw asks you to put the wall right. `--push-check` wants the wall laid with the lead stack's top tile face up, and passes if the worst push is within 3mm of where pushes usually land.
 `--hover-back-mm N` starts every pick N mm nearer the robot than the station (up to 20; negative is further out), to test whether a pick landing too far out is an aiming error, e.g.
 `--cases top --trials 5 --hover-back-mm 10`; `--report` keeps shifted tries apart from unshifted ones. Leave the mat alone until the outcome keys appear, since the photo after each try is taken just before them.
-`--top-back-mm N` shifts top tiles only and leaves bottom tiles at the regular hover, which is what worked at F: `--cases cycle --trials 12 --top-back-mm 10`. A run that wasn't the test it was logged as (a wall laid another way, say)
+`--top-back-mm N` shifts top tiles only and leaves bottom tiles at the regular hover, which is what worked at F: `--cases cycle --trials 12 --top-back-mm 10`. `--top-raise-mm N` starts top tiles
+N mm higher than the one tile they always get (0-20), for a policy that closes low and lifts the tile underneath too; the two go together: `--cases top --trials 5 --top-back-mm 10 --top-raise-mm 10`. The close rises by less than the start
+does, and `--report` scores raised tries apart (`up mm`). A run that wasn't the test it was logged as (a wall laid another way, say)
 is left out of `--report` with `--exclude-session SESSION --why "..."`; its files stay.
 Other options: `--layout`, `--policy`, `--dagger-dataset REPO` (A takes over a pick going wrong; [Taking over mid-pickup](#taking-over-mid-pickup---dagger-dataset)). Sessions: `sessions/<time>_wall/` (`wall_attempt` events; per attempt `wrist.mp4`, `table_before_after.jpg`, `base.jpg`; `wall_summary.json`), `_wall_push`, `_wall_hover`. It needs a discard pose (`bench.py`'s teach-discard) and a saved `base_view_*` pose. Run `setup_check.py` first, and from the main checkout.
 

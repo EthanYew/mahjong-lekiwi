@@ -132,17 +132,17 @@ beyond the hover at F, and far spots sit 10-15mm lower than the FK says (CLAUDE.
 fall 3° (F2) and 4° (L2) from their stations'. L2 is further past the area the hover correction was measured in, so start each with `--hover-check`.
 
 **L2 after the arm moved forward (`wall-stations-fwd`, added 2026-12-25)**: L2 moved exactly as `even-hand14-fwd` was, 40mm closer, then turned +2.7° about (0.127, -0.012),
-to (0.0899, 0.2005), so the wall is parallel to the hand's rows and as far from S1/S2 as before. Computed at the corrected point, not run on the arm; both columns use today's hover correction:
+to (0.0899, 0.2005), so the wall is parallel to the hand's rows and as far from S1/S2 as before. Computed at the point the arm goes to, with the main checkout's hover correction of 2026-12-25:
 
 | | L2, original | L2, `wall-stations-fwd` |
 |---|---|---|
-| Wrist roll (limit -170°) | -155° | -167° |
-| Joint margin, flat / top tile | 36° / 30° | 33° / 33° |
-| Gamepad reach left | 34mm | 54mm |
+| Wrist roll (limit -170°); top tile 10mm nearer | -147°; -149° | -159°; -161° |
+| Joint margin, flat / top tile | 30° / 24° | 40° / 33° |
+| Gamepad reach left | 17mm | 49mm |
 
-The roll is the tight one, past the -164° called too close above. In 127 logged picks starting past -140° the policy rolled at most 1.1° further toward the limit, so it should fit; a tile turned
-clockwise, or a hand correction rolling that way, has under 3°. The parked gripper is also right beside L2's near edge in the RealSense view (`20261225_000612_bench`): check it clears a stack
-two high. If either is a problem, start the wall further out along its own line: 30mm out, (0.1199, 0.2019), the roll is -160°, as at S2, with 43mm of reach left.
+The roll agrees with the arm's: it stood at -158° when the policies took over (`20261225_010158_wall`). An earlier version of this table said -167°: it was worked out in a worktree, where the correction's new samples
+weren't committed, so none was applied. In 127 logged picks starting past -140° the policy rolled at most 1.1° further toward the limit. The parked gripper is right beside L2's near edge in the RealSense view
+(`20261225_000612_bench`): check it clears a stack two high. If it doesn't, start the wall further out along its own line: 30mm out, (0.1199, 0.2019), the roll is -152°, with 30mm of reach left.
 
 The order, each step able to stop the next (`scripts/wall_test.py`, and `docs/usage.md`). Thresholds are the ones below:
 
@@ -241,7 +241,7 @@ It also tests what 7b asks: each drawn tile is set on the zone and picked up aga
 - **These runs didn't start top tiles where the policies learned them.** All 57 logged top-tile corrections in v13's and v18's data (41 at F, 12 at L, 4 at L2; `mahjong_wall_dagger_v8`, `mahjong_facedown_dagger_v9` and `_v10`) started
   10mm nearer the robot, the default in `record.py`, `crude_run.py` and `play_face_down.py`; `wall_test.py` defaults to 0. So `--top-back-mm 10` comes first. It may not cure a low close,
   and it wasn't always needed: v13 drew 6 of 6 clean (3 top) at the original L2 without it, before the arm moved (`20261119_141318_wall`).
-- **None of those stacks were at the moved arm**: v18's demos there are single tiles on the hand's spots. If the shift doesn't fix it, the options are a higher start for top tiles (no option for that yet) or stack corrections of v18 at the new L2.
+- **None of those stacks were at the moved arm**: v18's demos there are single tiles on the hand's spots. If the shift doesn't fix it, the options are a higher start for top tiles (`--top-raise-mm`, untried on the arm) or stack corrections of v18 at the new L2.
 - One try a cell: leads, not rates.
 
 ## The tests

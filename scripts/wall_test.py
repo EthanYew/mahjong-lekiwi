@@ -50,6 +50,9 @@ def parse_args(argv=None):
                         "To test whether a pick that lands too far out is an aiming error (default %(default)s)")
     p.add_argument("--top-back-mm", type=float, default=0.0,
                    help="the same, for top tiles only: bottom tiles keep the regular hover. At F, 10 worked for top tiles and broke bottom ones, 2026-11-09 (default %(default)s)")
+    p.add_argument("--top-raise-mm", type=float, default=0.0,
+                   help=f"start top tiles this many mm higher still, over the one tile they always get, up to {wall_test.MAX_TOP_RAISE_MM:.0f}: for a policy that closes low and takes "
+                        "the tile underneath too. Goes with --top-back-mm (default %(default)s)")
     p.add_argument("--exclude-session", default=None, metavar="SESSION", help="leave this session out of --report, because it wasn't the test it was logged as (needs --why); no hardware")
     p.add_argument("--why", default=None, help="with --exclude-session: the reason, kept with the session")
     p.add_argument("--layout", default=wall_test.MOVED_LAYOUT, help=wall_test.LAYOUT_HELP)
@@ -103,6 +106,7 @@ def attempt(rig, rng, station, case, ask, ctx, layer=None, **extra):
     settings = wall_test.case_of(case, layer)
     layer, raise_m = settings["layer"], wall_test.HOVER_RAISE_M[settings["layer"]]
     back_m = ctx["back_m"] + (ctx["top_back_m"] if layer == "top" else 0.0)
+    raise_m += ctx["top_raise_m"] if layer == "top" else 0.0
     while True:
         before = table.snapshot()       # taken again after a void: the station was laid again
         pick = rig.pick(f"{station['id']}_{case}_{layer}", station, raise_m=raise_m, back_m=back_m)
@@ -314,6 +318,10 @@ def check_cases(args, cases, stations):
         raise SystemExit("--top-back-mm or --hover-back-mm, not both: a top tile's shift would be their sum")
     if args.top_back_mm and (args.push_check or args.hover_check or not {"top", wall_test.CYCLE} & set(cases)):
         raise SystemExit("--top-back-mm needs a run that picks top tiles: --cases top or cycle")
+    if not 0 <= args.top_raise_mm <= wall_test.MAX_TOP_RAISE_MM:
+        raise SystemExit(f"--top-raise-mm is 0 to {wall_test.MAX_TOP_RAISE_MM:.0f}mm")
+    if args.top_raise_mm and (args.push_check or args.hover_check or not {"top", wall_test.CYCLE} & set(cases)):
+        raise SystemExit("--top-raise-mm needs a run that picks top tiles: --cases top or cycle")
 
 
 def exclude_session(name, why):
@@ -356,7 +364,7 @@ def main(argv=None, ask=input):
         camera_poses.get(name)
     rig = face_down_rig.Rig(args, list(spots.values()), poses[:1])
     rng = base_cam_collect.rng_for(0)
-    ctx = {"n": 0, "back_m": args.hover_back_mm / 1000, "top_back_m": args.top_back_mm / 1000}
+    ctx = {"n": 0, "back_m": args.hover_back_mm / 1000, "top_back_m": args.top_back_mm / 1000, "top_raise_m": args.top_raise_mm / 1000}
     try:
         if args.hover_check:
             rig.open_session("wall_hover", stations=wanted)
@@ -368,11 +376,13 @@ def main(argv=None, ask=input):
         ctx["discard_pose"] = config.discard_pose()
         rig.open_session("wall", stations=wanted, cases=cases, trials=args.trials)
         rig.session.conditions = conditions
-        rig.session.event("wall_conditions", conditions=conditions, white_tiles_near=ctx["whites"], show_pose=poses[0], hover_back_m=ctx["back_m"], top_back_m=ctx["top_back_m"])
+        rig.session.event("wall_conditions", conditions=conditions, white_tiles_near=ctx["whites"], show_pose=poses[0], hover_back_m=ctx["back_m"], top_back_m=ctx["top_back_m"], top_raise_m=ctx["top_raise_m"])
         if ctx["back_m"]:
             print(f"Every pick starts {args.hover_back_mm:g}mm nearer the robot than the station.")
         if ctx["top_back_m"]:
             print(f"Top tiles start {args.top_back_mm:g}mm nearer the robot than the station; bottom tiles keep the regular hover.")
+        if ctx["top_raise_m"]:
+            print(f"Top tiles start {args.top_raise_mm:g}mm higher than usual; bottom tiles keep the regular hover.")
         print("Leave the mat alone until the outcome keys appear: the photo after each try is taken just before them, and a re-laid tile hides what happened.")
         rig.arm.rest()
         if cases == [wall_test.CYCLE]:

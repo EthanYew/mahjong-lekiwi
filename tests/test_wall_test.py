@@ -199,7 +199,9 @@ def test_only_top_tiles_get_the_top_shift(monkeypatch, tmp_path):
 
 
 @pytest.mark.parametrize("argv", [["--top-back-mm", "25", "--cases", "top"], ["--top-back-mm", "10", "--hover-back-mm", "10", "--cases", "top"],
-                                  ["--top-back-mm", "10", "--cases", "flat"], ["--top-back-mm", "10", "--cases", "bottom"], ["--top-back-mm", "10", "--push-check"]])
+                                  ["--top-back-mm", "10", "--cases", "flat"], ["--top-back-mm", "10", "--cases", "bottom"], ["--top-back-mm", "10", "--push-check"],
+                                  ["--top-raise-mm", "25", "--cases", "top"], ["--top-raise-mm", "-5", "--cases", "top"], ["--top-raise-mm", "10", "--cases", "bottom"],
+                                  ["--top-raise-mm", "10", "--hover-check"]])
 def test_a_top_shift_that_wouldnt_do_what_it_says_fails_before_any_hardware(monkeypatch, tmp_path, argv):
     script = script_in(monkeypatch, tmp_path)
     with pytest.raises(SystemExit):
@@ -430,3 +432,14 @@ def test_the_default_is_the_moved_l2_and_the_two_l2s_are_never_scored_together(m
     groups = wall_test.summarize([moved, {**moved, "layout": "wall-stations", "outcome": "closed on air"}])
     assert [(g["layout"], g["clean"], g["tries"]) for g in groups] == [("wall-stations", 0, 1), ("wall-stations-fwd", 1, 1)]
     assert sum("L2" in line for line in wall_test.table(groups)) == 2
+
+
+def test_only_top_tiles_get_the_extra_height_and_its_tries_are_scored_apart(monkeypatch, tmp_path):
+    folder = run(script_in(monkeypatch, tmp_path), ["--cases", "cycle", "--trials", "2", "--top-back-mm", "10", "--top-raise-mm", "10"], [*LIGHT, "n", "", "c", "c"])
+    top, bottom = wall_test.attempts(folder)
+    assert (top["hover_raise_m"], top["hover_back_m"], bottom["hover_raise_m"]) == (pytest.approx(config.TILE_THICKNESS_M + 0.010), 0.010, 0.0)
+    assert top["hover_clearance_m"] - bottom["hover_clearance_m"] == pytest.approx(config.TILE_THICKNESS_M + 0.010, abs=0.004)
+    assert top["above_own_level_m"] == pytest.approx(top["grasp_clearance_m"] - config.TILE_THICKNESS_M)     # the tile is where it was
+    usual = {**top, "hover_raise_m": config.TILE_THICKNESS_M}
+    unlogged = {k: v for k, v in top.items() if k != "hover_raise_m"}
+    assert [(g["extra_raise_mm"], g["tries"]) for g in wall_test.summarize([top, usual, unlogged])] == [(0, 2), (10, 1)]
