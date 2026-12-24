@@ -224,6 +224,25 @@ It also tests what 7b asks: each drawn tile is set on the zone and picked up aga
 
 **The crude run on v9, 2026-11-10/11:** the wall draw works (8 of 8 at F, one tile high), the read works on the reader's tiles, and picking the drawn tile back off the drop zone doesn't (2 of 8: the jaws come down right of the tile and close 12-17mm high, among green backs). Face up, the hand's right end beside the zone (S12-S14) has missed for both v8 and v9 since 2026-11-10. So the next corrections are at the zone: `record.py --wall-station zone --wall-layers flat`, with the hand laid. The held-tile reading is back at ~11, after the owner superglued a crack in the plastic gripper, the likely cause of the fall. `record.py --layout even-hand14 --face-down` records corrections at the hand's own spots with green backs. `docs/retrospectives/2026-11-11_crude_run_zone.md`.
 
+### After the arm moved: v13, v18 and v19 on a stack, 2026-12-25
+
+`wall_test.py --cases cycle`, night, no top shift (`--top-back-mm 0`), stopped after 1-2 draws each. Heights are the close above the tile's own grip level.
+
+| Policy, station | Top | Bottom |
+|---|---|---|
+| v13, `wall-stations` L2 (`20261225_005522_wall`) | dropped, +11.7mm | |
+| v18, `wall-stations` L2 (`20261225_005728_wall`) | **lifted two**, -5.0mm | pushed, held, +0.7mm |
+| v18, `wall-stations-fwd` L2 (`20261225_010158_wall`) | **lifted two**, -12.5mm | pushed, held, -5.4mm |
+| v13, `wall-stations-fwd` L2 (`20261225_010421_wall`) | pushed, missed, +13.5mm | pushed, missed, +16.7mm |
+| v19, `wall-stations-fwd` L2 (`20261225_010619_wall`) | pushed, missed, -26.4mm | |
+
+- **v18's double picks are the top tile and the one under it** (wrist video, both runs): it closes too low, not too far out, which is what `--top-back-mm` was for.
+- **The hover already starts a tile higher (20mm), but the close came out only 13-14mm higher than on the bottom tile.** On a flat tile at S2, beside the station, v18 also closed 5.0mm under its level (`20261225_004832_bench`), so it closes low in this area anyway.
+- **These runs didn't start top tiles where the policies learned them.** All 57 logged top-tile corrections in v13's and v18's data (41 at F, 12 at L, 4 at L2; `mahjong_wall_dagger_v8`, `mahjong_facedown_dagger_v9` and `_v10`) started
+  10mm nearer the robot, the default in `record.py`, `crude_run.py` and `play_face_down.py`; `wall_test.py` defaults to 0. So `--top-back-mm 10` comes first. It may not cure a low close.
+- **None of those stacks were at the moved arm**: v18's demos there are single tiles on the hand's spots. If the shift doesn't fix it, the options are a higher start for top tiles (no option for that yet) or stack corrections of v18 at the new L2.
+- One try a cell: leads, not rates.
+
 ## The tests
 
 Times are guesses. Each one can stop the plan before the next is paid for. Ten tries gives a signal for a decision, not a

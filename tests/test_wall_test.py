@@ -155,7 +155,7 @@ def test_a_shifted_hover_starts_nearer_the_robot_and_is_logged(monkeypatch, tmp_
     from mahjong import layout
     from mahjong.hover_correction import HoverCorrection
     script = script_in(monkeypatch, tmp_path)
-    folder = run(script, ["--cases", "top", "--trials", "1", "--hover-back-mm", "10"], [*LIGHT, "n", "", "w"])
+    folder = run(script, ["--layout", "wall-stations", "--stations", "F", "--cases", "top", "--trials", "1", "--hover-back-mm", "10"], [*LIGHT, "n", "", "w"])
     row = attempts_of(folder)[0]
     station = next(s for s in layout.load(wall_test.LAYOUT)["spots"] if s["id"] == "F")
     x, y = HoverCorrection.load().apply(*station["xy"])
@@ -274,7 +274,7 @@ def attempts_of(folder):
 
 def test_a_simulated_session_alternates_stations_and_keeps_what_each_attempt_needs(monkeypatch, tmp_path):
     script = script_in(monkeypatch, tmp_path)
-    folder = run(script, ["--stations", "F,L", "--cases", "flat", "--trials", "2"],
+    folder = run(script, ["--layout", "wall-stations", "--stations", "F,L", "--cases", "flat", "--trials", "2"],
                  [*LIGHT, "n", "y", "", "c", "", "a", "", "c", "", "2"])     # lighting, whites per station, then lay + outcome per attempt
     rows = attempts_of(folder)
     assert [(r["station"], r["outcome"]) for r in rows] == [("F", wall_test.CLEAN), ("L", "closed on air"), ("L", wall_test.CLEAN), ("F", "lifted two tiles")]
@@ -359,7 +359,7 @@ def test_a_try_the_arm_was_lost_in_is_void_even_holding_the_tile(monkeypatch, tm
     def ask(prompt):
         prompts.append(prompt)
         return next(answers, "q")
-    folder = script.main(["--sim", "--stations", "F", "--cases", "flat", "--trials", "1"], ask=ask)
+    folder = script.main(["--sim", "--layout", "wall-stations", "--stations", "F", "--cases", "flat", "--trials", "1"], ask=ask)
     assert picks[0]["holding"] and picks[0]["arm_lost"] and not picks[1]["arm_lost"]
     (void,) = [e for e in read_events(folder) if e["type"] == "wall_void"]
     assert void["why"] == "arm stopped answering" and any("went in the container" in p for p in prompts)
@@ -393,7 +393,7 @@ def test_a_push_check_scans_each_push_and_records_the_verdict_without_an_arm(mon
 
 def test_a_hover_check_goes_to_each_station_and_saves_the_wrist_view(monkeypatch, tmp_path):
     script = script_in(monkeypatch, tmp_path)
-    folder = run(script, ["--hover-check", "--stations", "F,L"], ["", ""])
+    folder = run(script, ["--hover-check", "--layout", "wall-stations", "--stations", "F,L"], ["", ""])
     hovers = [e for e in read_events(folder) if e["type"] == "wall_hover"]
     assert [e["station"] for e in hovers] == ["F", "L"] and all(e["reachable"] for e in hovers)
     assert (folder / "hover_F.jpg").exists() and (folder / "hover_L.jpg").exists() and folder.name.endswith("_wall_hover")
@@ -414,9 +414,18 @@ def test_the_report_scores_real_sessions_and_leaves_out_simulated_ones(monkeypat
     assert real.name in out and "All 1 session" in out and "1/1" in out
 
 
-@pytest.mark.parametrize("argv", [["--stations", "X"], ["--cases", "nope"], ["--cases", "cycle,flat"], ["--cases", "cycle", "--stations", "F,L"],
-                                  ["--trials", "0"], ["--push-check", "--stations", "F,L"]])
+@pytest.mark.parametrize("argv", [["--stations", "X"], ["--cases", "nope"], ["--cases", "cycle,flat"], ["--cases", "cycle", "--layout", "wall-stations", "--stations", "F,L"],
+                                  ["--trials", "0"], ["--push-check", "--layout", "wall-stations", "--stations", "F,L"]])
 def test_a_bad_request_fails_before_any_hardware(monkeypatch, tmp_path, argv):
     script = script_in(monkeypatch, tmp_path)
     with pytest.raises(SystemExit):
         script.main(["--sim", *argv], ask=lambda prompt: pytest.fail("asked a question"))
+
+
+def test_the_default_is_the_moved_l2_and_the_two_l2s_are_never_scored_together(monkeypatch, tmp_path):
+    folder = run(script_in(monkeypatch, tmp_path), ["--cases", "flat", "--trials", "1"], [*LIGHT, "n", "", "c"])
+    (moved,) = wall_test.attempts(folder)
+    assert (moved["layout"], moved["station"]) == ("wall-stations-fwd", "L2")
+    groups = wall_test.summarize([moved, {**moved, "layout": "wall-stations", "outcome": "closed on air"}])
+    assert [(g["layout"], g["clean"], g["tries"]) for g in groups] == [("wall-stations", 0, 1), ("wall-stations-fwd", 1, 1)]
+    assert sum("L2" in line for line in wall_test.table(groups)) == 2
