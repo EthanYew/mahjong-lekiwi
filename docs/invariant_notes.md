@@ -508,3 +508,16 @@ The remounted table, touched at the `even-hand14-fwd` spots after the new jaw, t
 - **In the twin's terms** (readings + the arm check's offsets): 2-18 mm above the twin's table, slope x +0.035 against
   config's -0.143. `sim_twin/assets/touched_table.json`; `docs/sim_rl_pickup.md`, "The touch test of the remounted table".
 
+## Returned tiles lie clockwise (2026-12-25)
+
+The owner saw the hover and the returns angled to the right on `even-hand14-fwd`. Angles are to the arm's x axis, + anticlockwise.
+
+- **Returns** (RealSense crops, `20261224_234908_bench` and `20261225_000612_bench`): the mat's stripes at +2.8, tiles as laid about
+  +3 to +5 where the outline fitted, the same tiles after a return -3.8 to -11.7 (median -5.4, 9 clean reads; all lean right by eye).
+- **Before the arm was moved** returned tiles lay at -2.3 (`20261129_100338_bench`, 46 returns), near the -2.8 FK gives for
+  `wrist_roll = pan - 90`. So about 3 of the 5 is the arm model's, and the rest came with the move (cause not found).
+- **By hand**, 2026-12-10, before the layout was turned: 26 gamepad line-ups trimmed the wrist +2.3 to +12.0, median +7.4.
+- **Hover**: the wrist camera's angle from jaws to stripes went from ~6 (2026-11-30) to ~11; most of the 6 is a fixed camera offset.
+- **Pairs**: at S6, S7 and S8 of the second session v18 went first, on tiles as laid, and v19 got them as v18's return left them
+  (-4 to -9). v18 turned the jaws +2.7 to +9.4 before closing, v19 -0.7 to +0.7: not a fair comparison of the two.
+- An outline read is good to 1-2 degrees, and misses when an olive stripe touches the tile. The scripts weren't kept.

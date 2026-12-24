@@ -53,6 +53,8 @@ def test_bench_samples_are_successful_real_attempts(tmp_path):
     assert (r["source"], r["attempt_dir"], r["timestamp"]) == ("bench", "001_4D", "2026-10-23T10:21:00")
     assert r["delta_xy"] == pytest.approx([0.005, 0.01])
     assert hover_samples.bench_records(write_session(tmp_path / "sim_bench", [attempt(1)], sim=True)) == []
+    turned = write_session(tmp_path / "turned_bench", [{"type": "bench_setup", "turn_hover": True}, attempt(1)])
+    assert hover_samples.bench_records(turned) == []
 
 
 def test_a_bench_attempt_from_a_perturbed_hover_is_imported_excluded(tmp_path):

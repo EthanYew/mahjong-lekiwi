@@ -190,6 +190,7 @@ def test_bench_reach_labels_read_marked_sessions_only(tmp_path):
     session("20261120_110000_bench", marked[:3])                                  # nothing marked: unmarked means nothing
     session("20261120_120000_bench", [{**marked[0], "sim": True}] + marked[1:])   # sim
     session("20261101_100000_bench", marked)                                      # before marking was close
+    session("20261225_120000_bench", marked + [{"type": "bench_setup", "turn_hover": True}])    # another hover
     session(next(iter(quality.LONE_TILE_SESSIONS)), marked)                       # a lone tile grips elsewhere
     rows = quality.bench_reach_labels(tmp_path)
     assert [(r["session"], r["attempt_dir"], r["low"]) for r in rows] == [

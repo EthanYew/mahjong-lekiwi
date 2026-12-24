@@ -424,7 +424,8 @@ def main(argv=None):
             if frames and fps < 0.9 * config.FPS:     # the policy and the gamepad both assume 30 steps a second
                 print(f"  recorded at {fps:.0f} fps, not {config.FPS}: the loop is running slow")
             held = {"tile_name": tile["tile_name"], "detection_xy": [x, y], "home_xy": home, "attempt_dir": None,
-                    "spot": placement.get("spot")}
+                    "spot": placement.get("spot"),
+                    "heading_deg": layout.jaw_heading({"yaw_deg": placement.get("spot_yaw_deg")})}
             arm.squeeze()              # jaws a person stopped closing on the tile: shut, so holding() sees it
             if wall or args.face_down:
                 returned = discard_tile(arm)       # it can't go back on a stack, and a scan can't see a green back land
@@ -539,7 +540,7 @@ def return_tile(arm, actions, hovered, held, returns, realsense, session, correc
     for k in RETURN_TOWARD_HOVER:
         x, y = tx + (hx - tx) * k, ty + (hy - ty) * k
         placed = arm.place(x, y, hovered["offset_m"], log=print if k == 0 else lambda *a: None,
-                           grasp_clearance_m=closed_at)
+                           grasp_clearance_m=closed_at, heading_deg=held.get("heading_deg", 0.0))
         if placed is not None:
             break
     else:
@@ -554,7 +555,7 @@ def return_tile(arm, actions, hovered, held, returns, realsense, session, correc
     session.event("detections", label="after_return", target_xy=home, **SCAN_MEMORY,
                   tiles=[{f: t[f] for f in ("tile_name", "xy", "confidence") if f in t} for t in tiles])
     _, reset = check_landing(held, placed["xy"], tiles, session, config.RETURN_CORRECTIONS, correction, hover,
-                             policy=policy_id, source="record", return_correction=returns.name)
+                             policy=policy_id, source="record", return_correction=returns.name, heading_deg=placed["heading_deg"])
     if reset:
         drain_stdin()
         input(f"  Put {name} back on its home, ({home[0]:.3f}, {home[1]:+.3f}), then Enter: ")

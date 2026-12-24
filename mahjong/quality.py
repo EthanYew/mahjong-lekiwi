@@ -335,14 +335,14 @@ def bench_reach_labels(sessions_dir=None, since=REACH_SINCE):
     `d` (gripped low) at least once, so an unmarked attempt means "not low" rather than "not marked". Sim, voided and lone-tile
     sessions are left out, and so are attempts a person took over (their grasp_xy is the policy's, the person's grip is what
     was marked). [{session, attempt_dir, policy, spot, detection_xy, reach_mm, low}]."""
-    from .session import read_jsonl, void_reason
+    from .session import read_jsonl, turned_hover, void_reason
     root = Path(sessions_dir or config.SESSIONS)
     rows = []
     for folder in sorted(root.glob("*_bench")):
         if folder.name[:8] < since or folder.name in LONE_TILE_SESSIONS or void_reason(folder):
             continue
         events = read_jsonl(folder / "events.jsonl")
-        if any(e.get("type") == "session_start" and e.get("sim") for e in events):
+        if any(e.get("type") == "session_start" and e.get("sim") for e in events) or turned_hover(events):
             continue
         low = {e["attempt_dir"] for e in events if e.get("type") == "keys" and e.get("attempt_dir")
                and any(p.get("kind") == "grip_low" for p in e.get("presses", []))}
