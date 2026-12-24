@@ -154,7 +154,9 @@ def test_a_policy_isnt_scored_on_demos_it_trained_on_before_they_were_held_out(m
     monkeypatch.setattr(offline_eval, "eval_dataset", dataset)
     monkeypatch.setattr(offline_eval, "episode_log", lambda src: {})
     for policy, seen in (("pickup_mat_cl_v19", False), ("pickup_mat_cl_v18@153000", False), ("pickup_mat_cl_v13", True),
-                         ("outputs/facedown_fwd_v19/checkpoints/100000/pretrained_model", False), ("outputs/x_v180/pretrained_model", True)):
+                         ("outputs/facedown_fwd_v19/checkpoints/100000/pretrained_model", False), ("outputs/x_v180/pretrained_model", True),
+                         ("Yewy/mahjong_facedown_fwd_v19_policy", False), ("pickup_mat_cl_v18b", True),
+                         ("outputs/train/mahjong_facedown_dagger_v18_v20/checkpoints/100000/pretrained_model", True)):
         built.clear()
         offline_eval.evaluate(SimpleNamespace(id=policy, hover={"gripper": 27.2}), {**split, "eval_sets": []}, log=lambda *_: None)
         assert ("Yewy/mahjong_facedown_fwd" in built) == seen and "Yewy/mahjong_surfaces_mat_v1" in built

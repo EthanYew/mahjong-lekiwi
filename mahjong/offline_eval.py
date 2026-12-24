@@ -171,9 +171,11 @@ def excluded_episodes(src_repo, split=None):
 def trained_on_anyway(policy_id, src_repo, split):
     """Did this policy train on src_repo before its episodes were held out? v18 and v19 were built from all 70 fwd demos
     while the split that holds 14 out waited on a branch: they'd be scored on frames they learned.
-    policy_id is a registered id (@checkpoint or not), or a checkpoint's folder or repo with its version (v18) in the name."""
+    policy_id is a registered id (@checkpoint or not), or a checkpoint's folder or repo: the version that ends a folder's
+    name (before _policy) is the policy's; one earlier in it is its data's (dagger_v18_v20 is v20)."""
     versions = [p.rsplit("_", 1)[-1] for p in split.get("trained_before_heldout", {}).get(src_repo, [])]
-    return any(re.search(rf"(?<![a-zA-Z0-9]){v}(?![0-9])", str(policy_id)) for v in versions)
+    names = [re.sub(r"_policy$", "", part.split("@")[0]) for part in str(policy_id).split("/")]
+    return any(name.rsplit("_", 1)[-1] in versions for name in names)
 
 
 def lighting(conditions):
