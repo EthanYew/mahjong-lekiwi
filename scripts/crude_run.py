@@ -33,7 +33,8 @@ def parse_args(argv=None):
     p.add_argument("--hand", required=True, help="the 13 tile names you lay green side up, comma separated, in the layout's slot order")
     p.add_argument("--turns", type=int, default=6, help="draws to try (default %(default)s)")
     p.add_argument("--layout", default="even-hand13", help="the layout of the hand's slots (default %(default)s)")
-    p.add_argument("--station", default="F", help=f"the wall's station in layout {wall_test.LAYOUT} (default %(default)s)")
+    p.add_argument("--station", default="L2", help="the wall's station in --wall-layout (default %(default)s)")
+    p.add_argument("--wall-layout", default=wall_test.MOVED_LAYOUT, help=wall_test.LAYOUT_HELP)
     p.add_argument("--stacked", action="store_true", help="a wall two high: top, bottom, then feed. Default: one tile high")
     p.add_argument("--top-back-mm", type=float, default=10.0, help="with --stacked: a top tile's hover starts this much nearer the robot (default %(default)s)")
     p.add_argument("--leave-empty", default="", metavar="SLOTS", help="hand slots with no tile on the mat, comma separated, e.g. S7 (its tile right behind the wall throws the draw off): still named in --hand, never chosen as a discard")
@@ -51,9 +52,9 @@ def main(argv=None, ask=input):
     slots = [s["id"] for s in layout.load(args.layout)["spots"]]
     hand = crude_run.parse_hand(args.hand, slots)
     empty = crude_run.parse_slots(args.leave_empty, slots)
-    stations = {s["id"]: s for s in layout.load(wall_test.LAYOUT)["spots"]}
+    stations = {s["id"]: s for s in layout.load(args.wall_layout)["spots"]}
     if args.station not in stations:
-        raise SystemExit(f"layout {wall_test.LAYOUT} has no station {args.station} (has: {', '.join(stations)})")
+        raise SystemExit(f"layout {args.wall_layout} has no station {args.station} (has: {', '.join(stations)})")
     if args.turns < 1:
         raise SystemExit("--turns has to be at least 1")
     poses = base_cam_collect.pose_names()
@@ -72,7 +73,7 @@ def main(argv=None, ask=input):
     run = None
     try:
         conditions = base_cam.ask_lighting(ask)
-        rig.open_session("crude", hand=hand, turns=args.turns, station=args.station, stacked=args.stacked, zone_xy=zone["xy"], reader=base_cam.READER.name if reader else None, left_empty=empty)
+        rig.open_session("crude", hand=hand, turns=args.turns, station=args.station, wall_layout=args.wall_layout, stacked=args.stacked, zone_xy=zone["xy"], reader=base_cam.READER.name if reader else None, left_empty=empty)
         rig.session.conditions = conditions
         rig.session.event("crude_conditions", conditions=conditions)
         rig.arm.rest()

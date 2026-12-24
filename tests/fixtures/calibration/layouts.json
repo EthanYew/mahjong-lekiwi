@@ -954,5 +954,21 @@
         "label": "L2"
       }
     ]
+  },
+  "wall-stations-fwd": {
+    "created": "2026-12-25T00:00:00",
+    "note": "wall-stations' L2 (left of the hand, 30mm beside S1/S2) for the arm's position since 2026-12-10, moved exactly as even-hand14-fwd was: 40mm closer to the arm, then turned +2.7 deg about (0.127, -0.012), so the wall runs parallel to the hand's rows and the mat's stripes. Computed, not run on the arm; the hover correction was measured inside the hand's area, so start with wall_test.py --hover-check",
+    "ghost": null,
+    "spots": [
+      {
+        "id": "L2",
+        "xy": [
+          0.0899,
+          0.2005
+        ],
+        "yaw_deg": 2.7,
+        "label": "L2"
+      }
+    ]
   }
 }

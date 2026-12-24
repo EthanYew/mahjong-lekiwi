@@ -427,7 +427,8 @@ def test_a_lift_that_cant_keep_the_tilt_holds_the_wrist_and_still_clears_the_til
 def test_a_straight_swing_between_the_mat_and_the_base_cameras_poses_stays_clear_of_the_base():
     """Face-down play goes straight between the mat and the base camera's poses (2026-11-26). Nothing models the LeKiwi base, so
     this holds the swing to what its ends already are: no nearer the base than the nearer end, no lower than the lower one."""
-    spots = [*layout.load("even-hand13")["spots"], *layout.load(wall_test.LAYOUT)["spots"], markers.zone_spot()]
+    spots = [*layout.load("even-hand13")["spots"], *layout.load(wall_test.LAYOUT)["spots"],
+             *layout.load(wall_test.MOVED_LAYOUT)["spots"], markers.zone_spot()]
     poses = [camera_poses.get(name)["pose"] for name in base_cam_collect.pose_names()]
     assert poses and spots
     swings = []
