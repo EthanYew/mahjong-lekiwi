@@ -18,6 +18,7 @@ LAYOUT_HELP = f"the layout holding the station (default %(default)s; {LAYOUT}: t
 PUSH_LIMIT_MM = 3.0         # half the jaws' ~6mm tolerance (a judgement, not a measurement): what a push may stray from where it usually lands
 PUSH_RADIUS_M = 0.030       # the lead tile is the one read this close to the station
 MAX_HOVER_BACK_MM = 20.0    # more than half a tile's length: past this the jaws aren't over the tile being tested
+MAX_TOP_RAISE_MM = 20.0     # one more tile's thickness: a hover that high already stands where a third layer would be
 BASELINE_SCANS = 3         # scans of the untouched row before any push: the detector's own wander, which a push's spread can't be told from
 
 CYCLE = "cycle"
@@ -195,21 +196,37 @@ def attempts(session_dir):
     return [{"layout": where, **e} for e in events if e["type"] == "wall_attempt" and e.get("outcome")]
 
 
+def extra_raise_mm(row):
+    """How much higher than its layer's own hover an attempt started (--top-raise-mm), less what the arm couldn't reach of it
+    (to the nearest 5mm, or one run's tries would each get a row of their own); 0 for one logged without a raise."""
+    own = HOVER_RAISE_M[row["layer"]]
+    return round((row.get("hover_raise_m", own) - own) * 1000) - 5 * round(row.get("hover_short_mm", 0.0) / 5)
+
+
+RAISE_SHORT_M = 0.004       # the settle lands within ~2mm of its target: further under it than this and it ran out of reach
+
+
+def raise_short_mm(policy_clearance_m, raise_m, reached_clearance_m):
+    """How far under a raised hover the arm stopped (Arm._settle stops at the reach, with only a log line), 0.0 if it got there."""
+    short = policy_clearance_m + raise_m - reached_clearance_m
+    return round(short * 1000, 1) if short > RAISE_SHORT_M else 0.0
+
+
 def summarize(rows):
     """One entry per layout, station, case, layer and hover shift (both layouts have an L2, 50mm apart): tries, clean, what went wrong, and the close heights above the
-    target's own level. A shifted hover is a different test, so it's never pooled with the unshifted tries."""
+    target's own level. A shifted or raised hover is a different test, so it's never pooled with the regular tries."""
     groups = {}
     for row in rows:
-        groups.setdefault((row.get("layout", LAYOUT), row["station"], row["case"], row["layer"], round(row.get("hover_back_m", 0.0) * 1000)), []).append(row)
+        groups.setdefault((row.get("layout", LAYOUT), row["station"], row["case"], row["layer"], round(row.get("hover_back_m", 0.0) * 1000), extra_raise_mm(row)), []).append(row)
     out = []
-    for (where, station, case, layer, back_mm), group in sorted(groups.items()):
+    for (where, station, case, layer, back_mm, raise_mm), group in sorted(groups.items()):
         closes = [r["above_own_level_m"] * 1000 for r in group if r.get("above_own_level_m") is not None]
         clean = sum(r["outcome"] == CLEAN for r in group)
         not_clean = {}
         for r in group:
             if r["outcome"] != CLEAN:
                 not_clean[r["outcome"]] = not_clean.get(r["outcome"], 0) + 1
-        out.append({"layout": where, "station": station, "case": case, "layer": layer, "hover_back_mm": back_mm, "tries": len(group), "clean": clean,
+        out.append({"layout": where, "station": station, "case": case, "layer": layer, "hover_back_mm": back_mm, "extra_raise_mm": raise_mm, "tries": len(group), "clean": clean,
                     "held": sum(bool(r["held"]) for r in group), "not_clean": not_clean,
                     "close_median_mm": round(statistics.median(closes), 1) if closes else None,
                     "close_max_mm": round(max(closes), 1) if closes else None,
@@ -219,10 +236,10 @@ def summarize(rows):
 
 def table(groups):
     """The summary as lines of text."""
-    lines = [f"{'layout':19}{'station':8}{'case':9}{'layer':8}{'back mm':>8}{'clean':>7}{'held':>6}{'close mm (median, max)':>25}  verdict"]
+    lines = [f"{'layout':19}{'station':8}{'case':9}{'layer':8}{'back mm':>8}{'up mm':>6}{'clean':>7}{'held':>6}{'close mm (median, max)':>25}  verdict"]
     for g in groups:
         close = "-" if g["close_median_mm"] is None else f"{g['close_median_mm']:.1f}, {g['close_max_mm']:.1f}"
-        lines.append(f"{g['layout']:19}{g['station']:8}{g['case']:9}{g['layer']:8}{g['hover_back_mm']:>8}{g['clean']:>4}/{g['tries']:<2}{g['held']:>6}{close:>25}  {g['verdict']}")
+        lines.append(f"{g['layout']:19}{g['station']:8}{g['case']:9}{g['layer']:8}{g['hover_back_mm']:>8}{g['extra_raise_mm']:>6}{g['clean']:>4}/{g['tries']:<2}{g['held']:>6}{close:>25}  {g['verdict']}")
         lines += [f"{'':52}{count} x {what}" for what, count in sorted(g["not_clean"].items())]
     return lines
 
