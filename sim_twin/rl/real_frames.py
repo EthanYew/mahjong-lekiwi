@@ -90,9 +90,12 @@ def sessions_dir():
     return Path(common).parent / "sessions"
 
 
-def hover_opening(policy):
-    """The gripper opening a policy hovers at (data/policies.json), or None."""
-    entry = json.loads(config.POLICIES.read_text())["policies"].get(policy or "", {})
+def hover_opening(attempt):
+    """The gripper opening an attempt hovered at: the one it logged, or for an old one that didn't, its policy's in
+    data/policies.json (which can have changed since: v18's did, 2026-12-25), or None."""
+    if attempt.get("hover_gripper") is not None:
+        return attempt["hover_gripper"]
+    entry = json.loads(config.POLICIES.read_text())["policies"].get(attempt.get("policy") or "", {})
     return entry.get("hover", {}).get("gripper")
 
 
@@ -196,7 +199,7 @@ def prepare(out, sessions, root=None, plane=None):
                 print(f"{name}/{e['attempt_dir']}: a person took over at step {int(tr['takeover_step'])}, left out")
                 continue
             state, command, anchor = tr["state"], tr["action"].astype(np.float32), tr["anchor"].astype(np.float32)
-            opening = hover_opening(e.get("policy"))
+            opening = hover_opening(e)
             if opening is not None:
                 anchor = anchor.copy()
                 anchor[config.GRIPPER] = opening   # the sim's anchor holds the hover opening commanded, not a reading
