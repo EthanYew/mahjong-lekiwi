@@ -72,6 +72,10 @@ of the day.
 - Not quite like for like: 29 of v13's near-row corrections have been dropped since it was trained (`data/dropped_episodes.json`).
 - It starts from v13's hover, opening 20.6. Leave `mahjong_facedown_daytime` (27.2) out: mixing openings made v18 close early.
 - The dry run says about 91,000 frames and 125,000 steps, 7.5 hours at 4.6 steps a second.
+- **Bench it face up**: v13's 11/28 at the forward spots, the 40% in the table below, was face up. The offline test used face-down demos,
+  so face down is a second question, with no v13 rate to plan from.
+- **When the forward demos go in, the hover opening changes**: they start at 27.2, and `make_policy.py` registers the source's opening
+  (20.6). v18 was trained on that mix and went 0/4 at 20.6, 4/4 at 26.8. Register the combined policy at 26.8 before judging it.
 - A joint moves at most 2 degrees a command with these policies, since a small error in gripper motion can be a large one at a joint.
 - Light and jaws: old-position data has mostly the old jaws, and `mahjong_facedown_fwd` is all evening light. Bench the pair in bright light, so a
   failure points at the action and not the dark, and keep the colour jitter on. If both fail alike, suspect the look and go to step 3.
@@ -153,7 +157,7 @@ Dropped and held-out episodes and pickups the policy finished alone are left out
 
 1. Read this page's row in ROADMAP.md and `python scripts/status.py`: a newer forward policy may have changed what to compare against.
 2. Merge the tool-relative branch if it isn't merged: the training machine trains from `main`.
-3. Dry-run, then train (`train_remote.py` takes the same options), then bench 42 pairs against v13 at `even-hand14-fwd`:
+3. Dry-run, then train (`train_remote.py` takes the same options), then bench 42 pairs against v13 at `even-hand14-fwd`, tiles face up:
 
 ```
 python scripts/make_policy.py --source mahjong_surfaces_standard_mat_v1 --add Yewy/mahjong_surfaces_mat_v1 \
