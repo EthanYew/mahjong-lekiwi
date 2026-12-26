@@ -57,7 +57,7 @@ def parse_args(argv=None):
     p.add_argument("--station", default="L2", help="the wall's station in --wall-layout (default %(default)s)")
     p.add_argument("--wall-layout", default=wall_test.MOVED_LAYOUT, help=wall_test.LAYOUT_HELP)
     p.add_argument("--wall-stacks", type=int, default=4, help="stacks of 2 to lay the wall with at the start (default %(default)s)")
-    p.add_argument("--top-back-mm", type=float, default=10.0, help="a top tile's hover starts this much nearer the robot (default %(default)s)")
+    p.add_argument("--top-back-mm", type=float, default=0.0, help="a top tile's hover starts this much nearer the robot (default %(default)s)")
     p.add_argument("--unattended", action="store_true", help="take the reader's names: no name is asked, only the wall's feed and steps the arm couldn't do")
     p.add_argument("--reshow-below", type=float, default=face_down_play.RESHOW_BELOW,
                    help="--unattended: a read under this confidence gets a second hold at the poses (default %(default)s)")
