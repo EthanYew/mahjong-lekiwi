@@ -7,8 +7,8 @@ scan saw the tile, and its own joint readings. Its order can't be changed by any
 
 - The jaws close once and never open again: there is no way back from `close`.
 - It closes low: the arm loses tiles gripped more than 5 mm up (sim_twin/rl/README.md, Gate 1). The last few mm are slow, until its readings say
-  CLOSE_UP_M or stop following (it's on the mat: the readings are only good to a mm or two), then the push is eased off. If that leaves it over
-  CLOSE_MOST_M it goes back up without closing.
+  CLOSE_UP_M or stop following (it's on something), then the push is eased off. Stopped over CLOSE_MOST_M it goes down again: twice at one height is the mat,
+  and anything else sends it back up without closing.
 - Heights and places are the jaws' own (real_hovers.jaws: true joints over the mat as the jaws touch it), not the pincer tip's by FK.
 
 The servos stop short of their commands by an amount that depends on the joint and the way it came (servo_response.py), so the command carries
@@ -22,18 +22,24 @@ from . import config, kinematics
 
 J = config.JOINTS
 CLOSE_UP_M, CLOSE_MOST_M = 0.003, 0.004     # where it closes; the most it accepts (5 mm is where the arm starts losing tiles)
-NARROW = 17.0                   # the jaws' reading on the way down: v18/v19's in 38 good picks (15-19), so they pass between the neighbours
+NARROW = 18.5                   # the jaws' reading on the way down: the wide end of v18/v19's in 38 good picks (15-19), so they pass between the neighbours
 OVER_M = 0.034                  # it lines up at least this high: open jaws clear the tile tops
-ASIDE_M = -0.003                 # open, the fixed jaw's face is where the tile's side will be: down this far to its side, and the close
-                                # slides the tile onto it
+ASIDE_M = -0.004                # toward the moving jaw from the tile's middle: open, the fixed jaw's face is where the tile's side will be, so the
+                                # jaws go down this far the other way, and the close slides the tile onto it
+ARM_ASIDE_M = 0.0               # the same on the arm, whose tiles are known by where the jaws closed on them (scan_map), after that slide. 37 good
+                                # picks went down 2 mm toward the moving jaw of the scanned tile (p10-90: 4 to -1), 8 misses 4 mm (7 to 1)
 LIFT_M = 0.085                  # over the mat. The bench wants 60 mm (policy.LIFTED_M) by its own measure, which reads up to 10 mm less than this one
 ALIGN_MM_S, DOWN_MM_S, LIFT_MM_S = 30.0, 28.0, 60.0
 ALIGN_DEG_S = 15.0
 SETTLE_STEPS, SETTLES = 8, 4    # wait this long at each correction, at most this many
 NEAR_M, NEAR_UP_M = 0.002, 0.001
-FEEL_FROM_M, FEEL_MM_S, FEEL_PAST_M = 0.006, 10.0, 0.012    # slow from this far over the close, by the command; at most this far under it
+FEEL_FROM_M, FEEL_MM_S, FEEL_PAST_M = 0.006, 10.0, 0.010    # slow from this far over the close, by the command; at most this far under it: 7 mm
+                                                            # under the mat, about the deepest command of the 37 good picks (6.6)
 STALL_STEPS, STALL_SHARE = 4, 0.3       # on something: the readings fell less than this share of what the command did, over this many steps
 EASE_M, EASE_STALLED_M, EASE_STEPS = 0.0008, 0.003, 8
+MAT_AGREE_M, MAT_MOST_M = 0.001, 0.0065      # stopped twice within this of each other, no higher than this by the readings: that's the mat, whatever
+                                            # they say (they can be 4 mm out; the next thing it could be on is a tile's top, 15 mm up)
+STUCK_M = 0.005                 # going down again, this much more command without the readings moving is a stop too
 FEELS = 3                       # it goes on down this often if it stopped too high: the joints stick for a moment, and that isn't the mat
 CLOSE_PCT_S, CHECK_STEPS = 60.0, 12
 MOST_STEP_DEG = 1.5             # no joint's command moves more than this in a step
@@ -150,7 +156,7 @@ class Picker:
                     self._settle("settle over", self.over_m)
                 elif self.phase == "down":
                     self.phase, self.k, self.at_m, self.fell = "feel", 0, self.close_up + FEEL_FROM_M, []
-                    self.feels, self.moved = 1, False
+                    self.feels, self.moved, self.stops = 1, False, []
                 else:
                     self.phase = "hold" if self.why is None else "gave up"
             if self.phase == "align":           # narrowed by the time it's over the tile, never wider than it came
@@ -169,9 +175,11 @@ class Picker:
             n = STALL_STEPS
             moving = len(self.fell) > n and self.fell[-1 - n] - self.fell[-1] > STALL_SHARE * n * step
             self.moved = self.moved or moving
-            stalled = self.moved and not moving and self.fell[-1] < self.close_up + 0.004
+            stuck = self.feels > 1 and len(self.fell) * step > STUCK_M and self.fell[0] - self.fell[-1] < 0.0015
+            stalled = (self.moved and not moving or stuck) and self.fell[-1] < self.close_up + 0.004
             if self.fell[-1] <= self.close_up or stalled or self.at_m <= self.close_up - FEEL_PAST_M:
                 self.felt, self.phase, self.k = stalled, "ease", 0
+                self.stops += [self.fell[-1]] if stalled else []
             else:
                 self.at_m -= step
                 self._low()
@@ -181,13 +189,14 @@ class Picker:
                 self._low()
             elif self.k >= EASE_STEPS:
                 up = self._height(reading)
-                if up > max(CLOSE_MOST_M, self.close_up + NEAR_UP_M) and self.feels < FEELS:
+                mat = len(self.stops) > 1 and abs(self.stops[-1] - self.stops[-2]) < MAT_AGREE_M and self.stops[-1] < MAT_MOST_M
+                if up <= max(CLOSE_MOST_M, self.close_up + NEAR_UP_M) or mat:
+                    self.phase, self.k = "close", 0
+                elif self.feels < FEELS:
                     self.phase, self.fell, self.moved, self.feels = "feel", [], False, self.feels + 1
-                elif up > max(CLOSE_MOST_M, self.close_up + NEAR_UP_M):
+                else:
                     self.why = f"stopped {1000 * up:.1f} mm up: too high to close"
                     self._go("lift", self.up, 1000 * LIFT_M / LIFT_MM_S)
-                else:
-                    self.phase, self.k = "close", 0
         elif self.phase == "close":
             grip = max(grip - CLOSE_PCT_S / config.FPS, 0.0)
             if grip == 0.0:
@@ -232,11 +241,9 @@ class ScriptedPick:
         self.picker = None
 
     def next_command(self, frame, state, anchor_vec, limits, last_safe):
-        from sim_twin import spec
-
         from .policy import tip_floor
         if self.picker is None:
-            self.picker = Picker(*self.tile)
+            self.picker = Picker(*self.tile, aside_m=ARM_ASIDE_M)
             if not self.picker.start(state, [last_safe[j] for j in J]):
                 print(f"  script: {self.picker.why}; the arm stays at the hover")
         if not hasattr(self.picker, "points"):
@@ -245,10 +252,7 @@ class ScriptedPick:
         command = self.picker.step(state)
         if self.picker.why != was:
             print(f"  script: {self.picker.why}: lifting, without another try")
-        if self.sim:
-            return {j: float(np.clip(command[i], *limits[j])) for i, j in enumerate(J)}, False
-        z0, sx, sy = spec.touched_mat_plane(source="contact")
-        sent, floored = tip_floor({j: float(np.clip(command[i], *limits[j])) for i, j in enumerate(J)}, last_safe, lambda x, y: z0 + sx * x + sy * y)
+        sent, floored = tip_floor({j: float(np.clip(command[i], *limits[j])) for i, j in enumerate(J)}, last_safe)       # ACT's floor
         self.picker.sent = np.array([sent[j] for j in J])
         return sent, floored
 

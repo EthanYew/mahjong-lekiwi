@@ -72,6 +72,25 @@ def test_stuck_too_high_it_never_closes():
     assert p.phase == "gave up" and "too high to close" in p.why and min(c[5] for c in sent) == sp.NARROW
 
 
+def test_readings_that_run_high_do_not_keep_it_off_the_mat():
+    """The mat stops it where the readings still say 5 mm: two stops there are the mat, and it closes, without pushing on."""
+    tile = np.array(REAL["spots"]["S7"])
+    start = sp.path_to(np.array([0, 0, 0, 0, 0, 26.8]), tile, 0.040, REAL["yaw_deg"])
+    p = sp.Picker(tile, REAL["yaw_deg"])
+    p.start(start, start + GAP)
+    read, least = start, 1.0
+    for _ in range(500):
+        c = p.step(read)
+        up = rh.jaws(rh.true_joints(c - GAP))[1]
+        least = min(least, up)
+        if up > 0.005:
+            read = c - GAP
+        read = np.append(read[:5], max(c[5], 8.0))
+        if p.phase in ("hold", "gave up"):
+            break
+    assert p.phase == "hold" and p.why is None and least > -0.004
+
+
 def test_out_of_reach_it_does_not_start():
     p = sp.Picker((0.60, 0.0), 0.0)
     q = np.zeros(6)
