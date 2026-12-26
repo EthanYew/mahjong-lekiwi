@@ -31,17 +31,24 @@ ARM_ASIDE_M = 0.0               # the same on the arm, whose tiles are known by 
 LIFT_M = 0.085                  # over the mat. The bench wants 60 mm (policy.LIFTED_M) by its own measure, which reads up to 10 mm less than this one
 ALIGN_MM_S, DOWN_MM_S, LIFT_MM_S = 30.0, 28.0, 60.0
 ALIGN_DEG_S = 15.0
-SETTLE_STEPS, SETTLES = 8, 4    # wait this long at each correction, at most this many
+SETTLE_STEPS, SETTLES = 8, 7    # wait this long at each correction, at most this many
 OFF_MOST_M = 0.005              # still further off the line down than this after them: it doesn't go down
-DOWN_STALL_STEPS = 6            # on the way down: over this many steps
-NEAR_M, NEAR_UP_M = 0.002, 0.001
+NEAR_UP_M = 0.001
+OVER_NEAR_M, OVER_NEAR_UP_M = 0.003, 0.004   # over the tile: its height there matters little, and joints that catch shake it off again if it fusses
 FEEL_FROM_M, FEEL_MM_S, FEEL_PAST_M = 0.006, 10.0, 0.010    # slow from this far over the close, by the command; at most this far under it: 7 mm
                                                             # under the mat, about the deepest command of the 37 good picks (6.6)
-STALL_STEPS, STALL_SHARE = 4, 0.3       # on something: the readings fell less than this share of what the command did, over this many steps
+FELL_M = 0.0004                 # less than this is no movement
+PUSH_LOW_M, PUSH_HIGH_M = 0.003, 0.006      # on something: the command (with _follow's push) went this much lower and the readings nowhere. By the mat; and
+                                # higher up, where a stuck joint is likely (they catch for up to 1.5 deg: 5 of the arm's first 8 picks stopped 5-14 mm up,
+                                # sessions/20261227_003026_scripted)
+AGAIN_M = 0.001                 # the push after a stop goes this far past the last one, no more: it may be a tile's top
+BEGUN_M = 0.003                 # not judged before it's this far down: the lift takes 2-3 deg to start
+FOLLOW, FOLLOW_MOST_DEG, FOLLOW_LAG = 0.10, 3.0, 3      # a joint behind its path gets this share of the miss more each step, up to this: the elbow needs
+                                # 2.3 deg to start back down, and left behind at S7 it swung the jaws 7 mm toward the robot
+FOLLOW_WHILE_M = 0.002          # only while the jaws are going down: within this much command of their last fall
 EASE_M, EASE_STALLED_M, EASE_STEPS = 0.0008, 0.003, 8
 MAT_AGREE_M, MAT_MOST_M = 0.001, 0.0065      # stopped twice within this of each other, no higher than this by the readings: that's the mat, whatever
                                             # they say (they can be 4 mm out; the next thing it could be on is a tile's top, 15 mm up)
-STUCK_M = 0.005                 # going down again, this much more command without the readings moving is a stop too
 FEELS = 3                       # it goes on down this often if it stopped too high: the joints stick for a moment, and that isn't the mat
 CLOSE_PCT_S, CHECK_STEPS = 60.0, 12
 MOST_STEP_DEG = 1.5             # no joint's command moves more than this in a step
@@ -99,6 +106,7 @@ class Picker:
         reading, command = np.array(reading, dtype=float), np.array(command, dtype=float)
         self.gap = command - reading                    # what the servos hang short by, kept on every command
         self.gap[5] = 0.0
+        self.push = np.zeros(5)
         self.sent, self.open = command, float(command[5])
         across = np.radians(self.deg + 90.0)
         side = np.array([np.cos(across), np.sin(across)])
@@ -138,13 +146,36 @@ class Picker:
         self._go("lift", [self.target] + [q for u, q in zip(self.up_m, self.up, strict=True) if u > h + 0.002 or u == self.up_m[-1]],
                  1000 * max(LIFT_M - h, 0.02) / LIFT_MM_S)
 
+    def _follow(self, reading, joints):
+        """More push for the joints that lag their path by more than the servos' own delay."""
+        self.asked.append(self.target[:5].copy())
+        asked = self._asked_up()
+        if len(self.asked) > FOLLOW_LAG and self.falling and self.lowest_at - asked < FOLLOW_WHILE_M and asked > self.close_up - FEEL_PAST_M:
+            # held by something, or as deep as it may go, more push would only build up
+            miss = self.asked[-1 - FOLLOW_LAG] - reading[:5]
+            for i in joints:
+                if abs(miss[i]) > 0.3:
+                    self.push[i] = np.clip(self.push[i] + FOLLOW * np.clip(miss[i], -1.5, 1.5), -FOLLOW_MOST_DEG, FOLLOW_MOST_DEG)
+
+    def _asked_up(self):
+        """The height the command asks for, the push on lagging joints with it."""
+        return self._height(np.append(self.target[:5] + self.push, self.sent[5]))
+
+    def _on_something(self, reading, most):
+        """The command has gone `most` lower since the readings last fell."""
+        up, asked = self._height(reading), self._asked_up()
+        if up < self.lowest - FELL_M or up > self.over_m - BEGUN_M:
+            self.lowest, self.lowest_at, self.falling = min(up, self.lowest), asked, True
+        return self.lowest_at - asked > most
+
     def _stop(self, reading, stalled):
         """Low enough, or on something (stalled): ease the push off, then decide."""
         up = self._height(reading)
         self.felt, self.phase, self.k = stalled, "ease", 0
         self.stops += [up] if stalled else []
+        self.stopped_at = self._asked_up()
         # on something high the command has run on well under it: most of that comes off too
-        self.ease = max(EASE_STALLED_M, up - 0.004 - self.at_m) if stalled else EASE_M
+        self.ease = max(EASE_STALLED_M, up - 0.004 - self.stopped_at) if stalled else EASE_M
 
     def _settle(self, phase, up):
         self.phase, self.k, self.tries, self.settle_up = phase, 0, 0, up
@@ -174,43 +205,40 @@ class Picker:
                     grip = min(grip, self.narrow)
                     self._settle("settle over", self.over_m)
                 elif self.phase == "down":
-                    self.phase, self.k, self.at_m, self.fell, self.moved = "feel", 0, self.close_up + FEEL_FROM_M, [], False
+                    self.phase, self.k, self.at_m = "feel", 0, self.close_up + FEEL_FROM_M
                 else:
                     self.phase = "hold" if self.why is None else "gave up"
             if self.phase == "down":            # the readings stop while the command goes on: on a tile, or a neighbour
-                self.fell.append(self._height(reading))
-                self.asked.append(float(np.interp(s, range(len(self.points)), self.low_up[:len(self.points)])))
-                n = DOWN_STALL_STEPS
-                if len(self.fell) > n and self.fell[0] - self.fell[-1] > 0.003 and self.asked[-1 - n] - self.asked[-1] > 0.002 \
-                        and self.fell[-1 - n] - self.fell[-1] < 0.1 * (self.asked[-1 - n] - self.asked[-1]):
-                    self.at_m = self.asked[-1]
+                self.at_m = float(np.interp(s, range(len(self.points)), self.low_up[:len(self.points)]))        # _stop eases from it
+                self._follow(reading, range(5))
+                if self._on_something(reading, PUSH_HIGH_M):
                     self._stop(reading, True)
+            if self.phase == "lift":            # it was for the way down
+                self.push *= 0.9
             if self.phase == "align":           # narrowed by the time it's over the tile, never wider than it came
                 grip = min(grip, self.open + (self.narrow - self.open) * min(self.k / self.steps, 1.0))
         elif self.phase == "settle over":
             if self.k >= SETTLE_STEPS:
                 off, high = self._missed(reading)
-                if (off > NEAR_M or abs(high) > NEAR_UP_M) and self.tries < SETTLES:
+                if (off > OVER_NEAR_M or abs(high) > OVER_NEAR_UP_M) and self.tries < SETTLES:
                     self.gap[:5] += np.clip(self.target[:5] - reading[:5], -2.0, 2.0)
                     self.tries, self.k = self.tries + 1, 0
                 elif off > OFF_MOST_M:
                     self._lift(reading, f"still {1000 * off:.0f} mm off the tile after lining up: not going down")
                 else:
-                    self.fell, self.asked, self.stops, self.feels, self.moved = [], [], [], 1, False
+                    self.asked, self.stops, self.feels, self.push, self.lowest, self.lowest_at = [], [], 1, np.zeros(5), 1.0, 1.0
+                    self.falling = True
                     self._go("down", self.down, 1000 * (self.over_m - self.close_up) / DOWN_MM_S)
         elif self.phase == "feel":
-            self.fell.append(self._height(reading))
-            step = FEEL_MM_S / 1000 / config.FPS
-            n = STALL_STEPS
-            moving = len(self.fell) > n and self.fell[-1 - n] - self.fell[-1] > STALL_SHARE * n * step
-            self.moved = self.moved or moving
-            stuck = self.feels > 1 and len(self.fell) * step > STUCK_M and self.fell[0] - self.fell[-1] < 0.0015
-            stalled = self.moved and not moving or stuck
-            if self.fell[-1] <= self.close_up or stalled or self.at_m <= self.close_up - FEEL_PAST_M:
-                self._stop(reading, stalled)
+            up = self._height(reading)
+            stalled = self._on_something(reading, PUSH_LOW_M if up < MAT_MOST_M else PUSH_HIGH_M)
+            deepest = self._asked_up() <= self.close_up - FEEL_PAST_M       # as deep as it may push
+            if up <= self.close_up or stalled or deepest:
+                self._stop(reading, up > self.close_up)
             else:
-                self.at_m -= step
+                self.at_m -= FEEL_MM_S / 1000 / config.FPS
                 self._low()
+                self._follow(reading, (0, 2, 3, 4))      # the lift is what feels for the mat
         elif self.phase == "ease":
             if self.k <= EASE_STEPS // 2:
                 self.at_m += self.ease / (EASE_STEPS // 2)
@@ -222,7 +250,9 @@ class Picker:
                 if up <= max(CLOSE_MOST_M, self.close_up + NEAR_UP_M) or mat:
                     self.phase, self.k = "close", 0
                 elif self.feels < FEELS and not twice:
-                    self.phase, self.fell, self.moved, self.feels = "feel", [], False, self.feels + 1
+                    self.phase, self.feels = "feel", self.feels + 1
+                    self.lowest, self.lowest_at = up, self.stopped_at + (PUSH_LOW_M if up < MAT_MOST_M else PUSH_HIGH_M) - AGAIN_M
+                    self.asked, self.falling = [], False
                 else:
                     self._lift(reading, f"stopped {1000 * up:.1f} mm up: too high to close")
         elif self.phase == "close":
@@ -233,7 +263,7 @@ class Picker:
             if reading[5] <= config.HOLDING_MARGIN:
                 self.why = f"closed on nothing (the jaws read {reading[5]:.1f})"
             self._lift(reading)
-        aim = np.append(self.target[:5] + self.gap[:5], grip)
+        aim = np.append(self.target[:5] + self.gap[:5] + self.push, grip)
         aim[:5] = self.sent[:5] + np.clip(aim[:5] - self.sent[:5], -MOST_STEP_DEG, MOST_STEP_DEG)
         self.sent = aim
         return aim

@@ -156,6 +156,7 @@ class Episode:
         self.band, self.lean, self.rate = z(5), z(5), z(5)
         self.delay = torch.zeros(n, dtype=torch.long, device=dev)    # steps the servos act late (SIMTWIN_PACE=demo)
         self.motor = {k: z(6) for k in servo_response.PARAMS}        # SIMTWIN_SERVO=measured: each motor's draw
+        self.stick = z(6)                       # SIMTWIN_STICK: what more each takes to start
         self.table = z(3)                       # the true table off the bench's: z = dz + sx * x + sy * y (world)
         self.plane = z()                        # the bench's table (config's) moved up this far, the true one with it
         self.tiles0_w = z(N_TILES, 7)           # where every tile started (world pose, xyzw)
@@ -494,6 +495,8 @@ class reset_pickup(ManagerTermBase):
             scale = r.get("servo_scale", 0.0)
             for k, v in servo_response.table().items():
                 ep.motor[k][ids] = torch.tensor(v, dtype=torch.float, device=self.device) * self._u(1 - scale, 1 + scale, n, 6)
+        if spec.STICK:
+            ep.stick[ids] = spec.STICK * torch.tensor(spec.STICK_DEG, device=self.device) * self._u(0.3, 1.5, n, 6)
         # a hover off its tile, for the policy to correct with pan and roll as the demos do (hover_pan_deg: training and the evaluation both)
         turn = torch.zeros(n, 5, device=self.device)
         turn[:, 0] = self._u(-1, 1, n) * r.get("hover_pan_deg", 0.0)
@@ -562,6 +565,7 @@ class ServoJointAction(ActionTerm):
         # SIMTWIN_SERVO=measured: all six motors, stepped with the physics; readings' units
         self.motor_at = torch.zeros(self.num_envs, 6, device=self.device)
         self.sent6 = torch.zeros(self.num_envs, MOTOR_BACK_STEPS + 1, 6, device=self.device)
+        self.going = torch.zeros(self.num_envs, 6, dtype=torch.bool, device=self.device)        # SIMTWIN_STICK: which are moving
         self.since = 0                                      # physics steps since the last command
         self.lo = torch.tensor([COMMAND_LIMITS[j][0] for j in JOINTS], device=self.device)
         self.hi = torch.tensor([COMMAND_LIMITS[j][1] for j in JOINTS], device=self.device)
@@ -646,6 +650,10 @@ class ServoJointAction(ActionTerm):
         self.since += 1
         e = acting + ep.motor["lean"] - self.motor_at
         gap = torch.sign(e) * (e.abs() - ep.motor["band"]).clamp_min(0.0)
+        if spec.STICK:
+            over = e.abs() - ep.motor["band"]
+            self.going = (over > ep.stick) | (self.going & (over > 0.1 * ep.stick))
+            gap = torch.where(self.going, gap, torch.zeros_like(gap))
         most = ep.motor["top"] * dt
         move = torch.minimum(torch.maximum(gap * (1 - torch.exp(-ep.motor["rate"] * dt)), -most), most)
         self.motor_at += move
@@ -663,6 +671,7 @@ class ServoJointAction(ActionTerm):
         ep = episode(self._env)
         self.motor_at[ids] = ep.start[ids]
         self.sent6[ids] = ep.start[ids, None]
+        self.going[ids] = False
         self._raw[ids] = 0.0
         self.command[ids] = ep.start[ids]                   # the policy's first command: the start's reading
         self.sent[ids] = ep.start[ids, None, :5]

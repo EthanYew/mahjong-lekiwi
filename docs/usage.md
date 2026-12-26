@@ -603,11 +603,12 @@ and the jaws open and shut). On recorded real pictures it was steady. Keep a han
 ## The scripted pick on the arm: `scripts/run_scripted.py`
 
 The bench with a script picking up instead of a policy (`mahjong/scripted_pick.py`): over the tile where the scan saw it, jaws narrowed to
-17, straight down, one close, straight up. It doesn't look at the wrist picture, so it can't correct a tile that moved after the scan.
+18.5, straight down, one close, straight up. It doesn't look at the wrist picture, so it can't correct a tile that moved after the scan.
 
 ```
 python scripts/run_scripted.py --sim --trials 2 --tile 8D                                                   # no hardware
 python scripts/run_scripted.py --layout even-hand14-fwd --face-down --spots S6,S7,S8,S10 --trials 2         # a hand on Esc
+python scripts/run_scripted.py --layout even-hand14-fwd --face-down --trials 2                                # all 14 spots
 ```
 
 The jaws never open again once they close. If they close on nothing, or it can't get low enough to close, it says so, lifts and waits: Esc ends the

@@ -130,6 +130,15 @@ SERVO = os.environ.get(SERVO_ENV) or None
 if SERVO not in (None, "measured"):
     raise ValueError(f"{SERVO_ENV}={SERVO!r}: unset or 'measured'")
 
+# SIMTWIN_STICK=1 (or 2: twice as much), with the measured motors: a joint that has stopped takes STICK_DEG more to start again (config.JOINTS order), and catches as soon as
+# it slows, so it goes in starts and stops as the arm's did in the first scripted picks (sessions/20261227_003026_scripted). Read off those 8 picks by eye,
+# not fitted: a test of what copes with sticking joints, not a measurement.
+STICK_ENV = "SIMTWIN_STICK"
+STICK = float(os.environ.get(STICK_ENV) or 0)          # times STICK_DEG
+STICK_DEG = (0.2, 1.0, 0.8, 0.6, 0.2, 0.0)
+if STICK and SERVO != "measured":
+    raise ValueError(f"{STICK_ENV} needs {SERVO_ENV}=measured")
+
 
 def config_mat_only(what):
     """Refuse SIMTWIN_MAT=touched where the mat isn't kept apart from config's table: so far only the pickup task's env

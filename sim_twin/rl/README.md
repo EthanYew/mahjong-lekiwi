@@ -703,7 +703,7 @@ is the arm joints' only. Then, with no training and no arm (`sessions/20261226_1
   tile turned or pushed first, at 0.5-7 mm: height alone doesn't catch those.
 - Next: no more tuning of the twin's grip. Gate 2's scripted pick, closing low, first here and then on the arm.
 
-### Gate 2, the scripted pick (2026-12-26, `sessions/20261226_215248_simrl_gate2_scripted`): works in the simulator, not run on the arm
+### Gate 2, the scripted pick (2026-12-26, `sessions/20261226_215248_simrl_gate2_scripted`): works in the simulator, and 8 of 8 on the arm
 
 No learning: `mahjong/scripted_pick.py` lines up over the tile the scan saw, narrows the jaws to 18.5, goes straight down, feels for the mat, closes once
 and lifts. `sim_twin/rl/scripted.py` runs it here, `scripts/run_scripted.py` on the arm; both step the same `Picker`. The measured mat and motors, scans
@@ -727,6 +727,27 @@ up to 3 mm off, seeds 3 and 4 (tuned on 0, checked on 1 and 2), 336 picks each:
   drags the tile to the fixed jaw. Here the best line down is 4 mm toward the fixed jaw; the arm's good picks go down 2 mm toward the moving jaw of the
   scanned tile (p10-90: 4 to -1), its misses 4 mm. So the arm's script goes down at 0 (`ARM_ASIDE_M`). If the tiles here are right after all, 0 holds 86% and is
   66% clean, with the tile nudged first: a tile that twists or slides before the close on the arm says so.
+- **On the arm, 2026-12-27** (`sessions/20261227_003026_scripted`): 8 of 8 at S6, S7, S8, S10, nothing knocked, closes 1.8-3.7 mm up, lifted at 5.7-6.8 s, and
+  no tile twisted before the close (the wrist pictures show the wide gap on the fixed jaw's side, so 0 looks right).
+
+**Joints that stick (2026-12-27, `sessions/20261227_005657_simrl_scripted_fixes`).** In 5 of those 8 it stopped for nothing 5-14 mm up, and one S7 pick closed 7 mm
+short. The recordings give one cause: the servos catch, then take up to 1.5 degrees more to start again. The elbow never came back down with the path, which swung
+the jaws toward the robot, and a caught joint read as the mat. Now a joint that lags is pushed harder while the jaws go down, and "on something" means the command
+went on 3 mm lower (6 mm high up, that push included) with no fall in the readings. `SIMTWIN_STICK=1` gives the twin's joints that sticking (read off the 8 picks by eye, not fitted).
+224 picks each, before and after the change:
+
+| Sticking | Held | Clean | Gave up | Off the line at the close, median and 95% |
+|---|---|---|---|---|
+| none | 97.3% → 100% | 91.1% → 92.4% | 3 → 0 | 3.6, 8.6 → 0.9, 2.5 mm |
+| 1 | 87.9% → 97.3% | 83.9% → 91.1% | 20 → 3 | 4.6, 11.1 → 1.5, 6.0 mm |
+| 1, `wide` hovers | 87.5% → 96.9% | 80.8% → 92.9% | 22 → 4 | 4.3, 10.8 → 1.2, 6.2 mm |
+| 2 | 50.9% → 83.5% | 42.0% → 71.4% | 102 → 33 | 6.7, 15.9 → 2.3, 8.7 mm |
+| 3 | 30.4% → 65.6% | 21.9% → 50.9% | 147 → 63 | 8.8, 18.7 → 3.9, 10.6 mm |
+
+A seed run only on the final code (7, sticking 1): 95.5% held, 88.4% clean, S13 lowest at 10 of 16. A first draft held 1-10 points more with sticking, but on a
+tile's top it pushed 12 mm under the contact; the push on lagging joints now counts toward that depth, and it is 8 mm, as before the change.
+How much the arm sticks isn't settled: it stopped high more often (5 of 8) than the old code does here at 1 (13%), yet picked 8 of 8, which at 2 or 3 it hardly
+could. The change hasn't run on the arm.
 
 ## The student's camera
 

@@ -142,12 +142,15 @@ def main():
         term.sent6[:] = torch.tensor(command, dtype=torch.float32, device=dev)[:, None]
         sent, sending, trace = [], [None], []
         term.process_actions = lambda _: term.send(sending[0])
-        done, rows = np.zeros(n, dtype=bool), [None] * n
+        done, rows, missed = np.zeros(n, dtype=bool), [None] * n, np.full(n, np.nan)
         turned, pushed = torch.zeros(n, device=dev), torch.zeros(n, device=dev)
         for k in range(SECONDS * config.FPS + 5):
             for i in np.flatnonzero(~done):
                 if pickers[i].phase != "new" and hasattr(pickers[i], "points"):
+                    was = pickers[i].phase
                     c = pickers[i].step(read[i])
+                    if pickers[i].phase == "close" != was:
+                        missed[i] = pickers[i]._missed(read[i])[0]
                     command[i] = spoil(args.fault, pickers[i], c, k) if args.fault else c
             sent.append(command.copy())
             sending[0] = torch.tensor(command, dtype=torch.float32, device=dev)
@@ -166,13 +169,16 @@ def main():
                     rows[i] = {"spot": int(spot[i]), "off_m": float(off[i]), "up_m": float(up[i]), "outcome": mdp.OUTCOMES[int(e["outcome"][x])],
                                "why": pickers[i].why, "phase": pickers[i].phase, "close_m": float(e["close_clearance_true"][x]), "shove_m": float(e["shove"][x]),
                                "turned_deg": float(turned[i]), "push_n": float(pushed[i]), "neighbour_m": float(e["neighbour"][x]), "seconds": len(track) / config.FPS,
-                               "erratic": bool(demo_ref.erratic(track))}
+                               "erratic": bool(demo_ref.erratic(track)), "stops_m": [float(s) for s in getattr(pickers[i], "stops", [])], "missed_m": float(missed[i])}
             ep.log.clear()
             if done.all():
                 break
             read = mdp.readings(env).cpu().numpy().astype(float)
     rows = [r for r in rows if r]
-    report = {**summarize(rows), "seed": args.seed, "scan_mm": args.scan_mm, "close_mm": args.close_mm, "fault": args.fault, "hovers": spec.HOVERS,
+    report = {**summarize(rows), "seed": args.seed, "scan_mm": args.scan_mm, "close_mm": args.close_mm, "fault": args.fault, "hovers": spec.HOVERS, "stick": spec.STICK or None,
+              "high_stop_pct": round(100 * float(np.mean([any(s > 0.005 for s in r["stops_m"]) for r in rows])), 1),      # by the readings, 5 mm up or more
+              "gave_up_pct": round(100 * float(np.mean([r["phase"] == "gave up" for r in rows])), 1),
+              "missed_mm": [round(1000 * float(v), 1) for v in np.nanpercentile([r["missed_m"] for r in rows], (50, 95, 100))],
               "by_off_mm": {f"{lo}-{hi}": round(100 * float(np.mean([verdict(r) is None for r in rows if lo <= 1000 * r["off_m"] < hi])), 1)
                             for lo, hi in ((0, 7), (7, 14), (14, 21), (21, 29)) if any(lo <= 1000 * r["off_m"] < hi for r in rows)}}
     print("RESULT", json.dumps(report))

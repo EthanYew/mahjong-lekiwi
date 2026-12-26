@@ -218,6 +218,7 @@ def main():
         if led:
             for name, v in FOLLOW.items():
                 ep.motor[name][:, :5] = v
+            ep.stick[:, :5] = 0.0
         if picks:
             if args.grip_shift is not None:
                 shift = [args.grip_shift] * len(jobs)
