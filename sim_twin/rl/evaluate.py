@@ -211,7 +211,7 @@ def by_hover(rows, outcomes):
     return out
 
 
-SAME_AS_TEACHER = ("seed", "lone", "ranges", "offsets_deg", "mat", "policy_table", "pace", "hovers", "servo")      # and the demo pace's step
+SAME_AS_TEACHER = ("seed", "lone", "ranges", "offsets_deg", "mat", "policy_table", "pace", "hovers", "servo", "stick")      # and the demo pace's step
 
 
 def teacher_mismatch(teacher: dict, run: dict) -> list[str]:
@@ -255,7 +255,7 @@ def main():
         t = json.loads(Path(args.teacher_result).read_text())
         # through json, as the teacher's file went, so tuples and lists compare alike
         run = json.loads(json.dumps({"seed": args.seed, "lone": args.lone, "ranges": ranges, "offsets_deg": offsets,
-                               "mat": spec.MAT_SOURCE, "hovers": spec.HOVERS, "servo": spec.SERVO, "policy_table": spec.POLICY_TABLE_SOURCE, "pace": spec.PACE,
+                               "mat": spec.MAT_SOURCE, "hovers": spec.HOVERS, "servo": spec.SERVO, "stick": spec.STICK or None, "policy_table": spec.POLICY_TABLE_SOURCE, "pace": spec.PACE,
                                "step": list(kin.STEP)}))
         if bad := teacher_mismatch(t, run):
             sys.exit(f"{args.teacher_result} was scored under a different {', '.join(bad)}: evaluate the teacher "
@@ -315,7 +315,7 @@ def main():
         result = {"checkpoint": str(Path(args.checkpoint).resolve()), "stage": args.stage, "task": task,
                   "seed": args.seed, "lone": args.lone, "look": args.look, "per_spot": args.per_spot, "commit": commit.strip(),
                   "offsets_deg": offsets,
-                  "mat": spec.MAT_SOURCE, "hovers": spec.HOVERS, "servo": spec.SERVO, "mat_plane": spec.MAT_PLANE, "policy_table": spec.POLICY_TABLE_SOURCE,
+                  "mat": spec.MAT_SOURCE, "hovers": spec.HOVERS, "servo": spec.SERVO, "stick": spec.STICK or None, "mat_plane": spec.MAT_PLANE, "policy_table": spec.POLICY_TABLE_SOURCE,
                   "pace": spec.PACE, "step": list(kin.STEP),
                   "bench_table_plane": spec.TABLE_PLANE,
                   "ranges": ranges,

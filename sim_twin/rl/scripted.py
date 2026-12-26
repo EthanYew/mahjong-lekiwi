@@ -175,7 +175,7 @@ def main():
                 break
             read = mdp.readings(env).cpu().numpy().astype(float)
     rows = [r for r in rows if r]
-    report = {**summarize(rows), "seed": args.seed, "scan_mm": args.scan_mm, "close_mm": args.close_mm, "fault": args.fault, "hovers": spec.HOVERS, "stick": spec.STICK,
+    report = {**summarize(rows), "seed": args.seed, "scan_mm": args.scan_mm, "close_mm": args.close_mm, "fault": args.fault, "hovers": spec.HOVERS, "stick": spec.STICK or None,
               "high_stop_pct": round(100 * float(np.mean([any(s > 0.005 for s in r["stops_m"]) for r in rows])), 1),      # by the readings, 5 mm up or more
               "gave_up_pct": round(100 * float(np.mean([r["phase"] == "gave up" for r in rows])), 1),
               "missed_mm": [round(1000 * float(v), 1) for v in np.nanpercentile([r["missed_m"] for r in rows], (50, 95, 100))],

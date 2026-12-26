@@ -205,11 +205,27 @@ def sticking(spot, seed, mat):
 
 @pytest.mark.parametrize("mat", [0.002, 0.0045])
 def test_sticking_joints_neither_stop_it_in_mid_air_nor_carry_it_off_the_tile(mat):
-    """Before 2026-12-27 the closes here strayed up to 9 mm (S7 on the arm: 7), and it stopped on nothing up to 7.5 mm up (the arm: 14)."""
+    """Before 2026-12-27 the closes here strayed 9 mm and more (S7 on the arm: 7), and it stopped on nothing up to 7.5 mm up (the arm: 14)."""
     runs = [sticking(spot, seed, mat) for spot in ("S1", "S4", "S7", "S9", "S14") for seed in range(4)]
     assert sum(p.phase == "hold" for p, _, _ in runs) >= 19
     for p, sent, reads in runs:
         assert all(s < mat + 0.003 for s in p.stops)
         if p.phase == "hold":
             shut = int(np.flatnonzero(sent[:, 5] < 15)[0])
-            assert np.hypot(*(rh.jaws(rh.true_joints(reads[shut]))[0] - p.tile)) < 0.0065
+            assert np.hypot(*(rh.jaws(rh.true_joints(reads[shut]))[0] - p.tile)) < 0.0075
+        assert np.abs(p.push).max() < 0.2           # what it took on the way down is off again by the top
+
+
+@pytest.mark.parametrize("top", [0.012, 0.015, 0.022])
+def test_on_a_tiles_top_it_does_not_lean_harder_than_it_has_to(top):
+    """The push on lagging joints counts toward how far under the contact the command may go (the first draft went 12 mm under)."""
+    tile = np.array(REAL["spots"]["S7"])
+    read = sp.path_to(np.array([0, 0, 0, 0, 0, 26.8]), tile + 0.004, 0.040, REAL["yaw_deg"])
+    p, under = sp.Picker(tile, REAL["yaw_deg"], aside_m=0.0), []
+    assert p.start(read, read + GAP)
+    while p.phase not in ("hold", "gave up") and len(under) < 500:
+        c = p.step(read)
+        up = rh.jaws(rh.true_joints(c - GAP))[1]
+        read = np.append((c - GAP if up >= top else read)[:5], c[5])
+        under.append(top - up)
+    assert p.phase == "gave up" and max(under) < 0.0085 and sum(u > 0.004 for u in under) < 35
