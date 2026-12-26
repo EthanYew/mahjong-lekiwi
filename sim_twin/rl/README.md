@@ -733,17 +733,19 @@ up to 3 mm off, seeds 3 and 4 (tuned on 0, checked on 1 and 2), 336 picks each:
 **Joints that stick (2026-12-27, `sessions/20261227_005657_simrl_scripted_fixes`).** In 5 of those 8 it stopped for nothing 5-14 mm up, and one S7 pick closed 7 mm
 short. The recordings give one cause: the servos catch, then take up to 1.5 degrees more to start again. The elbow never came back down with the path, which swung
 the jaws toward the robot, and a caught joint read as the mat. Now a joint that lags is pushed harder while the jaws go down, and "on something" means the command
-went on 3 mm lower (6 mm high up) with no fall in the readings. `SIMTWIN_STICK=1` gives the twin's joints that sticking (read off the 8 picks by eye, not fitted).
+went on 3 mm lower (6 mm high up, that push included) with no fall in the readings. `SIMTWIN_STICK=1` gives the twin's joints that sticking (read off the 8 picks by eye, not fitted).
 224 picks each, before and after the change:
 
 | Sticking | Held | Clean | Gave up | Off the line at the close, median and 95% |
 |---|---|---|---|---|
-| none | 97.3% → 99.6% | 91.1% → 92.4% | 3 → 0 | 3.6, 8.6 → 0.9, 2.5 mm |
-| 1 | 87.9% → 98.7% | 83.9% → 93.3% | 20 → 0 | 4.6, 11.1 → 1.4, 6.2 mm |
-| 1, `wide` hovers | 87.5% → 99.1% | 80.8% → 95.5% | 22 → 0 | 4.3, 10.8 → 1.2, 6.5 mm |
-| 2 | 50.9% → 88.8% | 42.0% → 77.2% | 102 → 21 | 6.7, 15.9 → 2.9, 9.1 mm |
-| 3 | 30.4% → 75.4% | 21.9% → 58.9% | 147 → 42 | 8.8, 18.7 → 3.7, 11.7 mm |
+| none | 97.3% → 100% | 91.1% → 92.4% | 3 → 0 | 3.6, 8.6 → 0.9, 2.5 mm |
+| 1 | 87.9% → 97.3% | 83.9% → 91.1% | 20 → 3 | 4.6, 11.1 → 1.5, 6.0 mm |
+| 1, `wide` hovers | 87.5% → 96.9% | 80.8% → 92.9% | 22 → 4 | 4.3, 10.8 → 1.2, 6.2 mm |
+| 2 | 50.9% → 83.5% | 42.0% → 71.4% | 102 → 33 | 6.7, 15.9 → 2.3, 8.7 mm |
+| 3 | 30.4% → 65.6% | 21.9% → 50.9% | 147 → 63 | 8.8, 18.7 → 3.9, 10.6 mm |
 
+A seed run only on the final code (7, sticking 1): 95.5% held, 88.4% clean, S13 lowest at 10 of 16. A first draft held 1-10 points more with sticking, but on a
+tile's top it pushed 12 mm under the contact; the push on lagging joints now counts toward that depth, and it is 8 mm, as before the change.
 How much the arm sticks isn't settled: it stopped high more often (5 of 8) than the old code does here at 1 (13%), yet picked 8 of 8, which at 2 or 3 it hardly
 could. The change hasn't run on the arm.
 
