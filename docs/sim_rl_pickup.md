@@ -303,7 +303,7 @@ Evaluation runs in this order; each must pass before the next:
      bench as they happen: `d` low, `u` high, `s` shallow.
    - Only the arm decides; the default changes only through `status.py --set-default`.
 
-**Kill rule:** three training rounds that don't raise step 3's agreement or step 4's clean rate end the route, and the
+**Kill rule (relaxed by the owner, 2026-12-26: another round is allowed after the student's 0 of 2 on the arm):** three training rounds that don't raise step 3's agreement or step 4's clean rate end the route, and the
 fallback below is taken.
 
 ## Updates

@@ -328,13 +328,15 @@ def finish(number, branch, ask=input, auto=False):
 
 
 # A script opens the arm itself, or through the bench (play.py, run_student.py) or the face-down rig (wall_test.py, crude_run.py)
-OPENS_ARM = re.compile(r"hardware\.connect\(\s*\[\s*\"arm\"|\bbench\.\w*Bench\b|class \w+\(\s*(?:bench\.)?Bench\b|\bRig\(|face_down_rig")
+OPENS_ARM = re.compile(r"\bbench\.\w*Bench\b|class \w+\(\s*(?:bench\.)?Bench\b|\bRig\(|face_down_rig")
 
 
 def arm_scripts():
     """The scripts that can move the arm, read from their code: a hand-kept list missed the indirect ones until 2026-11-13."""
+    def opens(text):        # response_test.py names its devices in a variable, so "arm" can be anywhere in the file
+        return ("hardware.connect(" in text and '"arm"' in text) or OPENS_ARM.search(text)
     return sorted(p.stem for p in (Path(config.REPO) / "scripts").glob("*.py")
-                  if p.name != "merge_pr.py" and OPENS_ARM.search(p.read_text()))      # this file holds the pattern itself
+                  if p.name != "merge_pr.py" and opens(p.read_text()))      # this file holds the pattern itself
 
 
 def arm_scripts_running():

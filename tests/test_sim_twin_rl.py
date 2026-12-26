@@ -238,6 +238,13 @@ def test_the_evaluation_narrows_each_draw_on_its_own_and_leaves_nominal_and_the_
     assert evaluate.eval_ranges(None, 0.3, 0.001) == {}
 
 
+def test_clean_picks_are_split_by_how_far_off_and_how_high_the_hover_was():
+    rows = [{"outcome": o, "off_tile": off, "up": up} for o, off, up in ((0, 0.003, 0.040), (0, 0.024, 0.055), (1, 0.025, 0.040))]
+    out = evaluate.by_hover(rows, ["clean", "knocked"])
+    assert [(b["episodes"], b["clean"]) for b in out["off_tile_mm"]] == [(1, 1), (0, 0), (0, 0), (2, 1)]
+    assert [b["clean_rate"] for b in out["up_mm"]] == [None, 0.5, None, 1.0]
+
+
 def test_a_student_is_held_only_to_a_teacher_scored_over_the_same_draws():
     run = {"seed": 1001, "lone": False, "ranges": {"offset_deg": 0.3}, "offsets_deg": {"within": 0.3}}
     assert evaluate.teacher_mismatch(dict(run, spots=[]), run) == []
@@ -306,6 +313,28 @@ print("ok")
     bad = subprocess.run([sys.executable, "-c", "import sim_twin.spec"], env={**os.environ, "SIMTWIN_MAT": "x"},
                          cwd=Path(__file__).resolve().parents[1], capture_output=True, text=True)
     assert bad.returncode != 0 and "SIMTWIN_MAT" in bad.stderr
+
+
+def test_the_contact_mat_is_the_touched_one_lowered_to_the_jaws():
+    """The jaws' lowest point was on the mat at the touches, and the twin's sit under its pincer tip: SIMTWIN_MAT=contact is
+    4-6 mm under "touched" across the forward hand, where the policy's own table stays the readings'."""
+    import os
+    import subprocess
+    code = """
+import json
+from sim_twin import spec
+data = json.loads(spec.TOUCHED_TABLE.read_text())
+p, old = data["jaw_contact_plane"], data["twin_model_plane"]
+assert spec.MAT_PLANE == [p["z0"], p["slope_x"], p["slope_y"]] and spec.POOL_FILE == "hover_pool_contact.npz"
+r = data["readings_plane"]
+assert spec.TABLE_PLANE == [r["z0"], r["slope_x"], r["slope_y"]]
+for x, y in ((0.146, 0.171), (0.238, -0.151), (0.168, 0.007)):
+    assert 0.004 < old["z0"] + old["slope_x"] * x + old["slope_y"] * y - spec.mat_z(x, y) < 0.006
+print("ok")
+"""
+    out = subprocess.run([sys.executable, "-c", code], cwd=Path(__file__).resolve().parents[1], capture_output=True, text=True,
+                         env={**os.environ, "SIMTWIN_MAT": "contact", "SIMTWIN_POLICY_TABLE": "touched"})
+    assert out.stdout.strip() == "ok", out.stderr
 
 
 def test_the_touched_mat_asset_fits_the_touches_it_names():
@@ -786,3 +815,29 @@ def test_alike_asks_for_the_same_moments_not_the_same_mean():
     assert real_look.alike(2 * b + 5, b, phase, session) == pytest.approx(1.0)
     assert abs(real_look.alike(rng.normal(size=(60, 3)) + 5, b + 5, phase, session)) < 0.3      # both move, not together
     assert np.isnan(real_look.alike(np.zeros((60, 3)), b, phase, session))
+
+
+def test_the_real_hovers_keep_the_hands_spacing_and_fit_picks_they_never_saw():
+    """The forward test of 2026-12-26 let its fit stretch the hand (55 mm along the rows for 51), which made its gaps easier."""
+    real = json.loads(spec.REAL_HOVERS.read_text())
+    lay = {s["id"]: s["xy"] for s in json.loads((spec.config.DATA / "layouts.json").read_text())[real["layout"]]["spots"]}
+    for a in lay:
+        for b in lay:
+            assert np.hypot(*np.subtract(real["spots"][a], real["spots"][b])) == pytest.approx(
+                np.hypot(*np.subtract(lay[a], lay[b])), abs=0.0003)
+    for seen in ("held_out", "bench_v18_v19"):
+        check = real["check"][seen]
+        assert check["close_from_tile_mm"][1] < 6 and abs(check["close_height_mm"][1]) < 1
+        assert check["hover_from_tile_mm"][2] < real["wide_mm"]["radius"]          # training's range covers every real hover
+        assert real["wide_mm"]["low"] < check["hover_height_mm"][0] and check["hover_height_mm"][2] < real["wide_mm"]["high"]
+
+
+def test_a_contact_start_puts_the_true_jaws_where_it_says():
+    from sim_twin.rl import real_hovers
+    row = hover_pool.solve_contact([0.19, 0.02, 0.015, -0.010, 0.045, 0.002, 1])
+    q = dict(zip(spec.config.JOINTS, [*row[5:10], 0.0], strict=True))
+    centre, up = real_hovers.jaws(q)
+    assert centre == pytest.approx([0.205, 0.010], abs=0.001) and up == pytest.approx(0.045, abs=0.001)
+    low = dict(zip(spec.config.JOINTS, [*row[10:15], 0.0], strict=True))
+    centre, up = real_hovers.jaws(low)
+    assert np.hypot(*(centre - [0.19, 0.02])) < 0.005 and up == pytest.approx(0.003, abs=0.003)     # the close, on the raised mat

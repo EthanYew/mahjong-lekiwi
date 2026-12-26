@@ -11,6 +11,7 @@ paths:
   - "scripts/play.py"
   - "scripts/collect_corrections.py"
   - "scripts/hover_samples.py"
+  - "scripts/response_test.py"
   - "tests/test_arm.py"
   - "mahjong/motion_watch.py"
   - "mahjong/rl_env.py"

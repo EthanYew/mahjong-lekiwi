@@ -84,5 +84,7 @@ def test_a_persons_approval_isnt_passed_to_a_claude_the_scripts_start(monkeypatc
 
 def test_the_scripts_that_move_the_arm_are_found():
     """merge_pr.py doesn't pull under a live run of one, including those that open the arm through the bench or the rig."""
-    assert {"bench", "record", "play", "run_student", "touch_test", "wall_test", "crude_run", "base_cam_collect"} <= set(merge_pr.arm_scripts())
+    assert {"bench", "record", "play", "run_student", "touch_test", "response_test", "wall_test", "crude_run", "base_cam_collect"} <= set(merge_pr.arm_scripts())
     assert not {"status", "session_report", "layout", "merge_pr"} & set(merge_pr.arm_scripts())
+    connects = {p.stem for p in (REPO / "scripts").glob("*.py") if "hardware.connect(" in p.read_text()}
+    assert connects - set(merge_pr.arm_scripts()) == {"layout", "capture_frames", "merge_pr"}      # a camera only; merge_pr.py names it

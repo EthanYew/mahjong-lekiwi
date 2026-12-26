@@ -64,8 +64,11 @@ if __name__ == "__main__":
     parser.add_argument("--teacher-result", help="the teacher's evaluation.json, to hold a student to it")
     parser.add_argument("--lone", action="store_true", help="the target alone, its neighbours parked off the table")
     parser.add_argument("--out", help="folder for evaluation.json")
-    parser.add_argument("--mat", choices=("touched",), help="the mat where the 2026-12-21 touch test put it "
-                        "(sim_twin/assets/touched_table.json), not config's table; the bench's measure stays config's")
+    parser.add_argument("--mat", choices=("touched", "contact"), help="the mat where the 2026-12-21 touch test put it "
+                        "(sim_twin/assets/touched_table.json), not config's table; the bench's measure stays config's. contact: at the "
+                        "twin's own jaws, with the forward hand and the real hovers (real_hovers.py)")
+    parser.add_argument("--hovers", choices=("measured", "wide"), help="with --mat contact: start where the demos' hovers were "
+                        "(the default), or anywhere in training's range")
     parser.add_argument("--band-measure", choices=("true", "reading"), default="true",
                         help="score the close band by the tip's true height (the owner's, 2026-12-22) or the policy's "
                         "reading of it, as before")
@@ -89,13 +92,17 @@ if __name__ == "__main__":
         if "sim_twin.spec" in sys.modules:
             sys.exit("--mat must be set before the twin's spec is imported")
         os.environ["SIMTWIN_MAT"] = args.mat
+    if args.hovers:
+        if args.mat != "contact":
+            parser.error("--hovers needs --mat contact")
+        os.environ["SIMTWIN_HOVERS"] = args.hovers
     if args.pace:
         if "sim_twin.spec" in sys.modules:
             sys.exit("--pace must be set before the twin's spec is imported")
         os.environ["SIMTWIN_PACE"] = args.pace
     if args.policy_table:
         if not args.mat:
-            parser.error("--policy-table touched needs --mat touched")
+            parser.error("--policy-table touched needs --mat touched or contact")
         os.environ["SIMTWIN_POLICY_TABLE"] = args.policy_table
 
 
@@ -188,7 +195,23 @@ def eval_ranges(ranges: dict | None, offset_deg: float, table_dz_m: float) -> di
     return out
 
 
-SAME_AS_TEACHER = ("seed", "lone", "ranges", "offsets_deg", "mat", "policy_table", "pace")      # and the demo pace's step
+OFF_TILE_MM, UP_MM = (0, 7, 14, 21, 30), (0, 34, 43, 51, 100)      # the demos' hovers: 1-24 mm off, 34-51 up
+
+
+def by_hover(rows, outcomes):
+    """Clean picks by how far off its tile the hover started and by how high: {"off_tile_mm"|"up_mm": [{from, to, episodes, clean,
+    clean_rate}]}. Over the contact mat only, where the start's error is the real hover's (hover_pool.py)."""
+    out = {}
+    for name, key, edges in (("off_tile_mm", "off_tile", OFF_TILE_MM), ("up_mm", "up", UP_MM)):
+        out[name] = []
+        for lo, hi in zip(edges, edges[1:], strict=False):
+            mine = [outcomes[r["outcome"]] == "clean" for r in rows if lo <= 1000 * r[key] < hi]
+            out[name].append({"from": lo, "to": hi, "episodes": len(mine), "clean": sum(mine),
+                              "clean_rate": round(sum(mine) / len(mine), 4) if mine else None})
+    return out
+
+
+SAME_AS_TEACHER = ("seed", "lone", "ranges", "offsets_deg", "mat", "policy_table", "pace", "hovers")      # and the demo pace's step
 
 
 def teacher_mismatch(teacher: dict, run: dict) -> list[str]:
@@ -232,7 +255,7 @@ def main():
         t = json.loads(Path(args.teacher_result).read_text())
         # through json, as the teacher's file went, so tuples and lists compare alike
         run = json.loads(json.dumps({"seed": args.seed, "lone": args.lone, "ranges": ranges, "offsets_deg": offsets,
-                               "mat": spec.MAT_SOURCE, "policy_table": spec.POLICY_TABLE_SOURCE, "pace": spec.PACE,
+                               "mat": spec.MAT_SOURCE, "hovers": spec.HOVERS, "policy_table": spec.POLICY_TABLE_SOURCE, "pace": spec.PACE,
                                "step": list(kin.STEP)}))
         if bad := teacher_mismatch(t, run):
             sys.exit(f"{args.teacher_result} was scored under a different {', '.join(bad)}: evaluate the teacher "
@@ -292,7 +315,7 @@ def main():
         result = {"checkpoint": str(Path(args.checkpoint).resolve()), "stage": args.stage, "task": task,
                   "seed": args.seed, "lone": args.lone, "look": args.look, "per_spot": args.per_spot, "commit": commit.strip(),
                   "offsets_deg": offsets,
-                  "mat": spec.MAT_SOURCE, "mat_plane": spec.MAT_PLANE, "policy_table": spec.POLICY_TABLE_SOURCE,
+                  "mat": spec.MAT_SOURCE, "hovers": spec.HOVERS, "mat_plane": spec.MAT_PLANE, "policy_table": spec.POLICY_TABLE_SOURCE,
                   "pace": spec.PACE, "step": list(kin.STEP),
                   "bench_table_plane": spec.TABLE_PLANE,
                   "ranges": ranges,
@@ -300,7 +323,7 @@ def main():
                   "marks": {"clean_min": CLEAN_MIN, "band_m": list(mdp.CLOSE_BAND_M), "band_share_min": BAND_SHARE_MIN,
                             "shove_free_m": mdp.SHOVE_FREE_M, "shoved_share_max": SHOVED_SHARE_MAX,
                             "student_gap_max": STUDENT_GAP_MAX},
-                  "overall": overall, "spots": spots, "episodes": kept}
+                  "overall": overall, "by_hover": by_hover(kept, mdp.OUTCOMES) if spec.HOVERS else None, "spots": spots, "episodes": kept}
         (out / "evaluation.json").write_text(json.dumps(result, indent=1))
         if log is not None:
             import numpy as np
@@ -318,6 +341,9 @@ def main():
                   f"{'; '.join(s['fails'])}")
         print(f"\noverall clean {overall['clean_rate']} over {overall['episodes']}; "
               f"{'PASSES' if overall['passes'] else 'fails at spots ' + str(overall['spots_failing'])}")
+        for name, bins in (result["by_hover"] or {}).items():
+            print(f"clean by the hover's {name}: " + ", ".join(
+                f"{b['from']}-{b['to']}: {b['clean_rate']} of {b['episodes']}" for b in bins if b["episodes"]))
         print(f"written: {out / 'evaluation.json'}")
 
 
