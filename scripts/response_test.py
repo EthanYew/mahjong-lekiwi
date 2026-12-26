@@ -351,18 +351,20 @@ def run_tile(runner, spots, pad, pressed, touched, ask=input, status=None):
         runner.log(f"  can't get the open jaws over {MIDDLE}")
         return
     runner.log("Left stick over the tile (only while high), right stick or D-pad down until the jaws are around it, then A: it "
-               "closes three times and lifts once. Then try 4-6 mm higher, and again nearer an edge. q ends.")
+               "closes three times and lifts once. Centred and low first, then 4-6 mm higher, then 10 mm toward the tile's far and near "
+               "ends. Nothing stops the jaws at the mat: watch them. q ends.")
     moved, said = False, None
     while True:
         if "q" in pressed() or runner.stop():
             return
         inp = {**touch_test.NO_INPUT, **pad.read(dt)}
-        measured, commanded = arm.measured(), arm.commanded()
-        contact, (tip, table) = probe.contact(measured, commanded), touch_test.tip_and_table(measured)
+        measured = arm.measured()
+        tip, table = touch_test.tip_and_table(measured)
         if status is not None:
-            status.update(contact_m=contact, above_m=float(tip[2] - table), capturing=False)
+            status.update(above_m=float(tip[2] - table))
         why = None
         if inp["capture"]:
+            runner.log(f"  closing with the tip {(tip[2] - table) * 1000:.0f} mm over the table")
             close_on_tile(runner, probe, spot)
             runner.log("  A closes again, q ends")
         else:
@@ -377,9 +379,12 @@ def run_tile(runner, spots, pad, pressed, touched, ask=input, status=None):
                     dxy = tuple((inp["ly"] * out + inp["lx"] * np.array([out[1], -out[0]])) * touch_test.MOVE_MM_S / 1000 * dt)
             elif moved:
                 probe.settle(arm)
-                moved, dz, contact = False, 0.0, 0.0
+                moved, dz = False, 0.0
             if dz or any(dxy):
-                q, refused = probe.move(dz, dxy, contact)
+                # never "on the mat" from the servos' sag, as touch_test tells it: that read 2.4 mm of contact high in the air
+                # after a raise and a sideways move, and stopped the way down (20261226_210428_response). The person watches;
+                # floor_z still bounds the command.
+                q, refused = probe.move(dz, dxy)
                 why = why or refused
                 if q is not None:
                     arm.send(q)
@@ -506,14 +511,14 @@ def report(folder):
 # --- running it ---
 
 class SimPad:
-    """--sim: down until the jaws are around the tile (or on the mat), A once."""
+    """--sim: down until the jaws are around the tile, A once."""
 
     def __init__(self, status):
         self.status, self.state, self.done = status, "down", False
 
     def read(self, dt):
         if self.state == "down":
-            if self.status and (self.status["above_m"] < 0.010 or self.status["contact_m"] >= touch_test.CONTACT_M):
+            if self.status and self.status["above_m"] < 0.010:
                 self.state = "closed"
                 return {"capture": True}
             return {"ry": -1.0}
