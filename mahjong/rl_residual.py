@@ -167,6 +167,9 @@ class ResidualEnv(rl_env.PickupEnv):
         super().__init__(arm, camera, task, teleop=teleop, abort=abort, log=log)
         if correction not in ("on", "off"):
             raise ValueError(f"correction is 'on' or 'off', not {correction!r}")
+        if getattr(base, "actions", "joint") == "tool":
+            raise SystemExit(f"{base.id} predicts gripper motion: the residual can't run over it yet. next_command eases such a policy from "
+                             f"the last command sent, which here has the correction in it already, so it would add up every frame")
         self.base, self.nudger, self.correction_on = base, nudger, correction == "on"
         self.action_space = gym.spaces.Box(-1.0, 1.0, (len(rl_obs.CORRECTION),), np.float32)
         self.observation_space = gym.spaces.Dict({

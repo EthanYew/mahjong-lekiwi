@@ -111,7 +111,7 @@ class Policy:
         self.act.to(device).eval()
         self.preprocess, self.postprocess = make_pre_post_processors(self.act.config, pretrained_path=path)
         self.actions = self._action_format()
-        self.anchor = self.limits = self._last = None
+        self.anchor = self.limits = self.last = None
 
     def _action_format(self):
         """joint or tool, read off the network's own sizes, which can't be registered wrong; a registry entry that says
@@ -126,13 +126,12 @@ class Policy:
             raise SystemExit(f"{self.id} is registered with {said} actions but its network makes {found} ones")
         return found
 
-    def anchor_at(self, anchor, limits=None):
+    def anchor_at(self, anchor, limits=None, last=None):
         """The pose the deltas are from (absolute, config.JOINTS order) and the arm's joint limits: what a tool-relative
-        policy needs to turn gripper motion into joints. Changes nothing for a joint one."""
-        anchor = np.asarray(anchor, dtype=float)
-        if self.anchor is None or not np.array_equal(anchor, self.anchor):
-            self._last = None
-        self.anchor, self.limits = anchor, limits
+        policy needs to turn gripper motion into joints. last: the command the arm was last sent, where that solve starts (default
+        the anchor). Never the policy's own last answer: one wild one would start every later solve from the wrong arm shape.
+        Changes nothing for a joint policy."""
+        self.anchor, self.limits, self.last = np.asarray(anchor, dtype=float), limits, last
 
     @property
     def hover(self):
@@ -140,11 +139,11 @@ class Policy:
 
     def reset(self):
         self.act.reset()
-        self.anchor = self._last = None         # the next pickup's anchor has to be given again
+        self.anchor = self.last = None          # the next pickup's anchor has to be given again
 
     def _joint_deltas(self, moves):
         """Tool-relative moves (n x 7) as joint deltas from the anchor (n x 6), each solved from the one before."""
-        seed, out = self._last, []
+        seed, out = self.last, []
         for move in moves:
             seed = tool_actions.decode(self.anchor, move, seed=seed, limits=self.limits)
             out.append(seed - self.anchor)
@@ -167,7 +166,6 @@ class Policy:
         action = self.postprocess(action).squeeze(0).cpu().numpy()
         if self.actions == tool_actions.TOOL:       # after the ensembling, which averages gripper motion here
             action = self._joint_deltas([action])[0]
-            self._last = self.anchor + action
         return action
 
     def run(self, arm, camera, trace_dir, abort=None, mark=None, log=print, takeover=None):
@@ -210,7 +208,7 @@ def next_command(policy, frame, state, anchor_vec, limits, last_safe):
         return policy.next_command(frame, state, anchor_vec, limits, last_safe)
     tool = getattr(policy, "actions", tool_actions.JOINT) == tool_actions.TOOL
     if tool:
-        policy.anchor_at(anchor_vec, limits)
+        policy.anchor_at(anchor_vec, limits, last=np.array([last_safe[j] for j in config.JOINTS], dtype=float))
     delta = policy.step(frame, state - anchor_vec)
     command = {j: float(np.clip(anchor_vec[i] + delta[i], *limits[j])) for i, j in enumerate(config.JOINTS)}
     if tool:        # a small error in gripper motion can be a leap at a joint

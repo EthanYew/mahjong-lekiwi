@@ -46,7 +46,8 @@ Recording, datasets, training and scoring a policy. Evidence in `docs/invariant_
   `Policy`, so everything downstream still sees joint deltas. Whatever calls `step` or `plan` itself must call `anchor_at(hover joints)` first
   (`next_command` does). Recordings stay joint deltas; only the built dataset differs. It doesn't loosen the hover rule above: openings
   still have to match. A small error in gripper motion can be a leap at a joint (18° at old S13, near full reach), so `next_command` caps these
-  policies at 2° a joint per command (`tool_actions.MAX_COMMAND_DEG`; real pickups stay under 1.6°). Unconfirmed on the arm. Don't zoom or crop the pictures in training: the tile's size is what says how high the hover is.
+  policies at 2° a joint per command (`tool_actions.MAX_COMMAND_DEG`; real pickups stay under 1.6°), the jaws' closing held back with the arm. The solve starts from the last command sent, never from the
+  policy's own last answer, which can be another arm shape. The residual RL refuses these policies. Unconfirmed on the arm. Don't zoom or crop the pictures in training: the tile's size is what says how high the hover is.
 - **Idle frames teach waiting.** A policy has no clock; still frames all look the same, so it learns to
   wait at the hover forever (v1). Training datasets drop idle frames (`dataset.build`); new
   recordings should avoid pauses before the descent.

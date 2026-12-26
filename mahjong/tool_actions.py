@@ -26,6 +26,7 @@ SIZE = len(NAMES)
 TURN_M = 0.01                          # decode: a turn 1 deg off weighs like 0.17mm of position
 MAX_STEP_DEG = 8.0                     # decode: per iteration, so a solve can't leap to another arm shape
 ITERATIONS = 40
+FAR_DEG = 20.0                         # decode: an answer this far from its start may be another arm shape: also solved from the anchor
 # The furthest any arm joint goes in one command (1/30s). A small error in gripper motion can be a big one at a joint: ~1mm and ~1 deg
 # of noise is 3-5 deg at most spots, 18 at even-hand14's S13, near full reach. No joint passed 1.6 in one command in seven recordings
 # or 1.43 in 85,000 commands of 250 bench pickups (2026-12-26), so this leaves a normal pickup alone.
@@ -60,17 +61,19 @@ def encode(anchor, joints):
 
 def eased(command, last):
     """`command` ({joint: deg}), its arm joints brought back toward `last`, the command before it, all by the same share, until none
-    moves over MAX_COMMAND_DEG. The gripper is left as it is."""
+    moves over MAX_COMMAND_DEG. A closing gripper is held back by that share too, so the jaws don't shut before the arm is down
+    on the tile; opening isn't."""
     furthest = max(abs(command[j] - last[j]) for j in config.ARM_JOINTS)
     if furthest <= MAX_COMMAND_DEG:
         return command
     share = MAX_COMMAND_DEG / furthest
-    return {**command, **{j: last[j] + share * (command[j] - last[j]) for j in config.ARM_JOINTS}}
+    joints = [*config.ARM_JOINTS, *(["gripper"] if command["gripper"] < last["gripper"] else [])]
+    return {**command, **{j: last[j] + share * (command[j] - last[j]) for j in joints}}
 
 
 def decode(anchor, move, seed=None, limits=None):
     """The absolute joints (6) that make `move` (7 numbers) from `anchor`. seed: joints to start the solve from (the last
-    command, so consecutive answers stay on one arm shape; default the anchor). limits: {joint: (lo, hi)} the arm joints are
+    command sent, so consecutive answers stay on one arm shape; default the anchor). limits: {joint: (lo, hi)} the arm joints are
     kept in, as Arm.joint_limits gives them; past them it's the nearest pose inside. Not kinematics.JOINT_LIMITS_DEG: recordings
     reach 98 deg of wrist_flex, past its 95."""
     move = np.asarray(move, dtype=float)
@@ -82,12 +85,22 @@ def decode(anchor, move, seed=None, limits=None):
     turn = cv2.Rodrigues(level @ np.radians(move[3:6]))[0] @ start_turn
 
     def residual(q):
-        p, r = _forward(q)
-        e = turn @ r.T
-        return np.concatenate([point - p, TURN_M / 2 * np.array([e[2, 1] - e[1, 2], e[0, 2] - e[2, 0], e[1, 0] - e[0, 1]])])
+        p, r = _forward(q)      # the whole angle, not its sine: past 90 deg (a sideways tile) that pulls to the opposite turn
+        return np.concatenate([point - p, TURN_M * cv2.Rodrigues(turn @ r.T)[0][:, 0]])
 
     lo, hi = (np.array([limits[j][k] for j in config.ARM_JOINTS], dtype=float) for k in (0, 1)) if limits else (-np.inf, np.inf)
-    q = np.clip(np.array((anchor if seed is None else seed)[:ARM], dtype=float), lo, hi)
+    starts = [np.array(q[:ARM], dtype=float) for q in ([anchor] if seed is None else [seed, anchor])]
+    q, miss = _solve(residual, starts[0], lo, hi)
+    if len(starts) > 1 and np.abs(q - starts[0]).max() > FAR_DEG:
+        other, other_miss = _solve(residual, starts[1], lo, hi)
+        if other_miss < miss - 1e-5 or (other_miss < miss + 1e-5 and np.abs(other - starts[0]).max() < np.abs(q - starts[0]).max()):
+            q = other
+    return np.append(q, float(anchor[-1]) + move[6])
+
+
+def _solve(residual, start, lo, hi):
+    """(joints, how far off they are) nearest residual's zero, from `start`, within lo..hi: damped steps, a joint at its limit held."""
+    q = np.clip(start, lo, hi)
     eps = 1e-3
     error = residual(q)
     for _ in range(ITERATIONS):
@@ -107,4 +120,4 @@ def decode(anchor, move, seed=None, limits=None):
         q, error = new, residual(new)
         if moved < 1e-4:
             break
-    return np.append(q, float(anchor[-1]) + move[6])
+    return q, float(np.linalg.norm(error))

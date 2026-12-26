@@ -157,13 +157,52 @@ def test_a_wild_answer_moves_no_joint_fast(tool_path, monkeypatch):
     anchor, rng = hover(0.225, -0.16), np.random.default_rng(0)
     policy = Policy(source=tool_path, device="cpu")
     monkeypatch.setattr(policy.act, "select_action", lambda batch: torch.as_tensor(rng.normal(0, 8, 7), dtype=torch.float32)[None])
-    last, asked = dict(zip(config.JOINTS, anchor, strict=True)), 0.0
+    asked, joints = [], policy._joint_deltas
+    monkeypatch.setattr(policy, "_joint_deltas", lambda moves: asked.append(joints(moves)) or asked[-1])
+    last = dict(zip(config.JOINTS, anchor, strict=True))
     for _ in range(40):
         command, _ = next_command(policy, np.zeros((480, 640, 3), np.uint8), anchor, anchor, LIMITS, last)
-        asked = max(asked, np.abs(policy._last - anchor)[:5].max())
         assert max(abs(command[j] - last[j]) for j in config.ARM_JOINTS) <= tool_actions.MAX_COMMAND_DEG + 1e-6
         last = command
-    assert asked > 10
+    assert np.abs(np.concatenate(asked))[:, :5].max() > 10
+
+
+@pytest.mark.parametrize("xy", [(0.225, -0.16), (0.15, 0.0), (0.10, 0.04)])
+def test_one_wild_answer_does_not_steer_the_ones_after_it(tool_path, monkeypatch, xy):
+    """The next good answer is worked out from the command sent, not from the wild one's joints, which can be another arm shape."""
+    anchor, good = hover(*xy), encode(hover(*xy), hover(*xy, offset=0.03))
+    wanted, rng, frame = hover(*xy, offset=0.03), np.random.default_rng(0), np.zeros((480, 640, 3), np.uint8)
+    policy, answers = Policy(source=tool_path, device="cpu"), []
+    monkeypatch.setattr(policy.act, "select_action", lambda batch: torch.as_tensor(answers.pop(0), dtype=torch.float32)[None])
+    for _ in range(15):
+        last = dict(zip(config.JOINTS, anchor, strict=True))
+        answers[:] = [good + np.append(rng.normal(0, 8, 6), 0)] + [good] * 25
+        for _ in range(26):
+            last, _ = next_command(policy, frame, anchor, anchor, LIMITS, last)
+        assert np.abs(np.array([last[j] for j in config.JOINTS]) - wanted).max() < 0.1
+
+
+@pytest.mark.parametrize("roll", [-103, -80, 80, 103, 150])
+def test_a_sideways_tiles_turn_comes_back_from_a_cold_start(roll):
+    """plan() solves from the hover, 90-103 deg of roll from where a sideways tile is gripped."""
+    anchor = hover(0.15, 0.05)
+    q = hover(0.15, 0.05, offset=0.01) + np.array([0, 0, 0, 0, roll, 0])
+    assert np.abs(decode(anchor, encode(anchor, q)) - q).max() < 0.01
+
+
+def test_the_jaws_wait_for_an_arm_held_back():
+    last = dict(zip(config.JOINTS, hover(0.15, 0.0), strict=True))
+    far = {**last, "shoulder_lift": last["shoulder_lift"] + 8}
+    assert tool_actions.eased({**far, "gripper": 0.0}, last)["gripper"] == pytest.approx(27 * 0.75)
+    assert tool_actions.eased({**far, "gripper": 60.0}, last)["gripper"] == 60.0
+
+
+def test_the_residual_refuses_one():
+    from types import SimpleNamespace
+    from mahjong.rl_residual import ResidualEnv
+    arm = Arm(SimRobot(start=dict(zip(config.JOINTS, hover(0.15, 0.0), strict=True))), sleep=lambda s: None)
+    with pytest.raises(SystemExit, match="gripper motion"):
+        ResidualEnv(arm, SimCamera(), "pick", SimpleNamespace(id="t", actions="tool"))
 
 
 def test_a_normal_step_is_left_alone():
