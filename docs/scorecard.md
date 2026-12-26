@@ -39,6 +39,10 @@ higher 5 times to v11's 1, and picked 28/28 to v11's 26/28.
 `session_report.py` says when one doesn't. Conditions kept changing during weeks 1-3, which taught real lessons but
 broke comparisons: three surfaces and eight layouts appeared while policies were being retrained.
 
+The layout is `even-hand14-fwd` since 2026-12-26 (the owner's decision): the arm was moved forward on its base on 2026-12-10.
+It was `even-hand14` from 2026-11-03. Sessions on that one no longer count, the default policy's own checks included: they say
+how a policy did with the arm somewhere else.
+
 A counted result needs:
 - **Mat and layout:** the standard ones, read from the session's log.
 - **The setup check:** `setup_check.py` passing against the mat's reference. Sessions don't log this, so it's your step.
@@ -63,7 +67,7 @@ exception. Read face down, the iteration check said Ahead for each (3-1, 3-1, an
 what was decided.
 
 **A face-down candidate also needs a face-up round:** one `bench.py --policy <face-up best>,<candidate> --layout
-even-hand14 --trials 1`, face up, that doesn't end in **Drop** (or a play-ready pass face up). Otherwise a face-down gain
+even-hand14-fwd --trials 1`, face up, that doesn't end in **Drop** (or a play-ready pass face up). Otherwise a face-down gain
 can hide a face-up loss: v9, the first face-down policy, missed face up at S12-S14. v10 passed play-ready face up
 (28/28, `20261112_174429_bench`), but v11 and v13 have no valid face-up run. `owed.py` says so until the default has had one.
 
@@ -76,7 +80,7 @@ green mat, reported on their own lines. Training keeps `--replace-mat`.
 ## The iteration check
 
 Before the run, name the failure this version is meant to fix, such as narrow jaws, a spot, or steering. Then run one
-round with `bench.py --policy baseline,candidate --layout even-hand14 --trials 1`:
+round with `bench.py --policy baseline,candidate --layout even-hand14-fwd --trials 1`:
 
 | Result in `session_report.py` | What to do |
 |---|---|
@@ -112,7 +116,7 @@ about being ready to play.
 ## The play-ready check
 
 In one session on a counted setup: **at least 26 of 28 attempts clean**, no spot missing twice, and no silent wrong
-tile name. Run `bench.py --policy ID --layout even-hand14 --trials 2` (add `--face-down` for the face-down setup). A pass
+tile name. Run `bench.py --policy ID --layout even-hand14-fwd --trials 2` (add `--face-down` for the face-down setup). A pass
 says ready on that setup only: a face-down hand needs it face down, and a face-up hand face up. The steering test
 (`bench.py --hover-perturb-mm`) is reported alongside, but it doesn't gate: no policy has a slope near 0, so a gate would
 block everything, and we don't yet know how slope relates to clean attempts.

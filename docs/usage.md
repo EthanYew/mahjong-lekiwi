@@ -97,9 +97,9 @@ moving the arm. `setup_check.py` grades and saves nothing if the arm didn't clos
 | Compare all bench sessions | `python scripts/session_report.py --all` |
 | See where each held tile sat between the jaws (low / fine / high, face down) | `python scripts/grip_report.py sessions/<folder>` (no folder: the band against your blind marks) |
 | Check the hand's slots and the drop zone on the bench before playing | `python scripts/bench.py --layout even-hand14-fwd --trials 2` (a tile on every spot), then `--carry S7,S1` added (a tile on S7, S1 empty) |
-| Check a new policy iteration against the default (`docs/scorecard.md`) | `python scripts/bench.py --policy BASELINE,CANDIDATE --layout even-hand14 --trials 1`, then `session_report.py` |
-| Check a policy is ready for scored hands | `python scripts/bench.py --policy ID --layout even-hand14 --trials 2`, then `session_report.py` (add `--face-down` for the face-down setup: counted on its own, `docs/scorecard.md`) |
-| A face-down candidate's face-up round | `python scripts/bench.py --policy FACE_UP_BEST,CANDIDATE --layout even-hand14 --trials 1`, face up: anything but Drop (`status.py` says when it's owed) |
+| Check a new policy iteration against the default (`docs/scorecard.md`) | `python scripts/bench.py --policy BASELINE,CANDIDATE --layout even-hand14-fwd --trials 1`, then `session_report.py` |
+| Check a policy is ready for scored hands | `python scripts/bench.py --policy ID --layout even-hand14-fwd --trials 2`, then `session_report.py` (add `--face-down` for the face-down setup: counted on its own, `docs/scorecard.md`) |
+| A face-down candidate's face-up round | `python scripts/bench.py --policy FACE_UP_BEST,CANDIDATE --layout even-hand14-fwd --trials 1`, face up: anything but Drop (`status.py` says when it's owed) |
 | Play a hand on its own (you only put drawn tiles on the drop zone) | `python scripts/play.py --layout even-hand13-fwd` |
 | Play a hand without the robot | `python scripts/play.py --sim` |
 | Make a video of a played hand (to show it) | `python scripts/game_video.py --crop mat` (play with `--record-desk` to see the arm move) |

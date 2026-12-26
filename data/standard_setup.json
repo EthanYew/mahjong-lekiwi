@@ -1,8 +1,8 @@
 {
   "surface": "standard mat",
-  "layout": "even-hand14",
-  "since": "2026-11-03",
-  "why": "Changing surfaces and layouts kept breaking comparisons. The owner's own mat travels with the setup, and every counted result runs on it (docs/scorecard.md). Generalising to other surfaces stays a goal, measured separately and never blocking.",
+  "layout": "even-hand14-fwd",
+  "since": "2026-12-26",
+  "why": "Changing surfaces and layouts kept breaking comparisons. The owner's own mat travels with the setup, and every counted result runs on it (docs/scorecard.md). Generalising to other surfaces stays a goal, measured separately and never blocking. The layout was even-hand14 from 2026-11-03; the arm was moved forward on its base on 2026-12-10, so the owner moved the standard to the same spots measured from where it is now.",
   "face_down": {
     "since": "2026-11-17",
     "sees_backs": true,
