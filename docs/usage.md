@@ -1643,7 +1643,7 @@ A turn: the arm draws from the station and holds the tile up at each saved `base
 
 The wall defaults to where the arm is now (`wall-stations-fwd`), the hand's `--layout` still to `even-hand13`, from before the arm
 moved: add `--layout even-hand13-fwd` so the two match (`crude_run.py` too). The drop zone was taught before the move as well
-(`play.py --teach-zone`). `--resume` takes the same `--wall-layout` and `--station` as the stopped hand.
+(`play.py --teach-zone`). `--resume` needs the same `--layout`, `--wall-layout` and `--station` as the stopped hand, and refuses others.
 
 Moves the arm (asks a person to run it). A hand of play with face-down tiles, built on the crude run's turn: the robot reads its
 own hand, so you don't name it, and it plays until a win or the wall runs out. Every tile is found by its saved position.

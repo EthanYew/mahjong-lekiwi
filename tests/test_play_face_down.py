@@ -541,5 +541,16 @@ def test_resume_refuses_a_wall_that_isnt_where_the_hand_laid_it(monkeypatch, tmp
     folder = stopped_at_the_end_check(script, ["--unattended"], [*LIGHT, ""])
     args = script.parse_args(["--sim"])
     with pytest.raises(SystemExit, match="--wall-layout wall-stations --station F"):
-        script.check_same_wall(folder, args)
-    script.check_same_wall(folder, script.parse_args(["--sim", "--wall-layout", "wall-stations", "--station", "F"]))
+        script.check_same_table(folder, args)
+    script.check_same_table(folder, script.parse_args(["--sim", "--wall-layout", "wall-stations", "--station", "F"]))
+
+
+def test_resume_refuses_another_layout_than_the_hand_was_laid_on(monkeypatch, tmp_path):
+    """even-hand13 and even-hand13-fwd have the same slot names, one's S2 3mm from the other's S1: a hand laid on
+    one and resumed on the default picked S1's tile for S2."""
+    script = script_in(monkeypatch, tmp_path, WINS_ON_5D + ["5D"])
+    monkeypatch.setattr(script, "read_events", lambda folder: [
+        {"type": "session_start", "layout": "even-hand13-fwd", "wall_layout": "wall-stations-fwd", "station": "L2"}])
+    with pytest.raises(SystemExit, match="--layout even-hand13-fwd"):
+        script.check_same_table(tmp_path, script.parse_args(["--sim"]))
+    script.check_same_table(tmp_path, script.parse_args(["--sim", "--layout", "even-hand13-fwd"]))
