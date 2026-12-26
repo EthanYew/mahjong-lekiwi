@@ -611,3 +611,16 @@ def test_turn_hover_needs_a_spot_and_leaves_a_policy_its_own_hover(argv):
     import record
     with pytest.raises(SystemExit, match="turn"):
         record.main(["--dataset", "u/none", *argv])
+
+
+def test_turn_hover_is_refused_where_it_cant_turn_and_on_a_dataset_without_its_log(tmp_path, monkeypatch):
+    import lerobot.utils.constants
+    import record
+    monkeypatch.setattr(lerobot.utils.constants, "HF_LEROBOT_HOME", tmp_path)
+    with pytest.raises(SystemExit, match="T2"):
+        record.main(["--dataset", "u/none", "--layout", "eval_tilt", "--turn-hover"])
+    (tmp_path / "u/old/meta").mkdir(parents=True)
+    (tmp_path / "u/old/meta/info.json").write_text(json.dumps({"total_episodes": 3}))
+    with pytest.raises(SystemExit, match="unknown"):
+        record.check_one_turn("u/old", {"turned": True})
+    record.check_one_turn("u/old", {})

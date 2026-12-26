@@ -347,7 +347,11 @@ def turned(records):
 def check_turned(repos):
     """Refuse to train on turned and unturned hovers together: actions are deltas from the first frame, so the same wrist
     angle over the tile would be ~8 deg of roll in one and 0 in the other."""
-    by_repo = {repo: turned(episode_log(repo)) for repo in repos}
+    logs = {repo: episode_log(repo) for repo in repos}
+    if missing := [repo for repo, records in logs.items() if not records]:
+        raise SystemExit(f"{', '.join(missing)}: no episode_log.jsonl, so the hover its episodes started from is unknown. Copy the "
+                         "recorded dataset folder itself (a Hub download leaves it out)")
+    by_repo = {repo: turned(records) for repo, records in logs.items()}
     if None in by_repo.values() or len(set(by_repo.values())) > 1:
         how = {True: "turned", False: "not turned", None: "both in one dataset"}
         raise SystemExit("These recordings started from different hovers (record.py --turn-hover), so one policy can't learn "

@@ -78,11 +78,13 @@ SIM_DRAWS = ["GD", "9B", "NW"]
 class PlayBench(bench.Bench):
     """The bench, writing a play session, telling the player about every scan (for the name votes)."""
     SESSION_KIND = "play"
-    TURN_NEEDS_LAYOUT = False       # its pickups pass their slot (Player.spot), so no --layout reaches the bench
 
     def __init__(self, args, player):
         self.player = player
         super().__init__(args)
+
+    def turn_spots(self):
+        return self.player.slots        # its pickups pass their slot (Player.spot); no --layout reaches the bench
 
     def scan(self, label, confirmed=None, **fields):
         self.arm.rest()         # the RealSense reads tiles only with the arm out of its view (nothing if it's there already)

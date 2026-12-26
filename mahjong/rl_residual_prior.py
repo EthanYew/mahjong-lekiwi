@@ -148,7 +148,7 @@ def attempts(folder, policy_id, spots=SPOTS, why=None):
         if attempt.get("takeover_step") is not None:
             why["a person took over"] += 1
             continue
-        if any(attempt.get("hover_perturb_xy") or ()) or turned_hover(events):
+        if any(attempt.get("hover_perturb_xy") or ()) or turned_hover(events, own=False):
             why["hover moved off on purpose"] += 1
             continue
         if attempt.get("hover_sag_xyz_m") is None:

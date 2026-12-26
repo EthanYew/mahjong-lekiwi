@@ -168,6 +168,15 @@ def excluded_episodes(src_repo, split=None):
     return sorted(split.get("heldout", {}).get(src_repo, []))
 
 
+OTHER_HOVER = "its hovers were turned to the tiles and this policy's aren't, or the reverse (record.py --turn-hover)"
+
+
+def other_hover(hover, records):
+    """Whether an eval set's episodes (episode_log) started from the other kind of hover: its actions are deltas from ~8 deg of
+    roll away, so scoring this policy on them measures that, not the policy."""
+    return turned(records) is not bool(hover.get("turned"))
+
+
 def trained_on_anyway(policy_id, src_repo, split):
     """Did this policy train on src_repo before its episodes were held out? v18 and v19 were built from all 70 fwd demos
     while the split that holds 14 out waited on a branch: they'd be scored on frames they learned.
@@ -251,10 +260,9 @@ def evaluate(policy, split=None, max_episodes=None, stride=EVAL_STRIDE, log=prin
             log(f"  {src.split('/')[-1]}: left out, {policy.id} trained on these episodes before they were held out")
             continue
         records = episode_log(src)
-        if turned(records) is not bool(policy.hover.get("turned")):
-            log(f"  {src.split('/')[-1]}: recorded from {'an unturned' if policy.hover.get('turned') else 'a turned'} hover, unlike "
-                f"{getattr(policy, 'id', 'this policy')}'s (record.py --turn-hover): its arm and roll errors carry the difference, "
-                "so its gates don't judge this policy")
+        if other_hover(policy.hover, records):
+            log(f"  {src.split('/')[-1]}: left out, {OTHER_HOVER}")
+            continue
         ds, summary = eval_dataset(src, episodes, narrowed, log=log)
         h = ds.hf_dataset
         for built_ep, src_ep in enumerate(summary["source_episodes"][:max_episodes]):

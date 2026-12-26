@@ -218,7 +218,12 @@ def test_a_policy_recorded_from_a_turned_hover_turns_by_itself_and_its_session_c
         b.args.turn_hover = True
         with pytest.raises(SystemExit, match="already"):
             b.check_turned()
-        b.args.turn_hover, b.args.layout = False, None
+        b.args.turn_hover = False
+        assert b.hover_over({"tile_name": "5C", "xy": [0.5, 0.5]}) is None         # on no spot: never from an unturned hover
+        b.spots[0]["yaw_deg"] = 30.0
+        with pytest.raises(SystemExit, match=b.spots[0]["id"]):
+            b.check_turned()
+        b.spots = None
         with pytest.raises(SystemExit, match="--layout"):
             b.check_turned()
     finally:
@@ -227,6 +232,8 @@ def test_a_policy_recorded_from_a_turned_hover_turns_by_itself_and_its_session_c
     events = read_events(folder)
     assert hovered == [pytest.approx(turn, abs=0.01)]
     assert not any("turn-hover" in why for why in scorecard.off_standard(events))      # its own hover: no experiment
+    assert any(e["type"] == "attempt_skipped" and e["reason"] == "no_spot_to_turn_to" for e in events)
+    assert not session.turned_hover(events, own=False)            # the residual's prior keeps them: the policy's own hover
     assert session.turned_hover(events) and not (folder / "hover_corrections.jsonl").exists()
 
 

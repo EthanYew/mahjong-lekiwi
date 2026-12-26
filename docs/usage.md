@@ -882,8 +882,8 @@ python scripts/record.py --dataset Yewy/<new_name> --layout even-hand14-fwd --fa
 - **It needs a new dataset.** Actions are saved as changes from the hover, so turned and unturned episodes can't be mixed: `record.py` refuses to add one to the other, and `make_policy.py` refuses to train on both.
 - **A policy trained on it hovers turned by itself.** `make_policy.py` writes `turned` into its hover in `data/policies.json`, and `bench.py`, `play.py`, `wall_test.py`, `crude_run.py` and `record.py --policy` follow it, with no option. `bench.py` then needs `--layout`, for the tiles' angle.
 - **Corrections of an unturned policy (v18, v13) stay unturned**: `--turn-hover` can't be used with `--policy`. Keep rolling the wrist there.
-- A spot turned more than 15° isn't turned to, as for returns.
-- `offline_eval.py` says when an eval set was recorded from the other kind of hover: its errors then don't judge the policy.
+- A layout with a spot turned more than 15° (`eval_tilt`) is refused, and so is a tile lying on no spot of the layout: the hover can't line up there.
+- Eval sets recorded from the other kind of hover are left out of `offline_eval.py` and `make_policy.py`'s scores, which say so. All of them are unturned so far, so a turned policy is screened on the bench only.
 
 **Wall picks (`--wall-station ID`)**: aims at that station of the layout `wall-stations-fwd` (`L2`; `--wall-layout wall-stations` for the stations from before the arm moved) instead of a tile the detector found, because it can't see green backs. Before each episode the terminal says what to lay, with a side view, and
 waits for Enter. The layers in `--wall-layers` are taken in turn, and a discarded episode tries the same layer again. The hovers are `wall_test.py`'s: a top tile's is one tile higher and `--wall-top-back-mm` nearer the robot, and a bottom tile's is the policy's own. A

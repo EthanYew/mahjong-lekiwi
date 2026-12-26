@@ -57,6 +57,7 @@ scan can't see a green back to check where a return landed. Lay the rest of the 
     python scripts/record.py --dataset Yewy/mahjong_facedown_eval_v1 --slice facedown --layout even-hand14 --face-down
 """
 import argparse
+import json
 import random
 import sys
 import time
@@ -203,7 +204,11 @@ def face_down_placement(layout_name, spot, to_go):
 
 def check_one_turn(repo_id, hover):
     """Refuse to add turned episodes to a dataset of unturned ones, or the reverse: a policy starts from one hover."""
+    from lerobot.utils.constants import HF_LEROBOT_HOME
     records = episode_log(repo_id)
+    info = Path(HF_LEROBOT_HOME) / repo_id / "meta" / "info.json"
+    if hover.get("turned") and not records and info.exists() and json.loads(info.read_text()).get("total_episodes", 0):
+        raise SystemExit(f"{repo_id} has episodes but no {EPISODE_LOG}, so how its hovers were turned is unknown: use a new --dataset")
     if records and turned(records) is not bool(hover.get("turned")):
         raise SystemExit(f"{repo_id} was recorded with the hover {'not ' if hover.get('turned') else ''}turned to the tiles "
                          "(--turn-hover), unlike this run: use a new --dataset")
@@ -248,6 +253,7 @@ def main(argv=None):
         spots = layout.load(args.layout)["spots"]
         todo = layout.schedule(spots, args.repeats, args.start_spot)
         ghost = layout.load_ghost(args.layout)
+    layout.check_turnable(hover, [wall["station"]] if wall else spots)
     devices = hardware.connect(["arm", "wrist_camera", "realsense", "gamepad"],
                                gamepad_kwargs={"device": args.device, "commit_s": args.stick_commit_s,
                                                "deadzone": args.deadzone,

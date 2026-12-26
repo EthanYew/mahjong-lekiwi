@@ -37,6 +37,7 @@ class Rig:
         else:
             from mahjong.policy import Policy
             self.policy = Policy(args.policy)             # before connecting, so a mistyped id fails fast
+            layout.check_turnable(self.policy.hover, spots)
             guided = not (args.no_view or args.empty)
             repo = getattr(args, "dagger_dataset", None)
             desk = getattr(args, "record_desk", False)

@@ -322,8 +322,9 @@ def counted_real(session_dir):
     return not is_sim(session_dir) and not void_reason(session_dir)
 
 
-def turned_hover(events):
+def turned_hover(events, own=True):
     """A bench session with the jaws turned to the tiles at a hover, by --turn-hover or by a policy trained from a turned one
-    (its hover's `turned`): what's fitted or compared from the unturned hover leaves the session out."""
-    return any(e.get("type") == "bench_setup" and (e.get("turn_hover") or any(
+    (its hover's `turned`): what's fitted or compared from the unturned hover leaves the session out.
+    own=False: only --turn-hover, where the attempts started from another hover than their policy's own."""
+    return any(e.get("type") == "bench_setup" and (e.get("turn_hover") or own and any(
         (p.get("hover") or {}).get("turned") for p in e.get("policies") or [])) for e in events)

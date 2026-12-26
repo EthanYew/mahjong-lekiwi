@@ -117,6 +117,7 @@ def test_make_policy_checks_the_recipe_unless_it_only_registers(monkeypatch, ski
     spec = importlib.util.spec_from_file_location("make_policy", config.REPO / "scripts" / "make_policy.py")
     make_policy = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(make_policy)
+    import mahjong.dataset
     import mahjong.quality
 
     class Checked(Exception):
@@ -132,6 +133,7 @@ def test_make_policy_checks_the_recipe_unless_it_only_registers(monkeypatch, ski
 
     monkeypatch.setattr(sys, "argv", ["make_policy.py", "--source", "s", "--version", "v99"] + ["--skip-train"] * skip_train)
     monkeypatch.setattr(recipe, "check", raising(Checked))
+    monkeypatch.setattr(mahjong.dataset, "check_turned", lambda repos: None)      # "s" has no episode log
     monkeypatch.setattr(mahjong.quality, "quality_table", raising(PastTheCheck))
     with pytest.raises(PastTheCheck if skip_train else Checked):
         make_policy.main()

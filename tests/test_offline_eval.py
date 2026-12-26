@@ -163,3 +163,12 @@ def test_episodes_are_labelled_by_the_surface_they_were_recorded_on():
     assert green["surface"] == "green cutting mat"
     assert offline_eval.labels({"conditions": {"daylight": "bright"}}, "heldout")["surface"] == config.SURFACE_BEFORE_ASKED
     assert offline_eval.labels({}, "heldout")["surface"] == config.SURFACE_BEFORE_ASKED
+
+
+def test_an_eval_set_from_the_other_kind_of_hover_isnt_scored(monkeypatch):
+    import types
+    monkeypatch.setattr(offline_eval, "eval_items", lambda split: [("u/plain", [0], "eval")])
+    monkeypatch.setattr(offline_eval, "episode_log", lambda src: {0: {"hover": {"gripper": 26.8}}})
+    monkeypatch.setattr(offline_eval, "eval_dataset", lambda *a, **k: pytest.fail("scored it"))
+    said, turned = [], types.SimpleNamespace(id="t", hover={"gripper": 26.8, "turned": True})
+    assert offline_eval.evaluate(turned, {"x": 1}, log=said.append) == [] and "left out" in said[0]

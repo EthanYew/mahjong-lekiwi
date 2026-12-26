@@ -208,7 +208,9 @@ def test_a_turned_recording_registers_a_turned_hover_and_never_trains_with_an_un
                   [{"episode_index": i, "hover": {**hover, **({"turned": True} if t else {})}} for i, t in enumerate(kinds)])
     assert dataset.hover_settings("u/turned", {"start_gripper_median": 27.2}) == {**hover, "turned": True}
     dataset.check_turned(["u/turned"])
-    dataset.check_turned(["u/plain", "u/no_log"])
-    for repos in (["u/turned", "u/plain"], ["u/turned", "u/no_log"], ["u/both"]):
+    dataset.check_turned(["u/plain"])
+    with pytest.raises(SystemExit, match="no episode_log"):
+        dataset.check_turned(["u/no_log"])
+    for repos in (["u/turned", "u/plain"], ["u/both"]):
         with pytest.raises(SystemExit, match="turn-hover"):
             dataset.check_turned(repos)

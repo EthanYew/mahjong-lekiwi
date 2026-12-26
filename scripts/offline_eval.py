@@ -119,6 +119,8 @@ def main():
           "\n  freeze: plan never descends from the hover; lag: plan descent onset - demo's (steps);"
           "\n  grasp: where the jaws close vs the demo (median mm); roll: wrist roll at the close (deg, abs);"
           "\n  high: the jaw tip's height when the plan shuts, above the demo's (median mm; + closes high on the tile)")
+    if not results[0][1]:
+        raise SystemExit(f"\nNo eval episodes fit {results[0][0]}: it isn't screened offline, and only the bench can judge it.")
     reference = results[1][1] if len(results) > 1 else None
     checks = offline_eval.gates(results[0][1], reference)
     print(f"\nGates for {results[0][0]}" + (f" against {results[1][0]}" if reference else " (freezes only)") + ":")
