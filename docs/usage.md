@@ -73,6 +73,7 @@ moving the arm. `setup_check.py` grades and saves nothing if the arm didn't clos
 | Review a batch of merges for what the tests didn't reach | `python scripts/merge_pr.py --review`, or `/post-merge-review` in Claude Code |
 | Leave out a played hand that was stopped partway by something that isn't the robot's doing | `python scripts/status.py --void <session> --why "..."` |
 | Check the table's height by lowering the jaws onto each spot by gamepad (A captures; `--by-hand` with the motors off) | `python scripts/touch_test.py` ([Touch-testing the table](#touch-testing-the-table-scriptstouch_testpy)) |
+| Measure how fast and how exactly the jaws and joints answer commands, for the simulator (about 7 min by itself, then one tile by gamepad) | `python scripts/response_test.py` ([Response test](#response-test-scriptsresponse_testpy)) |
 | Run the sim-trained student on the arm (or `--sim`) | `python scripts/run_student.py --student <export>.student.pt --layout even-hand14-fwd --face-down --spots S6 --trials 1` ([The sim-trained student on the arm](#the-sim-trained-student-on-the-arm-scriptsrun_studentpy)) |
 | Make another policy the default | `python scripts/status.py --set-default <id> --evidence "sessions/<bench session>: <scores>" --why "..."` |
 | Check the workspace is set up as before (after packing up / moving things) | `python scripts/setup_check.py` (once, on a good setup: `--save-reference`) |
@@ -509,12 +510,40 @@ It ends with each touch, the median per spot, a plane through them against confi
 1 mm, or how far off and the `TABLE_Z0` that would centre them. It changes nothing: a new table height is the owner's call,
 and the sim student's evaluation should run again over it. Saved in `sessions/<time>_touchtest/`.
 
+## Response test: `scripts/response_test.py`
+
+How late, how far and how fast the real jaws and joints follow a command, and how late the wrist picture shows it. The
+simulator guesses these, and its guess about the gripper hid the flapping of 2026-12-26 (`sim_twin/rl/README.md`). Its results
+fit the simulator; they change nothing on the arm. About 7 minutes of moves by itself, then 5-10 with one tile.
+
+```
+python scripts/response_test.py                        # everything: jaws, joints, camera, tile
+python scripts/response_test.py --parts jaws,joints    # only some, e.g. over two sessions
+python scripts/response_test.py --layout even-hand14   # another layout's S2, S7 and S13 (default even-hand14-fwd)
+python scripts/response_test.py --report sessions/<time>_response   # its summary again, no hardware
+python scripts/response_test.py --sim                  # the simulated arm and a scripted gamepad
+```
+
+1. Take **every tile off the mat**, plug the gamepad in, and keep a hand on **Esc** (or `q`): it stops at the next command, then
+   the arm lifts and goes to rest. What was finished is saved.
+2. **jaws** (1 min): 60 mm up over S7, only the gripper moves: single steps, small moves, slow closes on nothing.
+3. **joints** (5-6 min): about 100 mm up over S2, S7 and S13, one joint at a time, 0.5-4° steps and a slow 10° turn that
+   raises the jaws. It looks like small nods; nothing goes near the mat.
+4. **camera** (10 s): the arm turns 3° back and forth while the wrist camera records.
+5. **tile**: the arm rests and asks for one tile, face down on S7, nothing within 60 mm. After Enter the open jaws come over
+   it. **Left stick** moves them sideways (only while high), **right stick** or the **D-pad** down until they're around the
+   tile, then **A**: it closes three times, slowly, and lifts 30 mm on the last if it holds the tile, then sets it back and opens. Do it
+   once centred at your usual height, once 4-6 mm higher, and once nearer an edge; `q` ends.
+
+Stop it if the jaws creak or the tile is squeezed out: it closes with the policies' own command (0), but a cracked jaw is weaker.
+A move it won't make (out of reach, too low) is skipped and says why; one during which the arm was lost doesn't count.
+
 ## The sim-trained student on the arm: `scripts/run_student.py`
 
 The bench with the student from the simulator (`docs/sim_rl_pickup.md`) picking up in ACT's place. Before the arm: the new
 jaw, a camera re-sweep (`setup_check.py`), and the remounted table touch-tested (`touch_test.py`, above). The student to run is
 the demo-paced one, `sessions/20261225_000117_simrl_demo_student/student_up0.03.student.pt` (the one before it,
-`sessions/20261222_113657_simrl_retrain_touched/student_avg.student.pt`, swung on the arm): it measures its height, and its floor, from that mat, so the arm and the mat
+`sessions/20261222_113657_simrl_retrain_touched/student_avg.student.pt`, swung on the arm). **Don't run either again: the demo-paced one went 0 of 2 on 2026-12-26, its gripper opening and closing about 26 times a second. Wait for the next student (ROADMAP's row).** It measures its height, and its floor, from that mat, so the arm and the mat
 must be where they were on 2026-12-21 (touch a spot or two again if either moved). Lay the tiles on `even-hand14-fwd`: the
 mat was touched there, and past it (20 mm wider) the student says it's off the touched region.
 

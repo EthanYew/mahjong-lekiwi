@@ -59,18 +59,26 @@ TABLE_PLANE = [config.TABLE_Z0, config.TABLE_SLOPE_X, config.TABLE_SLOPE_Y]
 # 2026-12-21 touch test's (assets/touched_table.json, twin_model_plane; owner's option 2: the twin takes the touches,
 # the bench keeps config's). TABLE_PLANE stays the bench's view: its floors, clearances and the close band.
 MAT_ENV = "SIMTWIN_MAT"
-TOUCHED_TABLE = Path(__file__).resolve().parent / "assets" / "touched_table.json"
+ASSETS = Path(__file__).resolve().parent / "assets"
+TOUCHED_TABLE = ASSETS / "touched_table.json"
+REAL_HOVERS = ASSETS / "real_hovers.json"               # sim_twin/rl/real_hovers.py: the forward hand's tiles and the real hovers
 
 
-def touched_mat_plane(path=TOUCHED_TABLE):
-    p = json.loads(Path(path).read_text())["twin_model_plane"]
+# "touched" puts the mat at the pincer tip of those touches, "contact" at the lowest point of the twin's own jaws, which is
+# what was on the mat: over "touched" the twin's jaws are 2-8 mm inside it at the recorded touches (check.py --touches,
+# 2026-12-26). Every policy up to the 2026-12-25 student trained over "touched" or config's.
+MAT_PLANES = {"touched": "twin_model_plane", "contact": "jaw_contact_plane"}
+
+
+def touched_mat_plane(path=TOUCHED_TABLE, source="touched"):
+    p = json.loads(Path(path).read_text())[MAT_PLANES[source]]
     return [p["z0"], p["slope_x"], p["slope_y"]]
 
 
 MAT_SOURCE = os.environ.get(MAT_ENV) or None            # None: config's
-if MAT_SOURCE not in (None, "touched"):
-    raise ValueError(f"{MAT_ENV}={MAT_SOURCE!r}: unset (config's table) or 'touched'")
-MAT_PLANE = touched_mat_plane() if MAT_SOURCE == "touched" else list(TABLE_PLANE)
+if MAT_SOURCE not in (None, *MAT_PLANES):
+    raise ValueError(f"{MAT_ENV}={MAT_SOURCE!r}: unset (config's table), 'touched' or 'contact'")
+MAT_PLANE = touched_mat_plane(source=MAT_SOURCE) if MAT_SOURCE else list(TABLE_PLANE)
 
 # The table the policy measures its height from (its tip-clearance input, the close band, the floor): config's, as the
 # bench's, unless POLICY_TABLE_ENV says "touched", then the touched mat as the arm's readings put it (readings_plane), so
@@ -88,11 +96,20 @@ def touched_readings_plane(path=TOUCHED_TABLE):
 POLICY_TABLE_SOURCE = os.environ.get(POLICY_TABLE_ENV) or None
 if POLICY_TABLE_SOURCE not in (None, "touched"):
     raise ValueError(f"{POLICY_TABLE_ENV}={POLICY_TABLE_SOURCE!r}: unset (config's table) or 'touched'")
-if POLICY_TABLE_SOURCE and MAT_SOURCE != "touched":
-    raise ValueError(f"{POLICY_TABLE_ENV}=touched needs {MAT_ENV}=touched: the policy's table is that mat's")
+if POLICY_TABLE_SOURCE and MAT_SOURCE is None:
+    raise ValueError(f"{POLICY_TABLE_ENV}=touched needs {MAT_ENV}=touched or contact: the policy's table is that mat's")
 if POLICY_TABLE_SOURCE:
     TABLE_PLANE[:] = touched_readings_plane()
-POOL_FILE = "hover_pool_touched.npz" if MAT_SOURCE else "hover_pool.npz"     # sim_twin/rl/hover_pool.py
+POOL_FILE = f"hover_pool_{MAT_SOURCE}.npz" if MAT_SOURCE else "hover_pool.npz"     # sim_twin/rl/hover_pool.py
+
+# The evaluation's starts over the contact mat: "measured" (where the demos' hovers were) or "wide" (anywhere in the range a policy
+# is trained on: the owner's requirement, 2026-12-26, is a policy that takes a hover off its tile and at any height).
+HOVERS_ENV = "SIMTWIN_HOVERS"
+_hovers = os.environ.get(HOVERS_ENV) or "measured"
+if _hovers not in ("measured", "wide") or (_hovers == "wide" and MAT_SOURCE != "contact"):
+    raise ValueError(f"{HOVERS_ENV}={_hovers!r}: unset, 'measured' or 'wide' (which needs {MAT_ENV}=contact)")
+EVAL_HOVERS = "eval_wide" if _hovers == "wide" else "eval"       # hover_pool.py's key
+HOVERS = _hovers if MAT_SOURCE == "contact" else None        # what an evaluation records: None over the older mats
 
 # The pickup task's pace (owner, 2026-12-22: move like the ACT demos). Unset: as every policy before it was trained
 # (4.5 deg a step on every joint, servo.json's servos, v13's hover opening, the old rewards). "demo": the fwd demos' pace
@@ -181,7 +198,11 @@ def _yaw_world(yaw_deg_base):
 
 def spots(layout=LAYOUT):
     """Each spot of the layout: id, label, base xy, and the resting tile's centre and yaw in the world."""
-    data = json.loads((config.DATA / "layouts.json").read_text())[layout]
+    if layout == LAYOUT and MAT_SOURCE == "contact":        # the forward hand where the real tiles are (rl/real_hovers.py)
+        real = json.loads(REAL_HOVERS.read_text())
+        data = {"spots": [{"id": k, "xy": xy, "yaw_deg": real["yaw_deg"]} for k, xy in real["spots"].items()]}
+    else:
+        data = json.loads((config.DATA / "layouts.json").read_text())[layout]
     out = []
     for spot in data["spots"]:
         x, y = spot["xy"]

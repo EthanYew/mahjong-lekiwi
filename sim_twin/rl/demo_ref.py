@@ -2,6 +2,7 @@
 
     python -m sim_twin.rl.demo_ref build [--dataset Yewy/mahjong_facedown_fwd]     # writes sim_twin/assets/demo_ref.json
     python -m sim_twin.rl.demo_ref compare SOURCE [SOURCE ...]                      # each against demo_ref.json
+    python -m sim_twin.rl.demo_ref screen SOURCE [SOURCE ...]                       # each attempt: erratic or not
 
 A SOURCE is a dataset repo id (its local copy), an evaluation's joints.npz (evaluate.py --log-joints) or a session
 folder of bench or student attempts (each attempt's act_trace.npz). An episode is measured from its first step to the
@@ -14,6 +15,10 @@ close (kinematics.grasp_frame: the first command with the gripper shut) and for 
 - speed_deg: the readings' p90 move a step, summed over the 5 arm joints, to the end of the lift window;
 - lift_up_mm, lift_out_mm: the tip's rise and its move away from the base (FK of the readings) LIFT_S after the close
   (negative out: toward the base, the twin's teacher folding the tile back over the LeKiwi).
+
+screen judges each attempt on its own, over its whole trace and with the gripper in it (compare's reversals are the arm's
+only, which is how the 2026-12-25 student's jaws, reversed 26 times a second on the arm, passed). SCREEN's limits sit between
+the runs that failed (2026-12-22, 2026-12-26) and v18/v19's 16 forward picks; it says how an attempt moved, not that it picked.
 
 build keeps the dataset's training episodes (data/eval_split.json's held-out ones left out, never trained on or used as
 a reference) and writes each metric's p10, p50 and p90. compare prints every source's medians beside them and, for a
@@ -64,6 +69,30 @@ def measure(readings, commands, fps=FPS):
             "speed_deg": float(np.percentile(moved, 90)) if len(moved) else 0.0,
             "lift_up_mm": float((tip[end, 2] - tip[g, 2]) * 1000),
             "lift_out_mm": float((out_r[end] - out_r[g]) * 1000)}
+
+
+# {metric: the most a sound attempt has}. grip_travel_pts: all the gripper's commanded movement (one close from 27 is 23-31 on
+# the 16 picks; 195 in 2.6 s on 2026-12-22, 2700-2980 in 16 s on 2026-12-26). The rest are turns back a second.
+SCREEN = {"grip_travel_pts": 80.0, "grip_reversals_s": 1.0, "arm_reversals_s": 3.0}
+GRIP_REVERSAL_PTS = 0.5
+
+
+def screen(commands, fps=FPS):
+    """{metric: value} for SCREEN over an attempt's commands (steps x config.JOINTS)."""
+    steps = np.diff(np.asarray(commands, float), axis=0)
+    seconds = max(len(steps), 1) / fps
+
+    def turns(d, least):                    # sign changes between moves over `least`, a pause between them or not
+        d = np.sign(d[np.abs(d) > least])
+        return int((d[1:] * d[:-1] < 0).sum())
+    return {"grip_travel_pts": float(np.abs(steps[:, 5]).sum()),
+            "grip_reversals_s": turns(steps[:, 5], GRIP_REVERSAL_PTS) / seconds,
+            "arm_reversals_s": max(turns(steps[:, j], REVERSAL_DEG) for j in range(5)) / seconds}
+
+
+def erratic(commands, fps=FPS):
+    """The SCREEN metrics an attempt is over, with their values: {} for a sound one."""
+    return {k: v for k, v in screen(commands, fps).items() if v > SCREEN[k]}
 
 
 def heldout(repo_id, path=None):
@@ -170,6 +199,16 @@ def compare(sources, ref_path=REF):
     return verdicts
 
 
+def report_screen(sources):
+    for source in sources:
+        for kind, episodes in episodes_of(source):
+            bad = [(name, erratic(c)) for name, _, c in episodes]
+            flagged = [(n, b) for n, b in bad if b]
+            print(f"{source} ({kind}): {len(flagged)} of {len(bad)} erratic")
+            for name, b in flagged[:5]:
+                print(f"  {name}: " + ", ".join(f"{k} {v:.1f} (at most {SCREEN[k]:g})" for k, v in b.items()))
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -177,9 +216,13 @@ def main(argv=None):
     b.add_argument("--dataset", default="Yewy/mahjong_facedown_fwd")
     c = sub.add_parser("compare", help="measure sources against demo_ref.json")
     c.add_argument("sources", nargs="+", help="dataset repo ids, joints.npz files or session folders")
+    e = sub.add_parser("screen", help="each attempt of the sources: erratic or not, by its whole trace, the gripper included")
+    e.add_argument("sources", nargs="+", help="dataset repo ids, joints.npz files or session folders")
     args = p.parse_args(argv)
     if args.cmd == "build":
         build(args.dataset)
+    elif args.cmd == "screen":
+        report_screen(args.sources)
     else:
         compare(args.sources)
 

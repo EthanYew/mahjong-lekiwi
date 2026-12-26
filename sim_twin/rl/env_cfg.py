@@ -163,6 +163,8 @@ RANDOM_RANGES = {**NOMINAL_RANGES, "offset_deg": 1.0, "grip_shift": (4.0, 6.0), 
 # to 15 mm off, 3-4 deg of pan at the near spots; the fwd demos turn the roll 4 deg median, 11 at p90)
 if spec.PACE == "demo":
     RANDOM_RANGES.update({"hover_pan_deg": 4.0, "hover_roll_deg": 6.0})
+    if spec.MAT_SOURCE == "contact":        # its pool has the hover's whole offset already (real_hovers.py): a pan would add 14 mm
+        RANDOM_RANGES["hover_pan_deg"] = 0.0
 # The evaluation draws the joint offsets within the arm check's own error of its fit (mdp.ARM_CHECK_OFFSETS), as the
 # real arm is; training keeps RANDOM_RANGES' 1 deg so the policy is robust past it (owner, 2026-12-12)
 EVAL_OFFSET_DEG = 0.3
