@@ -199,3 +199,9 @@ def test_jaw_heading_is_the_spots_yaw_plus_the_jaws_offset_and_nothing_without_a
     assert layout.jaw_heading({"yaw_deg": 0.0}) == config.JAW_OFFSET_DEG
     for spot in (None, {}, {"yaw_deg": None}, {"yaw_deg": -45.0}, {"yaw_deg": 30.0}):
         assert layout.jaw_heading(spot) == 0.0
+
+
+def test_a_hover_turns_only_when_its_record_says_so():
+    spot = {"yaw_deg": 2.7}
+    assert layout.hover_heading({"gripper": 26.8}, spot) == 0.0
+    assert layout.hover_heading({"gripper": 26.8, "turned": True}, spot) == layout.jaw_heading(spot) != 0

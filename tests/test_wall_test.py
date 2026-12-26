@@ -163,6 +163,23 @@ def test_a_shifted_hover_starts_nearer_the_robot_and_is_logged(monkeypatch, tmp_
     assert row["outcome"] == "took the wrong tile"
 
 
+@pytest.mark.parametrize("turned", [False, True])
+def test_a_wall_pick_hovers_as_its_policy_was_recorded(monkeypatch, tmp_path, turned):
+    from mahjong import layout, sim
+    script = script_in(monkeypatch, tmp_path)
+    monkeypatch.setattr(sim.SimPolicy, "hover", {**config.DEFAULT_HOVER, **({"turned": True} if turned else {})})
+    rolls, run_policy = [], sim.SimPolicy.run
+
+    def wrapped(self, arm, *args, **kwargs):
+        q = arm.commanded()
+        rolls.append(q["wrist_roll"] - q["shoulder_pan"] + 90)
+        return run_policy(self, arm, *args, **kwargs)
+    monkeypatch.setattr(sim.SimPolicy, "run", wrapped)
+    run(script, ["--stations", "L2", "--cases", "flat", "--trials", "1"], [*LIGHT, "n", "", "c"])
+    station = next(s for s in layout.load(wall_test.MOVED_LAYOUT)["spots"] if s["id"] == "L2")
+    assert rolls and rolls[0] == pytest.approx(layout.jaw_heading(station) if turned else 0.0, abs=0.01)
+
+
 def test_a_shifted_hover_is_never_pooled_with_the_unshifted_tries():
     rows = [{"station": "F", "case": "top", "layer": "top", "outcome": "took the wrong tile", "held": True, "above_own_level_m": 0.01},       # logged before the option existed
             {"station": "F", "case": "top", "layer": "top", "outcome": wall_test.CLEAN, "held": True, "above_own_level_m": 0.01, "hover_back_m": 0.010}]

@@ -73,7 +73,8 @@ def add_argument(parser):
 def same_hover(hovers):
     """Refuse a takeover dataset across hovers that differ: a policy works only from the hover its episodes started at."""
     hovers = [dict(h) for h in hovers]
-    if any(abs(h[k] - hovers[0][k]) > 1e-6 for h in hovers for k in ("offset_m", "clearance_m", "gripper")):
+    if any(abs(h[k] - hovers[0][k]) > 1e-6 for h in hovers for k in ("offset_m", "clearance_m", "gripper")) \
+            or len({bool(h.get("turned")) for h in hovers}) > 1:
         raise SystemExit(f"{HELP}: the policies here start from different hovers ({hovers}); one dataset needs one hover, "
                          "so take over with one policy at a time")
 

@@ -9,7 +9,7 @@ as a DAgger episode (mahjong/takeover.py).
 """
 import cv2
 
-from . import base_cam_collect, camera_poses, config, hardware, takeover, wall_test
+from . import base_cam_collect, camera_poses, config, hardware, layout, takeover, wall_test
 from .camera import grab_frames
 from .hover_correction import HoverCorrection
 from .return_correction import ReturnCorrection
@@ -100,7 +100,8 @@ class Rig:
         recoveries = self.arm.recoveries
         self.terminal.start()
         try:
-            hover = self.arm.hover(hx, hy, h["offset_m"], h["clearance_m"], h["gripper"], direct=self.direct)
+            hover = self.arm.hover(hx, hy, h["offset_m"], h["clearance_m"], h["gripper"], direct=self.direct,
+                                   heading_deg=layout.hover_heading(h, spot))
             if hover is None:
                 return {"unreachable": True, "attempt": attempt}
             self.abort.clear()

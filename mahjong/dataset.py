@@ -337,13 +337,33 @@ def episode_log(repo_id):
             for record in read_jsonl(Path(HF_LEROBOT_HOME) / repo_id / name)}
 
 
+def turned(records):
+    """Whether a dataset's episodes (episode_log) started with the jaws turned to the tile (record.py --turn-hover): True or
+    False (also for logs from before the option, or none), or None if it holds both."""
+    kinds = {bool((r.get("hover") or {}).get("turned")) for r in records.values()} or {False}
+    return kinds.pop() if len(kinds) == 1 else None
+
+
+def check_turned(repos):
+    """Refuse to train on turned and unturned hovers together: actions are deltas from the first frame, so the same wrist
+    angle over the tile would be ~8 deg of roll in one and 0 in the other."""
+    by_repo = {repo: turned(episode_log(repo)) for repo in repos}
+    if None in by_repo.values() or len(set(by_repo.values())) > 1:
+        how = {True: "turned", False: "not turned", None: "both in one dataset"}
+        raise SystemExit("These recordings started from different hovers (record.py --turn-hover), so one policy can't learn "
+                         "from them together:\n" + "\n".join(f"  {repo}: {how[t]}" for repo, t in by_repo.items())
+                         + "\nTrain on one kind, naming the default's datasets this leaves out with --leave-out")
+
+
 def hover_settings(src_repo, built_summary):
     """The hover a policy trained on the built dataset should be deployed from: offset and clearance
     as recorded (episode_log.jsonl; config defaults for datasets recorded before it existed), gripper
-    opening as at the trimmed episodes' first frame."""
+    opening as at the trimmed episodes' first frame, and `turned` if they were recorded with the jaws turned."""
     offset, clearance = config.HOVER_OFFSET_M, config.HOVER_CLEARANCE_M
-    hovers = [r["hover"] for r in episode_log(src_repo).values() if r.get("hover")]
+    records = episode_log(src_repo)
+    hovers = [r["hover"] for r in records.values() if r.get("hover")]
     if hovers:
         offset = float(np.median([h["offset_m"] for h in hovers]))
         clearance = float(np.median([h["clearance_m"] for h in hovers]))
-    return {"offset_m": offset, "clearance_m": clearance, "gripper": round(built_summary["start_gripper_median"], 1)}
+    return {"offset_m": offset, "clearance_m": clearance, "gripper": round(built_summary["start_gripper_median"], 1),
+            **({"turned": True} if turned(records) else {})}

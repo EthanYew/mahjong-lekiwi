@@ -135,6 +135,8 @@ def test_one_dataset_holds_one_hover(tmp_path):
     t.expect_hover(hover)
     with pytest.raises(SystemExit):
         t.expect_hover({**hover, "gripper": 90.0})
+    with pytest.raises(SystemExit):
+        t.expect_hover({**hover, "turned": True})
 
 
 def test_an_attempt_logs_the_policys_close_and_the_return_keeps_the_persons():

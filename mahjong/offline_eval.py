@@ -31,7 +31,7 @@ from datetime import datetime
 import numpy as np
 
 from . import config, kinematics
-from .dataset import episode_log, narrowing_end
+from .dataset import episode_log, narrowing_end, turned
 
 EVAL_STRIDE = 3
 DESCENT_DEG = 2.0              # lift/elbow movement that counts as "descending" (as the freeze probe)
@@ -251,6 +251,10 @@ def evaluate(policy, split=None, max_episodes=None, stride=EVAL_STRIDE, log=prin
             log(f"  {src.split('/')[-1]}: left out, {policy.id} trained on these episodes before they were held out")
             continue
         records = episode_log(src)
+        if turned(records) is not bool(policy.hover.get("turned")):
+            log(f"  {src.split('/')[-1]}: recorded from {'an unturned' if policy.hover.get('turned') else 'a turned'} hover, unlike "
+                f"{getattr(policy, 'id', 'this policy')}'s (record.py --turn-hover): its arm and roll errors carry the difference, "
+                "so its gates don't judge this policy")
         ds, summary = eval_dataset(src, episodes, narrowed, log=log)
         h = ds.hf_dataset
         for built_ep, src_ep in enumerate(summary["source_episodes"][:max_episodes]):

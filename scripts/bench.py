@@ -183,6 +183,7 @@ def back_excluded(tile, checked):
 
 class Bench:
     SESSION_KIND = "bench"          # the session folder's suffix (scripts/play.py builds on the bench as "play")
+    TURN_NEEDS_LAYOUT = True    # a turned policy hover takes its angle from --layout's spots; play passes its own slots
 
     def __init__(self, args):
         self.args = args
@@ -220,6 +221,7 @@ class Bench:
                                                                        if k != "spots"})
         else:
             self.policies = self.load_policies(ids)       # before connecting, so a mistyped id fails fast
+            self.check_turned()
             # hardware first: nothing (not even the session folder) is created until it's all there
             if args.dagger_dataset:         # one dataset, one hover: before connecting, so it fails fast
                 takeover.same_hover([self.hover_of(p) for p in self.policies])
@@ -781,6 +783,19 @@ class Bench:
             spot = near if math.dist(near["xy"], tile["xy"]) <= config.TILE_MERGE_RADIUS_M else None
         return layout.jaw_heading(spot)
 
+    def turned(self, policy):
+        """Whether this policy's hover is turned to the tile: its own is (data/policies.json), or --turn-hover."""
+        return bool(self.args.turn_hover or policy.hover.get("turned"))
+
+    def check_turned(self):
+        """Before connecting: a turned hover needs a spot's yaw to turn to, and --turn-hover is only for policies that don't."""
+        own = [p.id for p in self.policies if p.hover.get("turned")]
+        if own and self.TURN_NEEDS_LAYOUT and not self.args.layout:
+            raise SystemExit(f"{', '.join(own)} starts from a hover turned to the tile: add --layout, whose spots say how the tiles lie")
+        if self.args.turn_hover and len(own) == len(self.policies):
+            raise SystemExit(f"{', '.join(own)} already hovers turned to the tile: leave out --turn-hover, which would mark the "
+                             "session an experiment")
+
     def hover_over(self, tile, perturb=(0.0, 0.0), spot=None):
         x, y = tile["xy"]
         hx, hy = self.correction.apply(x, y)
@@ -789,7 +804,7 @@ class Bench:
             print(f"  hover perturbed by ({perturb[0] * 1000:+.0f}, {perturb[1] * 1000:+.0f})mm on purpose")
         h = self.hover_of(self.policy)
         result = self.arm.hover(hx, hy, h["offset_m"], h["clearance_m"], h["gripper"],
-                                heading_deg=self.heading(tile, spot) if self.args.turn_hover else 0.0)
+                                heading_deg=self.heading(tile, spot) if self.turned(self.policy) else 0.0)
         if result is None:
             print("Unreachable from the closed-loop hover.")
             self.session.event("attempt_skipped", reason="unreachable", tile=tile["tile_name"], hover_xy=[hx, hy])
@@ -928,7 +943,7 @@ class Bench:
         self.last_attempt = attempt.name
         # a lowered or turned hover says nothing about the usual one; a saved position isn't a detection, which the correction is fitted from
         # ...and a person's grasp after a takeover isn't the policy's
-        if success and run["grasp_xy"] and not self.args.hover_lower_mm and not self.args.turn_hover \
+        if success and run["grasp_xy"] and not self.args.hover_lower_mm and not self.turned(self.policy) \
                 and not tile.get("saved_position") \
                 and run.get("takeover_step") is None:
             sample = grasp_record("bench", tile["xy"], run["grasp_xy"], tile_name=tile["tile_name"],
@@ -1432,7 +1447,8 @@ def check_args(p, args):
     if args.turn_hover and not args.layout:
         p.error("--turn-hover needs --layout: the turn comes from each spot's yaw")
     if args.turn_hover and args.dagger_dataset:
-        p.error("--turn-hover can't record corrections: they are changes from the hover, and these would start from another one")
+        p.error("--turn-hover can't record corrections: they are changes from the hover, and these would start from another one "
+                "(a policy trained on record.py --turn-hover episodes hovers turned by itself)")
     if args.unattended and not (args.trials and (args.tile or args.tiles or args.layout)):
         p.error("--unattended needs --trials and --tile, --tiles or --layout: at the menu, or asked which tile, it would wait for you")
     if args.carry and (len(args.carry) != 2 or len(set(args.carry)) != 2 or not args.layout or args.unattended

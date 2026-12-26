@@ -265,7 +265,8 @@ def hover_check(rig, spots, ask):
         tile = layout.nearest_tile(table.detect_tiles(), station["xy"], radius_m=wall_test.PUSH_RADIUS_M)
         off = None if tile is None else float(np.hypot(tile["xy"][0] - x, tile["xy"][1] - y) * 1000)
         hx, hy = rig.correction.apply(x, y)
-        frames, hover = wrist_check.look(rig.arm, rig.wrist, hx, hy, rig.policy.hover)
+        frames, hover = wrist_check.look(rig.arm, rig.wrist, hx, hy, rig.policy.hover,
+                                         heading_deg=layout.hover_heading(rig.policy.hover, station))
         fill = None
         if frames:
             shown = frames[-1].copy()

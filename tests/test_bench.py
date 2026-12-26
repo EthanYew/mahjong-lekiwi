@@ -199,6 +199,37 @@ def test_a_tile_chosen_by_name_turns_as_the_layout_spot_it_lies_on(tmp_path, mon
         b.close()
 
 
+def test_a_policy_recorded_from_a_turned_hover_turns_by_itself_and_its_session_counts(tmp_path, monkeypatch):
+    import bench
+    from mahjong import layout, scorecard, session, sim
+    monkeypatch.setattr(config, "SESSIONS", tmp_path)
+    monkeypatch.setattr(sim.SimPolicy, "hover", {**config.DEFAULT_HOVER, "turned": True})
+    b = bench.Bench(bench.parse_args(["--sim", "--trials", "1", "--layout", "hand14", "--face-down", "--spots", TURNED_SPOT]))
+    turn, hovered, run = layout.jaw_heading(next(s for s in b.spots if s["id"] == TURNED_SPOT)), [], b.policy.run
+
+    def wrapped(arm, *args, **kwargs):
+        q = arm.commanded()
+        hovered.append(q["wrist_roll"] - q["shoulder_pan"] + 90)
+        return run(arm, *args, **kwargs)
+    b.policy.run = wrapped
+    try:
+        b.arm.rest()
+        b.trials(1)
+        b.args.turn_hover = True
+        with pytest.raises(SystemExit, match="already"):
+            b.check_turned()
+        b.args.turn_hover, b.args.layout = False, None
+        with pytest.raises(SystemExit, match="--layout"):
+            b.check_turned()
+    finally:
+        b.close()
+    folder = next(tmp_path.iterdir())
+    events = read_events(folder)
+    assert hovered == [pytest.approx(turn, abs=0.01)]
+    assert not any("turn-hover" in why for why in scorecard.off_standard(events))      # its own hover: no experiment
+    assert session.turned_hover(events) and not (folder / "hover_corrections.jsonl").exists()
+
+
 def test_turn_hover_needs_a_layout_and_never_records_corrections():
     import bench
     for argv in (["--turn-hover"], ["--turn-hover", "--layout", "hand14", "--dagger-dataset", "x/y"]):

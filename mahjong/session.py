@@ -323,6 +323,7 @@ def counted_real(session_dir):
 
 
 def turned_hover(events):
-    """A bench session run with --turn-hover: its attempts started from another hover than the policies' own, so they
-    say nothing about the usual one."""
-    return any(e.get("type") == "bench_setup" and e.get("turn_hover") for e in events)
+    """A bench session with the jaws turned to the tiles at a hover, by --turn-hover or by a policy trained from a turned one
+    (its hover's `turned`): what's fitted or compared from the unturned hover leaves the session out."""
+    return any(e.get("type") == "bench_setup" and (e.get("turn_hover") or any(
+        (p.get("hover") or {}).get("turned") for p in e.get("policies") or [])) for e in events)

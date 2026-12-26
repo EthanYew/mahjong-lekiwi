@@ -396,6 +396,11 @@ def main():
               "not a counted result")
     if bench_setup.get("turn_hover"):
         print("  jaws turned to the tiles at the hover (bench --turn-hover): an experiment, not a counted result")
+    own = [p["id"] for p in bench_setup.get("policies") or [] if (p.get("hover") or {}).get("turned")]
+    if own:
+        print(f"  jaws turned to the tiles at the hover, as {', '.join(own)} was recorded")
+    if (start.get("hover") or {}).get("turned"):
+        print("  jaws turned to the tiles at the hover (record --turn-hover)")
     if bench_setup.get("face_down"):
         aim = scorecard.face_down_aim(events)
         away = scorecard.off_standard(events, folder=session_dir)           # the gates' own test, so the two lines agree

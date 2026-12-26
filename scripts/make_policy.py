@@ -177,8 +177,9 @@ def main():
     if not args.skip_train:     # --skip-train registers a run already trained: its recipe was settled then
         recipe.check(reg, args.source, args.add, args.leave_out, run_options(args))
     from mahjong.quality import dropped_episodes, flagged, gripper_fixes, quality_table
-    from mahjong.dataset import build, episode_log, hover_settings
+    from mahjong.dataset import build, check_turned, episode_log, hover_settings
     from mahjong import offline_eval
+    check_turned([args.source, *args.add])
     table, _, _ = quality_table(args.source)
     frames = int(table["frames"].sum())
     print(f"1. quality: {args.source}: {len(table)} episodes, {frames} frames"

@@ -157,11 +157,13 @@ def same_view(image_bgr, template):
     return found is not None and math.dist(found["centre_px"], EXPECTED_PX) <= SAME_VIEW_PX
 
 
-def look(arm, camera, x, y, hover, n=FRAMES):
+def look(arm, camera, x, y, hover, n=FRAMES, heading_deg=0.0):
     """Lift if low, hover over closed-loop target (x, y) with `hover` ({offset_m, clearance_m, gripper}) and grab n
-    wrist frames: (frames — fewer if the camera is lost —, the hover's result or None if out of reach)."""
+    wrist frames: (frames — fewer if the camera is lost —, the hover's result or None if out of reach). check() looks unturned
+    even for a policy whose hover is turned: its thresholds were measured there."""
     arm.lift()
-    result = arm.hover(x, y, hover["offset_m"], hover["clearance_m"], hover["gripper"], log=lambda *_: None)
+    result = arm.hover(x, y, hover["offset_m"], hover["clearance_m"], hover["gripper"], log=lambda *_: None,
+                       heading_deg=heading_deg)
     if result is None:
         return [], None
     return grab_frames(camera, n), result

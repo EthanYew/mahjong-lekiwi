@@ -78,6 +78,7 @@ SIM_DRAWS = ["GD", "9B", "NW"]
 class PlayBench(bench.Bench):
     """The bench, writing a play session, telling the player about every scan (for the name votes)."""
     SESSION_KIND = "play"
+    TURN_NEEDS_LAYOUT = False       # its pickups pass their slot (Player.spot), so no --layout reaches the bench
 
     def __init__(self, args, player):
         self.player = player
@@ -361,7 +362,7 @@ class Player:
         """Hover over the tile at `slot` and read it with the wrist camera, before a person is asked about it. The read, or None
         if there's no reader, no reach or no frame. Leaves the arm there: the caller rests it once it's done asking."""
         tile = self.latest.get(slot)
-        if self.reader is None or tile is None or self.bench.hover_over(tile) is None:
+        if self.reader is None or tile is None or self.bench.hover_over(tile, spot=self.spot(slot)) is None:
             return None
         self.hovering = True
         return self.read_wrist(slot, name, self.look_folder(name or config.UNNAMED), keep_as="wrist_0000.jpg")
@@ -398,7 +399,7 @@ class Player:
         print("Reading the hand with the wrist camera...")
         for s in self.slots:
             slot, tile = s["id"], self.latest.get(s["id"])
-            if slot in self.looked_at or tile is None or self.bench.hover_over(tile) is None:
+            if slot in self.looked_at or tile is None or self.bench.hover_over(tile, spot=self.spot(slot)) is None:
                 continue
             name = self.state["hand"][slot]
             read = self.read_wrist(slot, name, self.look_folder(name), keep_as="wrist_0000.jpg")

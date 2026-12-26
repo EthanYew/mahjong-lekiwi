@@ -299,7 +299,7 @@ def test_a_tile_out_of_reach_of_the_look_is_asked_about(tmp_path, monkeypatch):
     hand_with(monkeypatch, "7C")
     p = player(tmp_path, monkeypatch, Answers("7C"))
     reader = reader_for(p, monkeypatch)
-    monkeypatch.setattr(p.bench, "hover_over", lambda tile: None)
+    monkeypatch.setattr(p.bench, "hover_over", lambda tile, spot=None: None)
     p.bench.arm.rest()
     p.register()
     p.close()
@@ -374,7 +374,7 @@ def test_the_arm_rests_after_a_look_at_a_drawn_tile(tmp_path, monkeypatch):
 
 def test_a_drawn_tile_out_of_reach_of_the_look_says_so_in_the_question(tmp_path, monkeypatch):
     p = drawn_player(tmp_path, monkeypatch, confidence=0.6)
-    monkeypatch.setattr(p.bench, "hover_over", lambda tile: None)
+    monkeypatch.setattr(p.bench, "hover_over", lambda tile, spot=None: None)
     assert "No read from the wrist camera" in drawn_asked(p)["why"]
 
 

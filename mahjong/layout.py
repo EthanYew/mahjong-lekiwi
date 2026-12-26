@@ -103,6 +103,12 @@ def jaw_heading(spot):
     return float(yaw) + config.JAW_OFFSET_DEG
 
 
+def hover_heading(hover, spot):
+    """The heading_deg a hover over `spot` is held at: turned to the tile's lay (jaw_heading) when the hover record says
+    `turned` (record.py --turn-hover, and the policies trained on it, data/policies.json), else 0, as every hover before it."""
+    return jaw_heading(spot) if hover.get("turned") else 0.0
+
+
 # --- finding the tile at a spot ---
 
 def find_tile(image_bgr, spot, intrinsics, T_cam_to_base, size=None, boxes=None):
