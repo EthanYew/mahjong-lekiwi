@@ -3,7 +3,8 @@ from mahjong.perception import merge_tiles, choose_tile, is_back, plausible, see
 
 
 def test_a_back_box_at_table_height_is_mat_pattern_and_a_face_box_isnt_judged_by_height():
-    assert plausible(config.BACK, 0.019) and not plausible(config.BACK, 0.003)
+    assert plausible(config.BACK, 0.019) and not plausible(config.BACK, 0.0)
+    assert plausible(config.BACK, 0.004)    # a real back since the arm moved: 1% read lower (2026-12-26)
     assert plausible("2C", 0.003)           # every face result so far was scanned without this check
 
 

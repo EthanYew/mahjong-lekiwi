@@ -54,9 +54,10 @@ DETECTION_SAVE_CONFIDENCE = 0.25       # a scan saves boxes down to this: the on
 DETECTION_PRESENCE_CONFIDENCE = 0.1
 # A tile lying green side up, as the detector names it once its weights have the class (perception.sees_backs). It says a
 # tile is there and which way up, never which tile: nothing reads a back. A back box whose centre sits under this above the
-# table is mat pattern, not a tile (a tile's top is ~20mm up; the table plane's reading wanders ~3mm, 2026-11-11).
+# table is mat pattern, not a tile. A top is ~20mm up, but it reads ~10mm since the arm moved (2026-12-10) and the camera's
+# depth drifts: at 8mm this dropped 20% of sure boxes on real backs, and the wrist camera went to look at each (2026-12-26).
 BACK = "back"
-BACK_MIN_HEIGHT_M = 0.008
+BACK_MIN_HEIGHT_M = 0.003
 UNNAMED = "unnamed"                    # a tile's name when no scan or person has given it one: never a spot id or a layout label
 DETECTION_FRAMES = 5
 TILE_MERGE_RADIUS_M = 0.025            # detections closer than this are one physical tile
