@@ -11,7 +11,7 @@ on its plate, by ruler (negative: back): it moves only the spots, never the came
 Both runs are fitted on the poses both saw, with one set of joint offsets (the old run's fitted ones), and the new
 transform is stored @ inverse(old fit) @ new fit: only the change between the runs is used, so the arm model's own
 errors cancel. --apply writes assets/T_cam_to_base.npy, and each layout's moved spots to data/layouts.json under its name
-plus --suffix: the originals stay, since old recordings are matched against them. The new transform
+plus --suffix (refused if that name is taken): the originals stay, since old recordings are matched against them. The new transform
 sets the hover and return corrections and the drop zone aside, so run collect_corrections.py before saving a new setup
 reference. The table plane (config.TABLE_Z0) is not changed: the
 report says what to check.
@@ -181,6 +181,10 @@ def main(argv=None):
         sys.exit("Not applied: see the warnings above.")
     if not np.allclose(np.load(config.T_CAM_TO_BASE), stored):
         sys.exit(f"Not applied: {config.T_CAM_TO_BASE} isn't the transform the old run was made with (already applied?).")
+    taken = [n + args.suffix for n in names if n + args.suffix in layouts]
+    if taken:               # a move before this one's: recordings are matched against them, as against the originals
+        sys.exit(f"Not applied: {', '.join(taken)} already in {config.LAYOUTS}, from an earlier move, and would be written over. "
+                 "Name the layouts on the mat now with --layouts, and a new --suffix.")
     np.save(config.T_CAM_TO_BASE, T)
     for name in names:
         layout.save(name + args.suffix, [{**s, "xy": shifted(s["xy"], forward)} for s in layouts[name]["spots"]],
