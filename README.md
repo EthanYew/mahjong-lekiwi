@@ -98,6 +98,7 @@ Each hardware run writes a session folder under `sessions/` (not in git). `sessi
 - [ROADMAP.md](ROADMAP.md): what's done and what's next, each item with its evidence
 - [docs/scorecard.md](docs/scorecard.md): how a new policy is judged against the current one
 - [docs/policy_history.md](docs/policy_history.md): how each policy version was trained and what its data captured
+- [docs/next_techniques.md](docs/next_techniques.md): the five techniques to try next, and the offline test of the first (paused 2026-12-26)
 - [docs/sim_rl_explained.md](docs/sim_rl_explained.md): in plain language, how a pickup policy was trained in simulation (2026-12-11/12)
 
 ## Results
