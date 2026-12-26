@@ -172,3 +172,23 @@ def test_an_eval_set_from_the_other_kind_of_hover_isnt_scored(monkeypatch):
     monkeypatch.setattr(offline_eval, "eval_dataset", lambda *a, **k: pytest.fail("scored it"))
     said, turned = [], types.SimpleNamespace(id="t", hover={"gripper": 26.8, "turned": True})
     assert offline_eval.evaluate(turned, {"x": 1}, log=said.append) == [] and "left out" in said[0]
+
+
+def test_policies_scored_on_different_episodes_arent_said_to_be_compared(monkeypatch, capsys):
+    import importlib.util
+    import types
+    spec = importlib.util.spec_from_file_location("offline_eval_script", config.REPO / "scripts" / "offline_eval.py")
+    script = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(script)
+
+    def scored(source, arm_mae):
+        return {**row("heldout", arm_mae), "source": source, "episode": 0}
+    rows = {"new": [scored("u/turned", 40.0)], "old": [scored("u/plain", 0.5)]}
+    assert offline_eval.shared_episodes(rows["new"], rows["old"]) == set()
+    monkeypatch.setattr(script, "parse_args", lambda: types.SimpleNamespace(
+        make_split=None, add_eval_set=None, show=False, policy="new", against="old", by="slice"))
+    monkeypatch.setattr(offline_eval, "eval_items", lambda split: [1])
+    monkeypatch.setattr(script, "score", lambda name, split, args: (name, rows[name]))
+    script.main()
+    said = capsys.readouterr().out
+    assert offline_eval.NOTHING_SHARED in said and "All gates pass" not in said

@@ -124,9 +124,13 @@ def main():
     reference = results[1][1] if len(results) > 1 else None
     checks = offline_eval.gates(results[0][1], reference)
     print(f"\nGates for {results[0][0]}" + (f" against {results[1][0]}" if reference else " (freezes only)") + ":")
+    compared = reference is None or bool(offline_eval.shared_episodes(results[0][1], reference))
+    if not compared:
+        print(f"  {offline_eval.NOTHING_SHARED}")
     for ok, message in checks:
         print(f"  {'pass' if ok else 'FAIL'}  {message}")
-    print("All gates pass: no gross failure. The bench decides." if all(ok for ok, _ in checks)
+    print(("All gates pass: no gross failure. The bench decides." if compared else "No freezes; nothing else was checked.")
+          if all(ok for ok, _ in checks)
           else "Some gates fail: a gross failure. Look at it before spending bench time.")
 
 

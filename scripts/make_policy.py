@@ -282,6 +282,8 @@ def main():
             print(offline_eval.table(offline_eval.summarise(rows), f"   {checkpoint.name} on the eval episodes"))
             if not rows:
                 print("     no eval episodes fit this policy: NOT screened offline, only the bench can judge it")
+            elif not offline_eval.shared_episodes(rows, reference_rows):
+                print(f"     {offline_eval.NOTHING_SHARED}")
             for ok, message in offline_eval.gates(rows, reference_rows):
                 print(f"     {'pass' if ok else 'FAIL'}  {message}")
         results.append((checkpoint.name, mae, onset, slices))

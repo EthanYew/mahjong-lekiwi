@@ -304,6 +304,16 @@ def summarise(rows, by="slice"):
             for g, rs in sorted(groups.items())}
 
 
+def shared_episodes(candidate_rows, reference_rows):
+    """The (source, episode) keys both were scored on: what gates() compares them over. Empty: it checks freezes only."""
+    def keys(rows):
+        return {(r.get("source"), r.get("episode")) for r in rows or []}
+    return keys(candidate_rows) & keys(reference_rows)
+
+
+NOTHING_SHARED = "no eval episode was scored for both, so nothing below compares them: freezes only, and the bench has to judge it"
+
+
 def gates(candidate_rows, reference_rows=None):
     """[(passed, message)] per gated slice: no freezes; with a reference, arm error and grasp point not much
     worse than its, over the episodes both were scored on (evaluate leaves some out for a policy that learned them).
@@ -312,7 +322,7 @@ def gates(candidate_rows, reference_rows=None):
     candidate = summarise(candidate_rows)
     def key(row):
         return row.get("source"), row.get("episode")
-    shared = {key(r) for r in candidate_rows} & {key(r) for r in reference_rows or []}
+    shared = shared_episodes(candidate_rows, reference_rows)
     compared = summarise([r for r in candidate_rows if key(r) in shared])
     reference = summarise([r for r in reference_rows or [] if key(r) in shared])
     for name, c in candidate.items():
