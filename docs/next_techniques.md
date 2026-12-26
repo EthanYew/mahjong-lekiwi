@@ -64,11 +64,15 @@ degrees of `wrist_flex` and the model stops at 95. Keep the table floor and join
 
 ### 1. ACT with tool-relative actions (targets: the arm or its mount moved)
 
-Train two ACT policies on **old-position data only**, the same except for the action, and bench them in pairs at the forward spots. If
-tool-relative wins, add the forward demos and compare it with the best forward policy of the day.
+**Built 2026-12-26, nothing trained**: `make_policy.py` has an `--actions tool` option (branch `worktree-tool-relative-actions`). Train
+**one** policy, v13's datasets and options with tool-relative actions, and bench it against v13 itself in pairs at the forward spots: v13
+is the joint half of the comparison already. If tool-relative wins, add the forward demos and compare it with the best forward policy
+of the day.
 
-- Data: v13's datasets plus `mahjong_facedown_daytime`. Openings are mixed (20.6 and 27.2), which made v18 close early until its hover
-  was set to 26.8: settle the opening before training.
+- Not quite like for like: 29 of v13's near-row corrections have been dropped since it was trained (`data/dropped_episodes.json`).
+- It starts from v13's hover, opening 20.6. Leave `mahjong_facedown_daytime` (27.2) out: mixing openings made v18 close early.
+- The dry run says about 91,000 frames and 125,000 steps, 7.5 hours at 4.6 steps a second.
+- A joint moves at most 2 degrees a command with these policies, since a small error in gripper motion can be a large one at a joint.
 - Light and jaws: old-position data has mostly the old jaws, and `mahjong_facedown_fwd` is all evening light. Bench the pair in bright light, so a
   failure points at the action and not the dark, and keep the colour jitter on. If both fail alike, suspect the look and go to step 3.
 - **28 pairs is too few.** The chance of a significant result (p < 0.05):
@@ -125,9 +129,8 @@ never change together. RealSense on a Pi 5 is unchecked.
 
 Done 2026-12-26: the tests above, the hover pictures, exact conversion and its speed, attempts needed, and the data count below. Still possible, most useful first:
 
-1. **Build step 1's code**: the dataset conversion and the policy's output to joints, with sim tests. Then training is one command.
-2. **Sort logged picks into clean, centred ones** for step 4, from the grip labels and scorecard marks.
-3. **Pi 5 on its own** (no arm): camera frames to the NUC and back, measuring delay and dropped frames.
+1. **Sort logged picks into clean, centred ones** for step 4, from the grip labels and scorecard marks.
+2. **Pi 5 on its own** (no arm): camera frames to the NUC and back, measuring delay and dropped frames.
 
 ## Usable episodes (2026-12-26)
 
@@ -149,7 +152,14 @@ Dropped and held-out episodes and pickups the policy finished alone are left out
 ## When compute is free
 
 1. Read this page's row in ROADMAP.md and `python scripts/status.py`: a newer forward policy may have changed what to compare against.
-2. Build step 1's code if it isn't built, and settle the hover opening.
-3. Train the joint and tool-relative pair on old-position data, then bench 42 pairs at `even-hand14-fwd`.
+2. Merge the tool-relative branch if it isn't merged: the training machine trains from `main`.
+3. Dry-run, then train (`train_remote.py` takes the same options), then bench 42 pairs against v13 at `even-hand14-fwd`:
+
+```
+python scripts/make_policy.py --source mahjong_surfaces_standard_mat_v1 --add Yewy/mahjong_surfaces_mat_v1 \
+    --add Yewy/mahjong_mat_pickup_jitter_v3 --add Yewy/mahjong_wall_dagger_v8 --add Yewy/mahjong_facedown_dagger_v9 \
+    --add Yewy/mahjong_facedown_dagger_v10 --add Yewy/mahjong_facedown_dagger_v11 \
+    --augment --replace-mat 0.7 --actions tool --version v13t --dry-run
+```
 
 The scripts and full output are in `sessions/20261226_195122_toolrel/` in the main checkout (not in git).
