@@ -8,6 +8,7 @@ commands are readings), the gripper commanded shut, then straight up. It prints 
 close height, the grasp, the lift, how the episode ended and its grip quality, and the step's time.
 """
 import argparse
+import json
 import sys
 import time
 from pathlib import Path
@@ -29,8 +30,13 @@ parser.add_argument("--low", choices=["open", "tile"],
                     help="start every copy at a training low start (open, or the jaws at the tile) and just close and lift")
 parser.add_argument("--speed", type=int, default=0, help="time only: this many steps of zero actions, no script")
 parser.add_argument("--jaws", action="store_true", help="where each jaw collider's lowest point is against the tip")
+parser.add_argument("--touches", type=Path, help="a touch_test.py session: the arm at each of its touches (readings plus the arm "
+                    "check's offsets), and how far the jaws' lowest point is from the mat there. On the arm that was 0")
+parser.add_argument("--control", choices=["still", "narrow"], help="no pick: 1.5 s holding the hover, or only narrowing the jaws to "
+                    "NARROW_TO; which tiles move, and from what start height (the evaluation's draws)")
 add_launcher_args(parser)
 args = parser.parse_args()
+CONTROL_STEPS, NARROW_TO = 45, 14.0
 
 
 def main():
@@ -44,10 +50,18 @@ def main():
 
     task = "Mahjong-Pickup-FaceDown-SO101" if args.random else "Mahjong-Pickup-FaceDown-SO101-Nominal"
     cfg = (cfgs.PickupRandomEnvCfg if args.random else cfgs.PickupEnvCfg)()
+    touches = None
+    if args.touches:
+        events = map(json.loads, (args.touches / "events.jsonl").read_text().splitlines())
+        touches = [e for e in events if e["type"] == "touch"]
+        args.num_envs = len(touches)
     cfg.scene.num_envs = args.num_envs
     cfg.events.reset.params["split"] = "train" if args.low else "eval"
     if args.low:
         cfg.events.reset.params["low_share"] = (1.0, 0.0, 0.0) if args.low == "open" else (0.0, 1.0, 0.0)
+    if args.control:
+        from sim_twin.rl.evaluate import eval_ranges
+        cfg.events.reset.params["ranges"] = eval_ranges(cfgs.PickupRandomEnvCfg().events.reset.params.get("ranges"), 0.3, 0.001)
     with launch_simulation(cfg, args):
         env = gym.make(task, cfg=cfg).unwrapped
         term = env.event_manager.get_term_cfg("reset").func
@@ -76,8 +90,16 @@ def main():
             return
         ep = mdp.episode(env)
         g = mdp.Geometry(env)
+        if touches:
+            touch_heights(env, touches)
+            return
+        if args.control:
+            control(env, args.control == "narrow")
+            return
         if args.jaws:
-            jaw_colliders(env, g)
+            for path, lowest in jaw_colliders(env):
+                print(f"{path} lowest above the grasp point {(lowest[:6] * 1000).round().tolist()} mm; "
+                      f"tip {(g.tip_clearance[:6] * 1000).round().tolist()}")
             return
         print("at the hover: tip clearance (mm)", (g.tip_clearance * 1000).round().tolist())
         print("  jaws' centre to tile (mm)", (g.target_xy_error() * 1000).round().tolist())
@@ -170,7 +192,7 @@ def main():
             for e in ep.log:
                 finished[e["env"].to(env.device)] = True
             action[finished] = 0.0          # each copy's first episode only: the plan was made for it
-            obs, rew, term_, trunc, info = env.step(action)
+            obs, rew, term_, trunc, info = env.step(action.float())
             if args.trace is not None and not finished[args.trace]:
                 k, t = args.trace, mdp.tracker(env)
                 gk = t.geometry
@@ -202,8 +224,84 @@ def main():
         _ = np
 
 
-def jaw_colliders(env, g):
-    """Each collider of the jaws: its lowest point's height above the grasp point, beside the pincer tip's."""
+def control(env, narrow):
+    """Hold the hover, or narrow the jaws and nothing else, and report the tiles that moved. Nothing here is a pick, so a
+    knock is the start's fault, not a policy's."""
+    import torch
+
+    from sim_twin.rl import mdp
+
+    ep, n = mdp.episode(env), env.num_envs
+    spot = ep.spot.clone()
+    start = mdp.Geometry(env).tip_clearance_readings.clone() * 1000
+    first = torch.full((n,), -1, device=env.device)                 # the step a neighbour first moved 1 mm
+    most = torch.zeros(n, device=env.device)
+    live = torch.ones(n, dtype=torch.bool, device=env.device)
+    ended = torch.full((n,), -1, device=env.device)
+    ep.log.clear()
+    for step in range(CONTROL_STEPS):
+        a = torch.zeros(n, 6, device=env.device)
+        if narrow:
+            a[:, 5] = ((NARROW_TO - mdp.action_term(env).command[:, 5]) / mdp.GRIPPER_STEP_PCT).clamp(-1, 1)
+        env.step(a)
+        for e in ep.log:                                            # a copy that ended was reset: its last values are here
+            k = e["env"].to(env.device)
+            new = live[k]
+            most[k[new]] = torch.maximum(most[k[new]], e["neighbour"].to(env.device)[new])
+            ended[k[new]] = e["outcome"].to(env.device)[new]
+            first[k[new]] = torch.where(first[k[new]] < 0, step, first[k[new]])
+            live[k] = False
+        ep.log.clear()
+        most = torch.where(live, torch.maximum(most, ep.neighbour_m), most)
+        first = torch.where(live & (first < 0) & (ep.neighbour_m > 0.001), step, first)
+    moved = most > 0.001
+    print(f"control {'narrow' if narrow else 'still'}: {n} copies, neighbour moved over 1 mm in {int(moved.sum())}, over 5 mm "
+          f"in {int((ended == mdp.OUTCOMES.index('knocked')).sum())}; endings "
+          f"{ {mdp.OUTCOMES[int(c)]: int((ended == c).sum()) for c in ended.unique() if c >= 0} }")
+    for lo, hi in ((-50, 18), (18, 22), (22, 26), (26, 90)):
+        i = (start >= lo) & (start < hi)
+        print(f"  start {lo} to {hi} mm (readings): {int((moved & i).sum())}/{int(i.sum())} moved")
+    print("  by spot", {f"S{s + 1}": int((moved & (spot == s)).sum()) for s in range(mdp.N_TILES) if (moved & (spot == s)).any()},
+          "; first at step", first[moved].float().quantile(torch.tensor([0.1, 0.5, 0.9], device=env.device)).tolist() if moved.any() else None)
+
+
+def touch_heights(env, touches):
+    """The arm at each recorded touch: where the jaws' lowest point and the pincer tip are over the twin's mat. The real
+    jaws were on the mat, so the lowest point should be at 0: below it, the twin's mat is too high for the arm."""
+    import numpy as np
+    import torch
+
+    from mahjong import config
+    from sim_twin import spec
+    from sim_twin.rl import mdp
+
+    ids = torch.arange(env.num_envs, device=env.device)
+    ep = mdp.episode(env)
+    reading = torch.tensor([[t["joints"][j] for j in config.JOINTS] for t in touches], device=env.device, dtype=torch.float32)
+    mdp.place_arm(env, ids, reading[:, :5] + ep.offsets, reading[:, 5] + ep.grip_shift)
+    env.sim.forward()
+    env.scene.update(0.0)
+    points = []
+    lowest = torch.stack([h for _, h in jaw_colliders(env, points)]).amin(0) + mdp.GRASP_ABOVE_TABLE_M
+    world = torch.stack(points)                                      # colliders x copies x 3: each one's lowest point
+    contact = world[world[..., 2].argmin(0), ids].cpu().numpy()
+    base = (contact - spec.base_position()) @ spec.base_rotation()   # base_to_world's inverse
+    G = np.column_stack([np.ones(len(base)), base[:, :2]])
+    plane = np.linalg.lstsq(G, base[:, 2], rcond=None)[0]
+    left = (base[:, 2] - G @ plane) * 1000
+    tip = mdp.Geometry(env).tip_clearance + mdp.GRASP_ABOVE_TABLE_M
+    low_mm, tip_mm = (1000 * lowest).cpu().numpy(), (1000 * tip).cpu().numpy()
+    for t, a, b in zip(touches, low_mm, tip_mm, strict=True):
+        print(f"touch {t['n']:2d} {t['spot']:3s} jaws' lowest {a:+5.1f} mm over the mat, pincer tip {b:+5.1f}")
+    print(f"{len(touches)} touches: jaws' lowest median {np.median(low_mm):+.1f} mm ({low_mm.min():+.1f} to {low_mm.max():+.1f}), "
+          f"pincer tip {np.median(tip_mm):+.1f} ({tip_mm.min():+.1f} to {tip_mm.max():+.1f})")
+    print(f"the mat through the jaws' lowest points, base frame: z0 {plane[0]:.4f} slope_x {plane[1]:.4f} slope_y {plane[2]:.4f}, "
+          f"rms {np.sqrt((left ** 2).mean()):.2f} mm, worst {np.abs(left).max():.2f}")
+
+
+def jaw_colliders(env, points=None):
+    """Each collider of the jaws: (its prim, its lowest point's height above the grasp point in every copy, m). points: a list
+    to add each one's lowest point to (copies x 3, the copy's frame)."""
     import numpy as np
     import torch
     from pxr import Usd, UsdGeom, UsdPhysics
@@ -216,6 +314,7 @@ def jaw_colliders(env, g):
     cache = UsdGeom.XformCache()
     robot = env.scene["robot"]
     f = mdp.frames(env)
+    out = []
     for link, body in (("gripper", f.gripper_body), ("moving_jaw_so101_v1", f.moving_body)):
         link_prim = stage.GetPrimAtPath(f"/World/envs/env_0/Robot/{link}")
         T_link = np.array(cache.GetLocalToWorldTransform(link_prim)).T
@@ -235,9 +334,11 @@ def jaw_colliders(env, g):
             local_t = torch.tensor(local, dtype=torch.float32, device=env.device)
             world = pos[:, None] + quat_apply(quat[:, None].expand(-1, len(local), -1), local_t[None].expand(len(pos), -1, -1))
             world = world - env.scene.env_origins[:, None]
+            if points is not None:
+                points.append(world[torch.arange(len(pos), device=env.device), world[..., 2].argmin(-1)])
             lowest = world[..., 2].amin(-1) - mdp.table_z_w(env, world[:, :1, :2])[:, 0] - mdp.GRASP_ABOVE_TABLE_M
-            print(f"{link}: {prim.GetPath()} ({prim.GetTypeName()}, {len(pts)} points) lowest above the grasp point "
-                  f"{(lowest[:6] * 1000).round().tolist()} mm; tip {(g.tip_clearance[:6] * 1000).round().tolist()}")
+            out.append((f"{link}: {prim.GetPath()} ({prim.GetTypeName()}, {len(pts)} points)", lowest))
+    return out
 
 
 if __name__ == "__main__":

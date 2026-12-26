@@ -308,6 +308,28 @@ print("ok")
     assert bad.returncode != 0 and "SIMTWIN_MAT" in bad.stderr
 
 
+def test_the_contact_mat_is_the_touched_one_lowered_to_the_jaws():
+    """The jaws' lowest point was on the mat at the touches, and the twin's sit under its pincer tip: SIMTWIN_MAT=contact is
+    4-6 mm under "touched" across the forward hand, where the policy's own table stays the readings'."""
+    import os
+    import subprocess
+    code = """
+import json
+from sim_twin import spec
+data = json.loads(spec.TOUCHED_TABLE.read_text())
+p, old = data["jaw_contact_plane"], data["twin_model_plane"]
+assert spec.MAT_PLANE == [p["z0"], p["slope_x"], p["slope_y"]] and spec.POOL_FILE == "hover_pool_contact.npz"
+r = data["readings_plane"]
+assert spec.TABLE_PLANE == [r["z0"], r["slope_x"], r["slope_y"]]
+for x, y in ((0.146, 0.171), (0.238, -0.151), (0.168, 0.007)):
+    assert 0.004 < old["z0"] + old["slope_x"] * x + old["slope_y"] * y - spec.mat_z(x, y) < 0.006
+print("ok")
+"""
+    out = subprocess.run([sys.executable, "-c", code], cwd=Path(__file__).resolve().parents[1], capture_output=True, text=True,
+                         env={**os.environ, "SIMTWIN_MAT": "contact", "SIMTWIN_POLICY_TABLE": "touched"})
+    assert out.stdout.strip() == "ok", out.stderr
+
+
 def test_the_touched_mat_asset_fits_the_touches_it_names():
     """twin_model_plane is the readings + the arm check's offsets, as mdp.ARM_CHECK_OFFSETS has them now."""
     import ast

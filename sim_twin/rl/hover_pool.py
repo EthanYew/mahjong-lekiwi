@@ -106,7 +106,7 @@ def draws(n, rng):
     keep = (np.hypot(x, y) >= R_RANGE[0]) & (np.hypot(x, y) <= R_RANGE[1])
     err = rng.uniform(-HOVER_ERROR_M, HOVER_ERROR_M, (n, 3))
     plane = rng.uniform(-PLANE_M, PLANE_M, n)
-    if spec.MAT_SOURCE == "touched":
+    if spec.MAT_SOURCE:
         region = json.loads(spec.TOUCHED_TABLE.read_text())["region_base_m"]
         (x0, x1), (y0, y1) = region["x"], region["y"]
         keep &= (x >= x0 - TOUCHED_MARGIN_M) & (x <= x1 + TOUCHED_MARGIN_M) \

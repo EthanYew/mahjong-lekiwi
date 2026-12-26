@@ -160,3 +160,25 @@ def test_a_policy_isnt_scored_on_demos_it_trained_on_before_they_were_held_out(m
         built.clear()
         offline_eval.evaluate(SimpleNamespace(id=policy, hover={"gripper": 27.2}), {**split, "eval_sets": []}, log=lambda *_: None)
         assert ("Yewy/mahjong_facedown_fwd" in built) == seen and "Yewy/mahjong_surfaces_mat_v1" in built
+
+
+def test_screen_catches_a_flapping_gripper_that_compare_cannot():
+    readings, commands = _episode()
+    assert demo_ref.erratic(commands) == {}
+    flapping = np.array(commands, float)
+    flapping[:20, 5] = np.where(np.arange(20) % 2, 8.0, 14.0)           # over the shut mark: measure still finds the real close
+    assert set(demo_ref.erratic(flapping)) == {"grip_travel_pts", "grip_reversals_s"}
+    assert demo_ref.measure(readings, flapping)["reversals"] == demo_ref.measure(readings, commands)["reversals"]
+
+
+def test_screen_catches_a_swinging_arm():
+    _, commands = _episode()
+    swung = np.array(commands, float)
+    swung[:, 0] += np.where(np.arange(len(swung)) % 2, 2.0, -2.0)
+    assert "arm_reversals_s" in demo_ref.erratic(swung)
+
+
+def test_screen_allows_one_close():
+    c = np.zeros((90, 6))
+    c[:, 5] = np.r_[np.full(45, 27.0), np.linspace(27, 0, 10), np.zeros(35)]
+    assert demo_ref.erratic(c) == {}

@@ -514,7 +514,7 @@ and the sim student's evaluation should run again over it. Saved in `sessions/<t
 The bench with the student from the simulator (`docs/sim_rl_pickup.md`) picking up in ACT's place. Before the arm: the new
 jaw, a camera re-sweep (`setup_check.py`), and the remounted table touch-tested (`touch_test.py`, above). The student to run is
 the demo-paced one, `sessions/20261225_000117_simrl_demo_student/student_up0.03.student.pt` (the one before it,
-`sessions/20261222_113657_simrl_retrain_touched/student_avg.student.pt`, swung on the arm): it measures its height, and its floor, from that mat, so the arm and the mat
+`sessions/20261222_113657_simrl_retrain_touched/student_avg.student.pt`, swung on the arm). **Don't run either again: the demo-paced one went 0 of 2 on 2026-12-26, its gripper opening and closing about 26 times a second. Wait for the next student (ROADMAP's row).** It measures its height, and its floor, from that mat, so the arm and the mat
 must be where they were on 2026-12-21 (touch a spot or two again if either moved). Lay the tiles on `even-hand14-fwd`: the
 mat was touched there, and past it (20 mm wider) the student says it's off the touched region.
 

@@ -42,6 +42,14 @@
     },
     "above_twin_table_mm": "+2 to +18 across the region (the twin's table is config's plane)"
   },
+  "jaw_contact_plane": {
+    "what": "the same touches as twin_model_plane, but through the lowest point of the twin's jaw colliders, not the pincer tip: the real jaws were on the mat, and the twin's reach about 5 mm below its pincer tip in these poses. Over twin_model_plane they sit 2.1-8.0 mm inside the mat (median 5.0). From sim_twin/rl/check.py --touches",
+    "z0": -0.0946,
+    "slope_x": 0.0301,
+    "slope_y": 0.0065,
+    "rms_mm": 1.49,
+    "worst_mm": 2.89
+  },
   "by_hand_differs": "20261221_180539_touchtest, the same mat touched with the motors off and the arm held: 7-12 mm lower by FK at the same places. The arm bends under its own load when powered; the bench and every policy run powered, so the powered touches are the ones that describe them.",
   "decision": "Owner, 2026-12-21 (option 2): config's table (TABLE_Z0, TABLE_SLOPE_X/Y) stays as it is for the bench and ACT; the twin and the sim-trained student take the mat from these touches: SIMTWIN_MAT=touched (spec.MAT_PLANE, evaluate.py --mat touched). Re-tested there the same day (sessions/20261221_221720_simrl_touched_mat): teacher 47.2% clean, student 33.4-34.6%, against 98.8% and 95.7-96.0% over config's table. docs/sim_rl_pickup.md 'The touch test'."
 }

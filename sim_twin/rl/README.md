@@ -12,6 +12,8 @@ PY=~/IsaacLabTutorial/.venv/bin/python
 $PY -m sim_twin.rl.check --num_envs 14 --narrow 15 --aim 0.003 --steps 360 --visualizer none
 $PY -m sim_twin.rl.check --num_envs 28 --low open --visualizer none     # a straight close from the low training starts
 $PY -m sim_twin.rl.check --num_envs 4096 --speed 100 --visualizer none  # time only
+$PY -m sim_twin.rl.check --touches sessions/20261221_212946_touchtest     # the jaws at the recorded touches: how far off the twin's mat
+$PY -m sim_twin.rl.check --control narrow --num_envs 896                 # no pick: does the start itself knock a neighbour (or `still`)
 # train (each run makes sessions/<time>_simrl_<stage>/ in the main checkout)
 $PY -m sim_twin.rl.train nominal --num_envs 4096 --max_iterations 1500
 $PY -m sim_twin.rl.train random  --num_envs 4096 --checkpoint <nominal run>/model_N.pt
@@ -638,6 +640,25 @@ attempts. The shift was chosen on seed 4004; the rows below are seeds 1001/2002/
   low starts were turned with the jaws round the tile. The teacher trained before the second fix.
 - Next teacher: training targets over the forward layout as the arm finds it, evaluated there; a reward for squaring the roll to the tile, and `lift`'s top lowered to 70 mm (it still pays past
   `lift_overshoot`'s 75).
+
+### On the arm, and Gate 0 of the next round (2026-12-26)
+
+The 12-25 student went 0 of 2 on the arm (`sessions/20261226_135949_student`, S6 and S7): the gripper's command turned back about 26 times a
+second, and against v18/v19's picks at the same spots the jaws closed 10-25 mm farther out and 7-10 mm higher. Its "no reversals" above
+is the arm joints' only. Then, with no training and no arm (`sessions/20261226_170654_simrl_gate0`, `README.md` there):
+
+- **The touched mat is about 5 mm too high for the twin's jaws.** `twin_model_plane` runs through the pincer tip at the touches, and the
+  twin's jaws reach lower: posed at the 26 touches they sit 2.1-8.0 mm inside the mat (`check.py --touches SESSION`). The real demos close with
+  the tip within about 3 mm of the mat; the 0-5 mm band asks for 5-10 mm over it. `SIMTWIN_MAT=contact` puts the mat at the jaws' lowest point. No
+  policy is trained over it, and it needs its own `hover_pool_contact.npz`, not built yet.
+- **The early knocks are the start's.** At the forward positions, only narrowing the jaws from the hover (`check.py --control narrow`) knocks
+  a neighbour in 60 of 896 copies on the touched mat and 5 on the contact one; holding still, 4 and 0. The pool puts the *true* tip 40 mm up where the bench
+  settles the *readings* there, so the starts read 16-29 mm at a spot's median where real ones read 26-40.
+- **The real hover isn't centred on the tile:** its tool point is about 12 mm from where the jaws close, by place, with about 7 mm of scatter
+  left; the pool draws ±6 mm around the tile.
+- **`demo_ref.py screen` judges a whole attempt, gripper included:** it flags all 5 student attempts on the arm, and none of v18/v19's 20 or the
+  56 demos.
+- The arm runner and the twin turn the same action into the same command (12,937 steps, no difference).
 
 ## The student's camera
 
