@@ -4,12 +4,16 @@
     ~/IsaacLabTutorial/.venv/bin/python -m sim_twin.rl.replay_real response SESSION       # a scripts/response_test.py session
     ~/IsaacLabTutorial/.venv/bin/python -m sim_twin.rl.replay_real picks BENCH [BENCH ...] [--arm commands|readings]
 
+    ~/IsaacLabTutorial/.venv/bin/python -m sim_twin.rl.replay_real grips SESSION [SESSION ...] [--higher 0,2,4]
+
 response: each of the session's jaw and joint moves, one copy each, the sim's readings against the arm's.
 picks: every attempt with a trace. The arm starts at the attempt's first reading; the tiles lie where the scan before it saw them
 (real_hovers.json's fit of the layout, moved as one piece), never where the jaws closed. --arm commands sends the logged commands
 through the motors' model; readings takes the arm through the logged readings and only the gripper by command, which leaves the
 tile and the jaws as the only thing tested. Each attempt runs in --copies copies, its tiles laid up to --lay-mm and --lay-deg off
-(what the scan can't tell), and counts as picked in the sim when most copies hold the tile up at the trace's last step. No rule
+(what the scan can't tell), and counts as picked in the sim when most copies hold the tile up at the trace's last step. grips: the last close of each session's tile part (response_test.py), then its lift, the arm led through its readings; the same again with the
+jaws --higher mm over the tile, to find where the twin starts to lose it. The arm's own end is the reading in the air.
+No rule
 ends a copy early: a pick that moved a neighbour is still a pick here, and the most a neighbour moved is reported beside it.
 """
 import argparse
@@ -27,6 +31,7 @@ from sim_twin import servo_response, spec  # noqa: E402
 FPS = 30
 SAME_TILE_M, FOUND_M = 0.024, 0.020     # two scan reads closer than this are one tile; the target's read is this near its detection
 HELD_SIM_PCT = 12.05                    # the sim's own opening on a tile (its reading plus grip_shift: 7.05 + 5.0, every good pick, 2026-12-26)
+GRIP_UP_M = 0.012                       # grips lift 25 mm: up this far and in the jaws, it held
 FOLLOW = {"delay": 0.0, "band": 0.0, "lean": 0.0, "rate": 80.0, "top": servo_response.NO_TOP}      # a joint led by its readings
 
 
@@ -98,6 +103,32 @@ def moves(session):
     return out
 
 
+def grips(session, higher=(0.0,)):
+    """The tile part's lifted close, at 30 Hz: the close, 1 s up (response_test's move_to) and the hold. [attempts' fields, + higher]"""
+    events = [json.loads(line) for line in (session / "events.jsonl").read_text().splitlines()]
+    out, close = [], None
+    for e in events:
+        if e["type"] != "response" or e["part"] not in ("tile", "tile_held"):
+            continue
+        with np.load(session / e["file"]) as z:
+            n = int(z["t_reading"][-1] * FPS)
+            q = np.stack([np.interp(np.arange(n) / FPS, z["t_reading"], z["readings"][:, k]) for k in range(6)], 1)
+            at = np.clip(np.searchsorted(z["t_command"], (np.arange(n) + 0.5) / FPS, side="right") - 1, 0, len(z["commands"]) - 1)
+            now = q, z["commands"][at]
+        if e["part"] == "tile":
+            close = now
+            continue
+        s = (1 - np.cos(np.pi * np.arange(1, FPS + 1) / FPS))[:, None] / 2
+        lift = [a[-1:] + s * (b[:1] - a[-1:]) for a, b in zip(close, now, strict=True)]
+        lift[1][:, 5] = 0.0
+        q, c = (np.concatenate([a, m, b]) for a, m, b in zip(close, lift, now, strict=True))
+        spot = next(x for x in json.loads(config.LAYOUTS.read_text())["even-hand14-fwd"]["spots"] if x["id"] == e["spot"])
+        held = float(np.median(now[0][-10:, 5]))
+        out += [{"session": session.name, "name": f"{h:+.0f}mm", "spot": e["spot"], "policy": "grip", "ok": held > 5.0, "readings": q, "commands": c,
+                 "tiles": [np.array(spot["xy"])], "higher": h, "gripped": float(close[0][-1, 5])} for h in higher]
+    return out
+
+
 def padded(rows):
     """(steps x n x 6, each one's length): each row held at its last."""
     n = max(map(len, rows))
@@ -119,9 +150,10 @@ def verdicts(rows, copies):
 def main():
     from isaaclab.app import add_launcher_args, launch_simulation
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("what", choices=["response", "picks"])
+    parser.add_argument("what", choices=["response", "picks", "grips"])
     parser.add_argument("sessions", type=Path, nargs="+")
     parser.add_argument("--arm", choices=["commands", "readings"], default="commands")
+    parser.add_argument("--higher", default="0", help="grips: the jaws this many mm further over the tile than they were, comma separated")
     parser.add_argument("--copies", type=int, default=32)
     parser.add_argument("--lay-mm", type=float, default=3.0)
     parser.add_argument("--lay-deg", type=float, default=3.0)
@@ -140,10 +172,11 @@ def main():
     import sim_twin.rl.tasks  # noqa: F401
     from sim_twin.rl import env_cfg as cfgs, mdp
 
-    picks = args.what == "picks"
-    jobs = [j for s in args.sessions for j in (attempts(s) if picks else moves(s))]
+    gripping, picks = args.what == "grips", args.what != "response"
+    load = {"picks": attempts, "response": moves, "grips": lambda s: grips(s, [float(v) for v in args.higher.split(",")])}[args.what]
+    jobs = [j for s in args.sessions for j in load(s)]
     copies = args.copies if picks else 1
-    led = picks and args.arm == "readings"
+    led = gripping or (picks and args.arm == "readings")
     rows = []
     for j in jobs:
         c = j["commands"].astype(np.float32).copy()
@@ -185,10 +218,19 @@ def main():
             for name, v in FOLLOW.items():
                 ep.motor[name][:, :5] = v
         if picks:
-            shift = [args.grip_shift] * len(jobs) if args.grip_shift is not None else held_shift(jobs)
+            if gripping:
+                shift = [HELD_SIM_PCT - np.median([j["gripped"] for j in jobs])] * len(jobs)
+            else:
+                shift = held_shift(jobs)
+            shift = [args.grip_shift] * len(jobs) if args.grip_shift is not None else shift
             ep.grip_shift[ids] = torch.tensor(shift, dtype=torch.float32, device=dev)[job]
         table = ep.table.clone()
+        if gripping:
+            ep.table[:, 0] -= torch.tensor([j["higher"] / 1000 for j in jobs], dtype=torch.float32, device=dev)[job]
+            table = ep.table.clone()
         table[:, 0] += ep.plane
+        if gripping:
+            mdp.place_table(env, ids, table)
         mdp.place_arm(env, ids, start[:, :5] + ep.offsets, start[:, 5] + ep.grip_shift)
         ep.tiles0_w[ids] = mdp.place_tiles(env, ids, laid, present, table, ep.plane)
         ep.present[ids], ep.start[ids], ep.anchor[ids] = present, start, start
@@ -222,7 +264,7 @@ def main():
                 report[f"{joint} {rep}"] = [round(float(v), 2) for v in (np.median(off), np.sqrt((off ** 2).mean()), np.percentile(off, 95))]
                 print(f"{joint:14s} go {rep + 1}: off by median {report[f'{joint} {rep}'][0]}, rms {report[f'{joint} {rep}'][1]}, p95 {report[f'{joint} {rep}'][2]}")
     else:
-        held = (touching & (up > mdp.HELD_TILE_M)).cpu().numpy().reshape(len(jobs), copies)
+        held = (touching & (up > (GRIP_UP_M if gripping else mdp.HELD_TILE_M))).cpu().numpy().reshape(len(jobs), copies)
         up, moved = (v.cpu().numpy().reshape(len(jobs), copies) * 1000 for v in (up, moved))
         out = []
         for i, j in enumerate(jobs):

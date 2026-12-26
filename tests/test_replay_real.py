@@ -70,3 +70,19 @@ def test_the_gate_counts_picks_and_misses_apart(capsys):
            "unstable": 0, "joint_rms": []}
     got = rr.verdicts([{**row, "ok": True, "picked": 0.9}, {**row, "ok": False, "picked": 0.9}, {**row, "ok": False, "picked": 0.5}], 32)
     assert got == {"good": 1, "good_picked": 1, "misses": 2, "misses_missed": 1}
+
+
+def test_a_grip_is_its_lifted_close_the_way_up_and_the_hold(tmp_path):
+    """Three closes, the last lifted: only that one is replayed, once for each height, and the reading in the air says how it ended."""
+    events = [{"type": "response", "part": "tile", "file": f"{n}.npz", "spot": "S7", "close": n} for n in range(3)]
+    events.append({"type": "response", "part": "tile_held", "file": "held.npz", "spot": "S7", "close": 2})
+    t = np.arange(0, 1, 0.01)
+    for name, lift, grip in (("0", 0, 7.0), ("1", 0, 7.0), ("2", 0, 7.6), ("held", 10, 0.3)):
+        q = np.zeros((len(t), 6))
+        q[:, 1], q[:, 5] = lift, grip
+        np.savez(tmp_path / f"{name}.npz", t_reading=t, readings=q, t_command=t, commands=q)
+    (tmp_path / "events.jsonl").write_text("\n".join(map(json.dumps, events)))
+    low, high = rr.grips(tmp_path, (0.0, 4.0))
+    assert not low["ok"] and low["gripped"] == pytest.approx(7.6) and (low["higher"], high["higher"]) == (0.0, 4.0)
+    up = low["readings"][:, 1]
+    assert up[0] == 0 and up[-1] == 10 and (np.diff(up) >= 0).all() and np.diff(up).max() < 1

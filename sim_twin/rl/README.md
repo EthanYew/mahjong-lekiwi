@@ -694,7 +694,14 @@ is the arm joints' only. Then, with no training and no arm (`sessions/20261226_1
   gripped it well and lost it during the lift. Squeezing as softly as the motor's load says didn't help and made the empty jaws lag (taken out again). Tile on jaw at the
   mat's 0.39 was never measured: 0.12-0.30 changes nothing, 0.05 gives 32 of 37 and 7 of 8, **0.02 gives 35 of 37 and 7 of 8** (by readings, 24 copies). That was found on
   these same attempts, and no plastic is that slippery, so it stands in for something else (rounded edges, jaws that give or crack): a lead to test on new grips, not a pass.
-- Next: high and edge grips on the arm (`response_test.py --parts tile`), predicted at 0.02 and 0.39 before looking.
+- **Height is what loses a tile on the arm, not slipperiness** (six grips at S7, `20261226_213135` to `214032_response`; `replay_real.py grips`). Held: centred, 12 mm
+  toward the far end, 11 toward the near one, and 8.7 mm high; dropped on the way up: 9.7 mm high, though the closed jaws read 7.5 on it (7.5-7.7 for the high
+  grip that held, 7.9 for the low ones). The twin at 0.39 holds that one and loses it only from about 15 mm; at 0.02-0.05 it has the limit about right but drops the far-end
+  grip the arm held. Neither friction is the arm's, so it stays at the mat's. Not explained: jaws that give at the tips would do it.
+- **So a close over 5 mm counts as a likely loss, whatever the twin says.** Over v18/v19's real attempts, jaws on the tile: 0 of 35 closes at or under 5 mm lost it, 3 of 6
+  over 5 (jaws over the grasp point on the contact mat, `heights.py` in the session). The 5 was read off these attempts. The other five misses closed on nothing, the
+  tile turned or pushed first, at 0.5-7 mm: height alone doesn't catch those.
+- Next: no more tuning of the twin's grip. Gate 2's scripted pick, closing low, first here and then on the arm.
 
 ## The student's camera
 
