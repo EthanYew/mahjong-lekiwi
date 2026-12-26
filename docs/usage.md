@@ -538,7 +538,8 @@ python scripts/response_test.py --sim                  # the simulated arm and a
 5. **tile**: the arm rests and asks for one tile, face down on S7, nothing within 60 mm. After Enter the open jaws come over
    it. **Left stick** moves them sideways (only while high), **right stick** or the **D-pad** down until they're around the
    tile, then **A**: it closes three times, slowly, and lifts 30 mm on the last if it holds the tile, then sets it back and opens. Do it
-   once centred at your usual height, once 4-6 mm higher, and once nearer an edge; `q` ends.
+   centred at your usual height first (the later ones are measured from it), then 4-6 mm higher, then about 10 mm toward the tile's
+   far and near ends; `q` ends. **Nothing stops the jaws at the mat here: watch them.** (It used to, and stopped them in the air.)
 
 Stop it if the jaws creak or the tile is squeezed out: it closes with the policies' own command (0), but a cracked jaw is weaker.
 A move it won't make (out of reach, too low) is skipped and says why; one during which the arm was lost doesn't count.
