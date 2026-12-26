@@ -177,14 +177,18 @@ class Picker:
         """Where the last command would put the jaws with nothing in the way: less each joint's lead."""
         return self._height(np.append(self.sent[:5] - self.run, self.sent[5]))
 
-    def _on_something(self, reading, most):
-        """The command has gone `most` lower since the readings last fell."""
+    def _most(self, up):
+        """How much lower the command goes with the jaws staying at `up` before they're on something."""
+        return PUSH_AIR_M if up > AIR_M else PUSH_LOW_M if up < MAT_MOST_M and self.phase != "down" else PUSH_HIGH_M
+
+    def _on_something(self, reading):
+        """The command has gone that much lower since the readings last fell."""
         up, asked = self._height(reading), self._asked_up()
         if self.lowest is None:         # the way down starts here
             self.lowest, self.lowest_at, self.begun = up, asked, False
         elif up < self.lowest - (FELL_M if self.begun else BEGUN_M):
             self.lowest, self.lowest_at, self.falling, self.begun = up, asked, True, True
-        return self.lowest_at - asked > (PUSH_AIR_M if up > AIR_M else most)
+        return self.lowest_at - asked > self._most(up)
 
     def _stop(self, reading, stalled):
         """Low enough, or on something (stalled): ease the push off, then decide."""
@@ -230,7 +234,7 @@ class Picker:
                     self.phase = "hold" if self.why is None else "gave up"
             if self.phase == "down" and self.k >= 0:            # led; the readings stop while the command goes on: on a tile, or a neighbour
                 self.at_m = float(np.interp(s, range(len(self.points)), self.low_up[:len(self.points)]))        # _stop eases from it
-                if self._on_something(reading, PUSH_HIGH_M):
+                if self._on_something(reading):
                     self._stop(reading, True)
                 else:
                     self._follow(reading, range(5))
@@ -253,7 +257,7 @@ class Picker:
                     self.k = -int(LEAD_S * config.FPS)
         elif self.phase == "feel":
             up = self._height(reading)
-            stalled = self._on_something(reading, PUSH_LOW_M if up < MAT_MOST_M else PUSH_HIGH_M)
+            stalled = self._on_something(reading)
             deepest = min(self._asked_up(), self.at_m) <= self.close_up - FEEL_PAST_M       # as deep as it may push
             if up <= self.close_up or stalled or deepest:
                 self._stop(reading, up > self.close_up)
@@ -274,7 +278,7 @@ class Picker:
                     self.phase, self.k = "close", 0
                 elif self.feels < FEELS and not twice:
                     self.phase, self.feels = "feel", self.feels + 1
-                    self.lowest, self.lowest_at = up, self.stopped_at + (PUSH_LOW_M if up < MAT_MOST_M else PUSH_HIGH_M) - AGAIN_M
+                    self.lowest, self.lowest_at = up, self.stopped_at + self._most(up) - AGAIN_M
                     self.asked, self.falling, self.begun = [], False, True
                 else:
                     self._lift(reading, f"stopped {1000 * up:.1f} mm up: too high to close")

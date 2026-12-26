@@ -352,7 +352,7 @@ def run(policy, arm, camera, trace_dir, abort=None, mark=None, duration_s=config
             elif done_since is not None:
                 done_since, slipped = None, True
                 log(f"  t={step / config.FPS:4.1f}s grip or lift lost during the hold check")
-            if taken is None and getattr(policy, "ended", False):       # a script that gave up: nothing more to wait for
+            if takeover is None and getattr(policy, "ended", False):    # a script that gave up: nothing more to wait for, but a person with the gamepad
                 stop_reason = "gave up"
                 log(f"  t={step / config.FPS:4.1f}s the script gave up — attempt ended")
                 break

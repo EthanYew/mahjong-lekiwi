@@ -244,6 +244,23 @@ def test_the_arms_pickups_that_never_closed_now_close(name):
 
 
 @pytest.mark.parametrize("stuck_at", [0.005, 0.012, 0.030])
+def test_the_second_push_goes_no_further_than_the_first(stuck_at):
+    """From 30 mm it went 13 mm further, for the jaws to drop if the joint came free."""
+    tile = np.array(REAL["spots"]["S7"])
+    read = sp.path_to(np.array([0, 0, 0, 0, 0, 26.8]), tile + 0.004, 0.040, REAL["yaw_deg"])
+    p, asked = sp.Picker(tile, REAL["yaw_deg"], aside_m=0.0), {}
+    assert p.start(read, read + GAP)
+    for _ in range(500):
+        c = p.step(read)
+        if p.phase in ("down", "feel") and p.lowest is not None:
+            asked.setdefault(len(p.stops), []).append(p._asked_up())
+        if p.phase in ("hold", "gave up"):
+            break
+        read = np.append((c - GAP if rh.jaws(rh.true_joints(c - GAP))[1] >= stuck_at else read)[:5], max(c[5], 8.0))
+    assert len(asked) > 1 and min(asked[1]) > min(asked[0]) - 0.0025
+
+
+@pytest.mark.parametrize("stuck_at", [0.005, 0.012, 0.030])
 def test_whatever_stops_it_it_ends(stuck_at):
     """S13's second try sat at 3.8 mm from 7 s to the 16 s cap."""
     p, sent, _ = sticking("S13", 0, stuck_at)

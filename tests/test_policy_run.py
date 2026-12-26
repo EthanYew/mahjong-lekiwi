@@ -71,6 +71,15 @@ def test_a_script_that_gave_up_ends_the_attempt(tmp_path):
     assert summary["stop_reason"] == "gave up" and summary["steps"] == 40 and not summary["aborted"]
 
 
+def test_a_script_that_gave_up_leaves_the_time_to_take_over(tmp_path):
+    class GivesUp(ScriptedPickup):
+        ended = property(lambda self: self.k >= 10)
+
+    arm = hovering_arm()
+    summary = run(GivesUp(arm), arm, SimCamera(), tmp_path, log=lambda *a: None, takeover=take(arm, presses=(60,)))
+    assert summary["takeover_step"] is not None
+
+
 def test_a_slip_during_the_hold_check_is_not_done(tmp_path):
     arm = hovering_arm()
     summary = run(ScriptedPickup(arm, slip_step=125), arm, SimCamera(), tmp_path, log=lambda *a: None)
