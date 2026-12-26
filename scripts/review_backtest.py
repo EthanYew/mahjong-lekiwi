@@ -90,7 +90,8 @@ def require_no_arm(port=None):
     """The old code may predate the check in Arm.connect, and nobody watches a backtest: the board has to be unplugged."""
     port = Path(port or config.FOLLOWER_PORT)
     if port.exists():
-        raise SystemExit(f"Unplug the LeKiwi board's USB cable first ({port}): the reviewer runs old code that could move the arm.")
+        raise SystemExit(f"Unplug the LeKiwi board's USB cable first ({port}): the reviewer runs old code that could move the arm. "
+                         "Leave it unplugged until the run ends.")
 
 
 def prompt_for(case, brief_path):

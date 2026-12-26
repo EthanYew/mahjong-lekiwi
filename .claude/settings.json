@@ -16,7 +16,9 @@
       "Bash(git worktree list*)"
     ],
     "ask": [
-      "Bash(*ARM_RUN_OK=1*)",
+      "Bash(*ARM_RUN_OK=*)",
+      "Bash(*ARM_RUN_OK\"*)",
+      "Bash(*ARM_RUN_OK'*)",
       "Bash(*scripts/status.py --set-default*)",
       "Bash(*scripts/push_session_data.py*)"
     ],

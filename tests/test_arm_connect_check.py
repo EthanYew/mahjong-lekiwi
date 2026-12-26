@@ -1,4 +1,5 @@
 """Claude's commands can't open the real arm unless a person has said so (mahjong/arm.py: refuse_unasked_claude_run)."""
+import fnmatch
 import json
 import sys
 import types
@@ -6,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from mahjong import config, hardware
+from mahjong import checkout, config, hardware
 from mahjong.arm import Arm, refuse_unasked_claude_run
 
 REPO = Path(__file__).resolve().parent.parent
@@ -63,8 +64,22 @@ def test_nothing_else_opens_the_arms_robot():
     assert [p.name for p in files if "SO101Follower(" in p.read_text()] == ["arm.py"]
 
 
-def test_the_approval_prompts_a_person():
-    assert "Bash(*ARM_RUN_OK=1*)" in json.loads((REPO / ".claude" / "settings.json").read_text())["permissions"]["ask"]
+def test_the_approval_prompts_a_person_however_it_is_spelled():
+    ask = json.loads((REPO / ".claude" / "settings.json").read_text())["permissions"]["ask"]
+    patterns = [rule[len("Bash("):-1] for rule in ask if "ARM_RUN_OK" in rule]
+
+    def asks(command):
+        return any(fnmatch.fnmatchcase(command, p) for p in patterns)
+    for command in ("ARM_RUN_OK=1 python scripts/bench.py", 'cd x && ARM_RUN_OK="1" python scripts/bench.py', "export ARM_RUN_OK=$Y",
+                    """python -c "import os; os.environ['ARM_RUN_OK'] = '1'\"""", 'python - <<E\nenv = {"ARM_RUN_OK": "1"}\nE'):
+        assert asks(command), command
+    for command in ("grep -rn ARM_RUN_OK mahjong", "python scripts/bench.py --sim"):
+        assert not asks(command), command
+
+
+def test_a_persons_approval_isnt_passed_to_a_claude_the_scripts_start(monkeypatch):
+    monkeypatch.setitem(checkout.ENV, "ARM_RUN_OK", "1")
+    assert "ARM_RUN_OK" not in checkout.claude_env()
 
 
 def test_the_scripts_that_move_the_arm_are_found():
