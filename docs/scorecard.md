@@ -41,7 +41,8 @@ broke comparisons: three surfaces and eight layouts appeared while policies were
 
 The layout is `even-hand14-fwd` since 2026-12-26 (the owner's decision): the arm was moved forward on its base on 2026-12-10.
 It was `even-hand14` from 2026-11-03. Sessions on that one no longer count, the default policy's own checks included: they say
-how a policy did with the arm somewhere else.
+how a policy did with the arm somewhere else. Nor do sessions on `even-hand14-fwd` from before 2026-12-21
+(`counts_from`): that day it was turned 2.7 degrees under the same name, around when new jaws were fitted.
 
 A counted result needs:
 - **Mat and layout:** the standard ones, read from the session's log.

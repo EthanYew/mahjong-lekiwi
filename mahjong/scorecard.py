@@ -121,7 +121,7 @@ def verdict(events, baseline, candidate, min_pairs=MIN_PAIRS, found=None):
 
 
 def standard_setup(path=None):
-    """What a counted result runs on: {"surface", "layout", ...} (data/standard_setup.json)."""
+    """What a counted result runs on: {"surface", "layout", "counts_from", ...} (data/standard_setup.json)."""
     return json.loads((path or STANDARD_SETUP).read_text())
 
 
@@ -133,6 +133,7 @@ def off_standard(events, standard=None, folder=None):
     start = next((e for e in events if e["type"] == "session_start"), {})
     setup = next((e for e in events if e["type"] == "bench_setup"), {})
     surface, name = start.get("conditions", {}).get("surface"), setup.get("layout")
+    day, cutoff = start.get("time", "")[:10], standard.get("counts_from", "")      # a layout can change under the same name
     void = void_reason(folder) if folder is not None else None
     sees_backs = next((e for e in events if e["type"] == "face_down_setup"), {}).get("sees_backs", False)
     face_down_counts = bool(standard.get("face_down")) and (sees_backs or not standard["face_down"].get("sees_backs", True))
@@ -140,6 +141,8 @@ def off_standard(events, standard=None, folder=None):
         + (["a simulated run (--sim)"] if start.get("sim") else []) \
         + ([f"surface {surface or 'not recorded'}, not {standard['surface']}"] if surface != standard["surface"] else []) \
         + ([f"layout {name or 'none'}, not {standard['layout']}"] if name != standard["layout"] else []) \
+        + ([f"from {day}, before {cutoff}, when the layout and jaws became today's"]
+           if name == standard["layout"] and day and day < cutoff else []) \
         + (["carries between two spots, not a walk of the layout"] if setup.get("carry") else []) \
         + ([f"hover {abs(setup['hover_lower_mm']):g}mm {'lower' if setup['hover_lower_mm'] > 0 else 'higher'} than the "
             "policy's own (--hover-lower-mm): an experiment"] if setup.get("hover_lower_mm") else []) \

@@ -117,6 +117,16 @@ def test_only_the_standard_surface_and_layout_count():
     assert "iteration check: AHEAD (3-0" in text and "play-ready (face up), b: not yet (14/14" in text
 
 
+def test_a_session_from_before_the_layout_lay_as_it_does_now_doesnt_count():
+    """even-hand14-fwd was turned 2.7 degrees under the same name on 2026-12-21: the name alone can't tell (owner, 2026-12-26)."""
+    cutoff = scorecard.standard_setup()["counts_from"]
+    at = lambda time: [{**e, "time": time} if e["type"] == "session_start" else e for e in on_standard(paired(14))]
+    assert scorecard.off_standard(at("2026-12-10T12:38:22")) == [f"from 2026-12-10, before {cutoff}, when the layout and jaws became today's"]
+    assert scorecard.off_standard(at(f"{cutoff}T00:00:01")) == []
+    without = {k: v for k, v in scorecard.standard_setup().items() if k != "counts_from"}
+    assert scorecard.off_standard(at("2026-12-10T12:38:22"), without) == []
+
+
 def face_down(events, sees_backs=True):
     """bench --face-down: the setup flag, and how the tiles were found (face_down_setup)."""
     out = [{**e, "face_down": True} if e["type"] == "bench_setup" else e for e in events]
