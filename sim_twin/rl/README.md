@@ -711,21 +711,22 @@ up to 3 mm off, seeds 3 and 4 (tuned on 0, checked on 1 and 2), 336 picks each:
 
 | Hovers | Held | Clean | Close, 5-50-95% | Hover to lifted and held 1.5 s |
 |---|---|---|---|---|
-| as the arm's (`measured`) | 99.4%, 98.8% | 91.4%, 91.1% | 1.1, 2.4, 4.8 mm | 7.5 s |
-| up to 28 mm off, 26-58 up (`wide`) | 98.5%, 99.1% | 88.4%, 89.6% | 1.1, 2.4, 4.9 mm | 7.7 s |
+| as the arm's (`measured`) | 99.4%, 98.5% | 91.4%, 90.8% | 1.1, 2.4, 4.8 mm | 7.5 s |
+| up to 28 mm off, 26-58 up (`wide`) | 98.2%, 98.8% | 88.1%, 89.3% | 1.1, 2.4, 4.9 mm | 7.7 s |
 
-- **Where it starts hardly matters**: 21-28 mm off, 91-92% clean (the student 59%). Scans 6 mm off: 91% clean; 10 mm off: 75%.
+- **Where it starts hardly matters**: 21-28 mm off, 90-91% clean (the student 59%). Scans 6 mm off: 91% clean; 10 mm off: 75%.
 - **Clean** = held, and closed at or under 5 mm, the tile not moved over 5 mm or turned over 10 degrees first, no neighbour moved over 5 mm, no push on the
   mat over 66 N, no erratic gripper. What's left is mostly closes at 5-6 mm and hard pushes: the hidden joint and mat errors (0.3 degrees, 1 mm) are about as
   wide as the room between touching the mat and 5 mm, so a fixed height got 63%, and feeling for the mat got the rest.
 - **The training's press rule (12 N) isn't one the arm obeys**: its own 37 good v18/v19 picks, replayed, break it in 80% of copies (46 N median, 66 N
   90th percentile). It isn't used here; a policy trained under it learns to stay off the mat more than the arm needs.
-- **Faults**: closing early, shut from the start and flapping came out 0% clean, closing at 9 mm 2% (one landed under 5). Aimed 16 mm off: 11-13%, all of
+- **Off the mat**: stopped on a tile's top it eases off and goes back up with the jaws open, and it doesn't go down if it couldn't line up within 5 mm.
+- **Faults**: closing early, shut from the start and flapping came out 0% clean, closing at 9 mm 2% (one landed under 5). Aimed 16 mm off: 11%, all of
   them low closes near the tile's end, which the arm also holds (Gate 1, 12 mm).
 - **The tiles here are probably about 4 mm off across, and this isn't settled.** They're placed where the demos' jaws closed (`real_hovers.json`), but a close
   drags the tile to the fixed jaw. Here the best line down is 4 mm toward the fixed jaw; the arm's good picks go down 2 mm toward the moving jaw of the
-  scanned tile (p10-90: 4 to -1), its misses 4 mm. So the arm's script goes down at 0 (`ARM_ASIDE_M`). If the tiles here are right after all, 0 holds 87% and is
-  67% clean, with the tile nudged first: a tile that twists or slides before the close on the arm says so.
+  scanned tile (p10-90: 4 to -1), its misses 4 mm. So the arm's script goes down at 0 (`ARM_ASIDE_M`). If the tiles here are right after all, 0 holds 86% and is
+  66% clean, with the tile nudged first: a tile that twists or slides before the close on the arm says so.
 
 ## The student's camera
 

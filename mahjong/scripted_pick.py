@@ -32,6 +32,8 @@ LIFT_M = 0.085                  # over the mat. The bench wants 60 mm (policy.LI
 ALIGN_MM_S, DOWN_MM_S, LIFT_MM_S = 30.0, 28.0, 60.0
 ALIGN_DEG_S = 15.0
 SETTLE_STEPS, SETTLES = 8, 4    # wait this long at each correction, at most this many
+OFF_MOST_M = 0.005              # still further off the line down than this after them: it doesn't go down
+DOWN_STALL_STEPS = 6            # on the way down: over this many steps
 NEAR_M, NEAR_UP_M = 0.002, 0.001
 FEEL_FROM_M, FEEL_MM_S, FEEL_PAST_M = 0.006, 10.0, 0.010    # slow from this far over the close, by the command; at most this far under it: 7 mm
                                                             # under the mat, about the deepest command of the 37 good picks (6.6)
@@ -110,9 +112,11 @@ class Picker:
         self.over = at(over)
         n = int(np.ceil((over - self.close_up) / 0.006))
         self.down = [at(u) for u in np.linspace(over, self.close_up + FEEL_FROM_M, n + 1)]
-        self.low_up = np.linspace(self.close_up + FEEL_FROM_M, self.close_up - FEEL_PAST_M, 7)
-        self.low = [at(u) for u in self.low_up]
-        self.up = [at(u) for u in np.linspace(self.close_up, LIFT_M, 8)]
+        low = np.linspace(self.close_up + FEEL_FROM_M, self.close_up - FEEL_PAST_M, 7)
+        self.low = self.down + [at(u) for u in low[1:]]         # every height from over the tile to the deepest command
+        self.low_up = np.append(np.linspace(over, low[0], n + 1), low[1:])
+        self.up_m = np.linspace(self.close_up, LIFT_M, 8)
+        self.up = [at(u) for u in self.up_m]
         if self.over is None or any(p is None for p in self.down + self.low + self.up):
             self.phase, self.why = "gave up", "out of reach"
             return False
@@ -126,6 +130,21 @@ class Picker:
     def _go(self, phase, points, seconds):
         self.phase, self.points, self.steps, self.k = phase, np.array(points), max(int(round(seconds * config.FPS)), 1), 0
         self.target = self.points[0]
+
+    def _lift(self, reading, why=None):
+        """Straight up from where it is: never down to the close's height first."""
+        self.why = why or self.why
+        h = self._height(reading)
+        self._go("lift", [self.target] + [q for u, q in zip(self.up_m, self.up, strict=True) if u > h + 0.002 or u == self.up_m[-1]],
+                 1000 * max(LIFT_M - h, 0.02) / LIFT_MM_S)
+
+    def _stop(self, reading, stalled):
+        """Low enough, or on something (stalled): ease the push off, then decide."""
+        up = self._height(reading)
+        self.felt, self.phase, self.k = stalled, "ease", 0
+        self.stops += [up] if stalled else []
+        # on something high the command has run on well under it: most of that comes off too
+        self.ease = max(EASE_STALLED_M, up - 0.004 - self.at_m) if stalled else EASE_M
 
     def _settle(self, phase, up):
         self.phase, self.k, self.tries, self.settle_up = phase, 0, 0, up
@@ -155,10 +174,17 @@ class Picker:
                     grip = min(grip, self.narrow)
                     self._settle("settle over", self.over_m)
                 elif self.phase == "down":
-                    self.phase, self.k, self.at_m, self.fell = "feel", 0, self.close_up + FEEL_FROM_M, []
-                    self.feels, self.moved, self.stops = 1, False, []
+                    self.phase, self.k, self.at_m, self.fell, self.moved = "feel", 0, self.close_up + FEEL_FROM_M, [], False
                 else:
                     self.phase = "hold" if self.why is None else "gave up"
+            if self.phase == "down":            # the readings stop while the command goes on: on a tile, or a neighbour
+                self.fell.append(self._height(reading))
+                self.asked.append(float(np.interp(s, range(len(self.points)), self.low_up[:len(self.points)])))
+                n = DOWN_STALL_STEPS
+                if len(self.fell) > n and self.fell[0] - self.fell[-1] > 0.003 and self.asked[-1 - n] - self.asked[-1] > 0.002 \
+                        and self.fell[-1 - n] - self.fell[-1] < 0.1 * (self.asked[-1 - n] - self.asked[-1]):
+                    self.at_m = self.asked[-1]
+                    self._stop(reading, True)
             if self.phase == "align":           # narrowed by the time it's over the tile, never wider than it came
                 grip = min(grip, self.open + (self.narrow - self.open) * min(self.k / self.steps, 1.0))
         elif self.phase == "settle over":
@@ -167,7 +193,10 @@ class Picker:
                 if (off > NEAR_M or abs(high) > NEAR_UP_M) and self.tries < SETTLES:
                     self.gap[:5] += np.clip(self.target[:5] - reading[:5], -2.0, 2.0)
                     self.tries, self.k = self.tries + 1, 0
+                elif off > OFF_MOST_M:
+                    self._lift(reading, f"still {1000 * off:.0f} mm off the tile after lining up: not going down")
                 else:
+                    self.fell, self.asked, self.stops, self.feels, self.moved = [], [], [], 1, False
                     self._go("down", self.down, 1000 * (self.over_m - self.close_up) / DOWN_MM_S)
         elif self.phase == "feel":
             self.fell.append(self._height(reading))
@@ -176,27 +205,26 @@ class Picker:
             moving = len(self.fell) > n and self.fell[-1 - n] - self.fell[-1] > STALL_SHARE * n * step
             self.moved = self.moved or moving
             stuck = self.feels > 1 and len(self.fell) * step > STUCK_M and self.fell[0] - self.fell[-1] < 0.0015
-            stalled = (self.moved and not moving or stuck) and self.fell[-1] < self.close_up + 0.004
+            stalled = self.moved and not moving or stuck
             if self.fell[-1] <= self.close_up or stalled or self.at_m <= self.close_up - FEEL_PAST_M:
-                self.felt, self.phase, self.k = stalled, "ease", 0
-                self.stops += [self.fell[-1]] if stalled else []
+                self._stop(reading, stalled)
             else:
                 self.at_m -= step
                 self._low()
         elif self.phase == "ease":
             if self.k <= EASE_STEPS // 2:
-                self.at_m += (EASE_STALLED_M if self.felt else EASE_M) / (EASE_STEPS // 2)
+                self.at_m += self.ease / (EASE_STEPS // 2)
                 self._low()
             elif self.k >= EASE_STEPS:
                 up = self._height(reading)
-                mat = len(self.stops) > 1 and abs(self.stops[-1] - self.stops[-2]) < MAT_AGREE_M and self.stops[-1] < MAT_MOST_M
+                twice = len(self.stops) > 1 and abs(self.stops[-1] - self.stops[-2]) < MAT_AGREE_M
+                mat = twice and self.stops[-1] < MAT_MOST_M
                 if up <= max(CLOSE_MOST_M, self.close_up + NEAR_UP_M) or mat:
                     self.phase, self.k = "close", 0
-                elif self.feels < FEELS:
+                elif self.feels < FEELS and not twice:
                     self.phase, self.fell, self.moved, self.feels = "feel", [], False, self.feels + 1
                 else:
-                    self.why = f"stopped {1000 * up:.1f} mm up: too high to close"
-                    self._go("lift", self.up, 1000 * LIFT_M / LIFT_MM_S)
+                    self._lift(reading, f"stopped {1000 * up:.1f} mm up: too high to close")
         elif self.phase == "close":
             grip = max(grip - CLOSE_PCT_S / config.FPS, 0.0)
             if grip == 0.0:
@@ -204,7 +232,7 @@ class Picker:
         elif self.phase == "check" and self.k >= CHECK_STEPS:
             if reading[5] <= config.HOLDING_MARGIN:
                 self.why = f"closed on nothing (the jaws read {reading[5]:.1f})"
-            self._go("lift", self.up, 1000 * LIFT_M / LIFT_MM_S)
+            self._lift(reading)
         aim = np.append(self.target[:5] + self.gap[:5], grip)
         aim[:5] = self.sent[:5] + np.clip(aim[:5] - self.sent[:5], -MOST_STEP_DEG, MOST_STEP_DEG)
         self.sent = aim
@@ -229,9 +257,12 @@ class ScriptedPick:
 
     def aim(self, scan_xy, yaw_deg):
         """The tile the scan saw (its xy in the layouts' frame) and how it lies (the layout's yaw there)."""
-        if self.sim:            # the bench's sim arm has no gap between what the camera and the arm take for a place
+        if self.sim:            # the bench's plain sim arm (not --twin's) has no gap between what the camera and the arm take for a place
             from sim_twin.rl import real_hovers as rh
             q, _ = kinematics.hover_command(*scan_xy, 0.0, 26.8, heading_deg=yaw_deg)       # where it closes
+            if q is None:       # Picker.start says so
+                self.tile = scan_xy, yaw_deg
+                return
             self.tile = rh.jaws(rh.true_joints([q[j] for j in J]))[0], yaw_deg
         else:
             R, t, turn = scan_map()

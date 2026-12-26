@@ -35,13 +35,15 @@ class ScriptedBench(bench.Bench):
             self.arm.robot.grasps = True
 
     def load_policies(self, ids):
-        return [ScriptedPick(sim=self.args.sim) for _ in ids]
+        return [ScriptedPick(sim=bool(self.args.sim and not self.args.twin)) for _ in ids]
 
     sim_policies = load_policies
 
     def hover_over(self, tile, perturb=(0.0, 0.0), spot=None):
-        self.policy.aim(tile["xy"], (self.spot_under(tile, spot) or {}).get("yaw_deg") or 0.0)
-        return super().hover_over(tile, perturb, spot)
+        hover = super().hover_over(tile, perturb, spot)
+        if hover is not None:
+            self.policy.aim(tile["xy"], (self.spot_under(tile, spot) or {}).get("yaw_deg") or 0.0)
+        return hover
 
 
 def parse_args(argv=None):

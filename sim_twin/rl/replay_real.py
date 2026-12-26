@@ -19,6 +19,7 @@ ends a copy early: a pick that moved a neighbour is still a pick here, and the m
 import argparse
 import json
 import sys
+from datetime import date, timedelta
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
@@ -52,13 +53,16 @@ def tiles_of(scan, detection):
 def attempts(session):
     """[{name, spot, policy, ok, readings, commands, tiles}] of a bench session, in order."""
     events = [json.loads(line) for line in (session / "events.jsonl").read_text().splitlines()]
-    out, day = [], events[0]["time"][:10]
+    out = []
     for e in events:
         trace = session / str(e.get("attempt_dir")) / "act_trace.npz"
         if e["type"] != "attempt" or not trace.exists():
             continue
         # the folder's name says when it started; the scan logged last before this event was taken after the pickup
         hms = e["attempt_dir"].split("_")[1]
+        day = e["time"][:10]            # when it ended: a session can cross midnight, and so can an attempt
+        if hms > e["time"][11:19].replace(":", ""):
+            day = str(date.fromisoformat(day) - timedelta(days=1))
         began = f"{day}T{hms[:2]}:{hms[2:4]}:{hms[4:]}"
         # the newest that saw the tile: 3 of 20 attempts' last scan missed it
         scans = [x for x in reversed(events) if x["type"] == "detections" and x["time"] <= began]
@@ -75,8 +79,14 @@ def attempts(session):
 def held_shift(jobs):
     """Each attempt's grip_shift from what its session's jaws read on the tiles they did pick: the reading differs by day (9.8 on
     2026-12-24, 8.0-9.0 on 12-26), and a shift too big opens the sim's jaws wider than the arm's at the same reading."""
-    held = {s: np.median([j["readings"][-1, 5] for j in jobs if j["session"] == s and j["ok"]]) for s in {j["session"] for j in jobs}}
-    return [HELD_SIM_PCT - held[j["session"]] for j in jobs]
+    held = {}
+    for j in jobs:
+        if j["ok"]:
+            held.setdefault(j["session"], []).append(j["readings"][-1, 5])
+    if not held:
+        raise SystemExit("no attempt here held its tile, so what the jaws read on one is unknown: give --grip-shift")
+    every = np.median([np.median(v) for v in held.values()])            # a session without a good pick: the others'
+    return [float(HELD_SIM_PCT - (np.median(held[j["session"]]) if j["session"] in held else every)) for j in jobs]
 
 
 def moves(session):

@@ -86,3 +86,25 @@ def test_a_grip_is_its_lifted_close_the_way_up_and_the_hold(tmp_path):
     assert not low["ok"] and low["gripped"] == pytest.approx(7.6) and (low["higher"], high["higher"]) == (0.0, 4.0)
     up = low["readings"][:, 1]
     assert up[0] == 0 and up[-1] == 10 and (np.diff(up) >= 0).all() and np.diff(up).max() < 1
+
+
+def test_an_attempt_after_midnight_finds_the_scan_before_it(tmp_path):
+    folder = tmp_path / "20261224_234900_bench"
+    (folder / "009_000512_back").mkdir(parents=True)
+    np.savez(folder / "009_000512_back" / "act_trace.npz", state=np.zeros((3, 6)), action=np.zeros((3, 6)))
+    tile = {"xy": [0.2, 0.0], "confidence": 0.9}
+    events = [{"type": "detections", "time": "2026-12-24T23:50:00", "tiles": [{"xy": [0.3, 0.1], "confidence": 0.9}]},
+              {"type": "detections", "time": "2026-12-25T00:05:00", "tiles": [tile]},
+              {"type": "attempt", "time": "2026-12-25T00:05:30", "attempt_dir": "009_000512_back", "detection_xy": [0.2, 0.0], "spot": "S7",
+               "policy": "p", "success": True}]
+    (folder / "events.jsonl").write_text("\n".join(map(json.dumps, events)))
+    got, = rr.attempts(folder)
+    assert np.allclose(got["tiles"][0], [0.2, 0.0])
+
+
+def test_a_session_with_no_pick_takes_the_others_grip_reading():
+    job = lambda s, ok, grip: {"session": s, "ok": ok, "readings": np.full((2, 6), grip)}  # noqa: E731
+    got = rr.held_shift([job("a", True, 9.0), job("b", False, 0.4)])
+    assert got == [rr.HELD_SIM_PCT - 9.0] * 2
+    with pytest.raises(SystemExit):
+        rr.held_shift([job("b", False, 0.4)])

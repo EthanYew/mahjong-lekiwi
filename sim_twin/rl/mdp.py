@@ -850,7 +850,8 @@ def obs_privileged(env):
     ep = episode(env)
     fixed, moving, table = jaw_forces(env)
     g = _geometry_now(env)
-    return torch.cat([torch.stack([fixed, moving, table], -1).clamp(max=20.0) / 5.0, ep.offsets, ep.lean,
+    return torch.cat([torch.stack([fixed, moving, table], -1).clamp(max=20.0) / 5.0, ep.offsets,
+                      ep.motor["lean"][:, :5] if spec.SERVO == "measured" else ep.lean,
                       ep.grip_shift[:, None] / 5.0, ep.table * torch.tensor([100.0, 10.0, 10.0], device=env.device),
                       g.tile_moved[:, :1] / 0.005, ep.neighbour_m[:, None] / 0.005, ep.hold_force,
                       ep.held_steps[:, None].float() / HOLD_STEPS], -1)

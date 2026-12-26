@@ -91,6 +91,40 @@ def test_readings_that_run_high_do_not_keep_it_off_the_mat():
     assert p.phase == "hold" and p.why is None and least > -0.004
 
 
+@pytest.mark.parametrize("top", [0.015, 0.022])
+def test_down_on_a_tiles_top_it_goes_back_up_open_without_leaning_on_it(top):
+    tile = np.array(REAL["spots"]["S7"])
+    start = sp.path_to(np.array([0, 0, 0, 0, 0, 26.8]), tile, 0.040, REAL["yaw_deg"])
+    p = sp.Picker(tile, REAL["yaw_deg"])
+    p.start(start, start + GAP)
+    read, ups, grips, after = start, [], [], []
+    for _ in range(500):
+        c = p.step(read)
+        up = rh.jaws(rh.true_joints(c - GAP))[1]
+        ups.append(up)
+        grips.append(c[5])
+        after += [up] if p.phase == "lift" else []
+        if up > top:
+            read = c - GAP
+        if p.phase == "gave up":
+            break
+    assert p.phase == "gave up" and "too high to close" in p.why and min(grips) == sp.NARROW
+    assert min(ups) > top - 0.013 and (np.diff(after) > -0.0005).all()          # pushed under 13 mm, and up means up
+
+
+def test_never_lined_up_it_does_not_go_down():
+    tile = np.array(REAL["spots"]["S7"])
+    start = sp.path_to(np.array([0, 0, 0, 0, 0, 26.8]), tile + [0.0, 0.015], 0.040, REAL["yaw_deg"])
+    p = sp.Picker(tile, REAL["yaw_deg"])
+    p.start(start, start + GAP)
+    for _ in range(300):
+        c = p.step(start)               # an arm that doesn't move
+        assert p.phase != "down"
+        if p.phase == "gave up":
+            break
+    assert p.phase == "gave up" and "not going down" in p.why and c[5] == sp.NARROW
+
+
 def test_out_of_reach_it_does_not_start():
     p = sp.Picker((0.60, 0.0), 0.0)
     q = np.zeros(6)

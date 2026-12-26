@@ -50,7 +50,7 @@ def main():
         "stage": stage, "argv": argv, "commit": git("rev-parse", "HEAD"), "branch": git("branch", "--show-current"),
         "uncommitted": git("status", "--porcelain", "--", "sim_twin", "mahjong", "assets"),
         "mat": os.environ.get("SIMTWIN_MAT"), "policy_table": os.environ.get("SIMTWIN_POLICY_TABLE"),
-        "pace": os.environ.get("SIMTWIN_PACE") or None, "step": list(kin.STEP),
+        "servo": os.environ.get("SIMTWIN_SERVO") or None, "pace": os.environ.get("SIMTWIN_PACE") or None, "step": list(kin.STEP),
         "started": time.strftime("%Y-%m-%d %H:%M:%S")}, indent=2))
     print(f"session: {folder}", flush=True)
     os.chdir(folder)
