@@ -171,3 +171,45 @@ def test_run_scripted_refuses_the_twin(tmp_path, capsys):
     with pytest.raises(SystemExit):
         run_scripted.parse_args(["--sim", "--face-down", "--twin", str(tmp_path / "twin.json"), "--layout", run_scripted.LAYOUT])
     assert "a map of their own" in capsys.readouterr().err
+
+
+def sticking(spot, seed, mat):
+    """(picker, commands, readings) with joints that hang back, catch and need more to start again, as the arm's did in its first 8 picks
+    (sessions/20261227_003026_scripted), over a mat the jaws can't read under."""
+    rng = np.random.default_rng(seed)
+    tile, up = np.array(REAL["spots"][spot]), lambda q: rh.jaws(rh.true_joints(q))[1]
+    read = sp.path_to(np.array([0, 0, 0, 0, 0, 26.8]), tile + rng.uniform(-0.008, 0.008, 2), 0.040, REAL["yaw_deg"])
+    lean, band = np.array([-0.5, -1.2, -1.0, -0.4, -0.2]) * rng.uniform(0.7, 1.2, 5), np.array([0.4, 1.5, 1.3, 0.8, 0.4]) * rng.uniform(0.7, 1.2, 5)
+    stick = np.array(spec.STICK_DEG[:5]) * rng.uniform(0.3, 1.5, 5)
+    first = read.copy()
+    first[:5] += lean + 0.8 * band * [1, -1, 1, -1, 1]
+    p = sp.Picker(tile, REAL["yaw_deg"], aside_m=0.0)
+    assert p.start(read, first)
+    late, going, sent, reads = [first] * 3, np.zeros(5, dtype=bool), [], []
+    while p.phase not in ("hold", "gave up") and len(sent) < 500:
+        reads.append(read)
+        sent.append(p.step(read.copy()))
+        late = late[1:] + [sent[-1]]
+        gap = late[0][:5] - lean - read[:5]
+        over = np.abs(gap) - band
+        going = (over > stick) | (going & (over > 0.1 * stick))
+        new = read.copy()
+        new[:5] += np.where(going, np.sign(gap) * np.clip(0.7 * over, 0, 4), 0)
+        new[5] = max(sent[-1][5], 8.0)
+        if up(new) < mat:                   # as far as the mat, then nothing goes lower
+            share = next((s for s in np.linspace(1, 0, 40) if up(read + s * (new - read)) >= mat), 0.0) if up(read) > mat else float(up(new) >= up(read))
+            new[:5], going = (read + share * (new - read))[:5], np.zeros(5, dtype=bool)
+        read = new
+    return p, np.array(sent), np.array(reads)
+
+
+@pytest.mark.parametrize("mat", [0.002, 0.0045])
+def test_sticking_joints_neither_stop_it_in_mid_air_nor_carry_it_off_the_tile(mat):
+    """Before 2026-12-27 the closes here strayed up to 9 mm (S7 on the arm: 7), and it stopped on nothing up to 7.5 mm up (the arm: 14)."""
+    runs = [sticking(spot, seed, mat) for spot in ("S1", "S4", "S7", "S9", "S14") for seed in range(4)]
+    assert sum(p.phase == "hold" for p, _, _ in runs) >= 19
+    for p, sent, reads in runs:
+        assert all(s < mat + 0.003 for s in p.stops)
+        if p.phase == "hold":
+            shut = int(np.flatnonzero(sent[:, 5] < 15)[0])
+            assert np.hypot(*(rh.jaws(rh.true_joints(reads[shut]))[0] - p.tile)) < 0.0065
