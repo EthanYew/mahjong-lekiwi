@@ -14,8 +14,8 @@ Rebuilt 2026-10-23 from `~/Projects/MahjongBot` (archive; don't import from it).
 - Commands and options: `docs/usage.md` (`README.md` is the public overview). What each file is for: `docs/code_map.md`.
 - Run hardware scripts from the main checkout: `sessions/` is per-checkout and gitignored. Read a session with
   `python scripts/session_report.py [folder]` before asking what happened.
-- A command that may run an arm script prompts for a person, in auto mode too (`.claude/hooks/arm_run_gate.py`); reads,
-  `--sim`, `--help`, linters and flags that never connect don't (a prompt on those is a hook bug: `tests/test_arm_run_gate.py`). A new script that moves the arm goes in its `ARM_SCRIPTS`.
+- **A worktree doesn't isolate the arm**: every checkout opens the same USB port. `Arm.connect` refuses a command of Claude's without
+  `ARM_RUN_OK=1` in front, which prompts the user. Add it only when they asked for a real run; never set it another way.
 
 ## Rules for each part of the code
 

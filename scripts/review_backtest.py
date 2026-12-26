@@ -34,9 +34,6 @@ HOME = config.DATA / "review_backtest"
 CASES = HOME / "cases.json"
 RESULTS = HOME / "results.jsonl"
 SESSION_MEDIA = ("*.mp4", "*.avi", "*.jpg", "*.jpeg", "*.png", "*.npy", "*.npz")     # 5GB of them; a reviewer reads the logs
-GATE = ".claude/hooks/arm_run_gate.py"
-# The gate asks a person, and a backtest has none: turn its "ask" into a refusal, so nothing can start the arm
-DENY_GATE = f"python3 -I {GATE} | sed 's/\"permissionDecision\": \"ask\"/\"permissionDecision\": \"deny\"/'"
 NOT_ALLOWED = ["Bash(gh *)", "Bash(*/.claude/projects*)", "Read(~/.claude/projects/**)", "Read(~/Projects/mahjong-lekiwi/**)",
                "Bash(*Projects/mahjong-lekiwi*)", "Agent", "WebFetch", "WebSearch"]
 FINDINGS_SCHEMA = {"type": "object", "required": ["findings"], "properties": {
@@ -79,15 +76,22 @@ def scratch_copy(head, target, source=None, sessions_before=None, sessions_from=
 
 
 def add_reviewer(target):
-    """Today's reviewer in the old code, and the arm gate whether or not the old code had one."""
+    """Today's reviewer in the old code."""
     target = Path(target)
     repo = config.REPO
-    for relative in (".claude/agents/merge-reviewer.md", GATE):
-        (target / relative).parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy(repo / relative, target / relative)
-    hook = {"type": "command", "command": DENY_GATE, "timeout": 10}
-    settings = {"permissions": {"deny": NOT_ALLOWED}, "hooks": {"PreToolUse": [{"matcher": "Bash|Monitor", "hooks": [hook]}]}}
+    relative = ".claude/agents/merge-reviewer.md"
+    (target / relative).parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy(repo / relative, target / relative)
+    settings = {"permissions": {"deny": NOT_ALLOWED}}
     (target / ".claude" / "settings.json").write_text(json.dumps(settings, indent=2))
+
+
+def require_no_arm(port=None):
+    """The old code may predate the check in Arm.connect, and nobody watches a backtest: the board has to be unplugged."""
+    port = Path(port or config.FOLLOWER_PORT)
+    if port.exists():
+        raise SystemExit(f"Unplug the LeKiwi board's USB cable first ({port}): the reviewer runs old code that could move the arm. "
+                         "Leave it unplugged until the run ends.")
 
 
 def prompt_for(case, brief_path):
@@ -97,6 +101,7 @@ def prompt_for(case, brief_path):
 
 
 def run_case(name, runs_dir, source=None, sessions_from=None, model="opus"):
+    require_no_arm()
     case = load_cases()["cases"][name]
     sessions_from = sessions_from or _main_checkout_sessions()
     work = Path(tempfile.mkdtemp(prefix=f"bt-{name}-", dir=runs_dir))
@@ -108,7 +113,7 @@ def run_case(name, runs_dir, source=None, sessions_from=None, model="opus"):
     brief_path = target / ".review_brief.md"
     brief_path.write_text(text)
     print(f"brief: {len(text)} characters, {time.time() - started:.0f}s", flush=True)
-    add_reviewer(target)        # after the brief's tests: the stricter gate would fail the ones that expect it to ask
+    add_reviewer(target)
     command = ["claude", "-p", prompt_for(case, ".review_brief.md"), "--agent", "merge-reviewer", "--model", model, "--effort", "high",
                "--permission-mode", "auto", "--strict-mcp-config", "--output-format", "json", "--json-schema", json.dumps(FINDINGS_SCHEMA)]
     started = time.time()
