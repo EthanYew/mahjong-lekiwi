@@ -668,8 +668,11 @@ is the arm joints' only. Then, with no training and no arm (`sessions/20261226_1
 - **`SIMTWIN_MAT=contact` now starts from real hovers** at the forward hand. They sit 1-24 mm off the tile and 34-51 mm up (true tip over the
   grasp point), the jaws 6-7° off its lay. Training, and the evaluation with `SIMTWIN_HOVERS=wide`, draw anywhere to 28 mm
   off and 26-58 mm up (the owner, 2026-12-26: the hover won't be perfect, the policy has to take a tile off-centre and at any height);
-  plain evaluation draws the demos' own. The bench's hovers follow the demos' pattern only to 12 mm, so report scores by how far off the start was.
+  plain evaluation draws the demos' own. The bench's hovers follow the demos' pattern only to 12 mm, so `evaluate.py --mat contact --hovers measured|wide` also gives clean picks by how far off and how high the start was.
 - No start knocks a neighbour now, still or narrowing, measured or wide (0 of 896 each; 60 before).
+- **Off-centre is a seeing problem.** From the wide starts the 12-25 teacher, told the tile's place, picks 94% clean from 21-28 mm off; its student,
+  from the camera, 59% (98-99% within 14 mm, 88% at 14-21; 896 each, one seed). Both still close 5-11 mm high where real picks close at 0. The
+  gripper isn't fitted yet, so these aren't predictions for the arm.
 - **Every forward spot was touched on 12-21.** "Five spots outside the measured mat" compared tile centres with jaw-tip readings, about 25 mm apart.
 - Next: `scripts/response_test.py` on the arm (`docs/usage.md`), the twin's gripper and joints fitted to it, then the real picks replayed.
 

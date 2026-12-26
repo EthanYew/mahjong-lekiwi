@@ -159,6 +159,7 @@ class Episode:
         self.tiles0_w = z(N_TILES, 7)           # where every tile started (world pose, xyzw)
         self.present = b(N_TILES)
         self.spot = torch.full((n,), -1, dtype=torch.long, device=dev)     # even-hand14 spot in evaluation, else -1
+        self.hover_off = torch.zeros(n, 3, device=dev)    # the hover's error as the pool has it (hover_pool.py: ex, ey, ez), m
         self.start_phase = torch.zeros(n, dtype=torch.long, device=dev)    # 0 hover, 1 low open, 2 low at tile, 3 mid
         self.anchor = z(6)                      # the readings at the hover (the policy's deltas are from these)
         self.start = z(6)                       # the first command: the hover's, or a low start's (training only)
@@ -455,6 +456,7 @@ class reset_pickup(ManagerTermBase):
             laid, present = layouts.training_layouts(pool[:, :2], generator=self.generator)
             ep.spot[ids] = -1
         q_true = pool[:, 5:10]
+        ep.hover_off[ids] = pool[:, 2:5]
         # the pool's rows are solved over config's table raised by `plane` (a pool built before it has none)
         ep.plane[ids] = pool[:, 20] if pool.shape[1] > 20 else torch.zeros(n, device=self.device)
         ep.present[ids] = present
@@ -734,7 +736,8 @@ class track(ManagerTermBase):
                            "steps": env.episode_length_buf[ids].cpu(),
                            "lone": (~ep.present[ids, 1:]).all(-1).cpu(), "start": ep.start_phase[ids].cpu(),
                            "closed": ep.closed[ids].cpu(), "grasped": ep.grasped[ids].cpu(),
-                           "lifted": ep.lifted[ids].cpu()})
+                           "lifted": ep.lifted[ids].cpu(),
+                           "off_tile": ep.hover_off[ids, :2].norm(dim=-1).cpu(), "up": ep.hover_off[ids, 2].cpu()})
         return self.success
 
 

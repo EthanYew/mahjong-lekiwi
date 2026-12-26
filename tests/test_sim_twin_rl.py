@@ -238,6 +238,13 @@ def test_the_evaluation_narrows_each_draw_on_its_own_and_leaves_nominal_and_the_
     assert evaluate.eval_ranges(None, 0.3, 0.001) == {}
 
 
+def test_clean_picks_are_split_by_how_far_off_and_how_high_the_hover_was():
+    rows = [{"outcome": o, "off_tile": off, "up": up} for o, off, up in ((0, 0.003, 0.040), (0, 0.024, 0.055), (1, 0.025, 0.040))]
+    out = evaluate.by_hover(rows, ["clean", "knocked"])
+    assert [(b["episodes"], b["clean"]) for b in out["off_tile_mm"]] == [(1, 1), (0, 0), (0, 0), (2, 1)]
+    assert [b["clean_rate"] for b in out["up_mm"]] == [None, 0.5, None, 1.0]
+
+
 def test_a_student_is_held_only_to_a_teacher_scored_over_the_same_draws():
     run = {"seed": 1001, "lone": False, "ranges": {"offset_deg": 0.3}, "offsets_deg": {"within": 0.3}}
     assert evaluate.teacher_mismatch(dict(run, spots=[]), run) == []

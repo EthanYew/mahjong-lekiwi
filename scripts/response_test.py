@@ -19,7 +19,8 @@ What moves, all over a mat with no tiles until the last part:
 
 Every plan is made whole and checked before anything is sent (check_plan): joint limits, no step over MAX_JOINT_STEP_DEG,
 the commanded tip never under CLEAR_M over the grasp point (the tile part's descent is touch_test.Probe's, with its floor).
-Esc or q stops at the next command and the arm lifts and rests. A part the arm was lost during is void.
+Esc or q stops at the next command, in the moves between places too, and the arm lifts and rests (a tile in the jaws is set
+down first). A part the arm was lost during is void.
 
 Each move is made REPS times: the first to fit on, the second to check on, and their difference is the best any fit can do.
 
@@ -27,6 +28,7 @@ Saved in sessions/<time>_response/: moves/<n>.npz (t_command, commands, t_readin
 move's start), a `response` event for each with what was asked, and the `response_summary`.
 """
 import argparse
+import contextlib
 import sys
 import time
 from pathlib import Path
@@ -150,8 +152,28 @@ class Runner:
 
     def __init__(self, arm, session, stop=lambda: False, clock=time.monotonic, sleep=time.sleep, read_s=0.0, log=print):
         self.arm, self.session, self.stop, self.clock, self.sleep, self.read_s, self.log = arm, session, stop, clock, sleep, read_s, log
-        self.count = 0
+        self.count, self.stopping = 0, False
         (session.dir / "moves").mkdir(exist_ok=True)
+
+    def look(self):
+        """Raise Stopped if Esc or q was pressed, once: what puts the arm away after it moves the arm too."""
+        if not self.stopping and self.stop():
+            self.stopping = True
+            raise Stopped
+
+    @contextlib.contextmanager
+    def stoppable(self):
+        """Every move Arm makes in here (hovers, travel, settling) looks for a stop between its commands, through its sleep."""
+        wait = self.arm.sleep
+
+        def look_and_wait(seconds):
+            self.look()
+            wait(seconds)
+        self.arm.sleep = look_and_wait
+        try:
+            yield
+        finally:
+            self.arm.sleep = wait
 
     def gripper_effort(self):
         """(load, current) of the gripper's servo, raw; NaN where the bus has none (the sim)."""
@@ -176,8 +198,7 @@ class Runner:
         t_command, t_reading, readings, efforts, t_frame, frames = [], [], [], [], [], []
         start = self.clock()
         for k, command in enumerate(plan.commands):
-            if self.stop():
-                raise Stopped
+            self.look()
             if k and command == plan.commands[k - 1]:
                 t_command.append(self.clock() - start)          # held: the servos have it already
             else:
@@ -287,38 +308,38 @@ def over_tile(arm, spot, touched):
 
 
 def close_on_tile(runner, probe, spot):
-    """The closes at the place the jaws are in. The last one lifts, holds and sets the tile back."""
-    arm, held = runner.arm, []
-    for n, (rate, lift) in enumerate(CLOSES):
-        at = arm.commanded()
-        try:
+    """The closes at the place the jaws are in. The last one lifts, holds and sets the tile back. However it ends (a stop,
+    Ctrl-C, the arm lost and back), the tile is on the mat and let go of before anything else moves."""
+    arm, held, at = runner.arm, [], runner.arm.commanded()
+
+    def let_go():
+        """Back down to where the jaws closed, then open: just past the tile's reading first (returns.md)."""
+        arm.move_to({**at, "gripper": arm.commanded()["gripper"]}, 1.5)
+        arm.set_gripper(min(OPEN, max(arm.measured()["gripper"], arm.commanded()["gripper"], 0.0) + 6.0))
+        arm.move_to({"gripper": OPEN}, 0.5)
+    try:
+        for n, (rate, lift) in enumerate(CLOSES):
             record = runner.play(Plan(at).hold(0.3).go("gripper", 0.0, CLOSE_HOLD_S, rate), "tile", clear_m=None, spot=spot["id"],
                                  close=n, tip_mm=round(1000 * arm.tip_clearance()[0], 1))
-        except Stopped:
-            arm.move_to({"gripper": OPEN}, 1.0)         # still on the mat: let it go before the arm lifts away
-            raise
-        if record is None:
-            return held
-        reading = float(np.median(record["readings"][-10:, 5]))
-        held.append(reading)
-        gripped = holds_tile(0.0, reading)
-        runner.log(f"  close {n + 1} of {len(CLOSES)}: the jaws read {reading:.1f} ({'on the tile' if gripped else 'on nothing'})")
-        if lift and gripped:
-            up = probe.command(offset=probe.offset + TILE_LIFT_M)
+            if record is None:
+                break
+            reading = float(np.median(record["readings"][-10:, 5]))
+            held.append(reading)
+            gripped = holds_tile(0.0, reading)
+            runner.log(f"  close {n + 1} of {len(CLOSES)}: the jaws read {reading:.1f} ({'on the tile' if gripped else 'on nothing'})")
+            up = probe.command(offset=probe.offset + TILE_LIFT_M) if lift and gripped else None
             if up is not None:
                 arm.move_to({**up, "gripper": 0.0}, 1.0)
-                stopped = None
-                try:
-                    runner.play(Plan(arm.commanded()).hold(CLOSE_HOLD_S), "tile_held", clear_m=None, spot=spot["id"], close=n)
-                except Stopped as error:
-                    stopped = error                     # the tile goes back on the mat first, not to the floor
-                arm.move_to({**at, "gripper": 0.0}, 1.5)
-                if stopped is not None:
-                    arm.move_to({"gripper": OPEN}, 1.0)
-                    raise stopped
-        arm.set_gripper(max(reading, 0.0) + 6.0)          # returns.md: just past the tile's reading, then the rest of the way
-        arm.move_to({"gripper": OPEN}, 0.5)
-        arm.sleep(HOLD_S)
+                runner.play(Plan(arm.commanded()).hold(CLOSE_HOLD_S), "tile_held", clear_m=None, spot=spot["id"], close=n)
+            let_go()
+            arm.sleep(HOLD_S)
+        else:
+            return held
+    except (Stopped, KeyboardInterrupt):
+        runner.stopping = True              # the stop is being answered: let the tile down without stopping again
+        let_go()
+        raise
+    let_go()
     return held
 
 
@@ -524,16 +545,17 @@ def run(args, runner, spots, camera=None, pad=None, pressed=lambda: [], touched=
     if set(args.parts) - {"tile"}:
         ask("Clear every tile off the mat: the arm moves over it by itself for a few minutes. Hand on Esc, then Enter ")
     try:
-        for part in args.parts:
-            runner.log(f"\n{part}:")
-            if part == "jaws":
-                run_jaws(runner, spots)
-            elif part == "joints":
-                run_joints(runner, spots)
-            elif part == "camera":
-                run_camera(runner, spots, camera)
-            else:
-                run_tile(runner, spots, pad, pressed, touched, ask, status)
+        with runner.stoppable():
+            for part in args.parts:
+                runner.log(f"\n{part}:")
+                if part == "jaws":
+                    run_jaws(runner, spots)
+                elif part == "joints":
+                    run_joints(runner, spots)
+                elif part == "camera":
+                    run_camera(runner, spots, camera)
+                else:
+                    run_tile(runner, spots, pad, pressed, touched, ask, status)
     except (Stopped, KeyboardInterrupt):
         runner.log("\nStopped: what was finished is saved.")
         runner.session.event("response_stopped")

@@ -158,6 +158,48 @@ def test_esc_with_the_tile_in_the_air_sets_it_down_and_opens_first(tmp_path, mon
     assert held and not robot.holding and kinematics.tip_clearance(opened) < 0.015
 
 
+@pytest.mark.parametrize("how", ["lost", "ctrl-c"])
+def test_a_close_cut_short_opens_the_jaws_before_the_arm_goes_anywhere(tmp_path, monkeypatch, how):
+    import response_test as rt
+    monkeypatch.setattr(config, "SESSIONS", tmp_path)
+    robots = []
+
+    def cut_short(self, plan, part, **about):
+        self.arm.move_to({"gripper": 0.0}, 0.5)
+        robots.append((self.arm.robot, self.arm.robot.holding, len(self.arm.robot.sent)))
+        if how == "ctrl-c":
+            raise KeyboardInterrupt
+    monkeypatch.setattr(rt.Runner, "play", cut_short)
+    rt.main(["--sim", "--layout", "even-hand14", "--parts", "tile"])
+    robot, held, n = robots[0]
+    after = robot.sent[n:]
+    k = next(i for i, q in enumerate(after) if q["gripper"] > 20)
+    assert held and all(kinematics.tip_clearance(q) < 0.015 for q in after[:k + 1])
+    grip = np.diff([q["gripper"] for q in after[:k + 1]])
+    assert grip.max() < 3                                        # let go gradually, not in one command
+
+
+def test_esc_stops_the_arm_on_its_way_between_places(tmp_path, monkeypatch):
+    import response_test as rt
+
+    from mahjong import sim
+    arm = sim.connect(tiles=[])["arm"]
+    pressed = [False]
+    runner = rt.Runner(arm, _Session(tmp_path), lambda: pressed[0], log=lambda *a: None)
+    n = len(arm.robot.sent)
+    send = arm.robot.send_action
+
+    def press_later(action):
+        pressed[0] = len(arm.robot.sent) > n + 5
+        return send(action)
+    monkeypatch.setattr(arm.robot, "send_action", press_later)
+    with pytest.raises(rt.Stopped), runner.stoppable():
+        arm.hover(0.16, 0.0, 0.1, 0.1, 26.8, log=lambda *a: None)
+    assert len(arm.robot.sent) <= n + 8
+    arm.rest()                                                   # and the way back isn't stopped again
+    assert arm.is_at_rest()
+
+
 def test_a_move_the_arm_was_lost_during_does_not_count(tmp_path):
     import response_test as rt
     arm = _LateArm(_hover(), 0.0, 0.0)

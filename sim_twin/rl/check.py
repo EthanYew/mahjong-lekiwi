@@ -52,8 +52,9 @@ def main():
     cfg = (cfgs.PickupRandomEnvCfg if args.random else cfgs.PickupEnvCfg)()
     touches = None
     if args.touches:
-        events = map(json.loads, (args.touches / "events.jsonl").read_text().splitlines())
-        touches = [e for e in events if e["type"] == "touch"]
+        events = [json.loads(line) for line in (args.touches / "events.jsonl").read_text().splitlines()]
+        undone = {e["n"] for e in events if e["type"] == "touch_undone"}
+        touches = [e for e in events if e["type"] == "touch" and e.get("n") not in undone]
         args.num_envs = len(touches)
     cfg.scene.num_envs = args.num_envs
     cfg.events.reset.params["split"] = "train" if args.low else "eval"

@@ -108,7 +108,8 @@ HOVERS_ENV = "SIMTWIN_HOVERS"
 _hovers = os.environ.get(HOVERS_ENV) or "measured"
 if _hovers not in ("measured", "wide") or (_hovers == "wide" and MAT_SOURCE != "contact"):
     raise ValueError(f"{HOVERS_ENV}={_hovers!r}: unset, 'measured' or 'wide' (which needs {MAT_ENV}=contact)")
-EVAL_HOVERS = "eval_wide" if _hovers == "wide" else "eval"
+EVAL_HOVERS = "eval_wide" if _hovers == "wide" else "eval"       # hover_pool.py's key
+HOVERS = _hovers if MAT_SOURCE == "contact" else None        # what an evaluation records: None over the older mats
 
 # The pickup task's pace (owner, 2026-12-22: move like the ACT demos). Unset: as every policy before it was trained
 # (4.5 deg a step on every joint, servo.json's servos, v13's hover opening, the old rewards). "demo": the fwd demos' pace
