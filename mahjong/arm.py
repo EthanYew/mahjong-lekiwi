@@ -15,6 +15,7 @@ silent goes to `on_lost` (hardware.recover_arm: a person checks the cable, and t
 the motors are still powered and holding the last command).
 """
 import json
+import os
 import termios
 import time
 
@@ -159,6 +160,17 @@ def connect_state(pose, parked=None):
     return {"arm_at_rest": off_parked < PARKED_TOLERANCE_DEG, "off_rest_deg": off_rest, "off_parked_deg": off_parked}
 
 
+def refuse_unasked_claude_run(env=None):
+    """Claude's shells carry CLAUDECODE; a person's terminal doesn't. A command of Claude's opens the real arm only with
+    ARM_RUN_OK set to 1, which .claude/settings.json asks a person about. Worktrees don't isolate the arm: every one of them
+    opens the same USB port. SystemExit, so hardware.connect's retry prompt doesn't catch it. It guards against accidents."""
+    env = os.environ if env is None else env
+    if env.get("CLAUDECODE") and env.get("ARM_RUN_OK") != "1":
+        raise SystemExit("Not opening the real arm: this was started from Claude Code, and nobody has said it may move the arm.\n"
+                         "  A person: run it in your own terminal, or put ARM_RUN_OK=1 in front of the command.\n"
+                         "  Claude: only if the user asked for a real run, put ARM_RUN_OK=1 in front (it prompts them). Otherwise use --sim.")
+
+
 class Arm:
     at_connect = None       # set by connect(): connect_state()
     on_lost = None          # (arm, error): returns once it answers again, or raises ArmLost. None: the error goes up
@@ -172,6 +184,7 @@ class Arm:
 
     @classmethod
     def connect(cls):
+        refuse_unasked_claude_run()
         from lerobot.robots.so_follower import SO101Follower, SO101FollowerConfig
         robot = SO101Follower(SO101FollowerConfig(port=config.FOLLOWER_PORT, id=config.FOLLOWER_ID))
         try:
