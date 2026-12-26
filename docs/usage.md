@@ -2001,7 +2001,7 @@ python scripts/hand_frames.py 20261104_150542_bench --weights NEW.pt --against a
 The live weights box no tile backs, even at 1% confidence, so face-down scripts aim at saved positions and nothing sees a back
 move or land. A 39th class, `back` (`config.BACK`), fixes that: a back box says a tile is there and which way up, never which
 tile (play and the name ledger give it no votes). With it, `bench.py --face-down` finds each back, checks landings, and runs
-`--unattended`. A back box under 8mm above the table is mat pattern and dropped (`config.BACK_MIN_HEIGHT_M`).
+`--unattended`. A back box under 3mm above the table is mat pattern and dropped (`config.BACK_MIN_HEIGHT_M`).
 
 1. **Capture** (RealSense only, no arm): lay `even-hand14` GREEN side up to the layout's outlines (`layout.py` shows them face up;
    place, then flip) and `capture_frames.py`: 2-3 arrangements per light, some spots left face up, some backs turned or nudged,

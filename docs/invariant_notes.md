@@ -425,8 +425,8 @@ The bullets below were shortened in CLAUDE.md (now `.claude/rules/`), to keep wh
   The cause is unknown: the climb within sessions looks like warm-up, but `20261125_203948_setup` read +9.6mm seconds
   after the RealSense was replugged. Effect on scans, which place tiles from this depth: against the same box on the flat
   table plane, x moves -0.22 to -0.25mm per mm of drift, y ~0.05. The setup check's tile test uses the flat plane, so it
-  says nothing about this. Untested: face-down scans drop back boxes under `BACK_MIN_HEIGHT_M` (8mm), and face-up tile
-  tops read as low as ~6mm on 11-23 evening.
+  says nothing about this. Face-up tile tops read as low as ~6mm on 11-23 evening, and face-down scans dropped back
+  boxes under 8mm (`BACK_MIN_HEIGHT_M`): see "Backs lost to the height cutoff".
 
 - **The wrist camera can drop out mid-session** (2026-10-28: 8 blind misses scored against v3c). No frames
   for `camera.LOST_S` (1s) means it's lost in every script: `policy.run` stops (`stop_reason` "camera"), the
@@ -541,3 +541,22 @@ tiles two high, or in short stacked walls, at `even-hand14-fwd` spots (all but S
   40-75 off the list (`mahjong.quality.undrop_episodes`) and bench flat hand tiles in daylight beside the wall. 67 is already marked to have its gripper
   closed to 0 (`data/episode_fixes.json`: the command stopped at 6.1).
 - 37 and 38 have their `wall_layer` swapped in the log (37 is a top tile, 38 a bottom one); training doesn't read it.
+
+## Backs lost to the height cutoff (2026-12-26)
+
+Face-down benches kept losing tiles that hadn't moved, each costing a wrist look. The detector had boxed them: `perception.plausible`
+dropped the boxes as mat pattern, from the named tiles and the faint ones alike. Measured on the saved scans (boxes from before the
+filter; height from the one depth frame a scan keeps, so per-frame heights are approximate):
+
+- **Heights.** Sure back boxes (0.5+) at a layout spot read a median 14.7mm in November (20,724 boxes, against that time's
+  `TABLE_Z0`, -0.0678) and ~10mm since the arm moved on 2026-12-10 (2,310 boxes, lowest 1% 3.8mm). Under 8mm: 3.9% (up to 12% on a
+  day), then 20.4%. Under 3mm: 0.01%, then 0.5%. The camera's depth and `table_z` no longer line up as well; why isn't proven.
+- **Replay**, 211 scans of the face-down benches 2026-12-22 to 12-26: of 60 tiles a wrist look found still there, the scan finds 9 at
+  8mm and 56 at 3mm. Every tile it adds is within 25mm of a layout spot.
+- **Emptied spots**: after 568 successful pickups (58 since 12-22, 510 from 11-16 to 11-30, when the mat itself read high), no box at
+  the spot at either cutoff, named or faint (down to 0.1).
+- **What 3mm lets in**, on those 510 November scans, away from the layout's spots: 141 tiles against 140, 204 faint boxes against 196.
+  The one clear mat patch (far edge, `20261118_221723_bench`) read 2-7mm: 8mm dropped it, 3mm keeps some of it, and one scan was sure
+  enough to count as a tile.
+- If backs flicker again, look at `height_m` before retraining. The height over the mat right around the tile would ignore drift and
+  moves of the arm; not built.
