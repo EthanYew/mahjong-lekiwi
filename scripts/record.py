@@ -53,8 +53,8 @@ scan can't see a green back to check where a return landed. Lay the rest of the 
     python scripts/record.py --dataset Yewy/mahjong_mat_dagger_v3c --policy pickup_mat_cl_v3c
     python scripts/record.py --dataset Yewy/mahjong_wall_dagger_v8 --policy pickup_mat_cl_v8 --wall-station L2 --hover-jitter-mm 6
     python scripts/record.py --dataset Yewy/mahjong_zone_dagger_<v> --policy <ID> --wall-station zone --wall-layers flat --hover-jitter-mm 6
-    python scripts/record.py --dataset Yewy/mahjong_facedown_dagger_<v> --policy <ID> --layout even-hand14 --face-down --start-spot S11 --repeats 3 --hover-jitter-mm 6
-    python scripts/record.py --dataset Yewy/mahjong_facedown_eval_v1 --slice facedown --layout even-hand14 --face-down
+    python scripts/record.py --dataset Yewy/mahjong_facedown_dagger_<v> --policy <ID> --layout even-hand14-fwd --face-down --start-spot S11 --repeats 3 --hover-jitter-mm 6
+    python scripts/record.py --dataset Yewy/mahjong_facedown_eval_v1 --slice facedown --layout even-hand14-fwd --face-down
 """
 import argparse
 import json
@@ -245,7 +245,7 @@ def main(argv=None):
     if args.face_down and not args.layout:
         raise SystemExit("--face-down needs --layout: it aims at the layout's saved spots")
     if args.slice == FACEDOWN_SLICE and not args.face_down:
-        raise SystemExit(f"--slice {FACEDOWN_SLICE} is face-down demos: add --face-down --layout even-hand14")
+        raise SystemExit(f"--slice {FACEDOWN_SLICE} is face-down demos: add --face-down --layout {markers.ZONE_TEST_LAYOUT}{markers.MOVED_SUFFIX}")
     if args.face_down:
         config.discard_pose(why="A face-down tile goes in the container afterwards")
     spots, todo, ghost = [], [], None

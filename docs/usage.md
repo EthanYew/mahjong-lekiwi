@@ -85,7 +85,7 @@ moving the arm. `setup_check.py` grades and saves nothing if the arm didn't clos
 | Run the bench without the robot | `python scripts/bench.py --sim --trials 3 --tile 8D` |
 | Test a policy on the arm, interactively | `python scripts/bench.py` |
 | Run N pickup trials on one tile | `python scripts/bench.py --trials 5 --tile 8D` |
-| Run the bench with no one watching, then check what the scans said moved | `python scripts/bench.py --unattended --layout even-hand14 --trials 2`, then `python scripts/bump_report.py` |
+| Run the bench with no one watching, then check what the scans said moved | `python scripts/bench.py --unattended --layout even-hand14-fwd --trials 2`, then `python scripts/bump_report.py` |
 | Test a specific policy | `python scripts/bench.py --policy pickup_mat_cl_v1 --trials 5 --tile 8D` |
 | Check a policy steers to the tile (vs. a memorised move) | `python scripts/bench.py --trials 15 --tile 4D --hover-perturb-mm 0,6x,-6x,6y,-6y` |
 | Try a narrower (or wider) gripper opening at the hover | `python scripts/bench.py --layout hand14 --trials 3 --hover-gripper 25` |
@@ -128,13 +128,13 @@ moving the arm. `setup_check.py` grades and saves nothing if the arm didn't clos
 | Compare two policies across the mat on the arm | `python scripts/bench.py --policy pickup_mat_cl,pickup_mat_cl_v2n --layout <layout> --trials 2` (2 rounds at every spot, both policies each round) |
 | Take photos of tiles for the tile detector (no arm) | `python scripts/capture_frames.py` (`--exam` for exam frames) |
 | Export the frames the detector struggled with, for labelling | `python scripts/mine_frames.py --list` (then drop `--list`) |
-| Teach the detector tile backs, so face-down benches can run unattended | capture, then `python scripts/mine_frames.py <session> --backs-layout even-hand14` ([below](#teaching-the-detector-tile-backs)) |
+| Teach the detector tile backs, so face-down benches can run unattended | capture, then `python scripts/mine_frames.py <session> --backs-layout even-hand14-fwd` ([below](#teaching-the-detector-tile-backs)) |
 | Score the tile detector on its exam | `python scripts/detector_eval.py --exam-dir data/detector/<exam export>` |
 | Photograph every tile on the mat with the wrist camera from jittered hovers | `python scripts/wrist_capture.py` (rings when a set is done) |
 | Check the wrist photos of each tile name (mark wrong ones, rename misfiled ones) | `python scripts/wrist_review.py` |
 | Check labelled detector frames by eye: one picture per tile name | `python scripts/label_sheets.py data/detector/<folder>` |
 | Train or score the wrist-camera name check | `python scripts/train_name_check.py`, `python scripts/name_check_eval.py` |
-| Photograph a layout's bare spots with the wrist camera (the back check's "empty") | `python scripts/wrist_capture.py --empty even-hand14` |
+| Photograph a layout's bare spots with the wrist camera (the back check's "empty") | `python scripts/wrist_capture.py --empty even-hand14-fwd` |
 | Train or score the wrist-camera back check (is a face-down tile still there) | `python scripts/train_back_check.py` |
 | See how many base camera photos each tile has, fewest first (no arm) | `python scripts/base_cam_review.py --counts` |
 | Check the base camera photos of each tile name (mark wrong ones, rename misfiled ones) | `python scripts/base_cam_review.py` |
@@ -338,13 +338,13 @@ python scripts/bench.py --sim --twin LAYOUT.json --face-down --layout even-hand1
 python scripts/bench.py --trials 15 --tile 4D --hover-perturb-mm 0,6x,-6x,6y,-6y
 python scripts/bench.py --policy pickup_mat_cl,pickup_mat_cl_v2n --layout eval_new --trials 2   # paired: 2 rounds x 6 spots x 2 policies = 24 pickups
 python scripts/bench.py --trials 2 --tiles 2D,6B,1D,3D    # several tiles in turn (no layout), 2 rounds on each
-python scripts/bench.py --layout even-hand14 --trials 2 --spots S2,S5    # only these spots of the layout, in this order
-python scripts/bench.py --layout even-hand14 --trials 2 --start-spot S3  # from S3 to the layout's last spot
-python scripts/bench.py --unattended --layout even-hand14 --trials 2     # no one watching: nothing is asked once the trials start
-python scripts/bench.py --layout even-hand14 --trials 2 --carry S7,S1   # carry a tile from the drop zone to a slot and back, as a hand does
-python scripts/bench.py --layout even-hand14 --trials 2 --face-down      # tiles GREEN side up (found by the scan once the detector sees backs)
-python scripts/bench.py --unattended --layout even-hand14 --trials 3 --face-down   # face down, no one watching: needs weights with the back class
-python scripts/bench.py --layout even-hand14 --trials 2 --dagger-dataset Yewy/mahjong_bench_dagger_v10   # A on the gamepad takes over a pickup going wrong
+python scripts/bench.py --layout even-hand14-fwd --trials 2 --spots S2,S5    # only these spots of the layout, in this order
+python scripts/bench.py --layout even-hand14-fwd --trials 2 --start-spot S3  # from S3 to the layout's last spot
+python scripts/bench.py --unattended --layout even-hand14-fwd --trials 2     # no one watching: nothing is asked once the trials start
+python scripts/bench.py --layout even-hand14-fwd --trials 2 --carry S7,S1   # carry a tile from the drop zone to a slot and back, as a hand does
+python scripts/bench.py --layout even-hand14-fwd --trials 2 --face-down      # tiles GREEN side up (found by the scan once the detector sees backs)
+python scripts/bench.py --unattended --layout even-hand14-fwd --trials 3 --face-down   # face down, no one watching: needs weights with the back class
+python scripts/bench.py --layout even-hand14-fwd --trials 2 --dagger-dataset Yewy/mahjong_bench_dagger_v10   # A on the gamepad takes over a pickup going wrong
 ```
 
 | Option | What it does |
@@ -870,7 +870,7 @@ python scripts/record.py --dataset Yewy/mahjong_mat_eval_v1 --slice jitter --lay
 python scripts/record.py --dataset Yewy/mahjong_mat_dagger_v13 --policy pickup_mat_cl_v13                 # DAgger corrections
 python scripts/record.py --dataset Yewy/mahjong_wall_dagger_v13 --policy pickup_mat_cl_v13 --wall-station L2 --hover-jitter-mm 6   # DAgger on wall picks
 python scripts/record.py --dataset Yewy/mahjong_zone_dagger_<v> --policy <ID> --wall-station zone --wall-layers flat --hover-jitter-mm 6   # DAgger at the drop zone, on the policy crude_run.py drove
-python scripts/record.py --dataset Yewy/mahjong_facedown_dagger_<v> --policy <ID> --layout even-hand14 --face-down --start-spot S11 --repeats 3 --hover-jitter-mm 6   # DAgger on green-back tiles at layout spots
+python scripts/record.py --dataset Yewy/mahjong_facedown_dagger_<v> --policy <ID> --layout even-hand14-fwd --face-down --start-spot S11 --repeats 3 --hover-jitter-mm 6   # DAgger on green-back tiles at layout spots
 ```
 
 **DAgger (`--policy ID`)**: the policy does the pickup and you correct it where it goes wrong. After
@@ -924,7 +924,7 @@ python scripts/record.py --dataset Yewy/<new_name> --layout even-hand14-fwd --fa
 waits for Enter. The layers in `--wall-layers` are taken in turn, and a discarded episode tries the same layer again. The hovers are `wall_test.py`'s: a top tile's is one tile higher and `--wall-top-back-mm` nearer the robot, and a bottom tile's is the policy's own. A
 tile still held afterwards goes in the discard container, which needs a discard pose. For DAgger, take over before the jaws close and bring them down so they close low on the tile and centred along it: a grip near the top edge lets the tile swing round in the jaws.
 
-**Face-down spots (`--layout NAME --face-down`)**: any spot of a layout with the tiles green side up, e.g. the hand's right end with `--layout even-hand14 --face-down --start-spot S11 --repeats 3`. The detector can't see a green back, so each episode names the spot, waits for Enter (`s` skips the spot, `q` quits) and aims at the spot's saved position; `--hover-jitter-mm` stands in for where a real tile sits. Lay the layout's other tiles green side up as they'd be. A held tile goes in the discard container afterwards: a scan can't check where a returned green back landed. Each log row has `face_down`.
+**Face-down spots (`--layout NAME --face-down`)**: any spot of a layout with the tiles green side up, e.g. the hand's right end with `--layout even-hand14-fwd --face-down --start-spot S11 --repeats 3`. The detector can't see a green back, so each episode names the spot, waits for Enter (`s` skips the spot, `q` quits) and aims at the spot's saved position; `--hover-jitter-mm` stands in for where a real tile sits. Lay the layout's other tiles green side up as they'd be. A held tile goes in the discard container afterwards: a scan can't check where a returned green back landed. Each log row has `face_down`.
 
 **The drop zone (`--wall-station zone --wall-layers flat`)**: the same, aimed at the drop zone, for the tile `crude_run.py` sets there and picks up
 again. Lay the crude run's hand green side up first (S7 stays empty: the zone is there), then one green-back tile on the zone each episode; the
@@ -1395,7 +1395,7 @@ with `--against`, no slice much worse on arm error or grasp point. Descent lag a
 ```
 python scripts/offline_eval.py --policy pickup_mat_cl                                  # scores per slice
 python scripts/offline_eval.py --policy pickup_mat_cl --against pickup_mat_cl_v1       # + pass/fail gates vs a reference
-python scripts/record.py --dataset Yewy/mahjong_facedown_eval_v1 --slice facedown --layout even-hand14 --face-down   # face-down eval demos, then --add-eval-set
+python scripts/record.py --dataset Yewy/mahjong_facedown_eval_v1 --slice facedown --layout even-hand14-fwd --face-down   # face-down eval demos, then --add-eval-set
 python scripts/offline_eval.py --policy pickup_mat_cl --by spot                        # or --by lighting / surface (default: --by slice)
 python scripts/offline_eval.py --show                                                  # what's in the eval split
 python scripts/offline_eval.py --make-split Yewy/<training_dataset>                    # hold out 1 per spot, >= 10% (v2: 15/104)
@@ -1984,14 +1984,14 @@ move or land. A 39th class, `back` (`config.BACK`), fixes that: a back box says 
 tile (play and the name ledger give it no votes). With it, `bench.py --face-down` finds each back, checks landings, and runs
 `--unattended`. A back box under 8mm above the table is mat pattern and dropped (`config.BACK_MIN_HEIGHT_M`).
 
-1. **Capture** (RealSense only, no arm): lay `even-hand14` GREEN side up to the layout's outlines (`layout.py` shows them face up;
+1. **Capture** (RealSense only, no arm): lay `even-hand14-fwd` GREEN side up to the layout's outlines (`layout.py` shows them face up;
    place, then flip) and `capture_frames.py`: 2-3 arrangements per light, some spots left face up, some backs turned or nudged,
    a short wall. Then one more session with `--exam` and arrangements of its own, plus a few frames of the empty mat.
 2. **Export pre-labelled**: each scan's frame 0, with a back box at every spot that has no face box on it. Scans saved before
    2026-11-13 lack the camera this needs and are refused.
    ```
-   python scripts/mine_frames.py 20261113_101500_capture --backs-layout even-hand14
-   python scripts/mine_frames.py 20261113_104000_capture --backs-layout even-hand14 --exam
+   python scripts/mine_frames.py 20261113_101500_capture --backs-layout even-hand14-fwd
+   python scripts/mine_frames.py 20261113_104000_capture --backs-layout even-hand14-fwd --exam
    ```
    Correct the boxes in Roboflow (a back you nudged off its spot; an empty spot that got a box): training frames to the training
    project, the exam to its own. List the exam session in `data/detector_exam.json` as usual.
@@ -2014,7 +2014,7 @@ tile (play and the name ledger give it no votes). With it, `bench.py --face-down
    ```
    python scripts/detector_eval.py --exam-dir data/detector/<exam download> --weights outputs/detector/backs_v1/weights/best.pt --against assets/tile_detector.pt --by session
    ```
-5. **On the arm**: one attended `bench.py --face-down --layout even-hand14 --trials 2`, then `bump_report.py`: the scans' calls should
+5. **On the arm**: one attended `bench.py --face-down --layout even-hand14-fwd --trials 2`, then `bump_report.py`: the scans' calls should
    agree with yours. Then `--unattended`.
 
 **4. Wrist-camera photos (for a name check at the hover).** The wrist camera sees a tile from ~4 cm at

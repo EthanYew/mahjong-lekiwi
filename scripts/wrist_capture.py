@@ -20,7 +20,7 @@ image-classification layout), with a `wrist_view` event per view (name, detector
 height, roll). After each set it prints how many views every name has over all wrist sessions, and
 which still have fewer than --target.
 
-    python scripts/wrist_capture.py --empty even-hand14   # the same hovers over a layout's bare spots
+    python scripts/wrist_capture.py --empty even-hand14-fwd   # the same hovers over a layout's bare spots
 
 --empty LAYOUT takes photos of nothing between the jaws, which the wrist camera's back check (mahjong/back_check.py)
 needs as much as backs, and the arm otherwise only hovers where a tile is. Lay face-down tiles on some of the layout's

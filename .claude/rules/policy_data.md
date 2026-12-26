@@ -84,7 +84,7 @@ Recording, datasets, training and scoring a policy. Evidence in `docs/invariant_
   `data/eval_split.json` (`make_policy` leaves them out; `--slice` other than `train` marks eval recordings).
   Folding an eval set into training retires it: record the next one. Don't change an existing split
   (scores stop comparing). Offline scores screen; the bench decides what ships. Face-down eval demos:
-  `record.py --slice facedown --layout even-hand14 --face-down` to a new eval dataset (none recorded yet), then
+  `record.py --slice facedown --layout even-hand14-fwd --face-down` to a new eval dataset (none recorded yet), then
   `offline_eval.py --add-eval-set REPO` before any `make_policy.py` run: until it's in `eval_sets`, `make_policy.py` trains on
   it and nothing scores it.
   The slice isn't gated until it has a baseline.
