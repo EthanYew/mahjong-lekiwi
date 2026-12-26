@@ -222,7 +222,7 @@ def run(policy, arm, camera, trace_dir, abort=None, mark=None, duration_s=config
     is a person saying "something happened here": each time it's set the time is noted and it's
     cleared, and the policy carries on. Saves to trace_dir: act_trace.npz, wrist.mp4 (every frame; frame k
     is the image behind act_trace row k, plus one more when it stops on the done check) and a wrist jpg
-    every 100 steps. Returns a summary: stop_reason (done / cap / aborted / camera: no wrist frames for
+    every 100 steps. Returns a summary: stop_reason (done / cap / aborted / gave up: a script's own end, scripted_pick.py / camera: no wrist frames for
     CAMERA_LOST_S, or TORN_STOP_FRAMES torn frames before the tile was first held, or BLANK_STOP_FRAMES blank ones with nothing held: camera_problem
     "lost" / "torn" / "blank"; either way the attempt says nothing about the policy / arm: the arm stopped answering and was got back (Arm.recoveries), which
     says nothing about it either), torn_frames (before the first hold), blank_frames (with nothing held; the arm is sent nothing on one, which is in neither the
@@ -352,6 +352,10 @@ def run(policy, arm, camera, trace_dir, abort=None, mark=None, duration_s=config
             elif done_since is not None:
                 done_since, slipped = None, True
                 log(f"  t={step / config.FPS:4.1f}s grip or lift lost during the hold check")
+            if taken is None and getattr(policy, "ended", False):       # a script that gave up: nothing more to wait for
+                stop_reason = "gave up"
+                log(f"  t={step / config.FPS:4.1f}s the script gave up — attempt ended")
+                break
             if taken is None:
                 command, floored = next_command(policy, frame, state, anchor_vec, limits, last_safe)
                 floored_steps += floored
