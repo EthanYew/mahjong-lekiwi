@@ -80,6 +80,7 @@ moving the arm. `setup_check.py` grades and saves nothing if the arm didn't clos
 | Check the table's height by lowering the jaws onto each spot by gamepad (A captures; `--by-hand` with the motors off) | `python scripts/touch_test.py` ([Touch-testing the table](#touch-testing-the-table-scriptstouch_testpy)) |
 | Measure how fast and how exactly the jaws and joints answer commands, for the simulator (about 7 min by itself, then one tile by gamepad) | `python scripts/response_test.py` ([Response test](#response-test-scriptsresponse_testpy)) |
 | Run the sim-trained student on the arm (or `--sim`) | `python scripts/run_student.py --student <export>.student.pt --layout even-hand14-fwd --face-down --spots S6 --trials 1` ([The sim-trained student on the arm](#the-sim-trained-student-on-the-arm-scriptsrun_studentpy)) |
+| Run the scripted pick (no policy) on the arm (or `--sim`) | `python scripts/run_scripted.py --layout even-hand14-fwd --face-down --spots S6,S7,S8,S10 --trials 2` ([The scripted pick on the arm](#the-scripted-pick-on-the-arm-scriptsrun_scriptedpy)) |
 | Make another policy the default | `python scripts/status.py --set-default <id> --evidence "sessions/<bench session>: <scores>" --why "..."` |
 | Check the workspace is set up as before (after packing up / moving things) | `python scripts/setup_check.py` (once, on a good setup: `--save-reference`) |
 | Run the bench without the robot | `python scripts/bench.py --sim --trials 3 --tile 8D` |
@@ -597,6 +598,21 @@ What's different from the bench:
 
 On a picture it doesn't know, the student's steps flip back and forth (on the toy `--sim` picture its pan swings 4.5° a step
 and the jaws open and shut). On recorded real pictures it was steady. Keep a hand on Esc for the first attempts.
+
+## The scripted pick on the arm: `scripts/run_scripted.py`
+
+The bench with a script picking up instead of a policy (`mahjong/scripted_pick.py`): over the tile where the scan saw it, jaws narrowed to
+17, straight down, one close, straight up. It doesn't look at the wrist picture, so it can't correct a tile that moved after the scan.
+
+```
+python scripts/run_scripted.py --sim --trials 2 --tile 8D                                                   # no hardware
+python scripts/run_scripted.py --layout even-hand14-fwd --face-down --spots S6,S7,S8,S10 --trials 2         # a hand on Esc
+```
+
+The jaws never open again once they close. If they close on nothing, or it can't get low enough to close, it says so, lifts and waits: Esc ends the
+attempt sooner than the 16 s cap. On the arm `--layout` has to be `even-hand14-fwd`: where the arm must go for a scanned tile was measured
+there, on 2026-12-21 to 26. If the arm or the mat has moved since, run `touch_test.py` first. Every other option, the menu and the keys are the
+bench's. The session is `sessions/<time>_scripted/`: it counts as no bench result, and its grasps stay out of the hover and return corrections.
 
 ## Checking what the scans said moved: `scripts/bump_report.py`
 

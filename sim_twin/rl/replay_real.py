@@ -26,6 +26,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 import numpy as np  # noqa: E402
 
 from mahjong import config  # noqa: E402
+from mahjong.scripted_pick import scan_map  # noqa: E402
 from sim_twin import servo_response, spec  # noqa: E402
 
 FPS = 30
@@ -33,16 +34,6 @@ SAME_TILE_M, FOUND_M = 0.024, 0.020     # two scan reads closer than this are on
 HELD_SIM_PCT = 12.05                    # the sim's own opening on a tile (its reading plus grip_shift: 7.05 + 5.0, every good pick, 2026-12-26)
 GRIP_UP_M = 0.012                       # grips lift 25 mm: up this far and in the jaws, it held
 FOLLOW = {"delay": 0.0, "band": 0.0, "lean": 0.0, "rate": 80.0, "top": servo_response.NO_TOP}      # a joint led by its readings
-
-
-def scan_map():
-    """(R, t): the scan's xy (the layout's frame) to the twin's, from the layout's spots and where the demos' closes put them."""
-    from sim_twin.replay import rigid_fit
-    real = json.loads(spec.REAL_HOVERS.read_text())
-    layouts = json.loads(config.LAYOUTS.read_text())            # not layout.load: it needs cv2, which Isaac's venv has not
-    spots = {s["id"]: s["xy"] for s in layouts[real["layout"]]["spots"]}
-    names = sorted(spots)
-    return (*rigid_fit(np.array([spots[n] for n in names]), np.array([real["spots"][n] for n in names])), real["yaw_deg"])
 
 
 def tiles_of(scan, detection):
@@ -207,7 +198,7 @@ def main():
         laid = torch.zeros(n, mdp.N_TILES, 3, device=dev)
         present = torch.zeros(n, mdp.N_TILES, dtype=torch.bool, device=dev)
         if picks:
-            R, t, yaw = scan_map()
+            (R, t, _), yaw = scan_map(), json.loads(spec.REAL_HOVERS.read_text())["yaw_deg"]
             for k, j in enumerate(jobs):
                 for m, p in enumerate(j["tiles"][:mdp.N_TILES]):
                     laid[job == k, m] = torch.tensor([*(R @ p + t), yaw], dtype=torch.float32, device=dev)
@@ -242,12 +233,15 @@ def main():
         term.process_actions = lambda _: term.send(sent[now[0]][job])
         last = torch.tensor(lengths, device=dev)[job] - 1
         seen, up, touching = [], torch.zeros(n, device=dev), torch.zeros(n, dtype=torch.bool, device=dev)
-        moved = torch.zeros(n, device=dev)
+        moved, pushed, pressed = torch.zeros(n, device=dev), torch.zeros(n, device=dev), torch.zeros(n, dtype=torch.bool, device=dev)
         for k in range(len(commands)):
             now[0] = k
             env.step(torch.zeros(n, 6, device=dev))
             track = mdp.tracker(env)
             g = track.geometry
+            on = last >= k
+            pushed = torch.where(on, torch.maximum(pushed, track.forces[:, 2]), pushed)
+            pressed |= on & track.pressed
             seen.append(mdp.readings(env).cpu().numpy())
             end = last == k
             up = torch.where(end, g.tile_lift[:, 0], up)
@@ -266,6 +260,7 @@ def main():
     else:
         held = (touching & (up > (GRIP_UP_M if gripping else mdp.HELD_TILE_M))).cpu().numpy().reshape(len(jobs), copies)
         up, moved = (v.cpu().numpy().reshape(len(jobs), copies) * 1000 for v in (up, moved))
+        pushed, pressed = (v.cpu().numpy().reshape(len(jobs), copies) for v in (pushed, pressed))
         out = []
         for i, j in enumerate(jobs):
             m = lengths[i]
@@ -273,6 +268,7 @@ def main():
             off = mine[:-1, :, :5] - j["readings"][1:, None, :5]
             out.append({k: j[k] for k in ("session", "name", "spot", "policy", "ok")} | {
                 "picked": float(held[i].mean()), "held_arm": float(j["readings"][-1, 5]), "held_sim": float(np.nanmedian(mine[-1, :, 5])),
+                "pressed": float(pressed[i].mean()), "push_n": float(np.nanmedian(pushed[i])),
                 "up_mm": float(np.nanmedian(up[i])), "neighbour_mm": float(np.nanmedian(moved[i])),
                 "unstable": int((~np.isfinite(mine).all((0, 2))).sum()), "joint_rms": np.sqrt(np.nanmean(off ** 2, (0, 1))).round(1).astype(float).round(1).tolist()})
         report = {"arm": args.arm, "copies": copies, "lay_mm": args.lay_mm, "lay_deg": args.lay_deg, "jaw_friction": args.jaw_friction, "grip_shift": [round(float(v), 2) for v in shift], "gate": verdicts(out, copies), "attempts": out}
