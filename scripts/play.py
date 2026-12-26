@@ -1,9 +1,9 @@
 """Autonomous play: the robot plays one closed hand of mahjong. A person only puts each drawn tile on the
 drop zone (a saved position, taught once from an ArUco marker, mahjong/markers.py) and presses Enter.
 
-    python scripts/play.py --layout even-hand13                 # the 13 hand slots (data/layouts.json)
-    python scripts/play.py --layout even-hand13 --teach-zone    # move the drop zone: read the marker for its new position
-    python scripts/play.py --layout even-hand13 --resume        # carry on the latest play session's hand
+    python scripts/play.py --layout even-hand13-fwd                 # the 13 hand slots (data/layouts.json)
+    python scripts/play.py --layout even-hand13-fwd --teach-zone    # move the drop zone: read the marker for its new position
+    python scripts/play.py --layout even-hand13-fwd --resume        # carry on the latest play session's hand
     python scripts/play.py --sim                           # simulated arm and mat, a fixed hand and wall
 
 A turn: check a tile is on the drop zone, read it, check the table still matches the hand, choose the discard (lowest shanten,

@@ -1,7 +1,7 @@
 """Face-down play on the arm: the robot reads its own face-down hand, then plays turns from the wall until a win or the wall
 runs out. Built on the crude run's turn (mahjong/crude_run.py), with every tile found by its saved position.
 
-    python scripts/play_face_down.py                         # even-hand13, the wall at L2 (wall-stations-fwd); you check the hand and every draw
+    python scripts/play_face_down.py                         # even-hand13-fwd, the wall at L2 (wall-stations-fwd); you check the hand and every draw
     python scripts/play_face_down.py --unattended            # the reader's name is taken: you only lay the hand and feed the wall
     python scripts/play_face_down.py --resume                # carry on the latest hand from its last finished turn
     python scripts/play_face_down.py --end-check             # the end check the latest hand never got (a stop there), no hardware
@@ -53,7 +53,7 @@ ZONE = play_log.ZONE.upper()     # what a person types for the drop zone in the 
 
 def parse_args(argv=None):
     p = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    p.add_argument("--layout", default="even-hand13", help="the hand's 13 slots (default %(default)s)")
+    p.add_argument("--layout", default=markers.PLAY_LAYOUT + markers.MOVED_SUFFIX, help="the hand's 13 slots (default %(default)s)")
     p.add_argument("--station", default="L2", help="the wall's station in --wall-layout (default %(default)s)")
     p.add_argument("--wall-layout", default=wall_test.MOVED_LAYOUT, help=wall_test.LAYOUT_HELP)
     p.add_argument("--wall-stacks", type=int, default=4, help="stacks of 2 to lay the wall with at the start (default %(default)s)")
@@ -125,14 +125,16 @@ def load_checkpoint(arg, sim=False):
     return folder, state
 
 
-def check_same_wall(folder, args):
-    """A resumed hand's wall is still where it was laid, and --resume may show no window: the station has to be the stopped
-    session's, not today's default. A session with no wall_layout is from before there were two."""
+def check_same_table(folder, args):
+    """A resumed hand and its wall are still where they were laid, and --resume may show no window: the layout and the station
+    have to be the stopped session's, not today's defaults. The slots have the same names in even-hand13 and even-hand13-fwd,
+    where one's S2 is 3mm from the other's S1. A session with no wall_layout is from before there were two."""
     start = next(e for e in read_events(folder) if e["type"] == "session_start")
     layout_then, station_then = start.get("wall_layout", wall_test.LAYOUT), start.get("station", args.station)
-    if (layout_then, station_then) != (args.wall_layout, args.station):
-        raise SystemExit(f"{folder.name}'s wall was laid at {station_then} of {layout_then}: "
-                         f"resume with --wall-layout {layout_then} --station {station_then}")
+    hand_then = start.get("layout", args.layout)
+    if (hand_then, layout_then, station_then) != (args.layout, args.wall_layout, args.station):
+        raise SystemExit(f"{folder.name}'s hand was laid on {hand_then}, its wall at {station_then} of {layout_then}: "
+                         f"resume with --layout {hand_then} --wall-layout {layout_then} --station {station_then}")
 
 
 class Player(crude_run.Run):
@@ -602,7 +604,7 @@ def main(argv=None, ask=input):
         raise SystemExit(f"--unattended takes the reader's names, and there's no reader ({base_cam.READER}): base_cam_train.py --save-reader")
     resumed = load_checkpoint(args.resume, args.sim) if args.resume else None
     if resumed:
-        check_same_wall(resumed[0], args)
+        check_same_table(resumed[0], args)
     station = stations[args.station]
     print(f"Reader: {base_cam.READER.name}, knows {len(reader.classes)} names" if reader else f"No reader ({base_cam.READER}): you'll name every tile")
     rig = face_down_rig.Rig(args, [station, zone, *spots], poses, sim_empty=[zone])   # the sim's zone starts clear, as the real one does

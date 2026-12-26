@@ -209,3 +209,10 @@ def test_a_voided_hand_with_a_hold_showing_no_tile_is_not_verified(tmp_path, mon
     verified(monkeypatch)
     got = hand_tally.tally(tmp_path, review={})[0]
     assert got["status"] == hand_tally.NOT_VERIFIED and got["why"].startswith("voided, but 1 hold(s) marked as showing no tile")
+
+
+def test_hands_with_the_wall_in_two_places_are_two_setups():
+    """L2 is a station of both wall layouts, 50mm apart (2026-12-25): the same policy, layout and station aren't the same setup."""
+    start = {"policy": "v14", "layout": "even-hand13", "station": "L2"}         # no wall_layout: from before there were two
+    before, after = hand_tally.setup_of(start), hand_tally.setup_of({**start, "wall_layout": "wall-stations-fwd"})
+    assert before != after and before == hand_tally.setup_of({**start, "wall_layout": "wall-stations"})

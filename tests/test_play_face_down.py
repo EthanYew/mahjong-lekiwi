@@ -63,7 +63,7 @@ def run(script, argv, answers):
     def ask(text):
         prompts.append(text)
         return next(answers, "q")
-    return script.main(["--sim", "--wall-layout", "wall-stations", "--station", "F", *argv], ask=ask), prompts
+    return script.main(["--sim", "--layout", "even-hand13", "--wall-layout", "wall-stations", "--station", "F", *argv], ask=ask), prompts
 
 
 def events_of(folder, kind):
@@ -355,7 +355,7 @@ def stopped_at_the_end_check(script, argv, answers):
             raise RuntimeError("stopped at the end check")
         return next(answers, "q")
     with pytest.raises(RuntimeError):
-        script.main(["--sim", "--wall-layout", "wall-stations", "--station", "F", *argv], ask=ask)
+        script.main(["--sim", "--layout", "even-hand13", "--wall-layout", "wall-stations", "--station", "F", *argv], ask=ask)
     (folder,) = config.SESSIONS.glob("*_play_fd")
     return folder
 
@@ -365,7 +365,7 @@ def test_a_hand_that_stopped_at_its_end_check_is_finished_without_the_arm(monkey
     folder = stopped_at_the_end_check(script, ["--unattended"], [*LIGHT, ""])
     assert not events_of(folder, "hand_end")
     with pytest.raises(SystemExit, match="--end-check"):
-        script.main(["--sim", "--wall-layout", "wall-stations", "--station", "F", "--resume", str(folder)], ask=lambda text: "q")
+        script.main(["--sim", "--layout", "even-hand13", "--wall-layout", "wall-stations", "--station", "F", "--resume", str(folder)], ask=lambda text: "q")
     monkeypatch.setattr(face_down_rig, "Rig", None)        # no hardware: not even the sim's
     assert script.main(["--sim", "--end-check"], ask=lambda text: "ZONE=6D") == folder
     (end,) = events_of(folder, "hand_end")
@@ -541,5 +541,34 @@ def test_resume_refuses_a_wall_that_isnt_where_the_hand_laid_it(monkeypatch, tmp
     folder = stopped_at_the_end_check(script, ["--unattended"], [*LIGHT, ""])
     args = script.parse_args(["--sim"])
     with pytest.raises(SystemExit, match="--wall-layout wall-stations --station F"):
-        script.check_same_wall(folder, args)
-    script.check_same_wall(folder, script.parse_args(["--sim", "--wall-layout", "wall-stations", "--station", "F"]))
+        script.check_same_table(folder, args)
+    script.check_same_table(folder, script.parse_args(["--sim", "--layout", "even-hand13", "--wall-layout", "wall-stations", "--station", "F"]))
+
+
+def test_resume_refuses_another_layout_than_the_hand_was_laid_on(monkeypatch, tmp_path):
+    """even-hand13 and even-hand13-fwd have the same slot names, one's S2 3mm from the other's S1: a hand laid on
+    one and resumed on the default picked S1's tile for S2."""
+    script = script_in(monkeypatch, tmp_path, WINS_ON_5D + ["5D"])
+    monkeypatch.setattr(script, "read_events", lambda folder: [
+        {"type": "session_start", "layout": "even-hand13", "wall_layout": "wall-stations-fwd", "station": "L2"}])
+    with pytest.raises(SystemExit, match="--layout even-hand13 "):
+        script.check_same_table(tmp_path, script.parse_args(["--sim"]))
+    script.check_same_table(tmp_path, script.parse_args(["--sim", "--layout", "even-hand13"]))
+
+
+def test_the_hand_and_the_wall_default_to_where_the_arm_is_now():
+    import crude_run
+    import play_face_down
+    for args in (play_face_down.parse_args(["--sim"]), crude_run.parse_args(["--sim", "--hand", "x"])):
+        assert (args.layout, args.wall_layout) == ("even-hand13-fwd", "wall-stations-fwd")
+
+
+def test_every_default_layout_follows_the_one_constant():
+    """After the next move only markers.MOVED_SUFFIX changes: a default left behind would aim at the old position."""
+    import touch_test
+    from mahjong import markers, wall_test
+    suffix = markers.MOVED_SUFFIX
+    assert wall_test.MOVED_LAYOUT == wall_test.LAYOUT + suffix and touch_test.LAYOUT == markers.ZONE_TEST_LAYOUT + suffix
+    found = [f"{p.name}: {line.strip()}" for folder in ("mahjong", "scripts") for p in (config.REPO / folder).glob("*.py")
+             for line in p.read_text().splitlines() if f'{suffix}"' in line and not line.startswith("MOVED_SUFFIX")]
+    assert found == []

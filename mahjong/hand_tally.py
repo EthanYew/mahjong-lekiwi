@@ -17,7 +17,7 @@ A hold whose photos a person marked as showing no tile can never be named, so it
 Only hands before the first one waiting are counted, voided ones left out. The window is the last WINDOW of them."""
 from pathlib import Path
 
-from mahjong import base_cam, config, face_down_play, interventions, play_log
+from mahjong import base_cam, config, face_down_play, interventions, play_log, wall_test
 from mahjong.session import is_sim, read_events, void_reason
 
 TARGET, WINDOW = 8, 10
@@ -82,6 +82,13 @@ def judge(hand_log, reads, events):
 
 def _start(folder):
     return next((e for e in read_events(folder) if e["type"] == "session_start"), {})
+
+
+def setup_of(start):
+    """What has to be the same for hands to be counted together, from a session's start: the policy, the hand's layout and
+    where the wall was (a station's id is in both wall layouts; one that doesn't say is from when there was one)."""
+    return (f"{start.get('policy')}, {start.get('layout')}, station {start.get('station')} of "
+            f"{start.get('wall_layout') or wall_test.LAYOUT}")
 
 
 def carried_over(folder):
@@ -150,7 +157,7 @@ def tally(sessions_dir=None, review=None):
         end = hand_log["end"] or {}
         rows.append({"name": folder.name, "mode": "unattended" if hand_log["unattended"] else "attended",
                      "turns": end.get("turns"), "result": end.get("result") or "-", **verdict,
-                     "setup": f"{start.get('policy')}, {start.get('layout')}, station {start.get('station')}"})
+                     "setup": setup_of(start)})
     return rows
 
 
