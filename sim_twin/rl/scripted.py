@@ -26,7 +26,8 @@ from mahjong import config, scripted_pick  # noqa: E402
 from sim_twin import spec  # noqa: E402
 
 FAULTS = ("high", "early", "flap", "aside", "shut")
-HANG = np.array([0.5, -0.8, -0.5, -0.5, -0.2, 0.0])     # the arm's command less its reading at a settled hover (45 bench attempts, 2026-12-24/26)
+# the arm's command less its reading at a settled hover: p10 and p90 of the first 36 scripted picks (2026-12-27). Each copy starts somewhere between
+HANG = np.array([[0.4, -0.8, -2.2, -0.8, -0.9, 0.0], [0.8, -0.3, 0.2, -0.6, 0.8, 0.0]])
 GRIP_SHIFT = (2.2, 4.2)
 PUSH_N = 66.0            # on the mat, at most. Training ends an episode at 12 N, but the arm's 37 good v18/v19 picks, replayed, break that in 80% of copies:
                         # they push 46 N (median), 66 N (90th percentile). So this fails only what pushes harder than they did
@@ -35,9 +36,9 @@ SECONDS = 12
 
 
 def plan(job):
-    tile, deg, reading, close_up, aside, narrow = job
+    tile, deg, reading, command, close_up, aside, narrow = job
     p = scripted_pick.Picker(tile, deg, close_up, aside, narrow)
-    p.start(reading, reading + HANG)
+    p.start(reading, command)
     return p
 
 
@@ -136,9 +137,9 @@ def main():
             seen += 0.016 * np.column_stack([np.cos(a), np.sin(a)])
         deg = json.loads(spec.REAL_HOVERS.read_text())["yaw_deg"]
         close_up = 0.009 if args.fault == "high" else args.close_mm / 1000
+        command = read + rng.uniform(*HANG, (n, 6))
         with ProcessPoolExecutor(10, mp_context=get_context("spawn")) as pool:
-            pickers = list(pool.map(plan, [(seen[k], deg, read[k], close_up, args.aside_mm / 1000, args.narrow) for k in range(n)], chunksize=8))
-        command = read + HANG
+            pickers = list(pool.map(plan, [(seen[k], deg, read[k], command[k], close_up, args.aside_mm / 1000, args.narrow) for k in range(n)], chunksize=8))
         term.sent6[:] = torch.tensor(command, dtype=torch.float32, device=dev)[:, None]
         sent, sending, trace = [], [None], []
         term.process_actions = lambda _: term.send(sending[0])

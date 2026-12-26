@@ -4,7 +4,7 @@
     python scripts/run_scripted.py --sim --trials 2 --tile 8D                                                 # no hardware
 
 It goes over the tile where the scan saw it, straight down, closes once at 1-2 mm and lifts. It never opens again: if the jaws close on nothing, or it
-can't get low enough to close, it says so, lifts and waits there for the 16 s cap (Esc ends it sooner). Every other option, the keys, the
+can't get low enough to close, it says so, lifts and the attempt ends. Every other option, the keys, the
 scans and the returns are bench.py's.
 
 The session is `sessions/<time>_scripted/`: it counts as no bench result, and its grasps stay out of the hover and return models. The layout has to be

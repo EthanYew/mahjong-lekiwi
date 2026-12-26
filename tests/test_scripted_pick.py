@@ -173,17 +173,31 @@ def test_run_scripted_refuses_the_twin(tmp_path, capsys):
     assert "a map of their own" in capsys.readouterr().err
 
 
-def sticking(spot, seed, mat):
-    """(picker, commands, readings) with joints that hang back, catch and need more to start again, as the arm's did in its first 8 picks
-    (sessions/20261227_003026_scripted), over a mat the jaws can't read under."""
+# the four pickups that never closed at all 14 spots (sessions/20261227_092329_scripted): where the scan saw the tile, the reading, the command
+NEVER_CLOSED = {
+    "S3": ((0.1453, 0.0913), (-37.1, 21.54, 31.78, 43.87, -125.49, 26.55), (-36.6, 20.7, 29.84, 43.08, -126.53, 26.07)),
+    "S13": ((0.1617, -0.1655), (39.12, 34.2, 6.37, 59.16, -50.95, 26.55), (39.7, 33.48, 4.46, 58.5, -50.26, 26.21)),
+    "S13 again": ((0.1625, -0.1658), (39.12, 34.55, 5.76, 59.25, -51.12, 26.48), (39.61, 33.92, 3.85, 58.68, -50.35, 26.21)),
+    "S14": ((0.1087, -0.1682), (51.43, 19.69, 27.74, 51.16, -38.63, 26.48), (51.91, 18.96, 26.81, 50.69, -38.07, 26.27)),
+}
+UP, DOWN = np.array([0.1, -0.35, 0.2, 1.5, 1.7]), np.array([-0.95, -4.05, -1.9, -0.9, -0.9])       # the arm's command less its reading, each way
+
+
+def sticking(spot, seed, mat, start=None):
+    """(picker, commands, readings) with joints that hang back, catch and need more to start again, as the arm's did in its first 36 picks
+    (sessions/20261227_003026_scripted, 20261227_092329_scripted), over a mat the jaws can't read under. start: (tile, degrees, reading, command)."""
     rng = np.random.default_rng(seed)
-    tile, up = np.array(REAL["spots"][spot]), lambda q: rh.jaws(rh.true_joints(q))[1]
-    read = sp.path_to(np.array([0, 0, 0, 0, 0, 26.8]), tile + rng.uniform(-0.008, 0.008, 2), 0.040, REAL["yaw_deg"])
-    lean, band = np.array([-0.5, -1.2, -1.0, -0.4, -0.2]) * rng.uniform(0.7, 1.2, 5), np.array([0.4, 1.5, 1.3, 0.8, 0.4]) * rng.uniform(0.7, 1.2, 5)
+    up = lambda q: rh.jaws(rh.true_joints(q))[1]  # noqa: E731
+    lean, band = (UP + DOWN) / 2 + rng.uniform(-0.5, 0.5, 5), (UP - DOWN) / 2 * rng.uniform(0.8, 1.2, 5)
     stick = np.array(spec.STICK_DEG[:5]) * rng.uniform(0.3, 1.5, 5)
-    first = read.copy()
-    first[:5] += lean + 0.8 * band * [1, -1, 1, -1, 1]
-    p = sp.Picker(tile, REAL["yaw_deg"], aside_m=0.0)
+    if start is None:
+        tile, deg = np.array(REAL["spots"][spot]), REAL["yaw_deg"]
+        read = sp.path_to(np.array([0, 0, 0, 0, 0, 26.8]), tile + rng.uniform(-0.008, 0.008, 2), 0.040, deg)
+        first = read.copy()
+        first[:5] += lean + 0.8 * band * [1, -1, 1, -1, 1]
+    else:
+        tile, deg, read, first = start
+    p = sp.Picker(tile, deg, aside_m=0.0)
     assert p.start(read, first)
     late, going, sent, reads = [first] * 3, np.zeros(5, dtype=bool), [], []
     while p.phase not in ("hold", "gave up") and len(sent) < 500:
@@ -205,7 +219,7 @@ def sticking(spot, seed, mat):
 
 @pytest.mark.parametrize("mat", [0.002, 0.0045])
 def test_sticking_joints_neither_stop_it_in_mid_air_nor_carry_it_off_the_tile(mat):
-    """Before 2026-12-27 the closes here strayed 9 mm and more (S7 on the arm: 7), and it stopped on nothing up to 7.5 mm up (the arm: 14)."""
+    """On the arm it once stopped on nothing up to 14 mm up, and closed 7 mm off at S7."""
     runs = [sticking(spot, seed, mat) for spot in ("S1", "S4", "S7", "S9", "S14") for seed in range(4)]
     assert sum(p.phase == "hold" for p, _, _ in runs) >= 19
     for p, sent, reads in runs:
@@ -214,6 +228,55 @@ def test_sticking_joints_neither_stop_it_in_mid_air_nor_carry_it_off_the_tile(ma
             shut = int(np.flatnonzero(sent[:, 5] < 15)[0])
             assert np.hypot(*(rh.jaws(rh.true_joints(reads[shut]))[0] - p.tile)) < 0.0075
         assert np.abs(p.push).max() < 0.2           # what it took on the way down is off again by the top
+
+
+@pytest.mark.parametrize("name", NEVER_CLOSED)
+def test_the_arms_pickups_that_never_closed_now_close(name):
+    """It took a lift joint still crossing its dead travel (3.7 deg) for contact 33-48 mm up, or ran out of depth 6 mm up, or never ended."""
+    (seen, read, command), (R, t, turn) = NEVER_CLOSED[name], sp.scan_map()
+    yaw = next(x for x in json.loads(config.LAYOUTS.read_text())["even-hand14-fwd"]["spots"] if x["id"] == name.split()[0]).get("yaw_deg") or 0.0
+    for seed in range(6):
+        p, sent, reads = sticking(None, seed, 0.0015, (R @ np.array(seen) + t, yaw + turn, np.array(read), np.array(command)))
+        assert p.phase == "hold" and not p.stops, (seed, p.why, p.stops)
+        shut = int(np.flatnonzero(sent[:, 5] < 15)[0])
+        centre, up = rh.jaws(rh.true_joints(reads[shut]))
+        assert up < 0.0045 and np.hypot(*(centre - p.tile)) < 0.006
+
+
+@pytest.mark.parametrize("stuck_at", [0.005, 0.012, 0.030])
+def test_the_second_push_goes_no_further_than_the_first(stuck_at):
+    """From 30 mm it went 13 mm further, for the jaws to drop if the joint came free."""
+    tile = np.array(REAL["spots"]["S7"])
+    read = sp.path_to(np.array([0, 0, 0, 0, 0, 26.8]), tile + 0.004, 0.040, REAL["yaw_deg"])
+    p, asked = sp.Picker(tile, REAL["yaw_deg"], aside_m=0.0), {}
+    assert p.start(read, read + GAP)
+    for _ in range(500):
+        c = p.step(read)
+        if p.phase in ("down", "feel") and p.lowest is not None:
+            asked.setdefault(len(p.stops), []).append(p._asked_up())
+        if p.phase in ("hold", "gave up"):
+            break
+        read = np.append((c - GAP if rh.jaws(rh.true_joints(c - GAP))[1] >= stuck_at else read)[:5], max(c[5], 8.0))
+    assert len(asked) > 1 and min(asked[1]) > min(asked[0]) - 0.0025
+
+
+@pytest.mark.parametrize("edge", [sp.AIR_M, sp.MAT_MOST_M])
+def test_creeping_over_a_height_boundary_does_not_shorten_the_push(edge):
+    p = sp.Picker((0.2, 0.0), 0.0)
+    heights = iter([edge + 0.0001] + [edge - 0.0001] * 40)
+    p.phase, p.lowest, p.falling, p.begun = "feel", edge + 0.0001, True, True
+    p.most, p.lowest_at, asked = p._most(edge + 0.0001), 0.0, 0.0
+    p._height, p._asked_up = lambda _: next(heights), lambda: asked
+    while not p._on_something(None):
+        asked -= 0.001
+    assert -asked == pytest.approx(p._most(edge + 0.0001), abs=0.0011)
+
+
+@pytest.mark.parametrize("stuck_at", [0.005, 0.012, 0.030])
+def test_whatever_stops_it_it_ends(stuck_at):
+    """S13's second try sat at 3.8 mm from 7 s to the 16 s cap."""
+    p, sent, _ = sticking("S13", 0, stuck_at)
+    assert p.phase in ("hold", "gave up") and len(sent) < 11 * config.FPS and p.ended == (p.phase == "gave up")
 
 
 @pytest.mark.parametrize("top", [0.012, 0.015, 0.022])

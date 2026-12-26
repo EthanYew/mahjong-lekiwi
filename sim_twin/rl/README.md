@@ -747,7 +747,26 @@ went on 3 mm lower (6 mm high up, that push included) with no fall in the readin
 A seed run only on the final code (7, sticking 1): 95.5% held, 88.4% clean, S13 lowest at 10 of 16. A first draft held 1-10 points more with sticking, but on a
 tile's top it pushed 12 mm under the contact; the push on lagging joints now counts toward that depth, and it is 8 mm, as before the change.
 How much the arm sticks isn't settled: it stopped high more often (5 of 8) than the old code does here at 1 (13%), yet picked 8 of 8, which at 2 or 3 it hardly
-could. The change hasn't run on the arm.
+could.
+
+**All 14 spots on the arm, 2026-12-27** (`sessions/20261227_092329_scripted`): 24 of 28 (v20 28 of 28 the night before). All 24 closes held, 1.4-3.6 mm up, no
+stop in mid-air among them, lifted at 4.9-5.9 s. The 4 misses never closed: S3 and S14 once and S13's second took the lift's dead travel for contact 33-48 mm up;
+S13's first ran out of depth 6.4 mm up, the push on lagging joints counted as depth; S13's second then waited out the 16 s cap, the tile twisted.
+
+A moving joint's command runs a fixed amount off its reading, different each way (36 picks, medians, `scripted_pick.RUN_UP`, `RUN_DOWN`): the lift -0.35 degrees going
+up its range and -4.05 coming back, so 3.7 to cross before the jaws start down. Now the script leads each joint across that first, judges contact from where the command
+would put a free arm, asks for 18 mm of it over 25 mm up (nothing flat is there), and always ends: it closes or gives up, and the attempt stops there.
+From the arm's 28 recorded starts, on a model of joints that stick as measured (`slip2.py` in the session below), 112 of 112 close (before: 103), the four misses' among them.
+In Isaac (`sessions/20261227_095052_simrl_scripted_contact`, 224 picks each, starting offsets as the arm's), before and after:
+
+| Sticking | Held | Clean | Gave up |
+|---|---|---|---|
+| none | 98.7% → 99.6% | 90.2% → 92.4% | 0 → 0 |
+| 1 | 98.2% → 98.2% | 92.4% → 93.3% | 2 → 0 |
+| 1, `wide` hovers | 95.1% → 97.8% | 89.7% → 92.4% | 8 → 2 |
+| 2 | 83.5% → 94.2% | 69.2% → 83.0% | 27 → 10 |
+
+Isaac held 98% with the code the arm got 24 of 28 with, so it doesn't show how often these misses happen; the recorded starts are the better test. Not run on the arm.
 
 ## The student's camera
 
