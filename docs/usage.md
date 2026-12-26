@@ -1806,7 +1806,7 @@ tile's picture points to; `far` = away from the robot, which is a guess until yo
 face-down tile, so nothing turns green: line it up by eye. Space/Enter = laid, `s` skips, `q` quits; the window closes before the arm
 moves. After a miss, or a tile lost on the way to a pose, the same window opens again for that tile and laying (same TOP end) to put
 it back by hand: Space/Enter tries again, `s` skips the tile, `q` quits. `--no-view` (and `--sim`) use a terminal prompt instead
-and don't open the RealSense. Other options: `--tiles` (default every tile name, flowers too; a name that isn't one fails at once), `--target-holds` (6), `--layout` (the standard setup's),
+and don't open the RealSense. Other options: `--tiles` (default every tile name, flowers too; a name that isn't one fails at once), `--target-holds` (6), `--layout` (`even-hand14-fwd`),
 `--hover-lower-mm` (as `bench.py`'s, for a spot where the policy closes high), `--spots` (S5,S7,S9, a tile on each; S8 missed every pickup on 2026-11-05), `--max-misses` (2: that many misses in a row on a spot and
 it sits out the rest of that arrangement, instead of asking forever), `--poses A,B` (saved poses to use instead of the reading pose), `--frames` per pose (3), `--settle-s`, `--gap-s`, `--seed`, `--policy`. Photos and
 `holdup_shot` events (with `source: arm` and each frame's pose) go to `sessions/<time>_holdup/`, which `base_cam_train.py` reads. A

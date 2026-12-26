@@ -29,7 +29,6 @@ see where a face-down tile is. Esc during a pickup stops the policy. Photos go t
 Run `setup_check.py` first, and from the main checkout (sessions are per-checkout).
 """
 import argparse
-import json
 import sys
 from pathlib import Path
 
@@ -39,17 +38,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import cv2
 import numpy as np
 
-from mahjong import camera, camera_poses, config, base_cam, base_cam_collect, kinematics, layout, privacy, takeover
+from mahjong import camera, camera_poses, config, base_cam, base_cam_collect, kinematics, layout, markers, privacy, takeover
 from mahjong.camera import grab_frames
 from mahjong.face_down_rig import Rig, close_windows, guide
 
 PLAN_SHOWN = 6               # arrangements listed at the start; every tile at once is 60+ of them
 LOW_POSE_M = 0.030          # the plan's floor for a pose's tip above the table (docs/face_down_plan.md, "What the base camera sees")
-STANDARD_SETUP = config.DATA / "standard_setup.json"
-
-
-def default_layout():
-    return json.loads(STANDARD_SETUP.read_text())["layout"] if STANDARD_SETUP.exists() else "even-hand14"
 
 
 def parse_args(argv=None):
@@ -63,7 +57,8 @@ def parse_args(argv=None):
     p.add_argument("--rounds", type=int, default=2,
                    help="at most this many pickups of each tile before the tiles move one spot along (default %(default)s): "
                         "each sets the tile down by memory")
-    p.add_argument("--layout", default=default_layout(), help="the layout whose spots you lay tiles on (default: the standard setup's)")
+    p.add_argument("--layout", default=markers.ZONE_TEST_LAYOUT + markers.MOVED_SUFFIX,
+                   help="the layout whose spots you lay tiles on (default %(default)s, where the arm is now)")
     p.add_argument("--spots", default="S5,S7,S9",
                    help="spot ids: a tile on each at once, picked in turn (default %(default)s: S8 missed every pickup on "
                         "2026-11-05). More spots, more tiles interleaved")
