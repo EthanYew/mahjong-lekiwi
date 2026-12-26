@@ -628,9 +628,15 @@ attempts. The shift was chosen on seed 4004; the rows below are seeds 1001/2002/
   plus 3-4° one way whatever the tile. The sim's grasp holds as well 6° crooked (98.5-100% clean), so no reward asks for it.
 - On the 14 held-out fwd demos' frames (`real_frames.py`, offline): pan starts the demo's way on 5 of 6, roll on 2 of 7. It goes
   down on 9 of 14 at the hover, 11 of 14 in the descent. No swinging: 0 reversals (worst 0.05 per 10 steps).
+- **On `even-hand14-fwd` as the arm finds it.** The evaluation lays `even-hand14`'s spots. 30 real closes on the forward layout
+  (the held-out demos, `20261224_234908_bench`, `20261225_000612_bench`), put in the twin's frame, sit up to about 50 mm from
+  those and turned 7.5° (residual 3.4 mm median, 10.7 at most): S1, S2, S11 and S13 have no training target within 10 mm.
+  Evaluated there (`fwd/` in the session, seeds 1001/2002, 64 a spot): student 94.9 / 93.8% clean, teacher 97.2%; S11 is
+  weakest (80 / 78%), mostly knocking a neighbour. With the hover turned as `--turn-hover` does: 94.5 / 92.9%, no better.
+  The mat past the touched region is the plane carried on, so heights at the edge spots are the least certain.
 - Fixed on the way: the camera blur ignored the camera's own travel (the same descent smears 1.6 times as much now), and
   low starts were turned with the jaws round the tile. The teacher trained before the second fix.
-- Next teacher: a reward for squaring the roll to the tile, and `lift`'s top lowered to 70 mm (it still pays past
+- Next teacher: training targets over the forward layout as the arm finds it, evaluated there; a reward for squaring the roll to the tile, and `lift`'s top lowered to 70 mm (it still pays past
   `lift_overshoot`'s 75).
 
 ## The student's camera
