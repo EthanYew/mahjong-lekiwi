@@ -179,6 +179,25 @@ def test_a_close_cut_short_opens_the_jaws_before_the_arm_goes_anywhere(tmp_path,
     assert grip.max() < 3                                        # let go gradually, not in one command
 
 
+def test_esc_while_letting_go_after_a_lost_arm_still_opens_the_jaws_on_the_mat(tmp_path, monkeypatch):
+    import response_test as rt
+    monkeypatch.setattr(config, "SESSIONS", tmp_path)
+    robots = []
+
+    def lost(self, plan, part, **about):
+        self.arm.move_to({"gripper": 0.0}, 0.5)
+        robots.append((self.arm.robot, len(self.arm.robot.sent)))
+        n = len(self.arm.robot.sent)
+        self.stop = lambda: len(self.arm.robot.sent) > n + 10       # pressed on the way back down
+    monkeypatch.setattr(rt.Runner, "play", lost)
+    rt.main(["--sim", "--layout", "even-hand14", "--parts", "tile"])
+    (robot, n), = robots
+    after = robot.sent[n:]
+    k = next(i for i, q in enumerate(after) if q["gripper"] > 20)
+    assert not robot.holding and all(kinematics.tip_clearance(q) < 0.015 for q in after[:k + 1])
+    assert "response_stopped" in {e["type"] for e in read_events(next(tmp_path.iterdir()))}
+
+
 def test_esc_stops_the_arm_on_its_way_between_places(tmp_path, monkeypatch):
     import response_test as rt
 

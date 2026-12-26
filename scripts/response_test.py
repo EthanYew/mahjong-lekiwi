@@ -322,7 +322,8 @@ def close_on_tile(runner, probe, spot):
             record = runner.play(Plan(at).hold(0.3).go("gripper", 0.0, CLOSE_HOLD_S, rate), "tile", clear_m=None, spot=spot["id"],
                                  close=n, tip_mm=round(1000 * arm.tip_clearance()[0], 1))
             if record is None:
-                break
+                let_go()
+                return held
             reading = float(np.median(record["readings"][-10:, 5]))
             held.append(reading)
             gripped = holds_tile(0.0, reading)
@@ -333,14 +334,11 @@ def close_on_tile(runner, probe, spot):
                 runner.play(Plan(arm.commanded()).hold(CLOSE_HOLD_S), "tile_held", clear_m=None, spot=spot["id"], close=n)
             let_go()
             arm.sleep(HOLD_S)
-        else:
-            return held
+        return held
     except (Stopped, KeyboardInterrupt):
         runner.stopping = True              # the stop is being answered: let the tile down without stopping again
         let_go()
         raise
-    let_go()
-    return held
 
 
 def run_tile(runner, spots, pad, pressed, touched, ask=input, status=None):
