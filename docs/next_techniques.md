@@ -27,13 +27,33 @@ error at least halves, and the 95% range of the ratio excludes 1.
   median 12.7mm and its misses at 16.3. That is height only, not a forecast of 28/28.
 - **Use the version level with the mat** (down is down, turned with the jaws). The gripper's own tilted frame was slightly worse.
 
+### The hover pictures: the same rule works at both positions, if the action is gripper motion
+
+The first wrist picture of each demo (46 old, 63 forward) says where the tile starts: the middle, height and width of its far edge. A
+simple linear rule from those three numbers to the move was learned on the old demos and used on the forward ones:
+
+| Old demos' rule, on forward pictures | Height error | Sideways error | Forward demos' own rule, for comparison |
+|---|---|---|---|
+| Joint deltas, no picture | 9.4mm | 22.0mm | |
+| Joint deltas, with the picture | 6.8mm | 10.1mm | 7.5mm high, 8.2mm sideways |
+| Tool-relative, no picture | 6.9mm | 16.3mm | |
+| **Tool-relative, with the picture** | **1.7mm** | **8.2mm** | 2.9mm high, 6.5mm sideways |
+
+- **Tool-relative over joint, with the picture: 0.24** (95% 0.15-0.56). The 12-03 joint offsets don't change it (0.23).
+- **The hover isn't in the same place over the tile.** The tile is about 10% smaller at the forward position (the camera is further
+  from it) and up to 45px off at some spots, in different directions. At the close it's in nearly the same place in both.
+- **S1 and S2 are explained**: 13-16mm high above, within about 1mm here. The hover sat differently over the tile there.
+- **The tile's size carries the height.** Without it the height error is 5.6mm, so don't crop or scale pictures in a way that hides it.
+- The rule sees only the tile. ACT sees the whole picture, so it can also tell the row from the surroundings, which helps joint deltas on
+  one setup and is a cue that changes when the arm moves.
+- **The look differs a lot, and this test skips that**: the forward pictures are much darker (brightness 92 against 154), the jaws are a
+  different colour and shape, and the green mat's edge shows. A real network has to cope with all three.
+
 **What it doesn't show or fix:**
 
-- It compares typical moves, not a policy steering from pictures. Only training and the bench can show that.
-- **Sideways error barely improves** (16.5 to 13.7mm). Where the jaws closed over the tile differs by about 6mm between the two sets, so
-  part of it is not the hover's place, which the camera could correct. Detection and arm-model errors are in that figure too.
+- No network was trained: it's the geometry that carries over. Only training and the bench can show a policy doing it.
+- **Sideways error without the picture barely improves** (16.5 to 13.7mm in the replay test). The camera has to do that part.
 - **Only the end of the move agrees better.** Halfway down both ways are about 10mm off: the two sets were driven differently.
-- **S1 and S2 still end 13-16mm high.** Reach and side of the mat don't explain it. Open.
 - The jaw was replaced and the light differed between the sets, so what's left isn't all the arm move.
 
 **For whoever builds it:** joints to gripper pose and back is exact on recorded frames, and one solve takes about 0.4ms (5ms at worst)
@@ -49,6 +69,8 @@ tool-relative wins, add the forward demos and compare it with the best forward p
 
 - Data: v13's datasets plus `mahjong_facedown_daytime`. Openings are mixed (20.6 and 27.2), which made v18 close early until its hover
   was set to 26.8: settle the opening before training.
+- Light and jaws: old-position data has mostly the old jaws, and `mahjong_facedown_fwd` is all evening light. Bench the pair in bright light, so a
+  failure points at the action and not the dark, and keep the colour jitter on. If both fail alike, suspect the look and go to step 3.
 - **28 pairs is too few.** The chance of a significant result (p < 0.05):
 
 | True pick rates | 28 pairs | 42 pairs | 56 pairs |
@@ -101,15 +123,11 @@ never change together. RealSense on a Pi 5 is unchecked.
 
 ## Without the arm or a GPU
 
-Done 2026-12-26: the test above, exact conversion and its speed, S1/S2 (unexplained), the sideways split, attempts needed, and the data
-count below. Still possible, most useful first:
+Done 2026-12-26: the tests above, the hover pictures, exact conversion and its speed, attempts needed, and the data count below. Still possible, most useful first:
 
 1. **Build step 1's code**: the dataset conversion and the policy's output to joints, with sim tests. Then training is one command.
-2. **Compare hover pictures** of the two positions at the same tile offset: if the tile sits elsewhere in the picture, a policy will be
-   off sideways whatever its actions are.
-3. **Find why S1 and S2 differ**, from the wrist videos at the close.
-4. **Sort logged picks into clean, centred ones** for step 4, from the grip labels and scorecard marks.
-5. **Pi 5 on its own** (no arm): camera frames to the NUC and back, measuring delay and dropped frames.
+2. **Sort logged picks into clean, centred ones** for step 4, from the grip labels and scorecard marks.
+3. **Pi 5 on its own** (no arm): camera frames to the NUC and back, measuring delay and dropped frames.
 
 ## Usable episodes (2026-12-26)
 
