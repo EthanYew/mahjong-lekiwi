@@ -109,6 +109,19 @@ def test_landings_pair_each_return_with_its_after_return_scan():
     assert second["home_xy"] == [0.199, 0.0] and second["landed_xy"] is None
 
 
+def test_a_voided_pickups_return_isnt_paired_with_the_miss_before_it():
+    """The arm stopped answering with a tile held (bench.pickup): the pickup is voided, with no `attempt` event, and its tile set back.
+    That landing was filed under the attempt before, a miss at another spot."""
+    missed = {"type": "attempt", "tile": "4D", "attempt_dir": "001", "detection_xy": [0.1, 0.1], "hover_xy": [0.13, 0.1], "policy": "p"}
+    events = [missed,
+              {"type": "attempt_void", "tile": "5C", "attempt_dir": "002", "reason": "arm stopped answering"},
+              {"type": "return", "attempt_dir": "002", "xy": [0.18, -0.1], "home_xy": [0.15, -0.1]},
+              {"type": "detections", "label": "after_return", "tiles": [{"tile_name": "5C", "xy": [0.153, -0.1]}]}]
+    assert landings(events) == []
+    again = {**missed, "tile": "5C", "attempt_dir": "003", "detection_xy": [0.15, -0.1]}
+    (landed,) = landings([*events, again, {**events[2], "attempt_dir": "003"}, events[3]])
+    assert landed["attempt_dir"] == "003" and landed["error_m"] == pytest.approx(0.003)
+
 # The real mat: what the RealSense sees and where the arm must go differ by an amount that changes with position.
 def gap(xy):
     return np.array([0.040, 0.014 - 0.09 * xy[1]])
