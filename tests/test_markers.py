@@ -167,7 +167,7 @@ def test_a_moved_play_layouts_zone_is_checked_on_the_same_moves_layout():
 
 def test_the_standard_layouts_are_a_hand_plus_the_zone(tmp_path):
     from mahjong import layout, scorecard
-    assert scorecard.standard_setup()["layout"] == markers.ZONE_TEST_LAYOUT
+    assert scorecard.standard_setup()["layout"] == markers.ZONE_TEST_LAYOUT + markers.MOVED_SUFFIX        # where the arm is
     hand, test = layout.load(markers.PLAY_LAYOUT)["spots"], layout.load(markers.ZONE_TEST_LAYOUT)["spots"]
     assert len(hand) == 13 and len(test) == 14
     zone = next(s for s in test if s["id"] == "S7")["xy"]

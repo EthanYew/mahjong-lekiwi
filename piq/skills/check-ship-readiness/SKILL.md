@@ -32,7 +32,7 @@ Quote exactly from `session_report.py`: clean counts and ranges for both policie
 
 ## 4. List what is outstanding, in this order, each with its source
 **a. Is the session countable?** Standard mat and layout (the report says if not); the setup check passed (sessions don't log it: the user's step, so ask); one hover opening in the pair; session not voided; after an unattended run, bumps checked with `bump_report.py`.
-**b. Face-up round.** A candidate benched only face down needs one paired round against the face-up best, face up, that doesn't end in Drop: `bench.py --policy <face-up best>,<candidate> --layout even-hand14 --trials 1`. Look at status.py's `face up <candidate>` line first; if it exists, say what it shows.
+**b. Face-up round.** A candidate benched only face down needs one paired round against the face-up best, face up, that doesn't end in Drop: `bench.py --policy <face-up best>,<candidate> --layout even-hand14-fwd --trials 1`. Look at status.py's `face up <candidate>` line first; if it exists, say what it shows.
 **c. The user's judgment calls** (the iteration check computes only the clean count): did the named failure improve; is there a new failure type; any freeze. Hand them the facts: failures and knocks by spot, and the close-height table (median mm, how many at 13 mm+, spots where it closed higher). Say plainly where the candidate looks worse, even when it is ahead on clean.
 **d. The decision and the record.** Only the user decides. On their word: `status.py --set-default ID --evidence "<sessions, scores, benefit>" --why "..."`, then ROADMAP.md's status in a branch (Claude Code does that).
 

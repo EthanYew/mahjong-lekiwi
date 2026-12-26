@@ -1,8 +1,8 @@
 """The sim-trained student on the arm: the bench (scripts/bench.py), with the student picking up in ACT's place.
 
     python scripts/run_student.py --student FILE [bench options]
-    python scripts/run_student.py --student FILE --layout even-hand14 --spots S6,S7 --trials 1 --face-down   # a few, watched
-    python scripts/run_student.py --student FILE --policy student,pickup_mat_cl_v13 --layout even-hand14 --trials 2 --face-down
+    python scripts/run_student.py --student FILE --layout even-hand14-fwd --spots S6,S7 --trials 1 --face-down   # a few, watched
+    python scripts/run_student.py --student FILE --policy student,pickup_mat_cl_v13 --layout even-hand14-fwd --trials 2 --face-down
     python scripts/run_student.py --student FILE --sim --trials 2 --tile 8D        # no hardware
 
 FILE is an exported student (`sim_twin/rl/export_student.py`, run once in Isaac's venv on a training checkpoint; it

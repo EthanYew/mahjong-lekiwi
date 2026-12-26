@@ -11,7 +11,7 @@ the current scene and plain frames teach it too.
     python scripts/mine_frames.py --all --per-session 10 # plus plain frames, up to 10 a session
     python scripts/mine_frames.py --since 20261027       # sessions from that date (name prefix) on
     python scripts/mine_frames.py --exam                 # the exam sessions' frames, for labelling the exam
-    python scripts/mine_frames.py 20261113_101500_capture --backs-layout even-hand14   # face-down frames, backs pre-labelled
+    python scripts/mine_frames.py 20261113_101500_capture --backs-layout even-hand14-fwd   # face-down frames, backs pre-labelled
 
 --backs-layout NAME is for capture sessions with tiles laid GREEN side up on that layout's spots: every scan's frame 0 goes
 out, and each spot without a face box on it gets a `back` box at its outline (detector.back_labels), since no detector yet
