@@ -26,7 +26,7 @@ from isaaclab.utils import configclass
 from isaaclab.utils.math import quat_apply, quat_from_euler_xyz
 
 from mahjong import config
-from sim_twin import arm_asset, servo, spec
+from sim_twin import arm_asset, servo, servo_response, spec
 from sim_twin.rl import kin, layouts
 
 ASSETS = Path(__file__).resolve().parent / "assets"
@@ -48,6 +48,7 @@ DEMO_DELAY_STEPS = (1, 2)
 DEMO_SERVO_RATE = {"shoulder_pan": (0.15, 0.54), "shoulder_lift": (0.22, 1.0), "elbow_flex": (0.30, 0.53),
                    "wrist_flex": (0.30, 0.58), "wrist_roll": (0.46, 1.0)}
 MAX_DELAY_STEPS = max(DEMO_DELAY_STEPS)
+MOTOR_BACK_STEPS = 4                            # SIMTWIN_SERVO=measured: commands kept, for dead times up to 4 steps
 CLOSED_BELOW = config.GRIP_CLOSED_BELOW         # a command under this is a close (kinematics.grasp_frame)
 CLOSING_BELOW = kin.CLOSING_BELOW               # commanded narrower than a tile (held ones read 8-11): closing on it.
 # The moving jaw slides the tile onto the fixed one as it closes, so the shove rule stops counting here. Narrowing the
@@ -154,6 +155,7 @@ class Episode:
         self.grip_shift = z()                   # sim percent = reading + shift
         self.band, self.lean, self.rate = z(5), z(5), z(5)
         self.delay = torch.zeros(n, dtype=torch.long, device=dev)    # steps the servos act late (SIMTWIN_PACE=demo)
+        self.motor = {k: z(6) for k in servo_response.PARAMS}        # SIMTWIN_SERVO=measured: each motor's draw
         self.table = z(3)                       # the true table off the bench's: z = dz + sx * x + sy * y (world)
         self.plane = z()                        # the bench's table (config's) moved up this far, the true one with it
         self.tiles0_w = z(N_TILES, 7)           # where every tile started (world pose, xyzw)
@@ -488,6 +490,10 @@ class reset_pickup(ManagerTermBase):
         if spec.PACE == "demo":
             lo, hi = DEMO_DELAY_STEPS
             ep.delay[ids] = torch.randint(lo, hi + 1, (n,), device=self.device, generator=self.generator)
+        if spec.SERVO == "measured":
+            scale = r.get("servo_scale", 0.0)
+            for k, v in servo_response.table().items():
+                ep.motor[k][ids] = torch.tensor(v, dtype=torch.float, device=self.device) * self._u(1 - scale, 1 + scale, n, 6)
         # a hover off its tile, for the policy to correct with pan and roll as the demos do (hover_pan_deg: training and the evaluation both)
         turn = torch.zeros(n, 5, device=self.device)
         turn[:, 0] = self._u(-1, 1, n) * r.get("hover_pan_deg", 0.0)
@@ -553,6 +559,10 @@ class ServoJointAction(ActionTerm):
         self.step = torch.tensor(kin.STEP, device=self.device)
         # the commands sent, newest first: the servos act on the one ep.delay steps back (SIMTWIN_PACE=demo)
         self.sent = torch.zeros(self.num_envs, MAX_DELAY_STEPS + 1, 5, device=self.device)
+        # SIMTWIN_SERVO=measured: all six motors, stepped with the physics; readings' units
+        self.motor_at = torch.zeros(self.num_envs, 6, device=self.device)
+        self.sent6 = torch.zeros(self.num_envs, MOTOR_BACK_STEPS + 1, 6, device=self.device)
+        self.since = 0                                      # physics steps since the last command
         self.lo = torch.tensor([COMMAND_LIMITS[j][0] for j in JOINTS], device=self.device)
         self.hi = torch.tensor([COMMAND_LIMITS[j][1] for j in JOINTS], device=self.device)
         robot = self._asset
@@ -583,7 +593,6 @@ class ServoJointAction(ActionTerm):
 
     def process_actions(self, actions):
         self._raw[:] = actions
-        ep = episode(self._env)
         last = self.command.clone()
         cmd = torch.minimum(torch.maximum(last + actions.clamp(-1, 1) * self.step, self.lo), self.hi)
         # policy.tip_floor: a step that would press the tip into the table is scaled back toward the last command
@@ -601,7 +610,14 @@ class ServoJointAction(ActionTerm):
             floored = last + lo[:, None] * (cmd - last)
             floored[:, 5] = cmd[:, 5]
             cmd = torch.where(below[:, None], floored, cmd)
+        self.send(cmd)
+
+    def send(self, cmd):
+        """This step's command (n x 6, readings' units) to the servos, as given."""
+        ep = episode(self._env)
         self.command[:] = cmd
+        self.sent6 = torch.cat([cmd[:, None], self.sent6[:, :-1]], 1)
+        self.since = 0
         self.sent = torch.cat([cmd[:, None, :5], self.sent[:, :-1]], 1)
         acting = self.sent[torch.arange(self.num_envs, device=self.device), ep.delay]
         # servo.Servo.step, batched, in true degrees, on the command the servos have now (the last one, or one late)
@@ -613,13 +629,40 @@ class ServoJointAction(ActionTerm):
         ep = episode(self._env)
         target = _t(self._asset.data.joint_pos_target).clone()
         ids = self._f.joint_ids
+        if spec.SERVO == "measured":
+            self._step_motors(target, ids, ep)
+            return
         target[:, ids[:5]] = torch.deg2rad(self.setpoint)
         target[:, ids[5]] = arm_asset.GRIPPER_RAD_AT_0 + arm_asset.GRIPPER_RAD_PER_PCT * (self.command[:, 5] + ep.grip_shift)
         self._asset.set_joint_position_target_index(target=target)
 
+    def _step_motors(self, target, ids, ep):
+        """One physics step of servo_response.py's model. The sim's drives are given its speed as well as its place: they are
+        damped to follow a still target 0.1 s late, which would be added to the lag the model already has."""
+        dt = self._env.physics_dt
+        back = torch.ceil((ep.motor["delay"] / dt).round() / self._env.cfg.decimation - self.since / self._env.cfg.decimation)
+        back = back.clamp(0, MOTOR_BACK_STEPS).long()
+        acting = self.sent6.gather(1, back[:, None])[:, 0]
+        self.since += 1
+        e = acting + ep.motor["lean"] - self.motor_at
+        gap = torch.sign(e) * (e.abs() - ep.motor["band"]).clamp_min(0.0)
+        most = ep.motor["top"] * dt
+        move = torch.minimum(torch.maximum(gap * (1 - torch.exp(-ep.motor["rate"] * dt)), -most), most)
+        self.motor_at += move
+        self.setpoint[:] = self.motor_at[:, :5] + ep.offsets
+        speed = torch.zeros_like(target)
+        target[:, ids[:5]] = torch.deg2rad(self.setpoint)
+        target[:, ids[5]] = arm_asset.GRIPPER_RAD_AT_0 + arm_asset.GRIPPER_RAD_PER_PCT * (self.motor_at[:, 5] + ep.grip_shift)
+        speed[:, ids[:5]] = torch.deg2rad(move[:, :5]) / dt
+        speed[:, ids[5]] = arm_asset.GRIPPER_RAD_PER_PCT * move[:, 5] / dt
+        self._asset.set_joint_position_target_index(target=target)
+        self._asset.set_joint_velocity_target_index(target=speed)
+
     def reset(self, env_ids: Sequence[int] | None = None):
         ids = _ids(self._env, env_ids)
         ep = episode(self._env)
+        self.motor_at[ids] = ep.start[ids]
+        self.sent6[ids] = ep.start[ids, None]
         self._raw[ids] = 0.0
         self.command[ids] = ep.start[ids]                   # the policy's first command: the start's reading
         self.sent[ids] = ep.start[ids, None, :5]

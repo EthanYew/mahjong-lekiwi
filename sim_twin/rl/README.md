@@ -674,7 +674,27 @@ is the arm joints' only. Then, with no training and no arm (`sessions/20261226_1
   from the camera, 59% (98-99% within 14 mm, 88% at 14-21; 896 each, one seed). Both still close 5-11 mm high where real picks close at 0. The
   gripper isn't fitted yet, so these aren't predictions for the arm.
 - **Every forward spot was touched on 12-21.** "Five spots outside the measured mat" compared tile centres with jaw-tip readings, about 25 mm apart.
-- Next: `scripts/response_test.py` on the arm (`docs/usage.md`), the twin's gripper and joints fitted to it, then the real picks replayed.
+### Gate 1, the arm's motors and its real picks (2026-12-26, `sessions/20261226_202022_simrl_gate1_replay`): not passed
+
+- **The motors match.** `servo_response.py` fits dead time (56-70 ms), deadband, lean and speed to `20261226_195909_response`, for the gripper too, each
+  move's first go fitted and its second the check. `SIMTWIN_SERVO=measured` steps it with the physics. In Isaac (`replay_real.py response`) the
+  second goes are off by a median of 0.09-0.44° a joint and 0.14 points at the gripper (limits 1° and 2). Unset, nothing changed.
+- **The jaws opened too wide.** The twin adds 5 points to every gripper reading; on a tile it then reads 7.0 where the arm read 9.8 (12-24/25) and 8.0-9.0
+  (12-26). `replay_real.py` takes the shift from each session's own good picks (2.2-3.8). Training still draws 4-6: **not changed yet**.
+- **Good picks replay, misses don't.** 32 copies an attempt, tiles from the scan and up to 3 mm and 3° off; picked when most copies hold it at the end:
+
+  | | good picks | misses |
+  |---|---|---|
+  | v18/v19's 20 (the gate: 14 of 16, 3 of 4), logged commands | 16 of 16 | **2 of 4** |
+  | the same, arm led through its readings | 16 of 16 | 3 of 4 |
+  | 25 of 12-26's, run once after everything was set, commands | 20 of 21 | **1 of 4** |
+  | the same, by readings | 21 of 21 | 1 of 4 |
+
+- **The twin holds what the arm drops.** In the wrist videos three misses had turned the tile before the close, and two (`20261226_191317_bench` 002, 003)
+  gripped it well and lost it during the lift. Squeezing as softly as the motor's load says didn't help and made the empty jaws lag (taken out again). Tile on jaw at the
+  mat's 0.39 was never measured: 0.12-0.30 changes nothing, 0.05 gives 32 of 37 and 7 of 8, **0.02 gives 35 of 37 and 7 of 8** (by readings, 24 copies). That was found on
+  these same attempts, and no plastic is that slippery, so it stands in for something else (rounded edges, jaws that give or crack): a lead to test on new grips, not a pass.
+- Next: high and edge grips on the arm (`response_test.py --parts tile`), predicted at 0.02 and 0.39 before looking.
 
 ## The student's camera
 
