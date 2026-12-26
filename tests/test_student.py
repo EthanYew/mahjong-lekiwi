@@ -58,7 +58,37 @@ def test_the_sims_hover_is_the_one_the_student_takes():
     from mahjong.student import TRAINED_HOVER_POLICY
     mdp = (Path(__file__).resolve().parents[1] / "sim_twin" / "rl" / "mdp.py").read_text()   # mdp needs Isaac to import
     (line,) = [x for x in mdp.splitlines() if x.startswith("HOVER_GRIPPER = ")]
-    assert float(line.split("=")[1].split("#")[0]) == spec(TRAINED_HOVER_POLICY)[1]["hover"]["gripper"]
+    assert line.split("=")[1].split("#")[0].strip() == "kin.HOVER_GRIPPER"
+    assert kin.HOVER_GRIPPER == spec(TRAINED_HOVER_POLICY)[1]["hover"]["gripper"]      # the pace unset: v13's
+
+
+def test_the_demo_pace_hovers_as_the_fwd_demos_and_steps_pan_and_roll_least():
+    fwd = json.loads((Path(__file__).resolve().parents[1] / "data" / "policies.json").read_text())
+    openings = {p["hover"]["gripper"] for p in fwd["policies"].values() if "hover" in p}
+    assert 27.2 in openings                                     # a registered hover the fwd demos recorded from
+    assert kin.STEP == kin.STEP_FAST and kin.PACES["demo"] == kin.STEP_DEMO
+    pan, roll = config.JOINTS.index("shoulder_pan"), config.JOINTS.index("wrist_roll")
+    arm = [s for i, s in enumerate(kin.STEP_DEMO[:5]) if i not in (pan, roll)]
+    assert kin.STEP_DEMO[pan] < min(arm) and kin.STEP_DEMO[roll] < min(arm)
+    assert sum(kin.STEP_DEMO[:5]) < sum(kin.STEP_FAST[:5]) / 3
+
+
+def test_a_demo_paced_export_takes_its_own_step_and_hover_opening(tmp_path, monkeypatch):
+    from mahjong.student import Student
+    from sim_twin import spec as twin_spec
+    monkeypatch.setattr(kin, "STEP", kin.STEP_DEMO)
+    monkeypatch.setattr(kin, "HOVER_GRIPPER", 27.2)
+    monkeypatch.setattr(twin_spec, "PACE", "demo")
+    path = export(tmp_path, action=(1.0,) * 6, name="demo")
+    monkeypatch.undo()                                          # the arm's code runs at no pace of its own
+    student = Student(path)
+    assert student.meta["pace"] == "demo" and student.hover["gripper"] == 27.2
+    assert list(student.step_size) == pytest.approx(kin.STEP_DEMO)
+    state, _ = _trajectory()
+    frame = np.full((480, 640, 3), 100, np.uint8)
+    sent = {j: float(v) for j, v in zip(config.JOINTS, state[0], strict=True)}
+    first, _ = student.next_command(frame, state[0], state[0], _limits(), sent)
+    assert first["shoulder_pan"] - state[0][0] == pytest.approx(kin.STEP_DEMO[0], abs=1e-4)
 
 
 def test_a_file_that_isnt_an_export_or_moved_since_is_refused(tmp_path):
@@ -77,9 +107,13 @@ def test_a_file_that_isnt_an_export_or_moved_since_is_refused(tmp_path):
 def test_an_export_for_another_step_is_refused(tmp_path, monkeypatch):
     from mahjong.student import load
     path = export(tmp_path)
-    monkeypatch.setattr(kin, "STEP", (3.0,) * 5 + (10.0,))
+    monkeypatch.setattr(kin, "PACES", {None: (3.0,) * 5 + (10.0,), "demo": kin.STEP_DEMO})
     with pytest.raises(SystemExit, match="step"):
         load(path)
+    monkeypatch.undo()
+    monkeypatch.setattr(kin, "STEP", kin.STEP_DEMO)             # the demo's step without its pace: not one the twin trains
+    with pytest.raises(SystemExit, match="step"):
+        load(export(tmp_path, name="mislabelled"))
 
 
 def _trajectory(n=12, seed=3):
@@ -185,6 +219,31 @@ def test_an_export_names_its_table_and_one_against_its_run_is_refused(tmp_path):
         export_student.export(run / "logs" / "model_1.pt", table=None)
     with pytest.raises(SystemExit):
         export_student.main([str(tmp_path / "x.pt")])                            # --table is required
+
+
+def test_an_export_at_another_pace_than_its_run_is_refused(tmp_path, monkeypatch):
+    import json as _json
+    run = tmp_path / "run"
+    (run / "logs").mkdir(parents=True)
+    model, record = run / "logs" / "model_1.pt", {"stage": "student", "policy_table": None, "pace": "demo"}
+    (run / "run.json").write_text(_json.dumps(record))
+    with pytest.raises(SystemExit, match="SIMTWIN_PACE=demo"):
+        export_student.export(model, table=None)
+    # an averaged checkpoint, outside its run, has to say
+    with pytest.raises(SystemExit, match="--pace none"):
+        export_student.export(tmp_path / "model_avg.pt", table=None)
+    with pytest.raises(SystemExit, match="SIMTWIN_PACE=demo"):
+        export_student.check_pace(tmp_path / "model_avg.pt", "demo")
+    export_student.check_pace(tmp_path / "model_avg.pt", "none")
+    # the demo pace at another step (0.5/1.5 deg until 2026-12-24), or at one its run didn't record
+    monkeypatch.setattr(export_student.spec, "PACE", "demo")
+    monkeypatch.setattr(kin, "STEP", kin.STEP_DEMO)
+    for step in (None, [0.5, 1.5, 1.5, 1.5, 0.5, 10.0]):
+        (run / "run.json").write_text(_json.dumps({**record, "step": step}))
+        with pytest.raises(SystemExit, match="trained at step"):
+            export_student.check_pace(model)
+    (run / "run.json").write_text(_json.dumps({**record, "step": list(kin.STEP_DEMO)}))
+    export_student.check_pace(model)
 
 
 def _limits():

@@ -94,6 +94,16 @@ if POLICY_TABLE_SOURCE:
     TABLE_PLANE[:] = touched_readings_plane()
 POOL_FILE = "hover_pool_touched.npz" if MAT_SOURCE else "hover_pool.npz"     # sim_twin/rl/hover_pool.py
 
+# The pickup task's pace (owner, 2026-12-22: move like the ACT demos). Unset: as every policy before it was trained
+# (4.5 deg a step on every joint, servo.json's servos, v13's hover opening, the old rewards). "demo": the fwd demos' pace
+# and corrections (Yewy/mahjong_facedown_fwd): small steps, pan and roll smaller still, the servos' dead time and rates
+# drawn over what the 2026-12-22 arm run showed, the fwd hover's opening, a perturbed hover to correct, and rewards
+# against reversing pan or roll, turning them in the lift and lifting toward the base (sim_twin/rl/README.md).
+PACE_ENV = "SIMTWIN_PACE"
+PACE = os.environ.get(PACE_ENV) or None
+if PACE not in (None, "demo"):
+    raise ValueError(f"{PACE_ENV}={PACE!r}: unset (the pace every policy so far trained at) or 'demo'")
+
 
 def config_mat_only(what):
     """Refuse SIMTWIN_MAT=touched where the mat isn't kept apart from config's table: so far only the pickup task's env

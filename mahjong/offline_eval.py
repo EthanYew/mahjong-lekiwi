@@ -25,6 +25,7 @@ import hashlib
 import json
 import math
 import random
+import re
 from datetime import datetime
 
 import numpy as np
@@ -167,6 +168,16 @@ def excluded_episodes(src_repo, split=None):
     return sorted(split.get("heldout", {}).get(src_repo, []))
 
 
+def trained_on_anyway(policy_id, src_repo, split):
+    """Did this policy train on src_repo before its episodes were held out? v18 and v19 were built from all 70 fwd demos
+    while the split that holds 14 out waited on a branch: they'd be scored on frames they learned.
+    policy_id is a registered id (@checkpoint or not), or a checkpoint's folder or repo: the version that ends a folder's
+    name (before _policy) is the policy's; one earlier in it is its data's (dagger_v18_v20 is v20)."""
+    versions = [p.rsplit("_", 1)[-1] for p in split.get("trained_before_heldout", {}).get(src_repo, [])]
+    names = [re.sub(r"_policy$", "", part.split("@")[0]) for part in str(policy_id).split("/")]
+    return any(name.rsplit("_", 1)[-1] in versions for name in names)
+
+
 def lighting(conditions):
     """A short label from a session's setup answers, or 'unrecorded'."""
     if not conditions:
@@ -234,8 +245,11 @@ def bgr_frame(ds, index):
 def evaluate(policy, split=None, max_episodes=None, stride=EVAL_STRIDE, log=print):
     """Score `policy` (policy.Policy) on every eval episode. Returns a list of rows (labels + metrics)."""
     narrowed = policy.hover["gripper"] < NARROWED_HOVER_BELOW
-    rows = []
+    rows, split = [], split or load_split()
     for src, episodes, default_slice in eval_items(split):
+        if trained_on_anyway(getattr(policy, "id", ""), src, split):
+            log(f"  {src.split('/')[-1]}: left out, {policy.id} trained on these episodes before they were held out")
+            continue
         records = episode_log(src)
         ds, summary = eval_dataset(src, episodes, narrowed, log=log)
         h = ds.hf_dataset
@@ -280,16 +294,21 @@ def summarise(rows, by="slice"):
 
 def gates(candidate_rows, reference_rows=None):
     """[(passed, message)] per gated slice: no freezes; with a reference, arm error and grasp point not much
-    worse than its. Descent lag and close timing are in the table, not gated (see above)."""
+    worse than its, over the episodes both were scored on (evaluate leaves some out for a policy that learned them).
+    Descent lag and close timing are in the table, not gated (see above)."""
     results = []
     candidate = summarise(candidate_rows)
-    reference = summarise(reference_rows) if reference_rows else {}
+    def key(row):
+        return row.get("source"), row.get("episode")
+    shared = {key(r) for r in candidate_rows} & {key(r) for r in reference_rows or []}
+    compared = summarise([r for r in candidate_rows if key(r) in shared])
+    reference = summarise([r for r in reference_rows or [] if key(r) in shared])
     for name, c in candidate.items():
         if name in NOT_GATED:
             continue
         results.append((c["freezes"] == 0, f"{name}: {c['freezes']} freezes"))
-        r = reference.get(name)
-        if r:
+        c, r = compared.get(name), reference.get(name)
+        if c and r:
             limit = GATE_ARM_MAE_RATIO * r["arm_mae"] + GATE_ARM_MAE_SLACK
             results.append((c["arm_mae"] <= limit, f"{name}: arm error {c['arm_mae']:.2f}° (limit {limit:.2f}°)"))
             if c["grasp_mm"] is not None and r["grasp_mm"] is not None:

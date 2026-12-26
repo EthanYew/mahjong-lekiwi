@@ -159,6 +159,10 @@ LOW_SHARE = (0.2, 0.2, 0.2)  # low open, low at the tile, mid; for targets turne
 # docs/sim_rl_pickup.md "Reset events", accepted by the owner 2026-12-11
 RANDOM_RANGES = {**NOMINAL_RANGES, "offset_deg": 1.0, "grip_shift": (4.0, 6.0), "servo_scale": 0.3,
                  "table_dz_m": 0.003, "table_slope": 0.01, "hover_grip_pct": 2.0, "plate_x_m": 0.030, "plate_y_m": 0.010}
+# SIMTWIN_PACE=demo: the hover turned off its tile for the policy to correct, as the demos do (jitter_v3's hovers were up
+# to 15 mm off, 3-4 deg of pan at the near spots; the fwd demos turn the roll 4 deg median, 11 at p90)
+if spec.PACE == "demo":
+    RANDOM_RANGES.update({"hover_pan_deg": 4.0, "hover_roll_deg": 6.0})
 # The evaluation draws the joint offsets within the arm check's own error of its fit (mdp.ARM_CHECK_OFFSETS), as the
 # real arm is; training keeps RANDOM_RANGES' 1 deg so the policy is robust past it (owner, 2026-12-12)
 EVAL_OFFSET_DEG = 0.3
@@ -243,6 +247,26 @@ class RewardsCfg:
     action_rate = RewTerm(func=mdp.action_rate, weight=-0.002)
     joint_speed = RewTerm(func=mdp.joint_speed, weight=-0.0002)
     joint_limits = RewTerm(func=mdp.command_at_limit, weight=-0.1)
+    # SIMTWIN_PACE=demo only (None otherwise: the terms every earlier policy trained without). Pan and roll stay in the
+    # action, as the demos correct with them; turning them back, turning them in the lift, the lift wandering toward or
+    # away from the base or rising past 75 mm, and moving faster than the demos cost. The first demo-paced teacher
+    # (lift charged inward only, no pace term) lifted 192 mm up and 91 mm out at 4.1 deg a step
+    # (sessions/20261223_160000_simrl_demo_nominal_eval): a growth term at -2 a mm puts that swing at about one success
+    turn_reversal = RewTerm(func=mdp.turn_reversal, weight=-1.0)
+    turn_after_close = RewTerm(func=mdp.turn_after_close, weight=-0.5)
+    lift_drift = RewTerm(func=mdp.lift_drift, weight=-2.0, params={"free_mm": 7.0})
+    # lift still pays 1.6 a mm up to a tile 80 mm up (the tip ~85), so a mm from 75 to 85 nets +0.6 and only past that costs:
+    # it stops the 192 mm swing, not the last 10 mm. For the next teacher: lift's top at 0.070
+    lift_overshoot = RewTerm(func=mdp.lift_overshoot, weight=-1.0, params={"top_m": 0.075})
+    # at -0.3, resumed 50 iterations, the teacher's speed fell only 4.1 to 3.7 deg a step and pace cost a quarter of
+    # success (sessions/20261223_170000_simrl_lift_pace_check): discounting pays a quick pick more than that
+    pace = RewTerm(func=mdp.pace_excess, weight=-1.0, params={"free_deg": 1.0})
+    turn_rate = RewTerm(func=mdp.action_rate_joint, weight=-0.02, params={"weights": (1.0, 0.0, 0.0, 0.0, 1.0, 0.0)})
+
+    def __post_init__(self):
+        if spec.PACE != "demo":
+            self.turn_reversal = self.turn_after_close = self.lift_drift = self.lift_overshoot = self.pace = None
+            self.turn_rate = None
 
 
 @configclass

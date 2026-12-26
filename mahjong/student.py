@@ -4,7 +4,8 @@ policy.run runs it as it runs ACT: the same hover, the wrist camera's lost / tor
 arm nothing), the table floor, the joint limits, the stop once the tile is held and lifted, Esc, marks and the gamepad's
 takeover. What differs is how a step becomes a command, which is the sim's (sim_twin/rl/mdp.py ServoJointAction):
 - ACT predicts each command as an offset from the hover; the student moves its previous command by its action (each of
-  -1..1, times kin.STEP: 4.5 deg a joint, 10 points the gripper), inside kin.COMMAND_LIMITS. So it is asked for the
+  -1..1, times its export's step: kin.STEP_FAST's 4.5 deg a joint, or STEP_DEMO's 0.3-0.5 at the demo pace; 10 points
+  the gripper), inside kin.COMMAND_LIMITS. So it is asked for the
   command itself (`next_command`), and its "previous command" is what the arm was last sent: the one the table floor held
   back, if it did, as the sim's is.
 - At the first step the previous command is the reading (the gripper: its commanded hover opening), as the sim's reset.
@@ -17,7 +18,8 @@ takeover. What differs is how a step becomes a command, which is the sim's (sim_
 - Its other inputs are sim_twin.rl.kin.joint_inputs (the one function the sim builds them with) and its last action,
   clipped as the sim's wrapper clips it.
 
-It was trained from v13's hover (mdp.HOVER_GRIPPER: 45 mm offset, 40 mm clearance, gripper 20.6), so it hovers there.
+It was trained from v13's hover (45 mm offset, 40 mm clearance, gripper 20.6), so it hovers there; a student trained at
+the demo pace from the fwd demos' opening (export's hover_gripper, 27.2).
 
 The network is a TorchScript export (`sim_twin/rl/export_student.py`, run once in Isaac's venv), so the arm's python needs
 neither rsl_rl nor Isaac. Loading it reruns the exporter's probes in this torch and refuses a file whose answers moved.
@@ -58,10 +60,16 @@ def load(path):
         raise SystemExit(f"--student {path}: no student.json inside: export it with {EXPORT}")
     meta = json.loads(extra["student.json"])
     kin = _kin()
-    wanted = {"format": FORMAT, "history": 2, "step": [float(s) for s in kin.STEP]}
+    wanted = {"format": FORMAT, "history": 2}
     for key, value in wanted.items():
         if meta.get(key) != value:
             raise SystemExit(f"--student {path}: {key} is {meta.get(key)}, this code runs {value}")
+    # its step is the pace it trained at (sim_twin/spec.py SIMTWIN_PACE): one the twin trains at, or it's refused
+    paces = {tuple(float(x) for x in v): k for k, v in kin.PACES.items()}
+    step = tuple(float(x) for x in meta.get("step") or ())
+    if step not in paces or meta.get("pace") != paces[step]:
+        raise SystemExit(f"--student {path}: step {list(step)} at pace {meta.get('pace')}: not a pace the twin trains at "
+                         f"({', '.join(str(k) for k in kin.PACES)})")
     probe = np.load(io.BytesIO(extra["probe.npz"]))
     net.eval()
     with torch.no_grad():
@@ -86,11 +94,13 @@ class Student:
         limit_threads()
         self.net, self.meta = load(path)
         self.id = policy_id or f"student_{self.meta['name']}"
+        hover = dict(spec(TRAINED_HOVER_POLICY)[1]["hover"])
+        if self.meta.get("hover_gripper") is not None:      # the opening it trained from (the demo pace: the fwd demos')
+            hover["gripper"] = float(self.meta["hover_gripper"])
         self.spec = {"repo": str(Path(path).expanduser().resolve()), "kind": self.kind,
-                     "checkpoint_sha256": self.meta["checkpoint_sha256"],
-                     "hover": dict(spec(TRAINED_HOVER_POLICY)[1]["hover"])}
+                     "checkpoint_sha256": self.meta["checkpoint_sha256"], "hover": hover}
         kin = _kin()
-        self.step_size = np.asarray(kin.STEP, dtype=np.float32)
+        self.step_size = np.asarray(self.meta["step"], dtype=np.float32)
         self.lo = np.array([kin.COMMAND_LIMITS[j][0] for j in config.JOINTS], dtype=np.float32)
         self.hi = np.array([kin.COMMAND_LIMITS[j][1] for j in config.JOINTS], dtype=np.float32)
         self.actions = []

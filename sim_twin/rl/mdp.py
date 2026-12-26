@@ -39,7 +39,15 @@ TILE_H = spec.TILE_SIZE_M[2]
 FPS = config.FPS
 STEP_DEG = kin.STEP_DEG                         # most a command moves a joint per step
 GRIPPER_STEP_PCT = kin.GRIPPER_STEP_PCT         # ... and the gripper's
-HOVER_GRIPPER = 20.6                            # v13's hover opening (data/policies.json)
+HOVER_GRIPPER = kin.HOVER_GRIPPER               # v13's hover opening, or the fwd demos' (SIMTWIN_PACE=demo)
+# SIMTWIN_PACE=demo: the servos act on the command DEMO_DELAY_STEPS late, at a rate drawn per joint between servo.json's
+# fit (smooth ACT commands) and the 2026-12-22 arm run's (sessions/20261222_200000_simrl_swing_causes, delay_fit.py:
+# 1-2 steps of dead time, then pan 0.54, lift 0.22, elbow 0.53, wrist flex 0.58, roll 0.46 of the gap a step). The owner
+# chose drawing over that range to an arm step-response run (2026-12-22).
+DEMO_DELAY_STEPS = (1, 2)
+DEMO_SERVO_RATE = {"shoulder_pan": (0.15, 0.54), "shoulder_lift": (0.22, 1.0), "elbow_flex": (0.30, 0.53),
+                   "wrist_flex": (0.30, 0.58), "wrist_roll": (0.46, 1.0)}
+MAX_DELAY_STEPS = max(DEMO_DELAY_STEPS)
 CLOSED_BELOW = config.GRIP_CLOSED_BELOW         # a command under this is a close (kinematics.grasp_frame)
 CLOSING_BELOW = kin.CLOSING_BELOW               # commanded narrower than a tile (held ones read 8-11): closing on it.
 # The moving jaw slides the tile onto the fixed one as it closes, so the shove rule stops counting here. Narrowing the
@@ -145,6 +153,7 @@ class Episode:
         self.offsets = z(5)                     # true = reading + offset, arm joints (degrees)
         self.grip_shift = z()                   # sim percent = reading + shift
         self.band, self.lean, self.rate = z(5), z(5), z(5)
+        self.delay = torch.zeros(n, dtype=torch.long, device=dev)    # steps the servos act late (SIMTWIN_PACE=demo)
         self.table = z(3)                       # the true table off the bench's: z = dz + sx * x + sy * y (world)
         self.plane = z()                        # the bench's table (config's) moved up this far, the true one with it
         self.tiles0_w = z(N_TILES, 7)           # where every tile started (world pose, xyzw)
@@ -470,7 +479,20 @@ class reset_pickup(ManagerTermBase):
             scale = r.get("servo_scale", 0.0)
             ep.band[ids, k] = p["band"] * self._u(1 - scale, 1 + scale, n)
             ep.lean[ids, k] = p["lean"] * self._u(1 - scale, 1 + scale, n)
-            ep.rate[ids, k] = (p["rate"] * self._u(1 - scale, 1 + scale, n)).clamp(0.05, 1.0)
+            if spec.PACE == "demo":         # the rate anywhere between the smooth fit and the arm run's (DEMO_SERVO_RATE)
+                ep.rate[ids, k] = self._u(*DEMO_SERVO_RATE[j], n)
+            else:
+                ep.rate[ids, k] = (p["rate"] * self._u(1 - scale, 1 + scale, n)).clamp(0.05, 1.0)
+        if spec.PACE == "demo":
+            lo, hi = DEMO_DELAY_STEPS
+            ep.delay[ids] = torch.randint(lo, hi + 1, (n,), device=self.device, generator=self.generator)
+        # a hover off its tile, for the policy to correct with pan and roll as the demos do (hover_pan_deg: training and the evaluation both)
+        turn = torch.zeros(n, 5, device=self.device)
+        turn[:, 0] = self._u(-1, 1, n) * r.get("hover_pan_deg", 0.0)
+        turn[:, 4] = self._u(-1, 1, n) * r.get("hover_roll_deg", 0.0)
+        q_true = q_true + turn
+        # ... a low start is already corrected: turned too, its open jaws would begin inside the tile (4 deg is 14 mm at 0.2 m)
+        q_start = q_start + turn * (phase == 0)[:, None]
         dz, slope = r.get("table_dz_m", 0.0), r.get("table_slope", 0.0)
         ep.table[ids] = torch.stack([self._u(-dz, dz, n), self._u(-slope, slope, n), self._u(-slope, slope, n)], -1)
         hover_grip = HOVER_GRIPPER + self._u(-1, 1, n) * r.get("hover_grip_pct", 0.0)
@@ -509,10 +531,11 @@ class reset_pickup(ManagerTermBase):
 class ServoJointAction(ActionTerm):
     """The policy's command, as the bench sends it, through the real servos.
 
-    Each step the policy gives a change to each joint's command (readings' units), at most STEP_DEG; the command is kept
+    Each step the policy gives a change to each joint's command (readings' units), at most kin.STEP's; the command is kept
     inside the bench's joint limits and above its table floor (policy.tip_floor: FK of the command over config's table).
     The arm's servos then answer it as servo.py's fit says the real ones do: a deadband around the reading, a lean
-    against gravity, and a rate (servo.Servo, batched). The gripper has no fitted servo: its command goes to the sim's
+    against gravity, and a rate (servo.Servo, batched), on the command sent ep.delay steps ago (0 unless
+    SIMTWIN_PACE=demo; each joint's step is kin.STEP's). The gripper has no fitted servo: its command goes to the sim's
     drive, whose squeeze on a tile is what holds it.
     """
 
@@ -525,7 +548,9 @@ class ServoJointAction(ActionTerm):
         self.command = torch.zeros(self.num_envs, 6, device=self.device)       # readings' units
         self.setpoint = torch.zeros(self.num_envs, 5, device=self.device)      # the arm servos' (true degrees)
         self.floored = torch.zeros(self.num_envs, dtype=torch.bool, device=self.device)
-        self.step = torch.tensor([STEP_DEG] * 5 + [GRIPPER_STEP_PCT], device=self.device)
+        self.step = torch.tensor(kin.STEP, device=self.device)
+        # the commands sent, newest first: the servos act on the one ep.delay steps back (SIMTWIN_PACE=demo)
+        self.sent = torch.zeros(self.num_envs, MAX_DELAY_STEPS + 1, 5, device=self.device)
         self.lo = torch.tensor([COMMAND_LIMITS[j][0] for j in JOINTS], device=self.device)
         self.hi = torch.tensor([COMMAND_LIMITS[j][1] for j in JOINTS], device=self.device)
         robot = self._asset
@@ -575,8 +600,10 @@ class ServoJointAction(ActionTerm):
             floored[:, 5] = cmd[:, 5]
             cmd = torch.where(below[:, None], floored, cmd)
         self.command[:] = cmd
-        # servo.Servo.step, batched, in true degrees
-        e = cmd[:, :5] + ep.offsets + ep.lean - self.setpoint
+        self.sent = torch.cat([cmd[:, None, :5], self.sent[:, :-1]], 1)
+        acting = self.sent[torch.arange(self.num_envs, device=self.device), ep.delay]
+        # servo.Servo.step, batched, in true degrees, on the command the servos have now (the last one, or one late)
+        e = acting + ep.offsets + ep.lean - self.setpoint
         move = e.abs() > ep.band
         self.setpoint += torch.where(move, ep.rate * (e - torch.sign(e) * ep.band), torch.zeros_like(e))
 
@@ -593,6 +620,7 @@ class ServoJointAction(ActionTerm):
         ep = episode(self._env)
         self._raw[ids] = 0.0
         self.command[ids] = ep.start[ids]                   # the policy's first command: the start's reading
+        self.sent[ids] = ep.start[ids, None, :5]
         self.setpoint[ids] = ep.start[ids, :5] + ep.offsets[ids]
         self.floored[ids] = False
 
@@ -947,6 +975,88 @@ def joint_speed(env):
     return _t(env.scene["robot"].data.joint_vel)[:, f.joint_ids[:5]].square().sum(-1)
 
 
+# --- SIMTWIN_PACE=demo: move as the fwd demos do (owner, 2026-12-22; sim_twin/rl/README.md "The demo pace") ---
+TURN = [0, 4]                   # shoulder pan and wrist roll in the action
+
+
+def turn_reversal(env):
+    """Pan or roll turned back: the product of this step's and the last step's action where their signs differ. The demos
+    correct a hover with 2-5 deg of pan and roll and never turn back (0 reversals in 70 fwd episodes); the arm's swing on
+    2026-12-22 was 15 reversals in 10 steps. A steady correction costs nothing."""
+    am = env.action_manager
+    return torch.relu(-(am.action[:, TURN] * am.prev_action[:, TURN])).sum(-1)
+
+
+def turn_after_close(env):
+    """Degrees of pan and roll commanded after the close: the demos lift without turning (pan 0, roll a few degrees)."""
+    a = action_term(env)
+    moved = (env.action_manager.action[:, TURN].clamp(-1, 1).abs() * a.step[TURN]).sum(-1)
+    return torch.where(episode(env).closed, moved, torch.zeros_like(moved))
+
+
+class lift_drift(ManagerTermBase):
+    """After the close, the tip's farthest distance toward or away from the base from where it closed (FK of the
+    readings, mm) past `free_mm`, paid once as it grows. The demos lift straight up (3 mm outward, p90 7). Charged only
+    inward (the first version), the demo-paced teacher swung 91 mm outward instead of folding back
+    (sessions/20261223_160000_simrl_demo_nominal_eval; the fold-back: sessions/20261222_230000_simrl_clips_current)."""
+
+    def __init__(self, cfg, env):
+        super().__init__(cfg, env)
+        self.r0 = torch.full((env.num_envs,), float("nan"), device=env.device)
+        self.paid = torch.zeros(env.num_envs, device=env.device)
+
+    def reset(self, env_ids=None):
+        ids = slice(None) if env_ids is None else env_ids
+        self.r0[ids] = float("nan")
+        self.paid[ids] = 0.0
+
+    def __call__(self, env, free_mm: float = 7.0):
+        tip = kin.pincer_tip(readings(env)[:, :5])
+        r = tip[:, :2].norm(dim=-1) * 1000
+        closed = episode(env).closed
+        self.r0 = torch.where(closed & ~torch.isfinite(self.r0), r, self.r0)
+        drift = torch.where(closed & torch.isfinite(self.r0), (r - self.r0).abs(), torch.zeros_like(r))
+        owed = torch.maximum((drift - free_mm).clamp_min(0.0), self.paid)
+        out = owed - self.paid
+        self.paid = owed
+        return out
+
+
+class lift_overshoot(ManagerTermBase):
+    """After the close, the tip's highest clearance past `top_m` (mm), paid once as it grows. Success asks 60 mm held
+    1.5 s, as on the arm; nothing charged the hold, and the demo-paced teacher carried the tile 192 mm up in it."""
+
+    def __init__(self, cfg, env):
+        super().__init__(cfg, env)
+        self.paid = torch.zeros(env.num_envs, device=env.device)
+
+    def reset(self, env_ids=None):
+        self.paid[slice(None) if env_ids is None else env_ids] = 0.0
+
+    def __call__(self, env, top_m: float = 0.075):
+        h = tracker(env).geometry.tip_clearance_readings
+        over = torch.where(episode(env).closed, (h - top_m).clamp_min(0.0) * 1000, torch.zeros_like(h))
+        owed = torch.maximum(over, self.paid)
+        out = owed - self.paid
+        self.paid = owed
+        return out
+
+
+def pace_excess(env, free_deg: float = 1.0):
+    """The arm joints' commanded degrees this step, summed, past `free_deg`: the fwd demos move 0.6-1.0 deg a step
+    (p10-p90, readings); at the step cap alone the demo-paced teacher moved 4.1 and shut the jaws at 0.7 s, not 8."""
+    a = action_term(env)
+    moved = (env.action_manager.action[:, :5].clamp(-1, 1).abs() * a.step[:5]).sum(-1)
+    return (moved - free_deg).clamp_min(0.0)
+
+
+def action_rate_joint(env, weights: tuple = (1.0,) * 6):
+    """action_rate with a weight per joint (config.JOINTS order): pan and roll's changes cost more."""
+    am = env.action_manager
+    w = torch.as_tensor(weights, device=am.action.device, dtype=am.action.dtype)
+    return ((am.action - am.prev_action).square() * w).sum(-1)
+
+
 def command_at_limit(env):
     """The command pressed against the bench's joint limits (degrees past 2 short of them)."""
     a = action_term(env)
@@ -965,7 +1075,8 @@ def _finite(fn):
 
 
 for _name in ("close_height", "milestones", "success", "bumped", "squeeze", "table_press", "failed", "action_rate",
-              "joint_speed", "command_at_limit"):
+              "joint_speed", "command_at_limit", "turn_reversal", "turn_after_close", "action_rate_joint",
+              "pace_excess"):
     globals()[_name] = _finite(globals()[_name])
-for _cls in (approach, close_progress, close_still, lift, growth):
+for _cls in (approach, close_progress, close_still, lift, growth, lift_drift, lift_overshoot):
     _cls.__call__ = _finite(_cls.__call__)

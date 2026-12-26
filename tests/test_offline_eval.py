@@ -127,6 +127,16 @@ def test_gates_catch_freezes_and_regressions_but_not_on_tilt():
     assert not all(ok for ok, _ in offline_eval.gates(far, [row("familiar", 0.5)]))
 
 
+def test_gates_compare_only_the_episodes_both_were_scored_on():
+    def of(source, arm):
+        return {**row("heldout", arm), "source": source, "episode": 0}
+    # the reference also did a source the candidate was left out of, badly: that mustn't loosen its limit, nor tighten it back
+    assert not all(ok for ok, _ in offline_eval.gates([of("old", 1.5)], [of("old", 0.5), of("fwd", 9.0)]))
+    assert all(ok for ok, _ in offline_eval.gates([of("old", 0.5), of("fwd", 9.0)], [of("old", 0.5)]))
+    # a freeze counts wherever it happens
+    assert not all(ok for ok, _ in offline_eval.gates([of("old", 0.5), {**of("fwd", 0.5), "freeze": True}], [of("old", 0.5)]))
+
+
 def test_late_descent_and_slow_close_are_reported_not_gated():
     # both failed v6, v10, v11 and v13 on slices where they worked on the arm (2026-11-17)
     late_and_slow = [{**row("familiar", 0.5), "onset": 50, "demo_onset": 28, "close_err_s": 0.4}]
