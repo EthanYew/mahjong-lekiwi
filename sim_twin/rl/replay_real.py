@@ -219,11 +219,12 @@ def main():
             for name, v in FOLLOW.items():
                 ep.motor[name][:, :5] = v
         if picks:
-            if gripping:
+            if args.grip_shift is not None:
+                shift = [args.grip_shift] * len(jobs)
+            elif gripping:
                 shift = [HELD_SIM_PCT - np.median([j["gripped"] for j in jobs])] * len(jobs)
             else:
                 shift = held_shift(jobs)
-            shift = [args.grip_shift] * len(jobs) if args.grip_shift is not None else shift
             ep.grip_shift[ids] = torch.tensor(shift, dtype=torch.float32, device=dev)[job]
         table = ep.table.clone()
         if gripping:
