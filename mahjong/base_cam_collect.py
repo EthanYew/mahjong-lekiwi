@@ -2,7 +2,7 @@
 tile a person laid at a layout spot, holds it up to the base camera at a taught pose, saves frames, and sets it back down.
 
 The logic that needs no hardware lives here, so it can be tested: which tiles still need photos (`wanted`, from the holds
-already in the hold-up sessions), the poses a hold visits (`pose_names`) and how each is nudged (`jitter`), and the
+already in the hold-up sessions), the poses a hold visits (`read_poses`) and how each is nudged (`jitter`), and the
 `holdup_shot` events the other hold-up scripts already read. scripts/base_cam_collect.py moves the arm.
 
 A hold is one pickup: the arm visits every chosen pose with the same tile in the jaws, so the photos of a hold differ in
@@ -22,7 +22,10 @@ from collections import defaultdict
 from . import base_cam, camera_poses, config, detector
 from .session import read_events
 
-POSE_PREFIX = "base_view_"
+# The saved poses a held tile is shown at, in order, by every script that reads or photographs one. base_view_1 to 4 were taught
+# before the arm was moved ~110mm forward on its base (2026-12-10) and no longer face the camera from there; they stay saved
+# because the reader's older photos are cropped by their tile boxes. After the arm moves again: teach a pose, name it here.
+READ_POSES = ("base_view_5",)
 DEFAULT_TARGET_HOLDS = 6        # holds per tile and way up the shortfall is measured against
 DEFAULT_TILES = tuple(detector.TILE_NAMES)      # every tile, flowers too (the owner's choice, 2026-11-11): the short ones first
 JITTER_JOINTS = ("shoulder_pan", "wrist_flex", "wrist_roll")     # nudged between holds; lift and elbow set the distance
@@ -139,13 +142,20 @@ def arrangements(wanted_rows, tiles, n_spots, max_rounds):
     return out
 
 
-def pose_names(prefix=POSE_PREFIX, poses=None):
-    """The saved poses a hold visits, in order: `base_view_1`, `base_view_2`, ... (numbered, not alphabetical)."""
-    poses = camera_poses.load() if poses is None else poses
-    def number(name):
-        tail = name[len(prefix):]
-        return (0, int(tail)) if tail.isdigit() else (1, 0)
-    return sorted((n for n in poses if n.startswith(prefix)), key=lambda n: (number(n), n))
+def read_poses():
+    """READ_POSES, checked: one that isn't saved stops the script here, before any hardware."""
+    for name in READ_POSES:
+        camera_poses.get(name)
+    return list(READ_POSES)
+
+
+def no_box_problem(poses, boxes):
+    """Why the reader can't read a tile held at `poses`, or "" if it can: with no tile box at any of them it has nothing to crop."""
+    if any(name in boxes for name in poses):
+        return ""
+    return (f"{', '.join(poses)} has no tile box, so the reader can't read a tile held there. Photograph a few tiles there "
+            "(base_cam_collect.py --tiles 1B,EW,7C --rounds 1 --target-holds 99), then draw the box: "
+            "base_cam_train.py --mark-boxes --sessions sessions/<that session>")
 
 
 def jitter(pose, rng, deg=DEFAULT_JITTER_DEG):

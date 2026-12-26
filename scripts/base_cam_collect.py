@@ -6,7 +6,7 @@ to the base camera at the taught poses, save frames, set it back down (docs/face
     python scripts/base_cam_collect.py --tiles 1B,EW,7C --spots S5,S9 --rounds 3
     python scripts/base_cam_collect.py --sim                        # simulated arm and cameras, no hardware
 
-`--empty` is the safety pass: for each pose in data/camera_poses.json (`base_view_*`) it asks, moves there, and saves a base
+`--empty` is the safety pass: for each pose a held tile is shown at (base_cam_collect.READ_POSES, or --poses) it asks, moves there, and saves a base
 and a wrist frame to the session's `dry_run/`, with the pose's height above the table, its reach and its joint margins printed
 (a pose with the tip under 30mm up is flagged). Look at the sheet before putting a tile in play: are the jaws in the base
 view, does the arm clear the base on the way? A tile is never in the jaws.
@@ -29,7 +29,6 @@ see where a face-down tile is. Esc during a pickup stops the policy. Photos go t
 Run `setup_check.py` first, and from the main checkout (sessions are per-checkout).
 """
 import argparse
-import json
 import sys
 from pathlib import Path
 
@@ -39,17 +38,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import cv2
 import numpy as np
 
-from mahjong import camera, camera_poses, config, base_cam, base_cam_collect, kinematics, layout, privacy, takeover
+from mahjong import camera, camera_poses, config, base_cam, base_cam_collect, kinematics, layout, markers, privacy, takeover
 from mahjong.camera import grab_frames
 from mahjong.face_down_rig import Rig, close_windows, guide
 
 PLAN_SHOWN = 6               # arrangements listed at the start; every tile at once is 60+ of them
 LOW_POSE_M = 0.030          # the plan's floor for a pose's tip above the table (docs/face_down_plan.md, "What the base camera sees")
-STANDARD_SETUP = config.DATA / "standard_setup.json"
-
-
-def default_layout():
-    return json.loads(STANDARD_SETUP.read_text())["layout"] if STANDARD_SETUP.exists() else "even-hand14"
 
 
 def parse_args(argv=None):
@@ -63,13 +57,14 @@ def parse_args(argv=None):
     p.add_argument("--rounds", type=int, default=2,
                    help="at most this many pickups of each tile before the tiles move one spot along (default %(default)s): "
                         "each sets the tile down by memory")
-    p.add_argument("--layout", default=default_layout(), help="the layout whose spots you lay tiles on (default: the standard setup's)")
+    p.add_argument("--layout", default=markers.ZONE_TEST_LAYOUT + markers.MOVED_SUFFIX,
+                   help="the layout whose spots you lay tiles on (default %(default)s, where the arm is now)")
     p.add_argument("--spots", default="S5,S7,S9",
                    help="spot ids: a tile on each at once, picked in turn (default %(default)s: S8 missed every pickup on "
                         "2026-11-05). More spots, more tiles interleaved")
     p.add_argument("--max-misses", type=int, default=2,
                    help="misses in a row on a spot before the tile is given up for this run (default %(default)s)")
-    p.add_argument("--poses", default=None, help="saved poses to visit, comma separated (default: every base_view_N)")
+    p.add_argument("--poses", default=None, help="saved poses to visit, comma separated (default: the ones the reading scripts use, base_cam_collect.READ_POSES)")
     p.add_argument("--frames", type=int, default=3, help="frames saved at each pose (default %(default)s)")
     p.add_argument("--settle-s", type=float, default=1.0, help="seconds at a pose before its frames, for the tile to stop swinging (default %(default)s)")
     p.add_argument("--gap-s", type=float, default=0.25, help="seconds between a pose's frames (default %(default)s)")
@@ -312,11 +307,9 @@ def main(argv=None, ask=input):
     if unknown:
         raise SystemExit(f"layout {args.layout} has no spot {', '.join(unknown)} (has: {', '.join(layout_spots)})")
     spots = [layout_spots[s] for s in spot_ids]
-    names = [n.strip() for n in args.poses.split(",")] if args.poses else base_cam_collect.pose_names()
+    names = [n.strip() for n in args.poses.split(",")] if args.poses else base_cam_collect.read_poses()
     for n in names:
         camera_poses.get(n)             # a wrong name fails before any hardware
-    if not names:
-        raise SystemExit(f"no {base_cam_collect.POSE_PREFIX}* poses in {config.CAMERA_POSES}: teach some with scripts/teleop_view.py")
     tiles = (list(dict.fromkeys(t.strip().upper() for t in args.tiles.split(",") if t.strip())) if args.tiles
              else list(base_cam_collect.DEFAULT_TILES))
     unknown = [t for t in tiles if t not in base_cam_collect.DEFAULT_TILES]

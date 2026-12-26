@@ -23,7 +23,7 @@ def run_wall(tmp_path, monkeypatch, script, argv=(), prompts=None):
 
 def test_wall_episodes_aim_at_the_station_and_take_the_layers_in_turn(tmp_path, monkeypatch):
     prompts = []
-    dataset, _ = run_wall(tmp_path, monkeypatch, TWO_EPISODES, prompts=prompts)
+    dataset, _ = run_wall(tmp_path, monkeypatch, TWO_EPISODES, ["--wall-top-back-mm", "10"], prompts=prompts)
     top, bottom = episode_rows(dataset)
     station = next(s for s in layout.load(wall_test.LAYOUT)["spots"] if s["id"] == "F")
     x, y = HoverCorrection.load().apply(*station["xy"])

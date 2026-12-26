@@ -9,7 +9,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
-from mahjong import camera_poses, config, crude_run, game, base_cam, name_check
+from mahjong import camera_poses, config, crude_run, game, base_cam, base_cam_collect, name_check
 from mahjong.session import read_events
 
 POSE = {j: 0.0 for j in config.ARM_JOINTS}
@@ -82,6 +82,7 @@ def script_in(monkeypatch, tmp_path):
     monkeypatch.setattr(config, "SESSIONS", tmp_path)
     monkeypatch.setattr(config, "CAMERA_POSES", tmp_path / "poses.json")
     monkeypatch.setattr(base_cam, "READER", tmp_path / "none.pt")
+    monkeypatch.setattr(base_cam_collect, "READ_POSES", ("base_view_1", "base_view_2"))
     camera_poses.save("base_view_1", POSE, "test")
     camera_poses.save("base_view_2", POSE, "test")
     return script
@@ -324,9 +325,9 @@ def test_the_hand_remembers_a_kept_tile_in_the_slot_it_left(monkeypatch, tmp_pat
     assert steps.count("place_in_hand") == 2
 
 
-def test_a_stacked_run_starts_top_tiles_nearer_the_robot_and_tells_you_to_feed(monkeypatch, tmp_path):
+def test_a_stacked_run_can_start_top_tiles_nearer_the_robot_and_tells_you_to_feed(monkeypatch, tmp_path):
     script = script_in(monkeypatch, tmp_path)
-    folder, _ = run(script, ["--turns", "2", "--stacked"], [*LIGHT, "", "", "5C", "", "9C", ""])
+    folder, _ = run(script, ["--turns", "2", "--stacked", "--top-back-mm", "10"], [*LIGHT, "", "", "5C", "", "9C", ""])
     draws = [e for e in events_of(folder, "crude_pick") if e["step"] == "draw"]
     assert [(e["hover_raise_m"], e["hover_back_m"]) for e in draws] == [(config.TILE_THICKNESS_M, 0.010), (0.0, 0.0)]
 

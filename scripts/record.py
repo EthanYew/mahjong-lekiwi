@@ -147,8 +147,8 @@ def parse_args(argv=None):
     p.add_argument("--wall-layout", default=wall_test.MOVED_LAYOUT, help=wall_test.LAYOUT_HELP)
     p.add_argument("--wall-layers", default="top,bottom",
                    help="with --wall-station: the layers to record (top, bottom, flat: one tile alone), taken in turn; repeat one to get more of it, e.g. top,top,bottom (default %(default)s)")
-    p.add_argument("--wall-top-back-mm", type=float, default=10.0,
-                   help="with --wall-station: start a top tile's hover this much nearer the robot, as wall_test.py --top-back-mm (default %(default)s, what worked at F)")
+    p.add_argument("--wall-top-back-mm", type=float, default=0.0,
+                   help="with --wall-station: start a top tile's hover this much nearer the robot, as wall_test.py --top-back-mm (default %(default)s; 10 was for v8 at F)")
     return p.parse_args(argv)
 
 

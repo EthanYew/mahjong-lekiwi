@@ -424,12 +424,17 @@ def test_a_lift_that_cant_keep_the_tilt_holds_the_wrist_and_still_clears_the_til
     assert max(np.hypot(*(kinematics.tool_point(c)[:2] - tool0[:2])) for c in robot.sent) < 0.002
 
 
-def test_a_straight_swing_between_the_mat_and_the_base_cameras_poses_stays_clear_of_the_base():
+def test_a_straight_swing_between_the_mat_and_the_base_cameras_poses_stays_clear_of_the_base(monkeypatch):
     """Face-down play goes straight between the mat and the base camera's poses (2026-11-26). Nothing models the LeKiwi base, so
-    this holds the swing to what its ends already are: no nearer the base than the nearer end, no lower than the lower one."""
-    spots = [*layout.load("even-hand13")["spots"], *layout.load(wall_test.LAYOUT)["spots"],
-             *layout.load(wall_test.MOVED_LAYOUT)["spots"], markers.zone_spot()]
-    poses = [camera_poses.get(name)["pose"] for name in base_cam_collect.pose_names()]
+    this holds the swing to what its ends already are: no nearer the base than the nearer end. Its height: base_view_5 is nearer
+    the arm than the poses before it, and swings to it dip up to 12mm under their lower end, over the hand's right side (72mm
+    commanded at the lowest), so they're held to what a carried tile needs: TRAVEL_CLEARANCE_M measured, after the most the arm
+    has sagged under a lift (LIFT_CLEARANCE_M commanded, 54mm measured: arm.py)."""
+    lowest = arm_module.TRAVEL_CLEARANCE_M + (arm_module.LIFT_CLEARANCE_M - 0.054)
+    # the layouts and the table height for where the arm is now, as the pose is (conftest pins the height from before the move)
+    monkeypatch.setattr(config, "TABLE_Z0", -0.0713)
+    spots = [*layout.load("even-hand13-fwd")["spots"], *layout.load(wall_test.MOVED_LAYOUT)["spots"], markers.zone_spot()]
+    poses = [camera_poses.get(name)["pose"] for name in base_cam_collect.read_poses()]
     assert poses and spots
     swings = []
     for spot in spots:
@@ -442,7 +447,7 @@ def test_a_straight_swing_between_the_mat_and_the_base_cameras_poses_stays_clear
                                                 "gripper": 0.0}) for a in np.linspace(0, 1, 60)])
         height = tips[:, 2] - np.array([config.table_z(x, y) for x, y in tips[:, :2]])
         assert tips[:, 0].min() >= min(tips[0, 0], tips[-1, 0]) - 0.003, what
-        assert height.min() >= min(height[0], height[-1]) - 0.003, what
+        assert height.min() >= lowest, what
 
 
 

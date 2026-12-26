@@ -31,7 +31,7 @@ import cv2
 import numpy as np
 
 from mahjong import face_down_rig
-from mahjong import camera_poses, config, gamepad, base_cam, base_cam_collect, layout, privacy, takeover, wall_test, wrist_check
+from mahjong import config, gamepad, base_cam, base_cam_collect, layout, privacy, takeover, wall_test, wrist_check
 from mahjong.camera import PROBLEMS as CAMERA_PROBLEMS
 from mahjong.face_down_rig import draw_picture, prompt  # noqa: F401  (draw_picture: shared with crude_run and play_face_down)
 from mahjong.perception import drain_stdin
@@ -363,13 +363,9 @@ def main(argv=None, ask=input):
             raise SystemExit("--push-check is for one station at a time")
         return push_check(args, next(iter(spots.values())), ask)
     privacy.require()           # the weights that blur faces in the base camera's photos: before any hardware
-    poses = base_cam_collect.pose_names()
-    if not poses:
-        raise SystemExit(f"no {base_cam_collect.POSE_PREFIX}* poses in {config.CAMERA_POSES}: teach some with scripts/teleop_view.py")
+    poses = base_cam_collect.read_poses()
     if not args.hover_check:
         config.discard_pose(why="A drawn tile goes in the container")
-    for name in poses[:1]:
-        camera_poses.get(name)
     rig = face_down_rig.Rig(args, list(spots.values()), poses[:1])
     rng = base_cam_collect.rng_for(0)
     ctx = {"n": 0, "back_m": args.hover_back_mm / 1000, "top_back_m": args.top_back_mm / 1000, "top_raise_m": args.top_raise_mm / 1000}
