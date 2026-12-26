@@ -464,3 +464,13 @@ def test_only_top_tiles_get_the_extra_height_and_its_tries_are_scored_apart(monk
     assert top["hover_short_mm"] == 0.0 and "hover_short_mm" not in bottom
     assert {wall_test.extra_raise_mm({**top, "hover_short_mm": mm}) for mm in (4.1, 5.6, 6.4, 7.2)} == {5}      # the arm ran out of reach: scored at what it got
     assert wall_test.raise_short_mm(0.040, 0.030, 0.060) == 10.0 and wall_test.raise_short_mm(0.040, 0.030, 0.068) == 0.0
+
+
+def test_no_script_shifts_a_top_tile_by_default():
+    """The 10mm shift was for v8 at F; v20 picks top tiles without it, and demos have to start where play does (2026-12-27)."""
+    import crude_run
+    import play_face_down
+    import record
+    import wall_test as script
+    assert crude_run.parse_args(["--hand", "x"]).top_back_mm == play_face_down.parse_args([]).top_back_mm == 0
+    assert script.parse_args([]).top_back_mm == record.parse_args(["--dataset", "a/b"]).wall_top_back_mm == 0

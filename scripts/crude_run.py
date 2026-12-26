@@ -2,7 +2,7 @@
 the read, then the arm plays the discard. Crude on purpose: the point is a list of where it breaks, so a step that fails is written down and you do it by hand.
 
     python scripts/crude_run.py --hand 1C,2C,3C,5C,5C,7C,7C,9C,9C,1B,1B,2C,3C --turns 6     # a wall one tile high (where picks have worked)
-    python scripts/crude_run.py --hand ... --turns 6 --stacked --top-back-mm 10             # two high: top, bottom, feed
+    python scripts/crude_run.py --hand ... --turns 6 --stacked                               # two high: top, bottom, feed
     python scripts/crude_run.py --hand ... --sim                                            # simulated arm and cameras, no hardware
 
 --hand is the 13 names you lay GREEN side up on the layout's slots, in the layout's order: the robot goes by memory after that. The wall's tiles can be anything
@@ -36,7 +36,7 @@ def parse_args(argv=None):
     p.add_argument("--station", default="L2", help="the wall's station in --wall-layout (default %(default)s)")
     p.add_argument("--wall-layout", default=wall_test.MOVED_LAYOUT, help=wall_test.LAYOUT_HELP)
     p.add_argument("--stacked", action="store_true", help="a wall two high: top, bottom, then feed. Default: one tile high")
-    p.add_argument("--top-back-mm", type=float, default=10.0, help="with --stacked: a top tile's hover starts this much nearer the robot (default %(default)s)")
+    p.add_argument("--top-back-mm", type=float, default=0.0, help="with --stacked: a top tile's hover starts this much nearer the robot (default %(default)s)")
     p.add_argument("--leave-empty", default="", metavar="SLOTS", help="hand slots with no tile on the mat, comma separated, e.g. S7 (its tile right behind the wall throws the draw off): still named in --hand, never chosen as a discard")
     p.add_argument("--policy", default=None, help="policy id (default: the registry's default)")
     p.add_argument("--via-rest", action="store_true", help=crude_run.VIA_REST_HELP)

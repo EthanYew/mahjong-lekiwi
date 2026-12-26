@@ -54,7 +54,7 @@ Face-down tiles: drawing from the wall station, the base camera's reader, the cr
 - **A green hand in the wrist view pulls v8 back at station F.** The jaws moved about 5mm further out on an empty mat and 2-8mm back with the hand laid, closing short (2026-11-09), so a wall result counts only with the hand in place. Evidence: `docs/face_down_plan.md`.
 - **A two-high stack behind the target pulls v8 forward, and a top tile gets the next column's** (station F, 2026-11-09; 3 top tries). The jaw tips moved 9.4-9.7mm out from the hover with a stack
   behind, 4.8mm beside flat tiles, and a raised hover starts ~4mm further out. Top tiles 0/3, closing at a fine height: the error is forward, not height. A hover 10mm nearer the robot fixed the top tile (8/8) and broke the bottom one (0/2, closing early and shallow, against 10/10 at the regular hover), so
-  only top tiles get it (`wall_test.py --top-back-mm`). Evidence: `docs/face_down_plan.md`.
+  only top tiles got it (`--top-back-mm`). **No script shifts by default since 2026-12-27**: it was for v8 at F; v18 stopped short with it at L2, and v20 was clean on 5/5 top tiles there without it. Evidence: `docs/face_down_plan.md`.
 - **The base camera sees the room, so what it saves is face-blurred.** A pose model (`assets/yolo11n-pose.pt`), not Haar cascades,
   which blurred the tile's printing; the held tile close to the camera is seen as a person, so a "person" over 65% of the frame is
   ignored (`mahjong/privacy.py`). The blur lowers the chance of a face in a photo; it doesn't rule it out.
