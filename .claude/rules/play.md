@@ -58,4 +58,4 @@ Autonomous play: names, questions, the window and the drop zone. Evidence in `do
   a faint box included, and a box proves a tile, never its name. Unconfirmed on the arm.
 - **The drop zone is benched before play.** Play reaches the drawn tile's spot only mid-hand. `even-hand14-fwd` is `even-hand13-fwd` + that spot (S7: moved there from S13 on 2026-11-20, mid-row picks being the reliable ones and draws and discards most of a hand's picks); `play.py` refuses to start until a
   bench session has picked up and returned a tile within 25mm of the taught zone (`markers.zone_test`), on that layout: a bench from before the arm
-  moved was at another place on the mat (116 of them counted at the moved S7 until 2026-12-26).
+  moved was at another place on the mat (93 attempts on `even-hand14` counted at the moved S7 until 2026-12-26).

@@ -13,7 +13,7 @@ import remount_shift as script
 from mahjong import config, joint_check, kinematics
 
 INTRINSICS = {"fx": 615.0, "fy": 615.0, "ppx": 424.0, "ppy": 240.0}
-FORWARD_M = 0.030
+FORWARD_M = -0.050         # back: the arm is as far forward as it goes
 
 
 def _run(folder, camera, stored, marker, seed, time="2026-12-03T20:00:00", sim=False):
@@ -50,7 +50,7 @@ def test_it_finds_a_moved_arm_and_tripod_and_applies_them_once(tmp_path, monkeyp
     layouts.write_text(json.dumps(saved))
     monkeypatch.setattr(config, "T_CAM_TO_BASE", transform)
     monkeypatch.setattr(config, "LAYOUTS", layouts)
-    args = [str(old), str(new), "--forward-mm", "30", "--suffix=-mid"]
+    args = [str(old), str(new), "--forward-mm", "-50", "--suffix=-mid"]
 
     before = json.loads(layouts.read_text())
     script.main(args)
@@ -69,14 +69,16 @@ def test_it_finds_a_moved_arm_and_tripod_and_applies_them_once(tmp_path, monkeyp
     assert all(after[name] == layout_ for name, layout_ in before.items())   # originals stay
     for a, b in zip(after["even-hand14-mid"]["spots"], before["even-hand14-fwd"]["spots"]):
         assert a["xy"] == pytest.approx([b["xy"][0] - FORWARD_M, b["xy"][1]], abs=1e-4)
+    (wall,), (was,) = after["wall-stations-mid"]["spots"], before["wall-stations-fwd"]["spots"]       # the wall goes with the hand
+    assert wall["xy"] == pytest.approx([was["xy"][0] - FORWARD_M, was["xy"][1]], abs=1e-4)
     with pytest.raises(SystemExit, match="already applied"):
         script.main([*args, "--apply"])
     with pytest.raises(SystemExit, match="two positions"):
         script.main([*args, "--layouts", "even-hand14,even-hand14-fwd"])
     with pytest.raises(SystemExit, match="wrong way round"):
-        script.main([str(new), str(old), "--forward-mm", "30", "--suffix=-mid"])
+        script.main([str(new), str(old), "--forward-mm", "-50", "--suffix=-mid"])
     simulated = _run(tmp_path / "sim", stored, stored, np.eye(4), 3, sim=True)
     with pytest.raises(SystemExit, match="--sim run"):
-        script.main([str(simulated), str(new), "--forward-mm", "30", "--suffix=-mid"])
+        script.main([str(simulated), str(new), "--forward-mm", "-50", "--suffix=-mid"])
     with pytest.raises(SystemExit, match="same run"):
-        script.main([str(old), str(old), "--forward-mm", "30", "--suffix=-mid", "--apply"])
+        script.main([str(old), str(old), "--forward-mm", "-50", "--suffix=-mid", "--apply"])

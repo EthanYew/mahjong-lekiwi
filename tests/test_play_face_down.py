@@ -561,3 +561,14 @@ def test_the_hand_and_the_wall_default_to_where_the_arm_is_now():
     import play_face_down
     for args in (play_face_down.parse_args(["--sim"]), crude_run.parse_args(["--sim", "--hand", "x"])):
         assert (args.layout, args.wall_layout) == ("even-hand13-fwd", "wall-stations-fwd")
+
+
+def test_every_default_layout_follows_the_one_constant():
+    """After the next move only markers.MOVED_SUFFIX changes: a default left behind would aim at the old position."""
+    import touch_test
+    from mahjong import markers, wall_test
+    suffix = markers.MOVED_SUFFIX
+    assert wall_test.MOVED_LAYOUT == wall_test.LAYOUT + suffix and touch_test.LAYOUT == markers.ZONE_TEST_LAYOUT + suffix
+    found = [f"{p.name}: {line.strip()}" for folder in ("mahjong", "scripts") for p in (config.REPO / folder).glob("*.py")
+             for line in p.read_text().splitlines() if f'{suffix}"' in line and not line.startswith("MOVED_SUFFIX")]
+    assert found == []

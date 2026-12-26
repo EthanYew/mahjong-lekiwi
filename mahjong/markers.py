@@ -35,7 +35,8 @@ ZONE_FILE = config.DATA / "drop_zone.json"
 ZONE_RADIUS_M = config.TILE_MERGE_RADIUS_M   # a drawn tile this close to the zone is on it (and pickable by spot)
 LOCATE_FRAMES = 10
 MOVED_SUFFIX = "-fwd"                   # the layouts where the arm is now: forward on its base since 2026-12-10, as far as it goes (owner,
-                                        # 2026-12-26: a later move is back). That move gets its own suffix (remount_shift.py), then this changes
+                                        # 2026-12-26: a later move is back). That move gets its own suffix (remount_shift.py), then this changes:
+                                        # every default layout is built from it (the hand, the wall, the bench's, touch_test's)
 PLAY_LAYOUT = "even-hand13"             # the hand's slots on the standard layout (data/standard_setup.json)
 ZONE_TEST_LAYOUT = "even-hand14"        # the play layout's slots + one spot on the zone, walked by the bench
 SLOT_MATCH_M = 0.005                    # a test-layout spot this close to a play slot is that slot
@@ -98,8 +99,8 @@ def zone_spot():
 
 def _on_layout(events, name):
     """Was this bench walked on layout `name`? xy is measured from the arm, so once the arm is moved on its base an old bench's
-    spot at the same xy is another place on the mat: even-hand14's S8 is 10mm from even-hand14-fwd's S7, and its 116 attempts
-    counted there (owner, 2026-12-26: they don't). Each move has its own layouts, so the name tells them apart."""
+    spot at the same xy is another place on the mat: even-hand14's S8 is 10mm from even-hand14-fwd's S7, and 93 attempts on
+    even-hand14 counted there (owner, 2026-12-26: they don't). Each move has its own layouts, so the name tells them apart."""
     return any(e["type"] == "bench_setup" and e.get("layout") == name for e in events)
 
 

@@ -33,7 +33,7 @@ from mahjong.session import is_sim, read_events
 
 MAX_FIT_PX = 2.0          # 2026-12-03's run fitted to under 1px: past this the marker flexed or something moved mid-run
 MAX_DISAGREE_MM = 5.0     # between the two arm models' answers
-LAYOUTS = ",".join(name + markers.MOVED_SUFFIX for name in (markers.ZONE_TEST_LAYOUT, markers.PLAY_LAYOUT))       # on the mat now
+LAYOUTS = ",".join(name + markers.MOVED_SUFFIX for name in (markers.ZONE_TEST_LAYOUT, markers.PLAY_LAYOUT, wall_test.LAYOUT))  # on the mat now
 
 
 def parse_args(argv=None):
@@ -147,8 +147,7 @@ def main(argv=None):
     print(f"The plain arm model's answer differs by up to {disagree:.1f}mm.")
 
     correction = HoverCorrection.load()
-    stations = [s for name in (wall_test.LAYOUT, wall_test.MOVED_LAYOUT) if name not in names
-                for s in layouts.get(name, {}).get("spots", [])]
+    stations = [] if wall_test.MOVED_LAYOUT in names else layouts.get(wall_test.MOVED_LAYOUT, {}).get("spots", [])     # left where it is
     unreachable, on_a_station = [], []
     print(f"\nAt the hover target, old -> new:\n{'spot':20}{'reach mm':>16}{'jaw tilt deg':>16}")
     for name in names:
