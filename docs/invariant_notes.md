@@ -521,3 +521,23 @@ The owner saw the hover and the returns angled to the right on `even-hand14-fwd`
 - **Pairs**: at S6, S7 and S8 of the second session v18 went first, on tiles as laid, and v19 got them as v18's return left them
   (-4 to -9). v18 turned the jaws +2.7 to +9.4 before closing, v19 -0.7 to +0.7: not a fair comparison of the two.
 - An outline read is good to 1-2 degrees, and misses when an olive stripe touches the tile. The scripts weren't kept.
+
+## Stacks at the hand's spots, held back from v20 (2026-12-26)
+
+`Yewy/mahjong_wall_dagger_v18` (v18 driving, 76 episodes, bright daylight, lamp and ceiling off) is two recordings. 0-39 are the wall
+station (`wall-stations-fwd` L2), for v20. **40-75 are good demos held back on purpose** (`data/dropped_episodes.json`): face-down
+tiles two high, or in short stacked walls, at `even-hand14-fwd` spots (all but S13; S1-S5 four each, the rest two), the top one picked.
+
+- **Why held back.** They start from the ordinary 40mm hover, not a top tile's raised one, so they close about 20mm down (median 21mm
+  above the grasp point: right for a second layer, not "high") where `mahjong_facedown_fwd`'s flat tiles at the same spots take about
+  37mm. All are in daylight and all of `mahjong_facedown_fwd` is without it, so a policy could learn "daylight: close high" at the hand's
+  spots, where v18 and v19 already grip the near row high. Play never stacks hand tiles. The harm is a judgement, not measured.
+- **What they're worth.** A top tile from two hover heights is what makes a policy read the height from the image instead of learning
+  one fixed descent (0-39 descend about 42mm for both layers). Asked for its plan 60 frames before each demo's close, v18 would have
+  closed a median 6mm lower than the demo (28 of the 33 episodes checked, where its plan closed), the same direction as its misses on
+  top tiles at L2 (8-16mm low, `20261225_010158_wall` to `_095131_wall`).
+- **When to use them.** If v20 still closes low on top tiles, or tiles must be picked from stacks away from the station. First record
+  about 28 flat face-down demos in daylight, two at each `even-hand14-fwd` spot, so lighting doesn't tell flat from stacked. Then take
+  40-75 off the list (`mahjong.quality.undrop_episodes`) and bench flat hand tiles in daylight beside the wall. 67 is already marked to have its gripper
+  closed to 0 (`data/episode_fixes.json`: the command stopped at 6.1).
+- 37 and 38 have their `wall_layer` swapped in the log (37 is a top tile, 38 a bottom one); training doesn't read it.

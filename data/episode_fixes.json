@@ -42,5 +42,8 @@
     "9": "stopped closing once the jaws stalled on the tile (commanded 6.0-11.0, reading 11)",
     "13": "stopped closing once the jaws stalled on the tile (commanded 6.0-11.0, reading 11)",
     "17": "stopped closing once the jaws stalled on the tile (commanded 6.0-11.0, reading 11)"
+  },
+  "Yewy/mahjong_wall_dagger_v18": {
+    "67": "close command stopped at 6.1; tile held and lifted in the wrist video"
   }
 }
