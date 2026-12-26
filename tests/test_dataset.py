@@ -197,3 +197,20 @@ def test_augment_turns_on_colour_jitter_without_moving_the_image():
     assert "--dataset.image_transforms.enable=true" in command
     tfs = json.loads(next(a for a in command if a.startswith("--dataset.image_transforms.tfs=")).split("=", 1)[1])
     assert "affine" not in tfs and {"brightness", "contrast", "hue"} <= set(tfs)
+
+
+def test_a_turned_recording_registers_a_turned_hover_and_never_trains_with_an_unturned_one(tmp_path, monkeypatch):
+    import lerobot.utils.constants
+    monkeypatch.setattr(lerobot.utils.constants, "HF_LEROBOT_HOME", tmp_path)
+    hover = {"offset_m": 0.05, "clearance_m": 0.035, "gripper": 27.2}
+    for repo, kinds in {"u/turned": [True, True], "u/plain": [False, False], "u/both": [True, False]}.items():
+        write_log(tmp_path / repo, dataset.EPISODE_LOG,
+                  [{"episode_index": i, "hover": {**hover, **({"turned": True} if t else {})}} for i, t in enumerate(kinds)])
+    assert dataset.hover_settings("u/turned", {"start_gripper_median": 27.2}) == {**hover, "turned": True}
+    dataset.check_turned(["u/turned"])
+    dataset.check_turned(["u/plain"])
+    with pytest.raises(SystemExit, match="no episode_log"):
+        dataset.check_turned(["u/no_log"])
+    for repos in (["u/turned", "u/plain"], ["u/both"]):
+        with pytest.raises(SystemExit, match="turn-hover"):
+            dataset.check_turned(repos)

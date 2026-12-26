@@ -31,7 +31,7 @@ from datetime import datetime
 import numpy as np
 
 from . import config, kinematics
-from .dataset import episode_log, narrowing_end
+from .dataset import episode_log, narrowing_end, turned
 
 EVAL_STRIDE = 3
 DESCENT_DEG = 2.0              # lift/elbow movement that counts as "descending" (as the freeze probe)
@@ -168,6 +168,15 @@ def excluded_episodes(src_repo, split=None):
     return sorted(split.get("heldout", {}).get(src_repo, []))
 
 
+OTHER_HOVER = "its hovers were turned to the tiles and this policy's aren't, or the reverse (record.py --turn-hover)"
+
+
+def other_hover(hover, records):
+    """Whether an eval set's episodes (episode_log) started from the other kind of hover: its actions are deltas from ~8 deg of
+    roll away, so scoring this policy on them measures that, not the policy."""
+    return turned(records) is not bool(hover.get("turned"))
+
+
 def trained_on_anyway(policy_id, src_repo, split):
     """Did this policy train on src_repo before its episodes were held out? v18 and v19 were built from all 70 fwd demos
     while the split that holds 14 out waited on a branch: they'd be scored on frames they learned.
@@ -251,6 +260,9 @@ def evaluate(policy, split=None, max_episodes=None, stride=EVAL_STRIDE, log=prin
             log(f"  {src.split('/')[-1]}: left out, {policy.id} trained on these episodes before they were held out")
             continue
         records = episode_log(src)
+        if other_hover(policy.hover, records):
+            log(f"  {src.split('/')[-1]}: left out, {OTHER_HOVER}")
+            continue
         ds, summary = eval_dataset(src, episodes, narrowed, log=log)
         h = ds.hf_dataset
         for built_ep, src_ep in enumerate(summary["source_episodes"][:max_episodes]):
@@ -292,6 +304,16 @@ def summarise(rows, by="slice"):
             for g, rs in sorted(groups.items())}
 
 
+def shared_episodes(candidate_rows, reference_rows):
+    """The (source, episode) keys both were scored on: what gates() compares them over. Empty: it checks freezes only."""
+    def keys(rows):
+        return {(r.get("source"), r.get("episode")) for r in rows or []}
+    return keys(candidate_rows) & keys(reference_rows)
+
+
+NOTHING_SHARED = "no eval episode was scored for both, so nothing below compares them: freezes only, and the bench has to judge it"
+
+
 def gates(candidate_rows, reference_rows=None):
     """[(passed, message)] per gated slice: no freezes; with a reference, arm error and grasp point not much
     worse than its, over the episodes both were scored on (evaluate leaves some out for a policy that learned them).
@@ -300,7 +322,7 @@ def gates(candidate_rows, reference_rows=None):
     candidate = summarise(candidate_rows)
     def key(row):
         return row.get("source"), row.get("episode")
-    shared = {key(r) for r in candidate_rows} & {key(r) for r in reference_rows or []}
+    shared = shared_episodes(candidate_rows, reference_rows)
     compared = summarise([r for r in candidate_rows if key(r) in shared])
     reference = summarise([r for r in reference_rows or [] if key(r) in shared])
     for name, c in candidate.items():

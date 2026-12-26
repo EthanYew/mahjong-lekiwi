@@ -571,3 +571,56 @@ def test_a_second_right_arrow_straight_after_the_first_doesnt_save(tmp_path, mon
     monkeypatch.setattr(builtins, "input", lambda prompt="": "8D" if "Which tile" in prompt else "")
     record.main(["--dataset", "test/record", "--episodes", "1"])
     assert dataset.saved == [5]
+
+
+def start_angle(row_or_event):
+    q = row_or_event["command"]
+    return q["wrist_roll"] - q["shoulder_pan"] + 90
+
+
+FACE_DOWN_SPOT = ["--layout", "hand14", "--face-down", "--start-spot", "S5", "--episodes", "1", "--no-correction"]
+
+
+@pytest.mark.parametrize("argv", [FACE_DOWN_SPOT, ["--wall-station", "L2", "--wall-layers", "flat", "--episodes", "1", "--no-correction"]])
+@pytest.mark.parametrize("turned", [False, True])
+def test_turn_hover_starts_the_demo_lined_up_with_the_tile_and_says_so_in_its_row(tmp_path, monkeypatch, argv, turned):
+    from mahjong import layout
+    monkeypatch.setattr(config, "discard_pose", lambda why=None: dict(config.RAISED_REST))
+    dataset, session = run_record(tmp_path, monkeypatch, [*argv, *(["--turn-hover"] if turned else [])], [("hover", {}), ("rec", {})])
+    (row,) = episode_rows(dataset)
+    turn = layout.jaw_heading({"yaw_deg": row["spot_yaw_deg"]}) if turned else 0.0
+    (hover,) = [e for e in read_events(session) if e["type"] == "hover"]
+    assert start_angle(hover) == pytest.approx(turn, abs=0.01)
+    assert row["hover_heading_deg"] == hover["heading_deg"] == pytest.approx(turn)
+    assert row["hover"].get("turned", False) is turned and row["spot_yaw_deg"] > 1
+
+
+def test_turned_and_unturned_demos_dont_share_a_dataset(monkeypatch):
+    import record
+    hover = {"gripper": 27.2}
+    monkeypatch.setattr(record, "episode_log", lambda repo: {0: {"hover": hover}})
+    record.check_one_turn("u/x", hover)
+    with pytest.raises(SystemExit, match="new --dataset"):
+        record.check_one_turn("u/x", {**hover, "turned": True})
+    monkeypatch.setattr(record, "episode_log", lambda repo: {})
+    record.check_one_turn("u/new", {**hover, "turned": True})
+
+
+@pytest.mark.parametrize("argv", [["--turn-hover"], ["--turn-hover", "--policy", "x", "--layout", "even-hand14-fwd"]])
+def test_turn_hover_needs_a_spot_and_leaves_a_policy_its_own_hover(argv):
+    import record
+    with pytest.raises(SystemExit, match="turn"):
+        record.main(["--dataset", "u/none", *argv])
+
+
+def test_turn_hover_is_refused_where_it_cant_turn_and_on_a_dataset_without_its_log(tmp_path, monkeypatch):
+    import lerobot.utils.constants
+    import record
+    monkeypatch.setattr(lerobot.utils.constants, "HF_LEROBOT_HOME", tmp_path)
+    with pytest.raises(SystemExit, match="T2"):
+        record.main(["--dataset", "u/none", "--layout", "eval_tilt", "--turn-hover"])
+    (tmp_path / "u/old/meta").mkdir(parents=True)
+    (tmp_path / "u/old/meta/info.json").write_text(json.dumps({"total_episodes": 3}))
+    with pytest.raises(SystemExit, match="unknown"):
+        record.check_one_turn("u/old", {"turned": True})
+    record.check_one_turn("u/old", {})

@@ -103,6 +103,21 @@ def jaw_heading(spot):
     return float(yaw) + config.JAW_OFFSET_DEG
 
 
+def hover_heading(hover, spot):
+    """The heading_deg a hover over `spot` is held at: turned to the tile's lay (jaw_heading) when the hover record says
+    `turned` (record.py --turn-hover, and the policies trained on it, data/policies.json), else 0, as every hover before it."""
+    return jaw_heading(spot) if hover.get("turned") else 0.0
+
+
+def check_turnable(hover, spots):
+    """Before connecting: refuse a turned hover over spots jaw_heading won't turn to (no yaw, or past JAW_TURN_MAX_YAW_DEG).
+    The hover there would start unturned while its record says `turned`."""
+    bad = [s["id"] for s in spots if s.get("yaw_deg") is None or abs(s["yaw_deg"]) > config.JAW_TURN_MAX_YAW_DEG]
+    if hover.get("turned") and bad:
+        raise SystemExit(f"This hover is turned to the tile, and can't be at {', '.join(bad)}: no saved angle, or over "
+                         f"{config.JAW_TURN_MAX_YAW_DEG:g} deg. Use a layout without them, or a hover that isn't turned")
+
+
 # --- finding the tile at a spot ---
 
 def find_tile(image_bgr, spot, intrinsics, T_cam_to_base, size=None, boxes=None):

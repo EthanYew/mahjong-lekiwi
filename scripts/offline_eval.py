@@ -119,12 +119,20 @@ def main():
           "\n  freeze: plan never descends from the hover; lag: plan descent onset - demo's (steps);"
           "\n  grasp: where the jaws close vs the demo (median mm); roll: wrist roll at the close (deg, abs);"
           "\n  high: the jaw tip's height when the plan shuts, above the demo's (median mm; + closes high on the tile)")
+    if not results[0][1]:
+        raise SystemExit(f"\nNo eval episodes fit {results[0][0]}: it isn't screened offline, and only the bench can judge it.")
     reference = results[1][1] if len(results) > 1 else None
     checks = offline_eval.gates(results[0][1], reference)
     print(f"\nGates for {results[0][0]}" + (f" against {results[1][0]}" if reference else " (freezes only)") + ":")
+    compared = reference is None or bool(offline_eval.shared_episodes(results[0][1], reference))
+    if not compared:
+        print(f"  {offline_eval.NOTHING_SHARED}")
     for ok, message in checks:
         print(f"  {'pass' if ok else 'FAIL'}  {message}")
-    print("All gates pass: no gross failure. The bench decides." if all(ok for ok, _ in checks)
+    if not checks:
+        raise SystemExit("  no gated slice was scored: nothing was checked, and only the bench can judge it")
+    print(("All gates pass: no gross failure. The bench decides." if compared else "No freezes on the gated slices; nothing else was checked.")
+          if all(ok for ok, _ in checks)
           else "Some gates fail: a gross failure. Look at it before spending bench time.")
 
 

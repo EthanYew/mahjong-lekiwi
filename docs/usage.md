@@ -871,6 +871,20 @@ Each takeover is logged as a `takeover` rescue on its attempt, so the attempt is
 The attempt's `grasp_clearance_m` is still the policy's own close, so close-height reports judge the policy. The return aims from where your jaws closed.
 A takeover's grasp saves no hover sample. With `--sim` the option does nothing, because there's no gamepad.
 
+### Turned hovers (`--turn-hover`)
+
+The hover normally holds the jaws at one fixed angle, about 8° clockwise of the tiles on `even-hand14-fwd` and at `L2`. `record.py --turn-hover` lines them up with the tile first:
+
+```
+python scripts/record.py --dataset Yewy/<new_name> --layout even-hand14-fwd --face-down --hover-gripper 27.2 --turn-hover
+```
+
+- **It needs a new dataset.** Actions are saved as changes from the hover, so turned and unturned episodes can't be mixed: `record.py` refuses to add one to the other, and `make_policy.py` refuses to train on both.
+- **A policy trained on it hovers turned by itself.** `make_policy.py` writes `turned` into its hover in `data/policies.json`, and `bench.py`, `play.py`, `wall_test.py`, `crude_run.py` and `record.py --policy` follow it, with no option. `bench.py` then needs `--layout`, for the tiles' angle.
+- **Corrections of an unturned policy (v18, v13) stay unturned**: `--turn-hover` can't be used with `--policy`. Keep rolling the wrist there.
+- A layout with a spot turned more than 15° (`eval_tilt`) is refused, and so is a tile lying on no spot of the layout: the hover can't line up there.
+- Eval sets recorded from the other kind of hover are left out of `offline_eval.py` and `make_policy.py`'s scores, which say so. All of them are unturned so far, so a turned policy is screened on the bench only.
+
 **Wall picks (`--wall-station ID`)**: aims at that station of the layout `wall-stations-fwd` (`L2`; `--wall-layout wall-stations` for the stations from before the arm moved) instead of a tile the detector found, because it can't see green backs. Before each episode the terminal says what to lay, with a side view, and
 waits for Enter. The layers in `--wall-layers` are taken in turn, and a discarded episode tries the same layer again. The hovers are `wall_test.py`'s: a top tile's is one tile higher and `--wall-top-back-mm` nearer the robot, and a bottom tile's is the policy's own. A
 tile still held afterwards goes in the discard container, which needs a discard pose. For DAgger, take over before the jaws close and bring them down so they close low on the tile and centred along it: a grip near the top edge lets the tile swing round in the jaws.
@@ -896,6 +910,7 @@ hover jitter stands in for where the arm's own set-down leaves it.
 | `--face-down` | with `--layout`: tiles lie green side up, so each episode aims at the spot's saved position instead of a detected tile; a tile still held afterwards goes in the discard container (see below) |
 | `--hover-gripper PCT` | gripper opening at the hover (default 90%). A narrower start skips the slow narrowing: v2n's trimmed episodes start at 27.2, so record at that to compare with v2n. Changing it means a new dataset |
 | `--hover-offset-mm`, `--clearance-mm` | the pincer tip is commanded this far above the grasp point (default 45), then settled until it measures this far (default 40) |
+| `--turn-hover` | with `--layout` or `--wall-station`: turn the jaws at the hover to how the spot's tile lies (about 8° on the `-fwd` layouts), so you don't roll the wrist by hand. Off by default. See [Turned hovers](#turned-hovers---turn-hover) |
 | `--no-correction` | hover over the raw detection |
 | `--no-view` | no wrist camera window |
 | `--no-return` | don't set a held tile back down: it's released at rest, as before |

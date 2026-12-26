@@ -220,6 +220,7 @@ class Bench:
                                                                        if k != "spots"})
         else:
             self.policies = self.load_policies(ids)       # before connecting, so a mistyped id fails fast
+            self.check_turned()
             # hardware first: nothing (not even the session folder) is created until it's all there
             if args.dagger_dataset:         # one dataset, one hover: before connecting, so it fails fast
                 takeover.same_hover([self.hover_of(p) for p in self.policies])
@@ -773,13 +774,36 @@ class Bench:
                                   reason="repositioned: not detected", **({"spot": spot["id"]} if spot else {}))
         return True
 
-    def heading(self, tile, spot=None):
-        """The jaws' turn for this tile (layout.jaw_heading): its spot's, or, for a tile chosen by name at the menu, that of
-        the --layout spot it lies on."""
+    def spot_under(self, tile, spot=None):
+        """The spot whose yaw says how this tile lies: its own, or, for a tile chosen by name at the menu, the --layout spot it
+        lies on (None: on none)."""
         if spot is None and self.spots:
             near = min(self.spots, key=lambda s: math.dist(s["xy"], tile["xy"]))
             spot = near if math.dist(near["xy"], tile["xy"]) <= config.TILE_MERGE_RADIUS_M else None
-        return layout.jaw_heading(spot)
+        return spot
+
+    def heading(self, tile, spot=None):
+        """The jaws' turn for this tile (layout.jaw_heading)."""
+        return layout.jaw_heading(self.spot_under(tile, spot))
+
+    def turned(self, policy):
+        """Whether this policy's hover is turned to the tile: its own is (data/policies.json), or --turn-hover."""
+        return bool(self.args.turn_hover or policy.hover.get("turned"))
+
+    def turn_spots(self):
+        """The spots a turned hover takes its angle from (scripts/play.py: the hand's slots)."""
+        return self.spots
+
+    def check_turned(self):
+        """Before connecting: a turned hover needs a spot's yaw to turn to, and --turn-hover is only for policies that don't."""
+        own = [p.id for p in self.policies if p.hover.get("turned")]
+        if own and self.turn_spots() is None:
+            raise SystemExit(f"{', '.join(own)} starts from a hover turned to the tile: add --layout, whose spots say how the tiles lie")
+        for policy in self.policies:
+            layout.check_turnable(policy.hover, self.turn_spots() or [])
+        if self.args.turn_hover and len(own) == len(self.policies):
+            raise SystemExit(f"{', '.join(own)} already hovers turned to the tile: leave out --turn-hover, which would mark the "
+                             "session an experiment")
 
     def hover_over(self, tile, perturb=(0.0, 0.0), spot=None):
         x, y = tile["xy"]
@@ -788,8 +812,13 @@ class Bench:
             hx, hy = hx + perturb[0], hy + perturb[1]
             print(f"  hover perturbed by ({perturb[0] * 1000:+.0f}, {perturb[1] * 1000:+.0f})mm on purpose")
         h = self.hover_of(self.policy)
+        if h.get("turned") and self.spot_under(tile, spot) is None:
+            print(f"  {tile['tile_name']} is on no spot of the layout, so how it lies is unknown, and {self.policy.id} starts turned "
+                  "to its tile: put it on a spot")
+            self.session.event("attempt_skipped", reason="no_spot_to_turn_to", tile=tile["tile_name"], hover_xy=[hx, hy])
+            return None
         result = self.arm.hover(hx, hy, h["offset_m"], h["clearance_m"], h["gripper"],
-                                heading_deg=self.heading(tile, spot) if self.args.turn_hover else 0.0)
+                                heading_deg=self.heading(tile, spot) if self.turned(self.policy) else 0.0)
         if result is None:
             print("Unreachable from the closed-loop hover.")
             self.session.event("attempt_skipped", reason="unreachable", tile=tile["tile_name"], hover_xy=[hx, hy])
@@ -928,7 +957,7 @@ class Bench:
         self.last_attempt = attempt.name
         # a lowered or turned hover says nothing about the usual one; a saved position isn't a detection, which the correction is fitted from
         # ...and a person's grasp after a takeover isn't the policy's
-        if success and run["grasp_xy"] and not self.args.hover_lower_mm and not self.args.turn_hover \
+        if success and run["grasp_xy"] and not self.args.hover_lower_mm and not self.turned(self.policy) \
                 and not tile.get("saved_position") \
                 and run.get("takeover_step") is None:
             sample = grasp_record("bench", tile["xy"], run["grasp_xy"], tile_name=tile["tile_name"],
@@ -1432,7 +1461,8 @@ def check_args(p, args):
     if args.turn_hover and not args.layout:
         p.error("--turn-hover needs --layout: the turn comes from each spot's yaw")
     if args.turn_hover and args.dagger_dataset:
-        p.error("--turn-hover can't record corrections: they are changes from the hover, and these would start from another one")
+        p.error("--turn-hover can't record corrections: they are changes from the hover, and these would start from another one "
+                "(a policy trained on record.py --turn-hover episodes hovers turned by itself)")
     if args.unattended and not (args.trials and (args.tile or args.tiles or args.layout)):
         p.error("--unattended needs --trials and --tile, --tiles or --layout: at the menu, or asked which tile, it would wait for you")
     if args.carry and (len(args.carry) != 2 or len(set(args.carry)) != 2 or not args.layout or args.unattended

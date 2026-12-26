@@ -37,6 +37,10 @@ Recording, datasets, training and scoring a policy. Evidence in `docs/invariant_
   28 attempts pushed the tile (2026-11-03, the likely cause, not proven). Mixing recordings needs their gripper deltas to
   agree; deltas start from the measured reading, which lags the command. v18 (2026-12-24) mixed 27.2 demos into 20.6 data and
   took its source's 20.6: jaws ~10% on the way down, 0/4; at 26.8, 4/4. `make_policy.py` registers the source's opening, so check it against the new recording's. `docs/retrospectives/2026-11-03_standard_mat_data_review.md`.
+- **A turned hover is part of the hover** (`"turned": true` in its record; `record.py --turn-hover`, 2026-12-26): the jaws start lined up with
+  the tile (`layout.hover_heading`), not ~8° clockwise on the `-fwd` layouts. Deltas from the two starts differ by that roll, so they never mix
+  (`dataset.check_turned`, `takeover.same_hover`), and a policy keeps its own kind everywhere it runs: **a new loop that hovers for a policy
+  passes `heading_deg=layout.hover_heading(hover, spot)`**. The wrist look stays unturned (its thresholds were measured there). Unconfirmed on the arm.
 - **Idle frames teach waiting.** A policy has no clock; still frames all look the same, so it learns to
   wait at the hover forever (v1). Training datasets drop idle frames (`dataset.build`); new
   recordings should avoid pauses before the descent.

@@ -49,6 +49,7 @@ scan can't see a green back to check where a return landed. Lay the rest of the 
     python scripts/record.py --dataset Yewy/mahjong_mat_pickup_v3_jitter --hover-jitter-mm 6
     python scripts/record.py --dataset Yewy/mahjong_mat_eval_v1 --slice jitter --layout eval_new --repeats 2 \
         --hover-offsets-mm 6x,-6y
+    python scripts/record.py --dataset Yewy/mahjong_facedown_fwd_turned --layout even-hand14-fwd --hover-gripper 27.2 --turn-hover
     python scripts/record.py --dataset Yewy/mahjong_mat_dagger_v3c --policy pickup_mat_cl_v3c
     python scripts/record.py --dataset Yewy/mahjong_wall_dagger_v8 --policy pickup_mat_cl_v8 --wall-station L2 --hover-jitter-mm 6
     python scripts/record.py --dataset Yewy/mahjong_zone_dagger_<v> --policy <ID> --wall-station zone --wall-layers flat --hover-jitter-mm 6
@@ -56,6 +57,7 @@ scan can't see a green back to check where a return landed. Lay the rest of the 
     python scripts/record.py --dataset Yewy/mahjong_facedown_eval_v1 --slice facedown --layout even-hand14 --face-down
 """
 import argparse
+import json
 import random
 import sys
 import time
@@ -70,7 +72,7 @@ import numpy as np
 from mahjong import config, hardware, kinematics, layout, markers, wall_test
 from mahjong.arm import holds_tile
 from mahjong.camera import LOST_S, TORN_STOP_FRAMES, torn
-from mahjong.dataset import EPISODE_LOG
+from mahjong.dataset import EPISODE_LOG, episode_log, turned
 from mahjong.gamepad import DEADZONE, LEFT_STICK_MAX_MM_S, draw_input, warn_if_at_reach, warn_off_centre
 from mahjong.hover_correction import HoverCorrection, parse_offsets, random_offset
 from mahjong.interventions import SCAN_MEMORY
@@ -109,6 +111,10 @@ def parse_args(argv=None):
     p.add_argument("--left-stick-max-mm-s", type=float, default=LEFT_STICK_MAX_MM_S,
                    help="the jaws' speed at full push of the left stick (pan, reach); a lighter push scales down from it "
                         "(default %(default)s, 0 for no cap)")
+    p.add_argument("--turn-hover", action="store_true",
+                   help="turn the jaws at the hover to how each spot's tile lies (its yaw plus config.JAW_OFFSET_DEG; ~8 deg on the "
+                        "-fwd layouts), so you don't roll the wrist by hand. Needs --layout or --wall-station, and a new dataset: a "
+                        "policy trained on it hovers the same way. Not with --policy, whose own hover decides. Off by default")
     p.add_argument("--no-correction", action="store_true", help="hover over the raw detection")
     p.add_argument("--slice", choices=SLICES, default="train",
                    help="what these episodes are for: train, or an eval slice (familiar spots / new spots / dim light / "
@@ -177,7 +183,7 @@ def wall_placement(wall, saved, episodes):
     if input("\nEnter once it's laid (q = quit): ").strip().lower() == "q":
         return None, None
     return (layout.saved_target(station, "wall"),
-            {"layout": wall["layout"], "spot": station["id"], "spot_xy": station["xy"], "wall_layer": layer,
+            {"layout": wall["layout"], "spot": station["id"], "spot_xy": station["xy"], "spot_yaw_deg": station.get("yaw_deg", 0.0), "wall_layer": layer,
              "hover_raise_m": wall_test.HOVER_RAISE_M[layer], "hover_back_m": wall["back_m"] if layer == "top" else 0.0})
 
 
@@ -196,6 +202,18 @@ def face_down_placement(layout_name, spot, to_go):
              "wall_layer": "flat", "hover_raise_m": 0.0, "hover_back_m": 0.0})
 
 
+def check_one_turn(repo_id, hover):
+    """Refuse to add turned episodes to a dataset of unturned ones, or the reverse: a policy starts from one hover."""
+    from lerobot.utils.constants import HF_LEROBOT_HOME
+    records = episode_log(repo_id)
+    info = Path(HF_LEROBOT_HOME) / repo_id / "meta" / "info.json"
+    if hover.get("turned") and not records and info.exists() and json.loads(info.read_text()).get("total_episodes", 0):
+        raise SystemExit(f"{repo_id} has episodes but no {EPISODE_LOG}, so how its hovers were turned is unknown: use a new --dataset")
+    if records and turned(records) is not bool(hover.get("turned")):
+        raise SystemExit(f"{repo_id} was recorded with the hover {'not ' if hover.get('turned') else ''}turned to the tiles "
+                         "(--turn-hover), unlike this run: use a new --dataset")
+
+
 def discard_tile(arm):
     """A wall tile still held goes in the discard container, as wall_test.py's do. True if there was one."""
     if not arm.holding()[0]:
@@ -208,6 +226,10 @@ def main(argv=None):
     args = parse_args(argv)
     from lerobot.common.control_utils import init_keyboard_listener
     hover = {"offset_m": args.hover_offset_mm / 1000, "clearance_m": args.clearance_mm / 1000, "gripper": args.hover_gripper}
+    if args.turn_hover:
+        if args.policy:
+            raise SystemExit("--turn-hover is for your own demos: with --policy, the policy's own hover decides (data/policies.json)")
+        hover["turned"] = True
     policy = None
     if args.policy:             # before connecting anything, so a typo fails fast
         if args.slice != "train":
@@ -216,6 +238,9 @@ def main(argv=None):
         policy = Policy(args.policy)
         hover = dict(policy.hover)
         print(f"DAgger: {policy.id} drives from its hover {hover}; press A on the gamepad to take over")
+    if hover.get("turned") and not (args.layout or args.wall_station):
+        raise SystemExit("A hover turned to the tile needs --layout or --wall-station: the turn comes from the spot's yaw")
+    check_one_turn(args.dataset, hover)
     wall = wall_setup(args)    # before connecting anything, so a typo fails fast
     if args.face_down and not args.layout:
         raise SystemExit("--face-down needs --layout: it aims at the layout's saved spots")
@@ -228,6 +253,7 @@ def main(argv=None):
         spots = layout.load(args.layout)["spots"]
         todo = layout.schedule(spots, args.repeats, args.start_spot)
         ghost = layout.load_ghost(args.layout)
+    layout.check_turnable(hover, [wall["station"]] if wall else spots)
     devices = hardware.connect(["arm", "wrist_camera", "realsense", "gamepad"],
                                gamepad_kwargs={"device": args.device, "commit_s": args.stick_commit_s,
                                                "deadzone": args.deadzone,
@@ -326,7 +352,9 @@ def main(argv=None):
                 offset = next_offset(args, rng, saved)
             if any(offset):
                 print(f"  hover jittered by ({offset[0] * 1000:+.1f}, {offset[1] * 1000:+.1f})mm on purpose")
-            result = arm.hover(hx + offset[0], hy + offset[1], hover["offset_m"] + raise_m, hover["clearance_m"] + raise_m, hover["gripper"])
+            heading = layout.hover_heading(hover, {"yaw_deg": placement.get("spot_yaw_deg")})
+            result = arm.hover(hx + offset[0], hy + offset[1], hover["offset_m"] + raise_m, hover["clearance_m"] + raise_m,
+                               hover["gripper"], heading_deg=heading)
             if result is None:
                 print("Unreachable from the closed-loop hover — choose another tile.")
                 session.event("attempt_skipped", reason="unreachable", tile=tile["tile_name"],
@@ -335,7 +363,7 @@ def main(argv=None):
                     offset = None          # a random draw may be what put it out of reach: draw again
                 continue
             session.event("hover", tile=tile["tile_name"], detection_xy=[x, y], hover_jitter_xy=list(offset),
-                          same_tile_retry=retrying, **result)
+                          same_tile_retry=retrying, heading_deg=heading, **result)
             warn_if_at_reach(*result["hover_xy"])
 
             print(f"Hovering. → {'START recording with ' + policy.id + ' driving' if policy else 'take control and START recording'}"
@@ -455,7 +483,7 @@ def main(argv=None):
             record = {"episode_index": episode, "timestamp": datetime.now().isoformat(timespec="seconds"),
                       "tile_name": tile["tile_name"], "detection_xy": [x, y],
                       "hover_xy": result["hover_xy"], "hover_unjittered_xy": [hx, hy], "hover_jitter_xy": list(offset),
-                      "hover": hover, "hover_clearance_m": result["clearance_m"],
+                      "hover": hover, "hover_heading_deg": heading, "hover_clearance_m": result["clearance_m"],
                       "hover_correction": correction.name if correction else "off", "stick_commit_s": args.stick_commit_s,
                       "left_stick_max_mm_s": args.left_stick_max_mm_s, "frames": frames, "torn_frames": torn_frames,
                       "session": session.dir.name, "slice": args.slice,

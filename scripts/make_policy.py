@@ -177,8 +177,9 @@ def main():
     if not args.skip_train:     # --skip-train registers a run already trained: its recipe was settled then
         recipe.check(reg, args.source, args.add, args.leave_out, run_options(args))
     from mahjong.quality import dropped_episodes, flagged, gripper_fixes, quality_table
-    from mahjong.dataset import build, episode_log, hover_settings
+    from mahjong.dataset import build, check_turned, episode_log, hover_settings
     from mahjong import offline_eval
+    check_turned([args.source, *args.add])
     table, _, _ = quality_table(args.source)
     frames = int(table["frames"].sum())
     print(f"1. quality: {args.source}: {len(table)} episodes, {frames} frames"
@@ -264,6 +265,9 @@ def main():
         print(f"   reference: the current default, {reference_id}")
         reference_rows = offline_eval.evaluate(Policy(reference_id), split, log=lambda *_: None)
         print(offline_eval.table(offline_eval.summarise(reference_rows), f"   {reference_id}"))
+        for src, _, _ in offline_eval.eval_items(split):
+            if offline_eval.other_hover(hover, episode_log(src)):
+                print(f"   {src} isn't scored: {offline_eval.OTHER_HOVER}")
     results = []
     for checkpoint in sorted((n["output_dir"] / "checkpoints").glob("[0-9]*")):
         policy = Policy(source=checkpoint / "pretrained_model", hover=hover)
@@ -276,6 +280,10 @@ def main():
             slices = {k: {"arm_mae": round(v["arm_mae"], 2), "freezes": v["freezes"]}
                       for k, v in offline_eval.summarise(rows).items()}
             print(offline_eval.table(offline_eval.summarise(rows), f"   {checkpoint.name} on the eval episodes"))
+            if not rows:
+                print("     no eval episodes fit this policy: NOT screened offline, only the bench can judge it")
+            elif not offline_eval.shared_episodes(rows, reference_rows):
+                print(f"     {offline_eval.NOTHING_SHARED}")
             for ok, message in offline_eval.gates(rows, reference_rows):
                 print(f"     {'pass' if ok else 'FAIL'}  {message}")
         results.append((checkpoint.name, mae, onset, slices))
