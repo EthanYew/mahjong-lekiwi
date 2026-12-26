@@ -1306,7 +1306,7 @@ python scripts/make_policy.py --source Yewy/mahjong_mat_pickup_v3 --version v3 -
 
 (v3 was the first. A later version starts from the default's datasets and options, listed in its `data/policies.json`
 entry, plus the new recording: the script stops if one of the default's datasets is missing, prints the `--add` flags,
-and warns when `--augment` or `--replace-mat` differ from the default's (`--trim-narrowing` too, for a default
+and warns when `--augment`, `--replace-mat` or `--actions` differ from the default's (`--trim-narrowing` too, for a default
 registered since 2026-11-17: older notes never recorded it). `--leave-out REPO` drops one on purpose.)
 
 | Option | What it does |
@@ -1320,6 +1320,7 @@ registered since 2026-11-17: older notes never recorded it). `--leave-out REPO` 
 | `--trim-narrowing` | also cut the slow gripper narrowing at the start of each episode |
 | `--augment` | colour jitter while training (brightness, contrast, saturation, hue, sharpness; no shifting or rotating the image, the jaws stay put) |
 | `--replace-mat FRACTION` | swap the black table top for another surface (grid mat, plain colour, wood, cloth, paper) in that fraction of episodes, e.g. `0.7`; `--dry-run` saves a preview sheet next to the training output to check before training |
+| `--actions joint\|tool` | what the policy sees and predicts: `joint` (default, every policy so far: how far each joint turns from the hover) or `tool` (how the gripper moves from it, in mm and degrees, so old recordings can carry over a change of arm position; `mahjong/tool_actions.py`). The trained policy says which it is, and `bench.py`, `record.py`, `play.py` run either the same way. Nothing has been trained with it yet |
 | `--steps N` | training steps (default ~131 passes over the data) |
 | `--private` | upload as private (default is public under `Yewy/`) |
 | `--skip-build`, `--skip-upload`, `--skip-train` | resume a run partway through |
@@ -1366,7 +1367,7 @@ python scripts/train_remote.py --status --version vN
 python scripts/train_remote.py --sync --version vN --shutdown-train --shutdown-local
 ```
 
-Both scripts warn when `--augment` or `--replace-mat` differ from what the default used (and `--trim-narrowing`,
+Both scripts warn when `--augment`, `--replace-mat` or `--actions` differ from what the default used (and `--trim-narrowing`,
 once the default was registered with its options), and
 `train_remote.py` stops if this checkout's default isn't `origin/main`'s (the PC trains from main).
 
@@ -1374,7 +1375,7 @@ once the default was registered with its options), and
 synced: use it there only when the sync can wait until it's switched on again.
 
 The same `make_policy.py` options apply: `--source`, `--version`, `--add`, `--leave-out`, `--trim-narrowing`,
-`--augment`, `--replace-mat`, `--steps`, `--private`, `--default`, `--policy-id`.
+`--augment`, `--replace-mat`, `--actions`, `--steps`, `--private`, `--default`, `--policy-id`.
 
 `--sync` adds the new policy's line to this file's policy list (its datasets, frames and steps from its registry
 entry, and the day it was listed), so the fast tests pass with it; `make_policy.py` does the same for a run on this machine, and the

@@ -19,7 +19,7 @@ from dataclasses import dataclass, field
 
 from . import checkout, config
 
-OPTIONS = ("augment", "replace_mat", "trim_narrowing")
+OPTIONS = ("augment", "replace_mat", "trim_narrowing", "actions")
 # Ends a line of docs/usage.md's policy list; new registrations go on the line after it (tests/test_recipe.py checks the
 # guide still has it, once)
 USAGE_MARKER = "<!-- new policies are added below this line (mahjong/recipe.py) -->"
@@ -67,9 +67,10 @@ def options_of(entry):
     return {"augment": "colour jitter" in notes, "replace_mat": float(found.group(1)) / 100 if found else 0.0}
 
 
-def options(augment=False, replace_mat=0.0, trim_narrowing=False):
+def options(augment=False, replace_mat=0.0, trim_narrowing=False, actions="joint"):
     """A run's options as they're registered and compared."""
-    return {"augment": bool(augment), "replace_mat": float(replace_mat or 0.0), "trim_narrowing": bool(trim_narrowing)}
+    return {"augment": bool(augment), "replace_mat": float(replace_mat or 0.0), "trim_narrowing": bool(trim_narrowing),
+            "actions": actions}
 
 
 def scale_of(entry):
@@ -116,7 +117,7 @@ def review(reg, source, add=(), leave_out=(), run_options=None):
     else:
         result.warnings += [f"--leave-out {repo}: the default, {default}, didn't train on it, so it changes nothing"
                             for repo in leave_out if bare(repo) not in theirs]
-    used = options_of(entry)
+    used = {"actions": "joint", **options_of(entry)}      # nothing else existed before 2026-12-26
     for name, value in (run_options or {}).items():
         if name not in used:
             continue
@@ -124,6 +125,9 @@ def review(reg, source, add=(), leave_out=(), run_options=None):
         if name == "replace_mat":
             if abs(value - (used[name] or 0.0)) > 0.005:
                 result.warnings.append(f"{flag} {value:g} (the default had {used[name] or 0:g}): say why in the plan, or match it")
+        elif name == "actions":
+            if value != used[name]:
+                result.warnings.append(f"{flag} {value} (the default had {used[name]}): say why in the plan, or match it")
         elif bool(value) != bool(used[name]):
             result.warnings.append(f"{flag} {'on' if value else 'off'} (the default had it {'on' if used[name] else 'off'}): "
                                    f"say why in the plan, or match it")
@@ -158,6 +162,8 @@ def usage_line(policy_id, entry, date):
         facts.append(f"{frames} frames")
     if steps:
         facts.append(f"{steps} steps")
+    if options_of(entry).get("actions", "joint") != "joint":
+        facts.append(f"{options_of(entry)['actions']}-relative actions")
     facts.append(f"listed {date}")
     return f"`{policy_id}` ({'; '.join(facts)}),"
 

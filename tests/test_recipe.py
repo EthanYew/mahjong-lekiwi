@@ -215,3 +215,12 @@ def test_make_policy_takes_no_usage_line(monkeypatch, flag):
     spec.loader.exec_module(make_policy)
     monkeypatch.setattr(sys, "argv", ["make_policy.py", "--source", "s", "--version", "v99", *flag])
     assert make_policy.parse_args().no_usage_line == bool(flag)
+
+
+def test_a_change_of_action_format_is_said():
+    """Entries from before the option have none: they're all joint."""
+    reg = registry({"datasets": ["src"], "notes": "make_policy.py from src; 10 frames, 5 steps"})
+    assert recipe.review(reg, "src", run_options=recipe.options()).warnings == []
+    said = recipe.review(reg, "src", run_options=recipe.options(actions="tool")).warnings
+    assert said == ["--actions tool (the default had joint): say why in the plan, or match it"]
+    assert "tool-relative actions" in recipe.usage_line("p", {"datasets": ["src"], "options": recipe.options(actions="tool")}, "2026-12-26")

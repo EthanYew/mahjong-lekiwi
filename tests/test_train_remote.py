@@ -261,3 +261,10 @@ def test_the_status_hint_for_a_failed_run_has_no_single_quotes(monkeypatch, caps
     train_remote.cmd_status(train_remote.parse_args(["--version", "v99", "--status"]), FAKE_CFG)
     hint = [line for line in capsys.readouterr().out.splitlines() if line.strip().startswith("ssh ")]
     assert hint and "'" not in hint[0]
+
+
+def test_the_action_format_reaches_the_training_machine():
+    parsed = train_remote.parse_args(["--source", "ds", "--version", "v99", "--actions", "tool"])
+    args = train_remote.make_policy_args(parsed)
+    assert args[args.index("--actions") + 1] == "tool"
+    assert "--actions" not in train_remote.make_policy_args(train_remote.parse_args(["--source", "ds", "--version", "v99"]))
