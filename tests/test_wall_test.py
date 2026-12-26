@@ -8,7 +8,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
-from mahjong import camera_poses, config, wall_test
+from mahjong import base_cam_collect, camera_poses, config, wall_test
 from mahjong.session import read_events
 
 POSE = {j: 0.0 for j in config.ARM_JOINTS}
@@ -275,6 +275,7 @@ def script_in(monkeypatch, tmp_path):
     import wall_test as script
     monkeypatch.setattr(config, "SESSIONS", tmp_path)
     monkeypatch.setattr(config, "CAMERA_POSES", tmp_path / "poses.json")
+    monkeypatch.setattr(base_cam_collect, "READ_POSES", ("base_view_1",))
     camera_poses.save("base_view_1", POSE, "test")
     return script
 

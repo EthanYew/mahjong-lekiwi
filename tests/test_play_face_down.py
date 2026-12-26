@@ -12,7 +12,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
-from mahjong import base_cam, camera_poses, config, face_down_play, face_down_rig, hand_tally, interventions, photo_review, play_log
+from mahjong import base_cam, base_cam_collect, camera_poses, config, face_down_play, face_down_rig, hand_tally, interventions, photo_review, play_log
 from mahjong.session import read_events
 
 POSE = {j: 0.0 for j in config.ARM_JOINTS}
@@ -31,8 +31,10 @@ def script_in(monkeypatch, tmp_path, reads, unattended_reader=True):
     import play_face_down as script
     monkeypatch.setattr(config, "SESSIONS", tmp_path)
     monkeypatch.setattr(config, "CAMERA_POSES", tmp_path / "poses.json")
-    camera_poses.save("base_view_1", POSE, "test")
-    camera_poses.save("base_view_2", POSE, "test")
+    monkeypatch.setattr(base_cam_collect, "READ_POSES", ("base_view_1", "base_view_2"))
+    for name in base_cam_collect.READ_POSES:
+        camera_poses.save(name, POSE, "test")
+        camera_poses.set_tile_box(name, [0, 0, 100, 100], "test")
     if reads is None:
         monkeypatch.setattr(base_cam, "READER", tmp_path / "none.pt")
         return script
@@ -572,3 +574,32 @@ def test_every_default_layout_follows_the_one_constant():
     found = [f"{p.name}: {line.strip()}" for folder in ("mahjong", "scripts") for p in (config.REPO / folder).glob("*.py")
              for line in p.read_text().splitlines() if f'{suffix}"' in line and not line.startswith("MOVED_SUFFIX")]
     assert found == []
+
+
+def test_a_reading_pose_with_no_tile_box_refuses_unattended_and_warns_attended(monkeypatch, tmp_path, capsys):
+    script = script_in(monkeypatch, tmp_path, [])
+    camera_poses.save("base_view_1", POSE, "test")          # saved again: a fresh pose has no box
+    camera_poses.save("base_view_2", POSE, "test")
+    with pytest.raises(SystemExit, match="no tile box"):
+        script.main(["--sim", "--unattended"], ask=lambda _: "q")
+
+    def stop(*args, **kwargs):
+        raise SystemExit("reached the arm")
+    monkeypatch.setattr(face_down_rig, "Rig", stop)
+    with pytest.raises(SystemExit, match="reached the arm"):
+        run(script, [], [])
+    assert "You'll name every tile: base_view_1, base_view_2 has no tile box" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("path", [[], ["--via-rest"]], ids=["direct", "via rest"])
+def test_every_slot_is_shown_at_the_real_reading_pose_from_the_forward_layout(monkeypatch, tmp_path, path):
+    """The other tests use a stand-in pose; this one runs READ_POSES as saved, under the motion watchdog."""
+    real_file, real_names = config.CAMERA_POSES, base_cam_collect.READ_POSES
+    script = script_in(monkeypatch, tmp_path, HAND)
+    monkeypatch.setattr(config, "CAMERA_POSES", real_file)
+    monkeypatch.setattr(base_cam_collect, "READ_POSES", real_names)
+    monkeypatch.setattr(base_cam_collect, "no_box_problem", lambda *_: "")
+    folder, _ = run(script, ["--layout", "even-hand13-fwd", "--wall-layout", "wall-stations-fwd", "--station", "L2", *path],
+                    [*LIGHT, "", "", "q"])
+    shots = events_of(folder, "holdup_shot")
+    assert len(shots) == 13 and all(set(e["frame_poses"]) == set(real_names) for e in shots)

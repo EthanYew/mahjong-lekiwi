@@ -103,6 +103,19 @@
         320
       ],
       "tile_box_source": "drawn by Claude from photo grids of 20261105_211427_holdup and 20261106_105954_holdup (2026-11-06), generous for the \u00b12 degree nudges and grip; check with holdup_check.py --mark-boxes"
+    },
+    "base_view_5": {
+      "pose": {
+        "shoulder_pan": -8.0,
+        "shoulder_lift": 34.1978021978022,
+        "elbow_flex": 11.648351648351648,
+        "wrist_flex": 96.43956043956044,
+        "wrist_roll": -87.51648351648352
+      },
+      "source": "taught with teleop_view.py: the commanded pose",
+      "saved": "2026-12-27T00:14:34",
+      "gripper": 0.0,
+      "session": "20261227_001228_teleop_view"
     }
   }
 }

@@ -93,9 +93,16 @@ def test_a_short_group_is_filled_so_no_tile_is_collected_alone_and_one_hold_shor
     assert base_cam_collect.arrangements(rows, ["7C"], n_spots=3, max_rounds=4)[0]["tiles"] == ["7C"]     # one tile, one spot
 
 
-def test_pose_names_are_numbered_not_alphabetical():
-    poses = {f"base_view_{n}": {} for n in (10, 2, 1)} | {"manual_1": {}}
-    assert base_cam_collect.pose_names(poses=poses) == ["base_view_1", "base_view_2", "base_view_10"]
+def test_tiles_are_read_at_a_saved_pose_and_one_that_isnt_saved_stops_the_script(monkeypatch, tmp_path):
+    assert base_cam_collect.read_poses() == ["base_view_5"]         # the repo's own data/camera_poses.json has it
+    monkeypatch.setattr(config, "CAMERA_POSES", tmp_path / "poses.json")
+    with pytest.raises(SystemExit, match="base_view_5"):
+        base_cam_collect.read_poses()
+
+
+def test_a_pose_without_a_tile_box_is_a_problem_the_reader_cant_get_past():
+    assert "--mark-boxes" in base_cam_collect.no_box_problem(["a"], {"b": [0, 0, 9, 9]})
+    assert base_cam_collect.no_box_problem(["a", "b"], {"b": [0, 0, 9, 9]}) == ""
 
 
 def test_jitter_moves_only_pan_flex_and_roll_within_the_limit_and_zero_leaves_the_pose():
@@ -123,6 +130,7 @@ def script_in(monkeypatch, tmp_path, poses=2):
     import base_cam_collect as script
     monkeypatch.setattr(config, "SESSIONS", tmp_path)
     monkeypatch.setattr(config, "CAMERA_POSES", tmp_path / "poses.json")
+    monkeypatch.setattr(base_cam_collect, "READ_POSES", tuple(f"base_view_{n}" for n in range(1, poses + 1)))
     for n in range(1, poses + 1):
         camera_poses.save(f"base_view_{n}", POSE, "test")
     return script
