@@ -25,6 +25,10 @@ setup questions (daylight, lamp, ceiling lights...), then write a session folder
 `sessions/` belongs to the checkout you run from and isn't in git: run hardware from the main checkout,
 not a worktree, or the sessions go when the worktree does.
 
+A script started from inside Claude Code won't open the real arm unless the command starts with `ARM_RUN_OK=1`, and Claude Code asks
+you before running that. In your own terminal nothing changes. If you see "Not opening the real arm" on a run you meant, run it in
+your own terminal or add `ARM_RUN_OK=1` in front. `--sim` runs are never affected.
+
 ## When the arm stops answering
 
 **Rest with a tile in the jaws:** the arm stops with its wrist tilted up 20° (`config.HELD_REST`), so a held tile clears the LeKiwi base's wheel; with empty jaws it rests folded as before. If you see it stop there after a pickup, that's why. Check by eye that the tile clears the wheel (the angle is from the arm model, not measured), and change `HELD_REST_WRIST_UP_DEG` if not.
@@ -2153,7 +2157,7 @@ python scripts/review_backtest.py score               # a separate model grades 
 python scripts/review_backtest.py table               # every run: hits, partials, extras, minutes, calls
 ```
 
-**It uses your Claude plan's limits, and each run is as big as a real review (~150 calls), so it isn't a routine check.** It never bills an API key (nor does `--review`). Run one case when you want the number, not all three. A real bug a later review finds goes in as a new case.
+**It uses your Claude plan's limits, and each run is as big as a real review (~150 calls), so it isn't a routine check.** It never bills an API key (nor does `--review`). Run one case when you want the number, not all three. Unplug the LeKiwi board's USB cable first: the old code may lack today's arm check, so `run` won't start with it plugged in. A real bug a later review finds goes in as a new case.
 
 ### Data files and merging
 

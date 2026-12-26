@@ -131,15 +131,12 @@ def test_a_scratch_copy_has_no_future_no_remote_and_only_earlier_sessions(repo, 
     assert not (target / "sessions" / "20261101_100000_bench" / "wrist.mp4").exists()
 
 
-def test_a_backtest_refuses_an_arm_script_where_the_real_gate_would_ask(tmp_path):
-    review_backtest.add_reviewer(tmp_path)
-    settings = json.loads((tmp_path / ".claude" / "settings.json").read_text())
-    command = settings["hooks"]["PreToolUse"][0]["hooks"][0]["command"]
-    payload = json.dumps({"tool_input": {"command": "python scripts/bench.py --trials 3"}})
-    out = subprocess.run(["sh", "-c", command], cwd=tmp_path, input=payload, capture_output=True, text=True).stdout
-    assert json.loads(out)["hookSpecificOutput"]["permissionDecision"] == "deny"
-    payload = json.dumps({"tool_input": {"command": "python scripts/bench.py --sim --trials 3"}})
-    assert subprocess.run(["sh", "-c", command], cwd=tmp_path, input=payload, capture_output=True, text=True).stdout.strip() == ""
+def test_a_backtest_wont_start_with_the_arm_plugged_in(tmp_path):
+    """The old code it runs may have no check of its own in Arm.connect."""
+    review_backtest.require_no_arm(tmp_path / "unplugged")
+    (tmp_path / "port").touch()
+    with pytest.raises(SystemExit, match="Unplug"):
+        review_backtest.require_no_arm(tmp_path / "port")
 
 
 def test_no_claude_these_scripts_start_can_bill_an_api_key(monkeypatch):

@@ -327,20 +327,20 @@ def finish(number, branch, ask=input, auto=False):
         offer_review(ask)
 
 
+# A script opens the arm itself, or through the bench (play.py, run_student.py) or the face-down rig (wall_test.py, crude_run.py)
+OPENS_ARM = re.compile(r"hardware\.connect\(\s*\[\s*\"arm\"|\bbench\.\w*Bench\b|class \w+\(\s*(?:bench\.)?Bench\b|\bRig\(|face_down_rig")
+
+
+def arm_scripts():
+    """The scripts that can move the arm, read from their code: a hand-kept list missed the indirect ones until 2026-11-13."""
+    return sorted(p.stem for p in (Path(config.REPO) / "scripts").glob("*.py")
+                  if p.name != "merge_pr.py" and OPENS_ARM.search(p.read_text()))      # this file holds the pattern itself
+
+
 def arm_scripts_running():
     """Real (not --sim) runs of an arm script on this machine, as `pgrep -af` lines."""
-    gate = _arm_gate()
-    out = subprocess.run(["pgrep", "-af", r"scripts/(%s)\.py" % "|".join(gate.ARM_SCRIPTS)], capture_output=True, text=True).stdout
+    out = subprocess.run(["pgrep", "-af", r"scripts/(%s)\.py" % "|".join(arm_scripts())], capture_output=True, text=True).stdout
     return [line for line in out.splitlines() if "--sim" not in line.split() and "--help" not in line.split() and "pgrep" not in line]
-
-
-def _arm_gate():
-    """.claude/hooks/arm_run_gate.py, the one list of the scripts that move the arm."""
-    import importlib.util
-    spec = importlib.util.spec_from_file_location("arm_run_gate", Path(config.REPO) / ".claude" / "hooks" / "arm_run_gate.py")
-    gate = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(gate)
-    return gate
 
 
 # --- the merge queue (--auto) ---

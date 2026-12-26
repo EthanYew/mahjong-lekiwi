@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # pi in read-only question-and-answer mode for codebase questions. What each part is for: piq/README.md.
-#   --tools read,grep,find,ls   no bash/edit/write: can't touch the arm or any file (the repo's arm-run gate is a Claude Code hook; pi has none)
+#   --tools read,grep,find,ls   no bash/edit/write: can't touch the arm or any file (Arm.connect's check knows Claude Code's shells, not pi's)
 #   --no-extensions --no-mcp    drops the web-search package and MCP tool descriptions from every request
 #   --thinking low              less hidden reasoning per answer
 #   --no-skills --skill DIR     the skills come from this repo's piq/skills (versioned and tested), not from ~/.pi/agent/skills
