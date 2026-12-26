@@ -53,11 +53,15 @@ HAND = [{"id": f"S{i + 1}", "xy": [0.15 + 0.06 * (i % 2), 0.17 - 0.057 * (i // 2
 ZONE = [0.163, -0.163]
 
 
-def bench_session(sessions, name, spot_xy, success=True, landed=True, carried_mm=5.0):
+SETUP = {"type": "bench_setup", "layout": markers.ZONE_TEST_LAYOUT}
+
+
+def bench_session(sessions, name, spot_xy, success=True, landed=True, carried_mm=5.0, on=markers.ZONE_TEST_LAYOUT):
     import json
     folder = sessions / f"{name}_bench"
     folder.mkdir(parents=True)
-    events = [{"type": "attempt", "spot": "S14", "spot_xy": spot_xy, "success": success, "attempt_dir": "001_x"}]
+    events = [{"type": "bench_setup", "layout": on},
+              {"type": "attempt", "spot": "S14", "spot_xy": spot_xy, "success": success, "attempt_dir": "001_x"}]
     if landed:
         events.append({"type": "return_landed", "attempt_dir": "001_x", "error_m": 0.003})
         for _ in range(markers.CARRY_MIN_LANDINGS):     # and carried to a slot, as a hand does
@@ -70,7 +74,7 @@ def carry_session(sessions, name, zone, home, scan):
     """A real carry's log, in the order bench.py writes it: the after-return scan, then a landing logged as not seen."""
     folder = sessions / f"{name}_bench"
     folder.mkdir(parents=True)
-    events = [{"type": "session_start"},
+    events = [{"type": "session_start"}, SETUP,
               {"type": "attempt", "tile": "2C", "attempt_dir": "001_x", "detection_xy": zone, "hover_xy": zone,
                "spot": "S14", "spot_xy": zone, "success": True},
               {"type": "return", "attempt_dir": "001_x", "xy": home, "home_xy": home},
@@ -100,7 +104,7 @@ def test_a_landing_with_nothing_near_home_stays_not_seen_and_says_so(tmp_path):
 def test_a_simulated_bench_doesnt_check_the_real_zone(tmp_path):
     folder = tmp_path / "20261104_100000_bench"
     folder.mkdir()
-    events = [{"type": "session_start", "sim": True},
+    events = [{"type": "session_start", "sim": True}, SETUP,
               {"type": "attempt", "spot_xy": ZONE, "success": True, "attempt_dir": "001_x"},
               {"type": "return_landed", "attempt_dir": "001_x", "error_m": 0.0}]
     (folder / "events.jsonl").write_text("".join(json.dumps(e) + "\n" for e in events))
@@ -111,7 +115,7 @@ def test_a_voided_bench_doesnt_check_the_real_zone(tmp_path, monkeypatch):
     from mahjong import session
     folder = tmp_path / "20261104_120000_bench"
     folder.mkdir()
-    events = [{"type": "session_start"}, {"type": "attempt", "spot_xy": ZONE, "success": True, "attempt_dir": "001_x"}]
+    events = [{"type": "session_start"}, SETUP, {"type": "attempt", "spot_xy": ZONE, "success": True, "attempt_dir": "001_x"}]
     (folder / "events.jsonl").write_text("".join(json.dumps(e) + "\n" for e in events))
     assert markers.benched_at(ZONE, tmp_path) == (1, 1, 0)
     (tmp_path / "void.json").write_text(json.dumps({folder.name: "torn wrist frames"}))
@@ -143,6 +147,22 @@ def test_the_zone_isnt_checked_until_tiles_carried_from_it_land_near_their_slot(
     bench_session(tmp_path, "20261104_110000", ZONE, carried_mm=5.0)
     bench_session(tmp_path, "20261104_120000", ZONE, carried_mm=5.0)
     assert markers.zone_test(ZONE, HAND, test_layout, sessions_dir=tmp_path)["ok"]
+
+
+def test_a_bench_from_before_the_arm_moved_doesnt_check_the_zone_where_it_is_now(tmp_path):
+    """The same xy from the arm is another place on the mat once the arm has moved."""
+    test_layout, now = HAND + [{"id": "S14", "xy": ZONE}], markers.zone_test_layout("even-hand13-fwd")
+    bench_session(tmp_path, "20261104_100000", ZONE)
+    check = lambda: markers.zone_test(ZONE, HAND, test_layout, sessions_dir=tmp_path, play_layout="even-hand13-fwd", test_layout=now)
+    assert not check()["ok"] and check()["attempts"] == check()["carried"] == 0
+    assert markers.zone_test(ZONE, HAND, test_layout, sessions_dir=tmp_path)["ok"]          # it still checks the old layout's
+    bench_session(tmp_path, "20261227_100000", ZONE, on=now)
+    assert check()["ok"] and check()["attempts"] == 1
+
+
+def test_a_moved_play_layouts_zone_is_checked_on_the_same_moves_layout():
+    assert [markers.zone_test_layout(n) for n in ("even-hand13", "even-hand13-fwd", "even-hand13-mid", "hand13")] \
+        == ["even-hand14", "even-hand14-fwd", "even-hand14-mid", "even-hand14"]
 
 
 def test_the_standard_layouts_are_a_hand_plus_the_zone(tmp_path):

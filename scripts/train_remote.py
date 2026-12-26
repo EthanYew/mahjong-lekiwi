@@ -130,6 +130,8 @@ def make_policy_args(args):
         parts.append("--augment")
     if args.replace_mat:
         parts += ["--replace-mat", str(args.replace_mat)]
+    if args.actions != "joint":
+        parts += ["--actions", args.actions]
     if args.steps:
         parts += ["--steps", str(args.steps)]
     if args.private:
@@ -384,6 +386,8 @@ def parse_args(argv=None):
                    help="colour jitter during training")
     p.add_argument("--replace-mat", type=float, default=0.0, metavar="FRACTION",
                    help="swap the black table top in this fraction of episodes, e.g. 0.7")
+    p.add_argument("--actions", choices=("joint", "tool"), default="joint",
+                   help="joint (default) or tool: what the policy predicts (make_policy.py --actions)")
     p.add_argument("--steps", type=int, default=None,
                    help="training steps (default: ~131 passes over the data)")
     p.add_argument("--private", action="store_true",

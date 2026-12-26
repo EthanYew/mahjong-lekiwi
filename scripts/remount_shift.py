@@ -1,8 +1,8 @@
 """After the arm is moved on its base: the new camera-to-arm transform from two joint_check.py runs, one from before the
 move and one from after, and the tile spots moved to match, as new layouts. No hardware, no arm.
 
-    python scripts/remount_shift.py OLD_SESSION NEW_SESSION --forward-mm 30           # report only
-    python scripts/remount_shift.py OLD_SESSION NEW_SESSION --forward-mm 30 --apply   # write it
+    python scripts/remount_shift.py OLD_SESSION NEW_SESSION --forward-mm -30 --suffix=-mid           # report only
+    python scripts/remount_shift.py OLD_SESSION NEW_SESSION --forward-mm -30 --suffix=-mid --apply   # write it
 
 OLD_SESSION and NEW_SESSION are sessions/<time>_jointcheck folders. The marker may be mounted differently in each (each
 fit finds its place), and the RealSense may have been moved too. --forward-mm is how far the arm moved toward the tiles
@@ -10,8 +10,9 @@ on its plate, by ruler (negative: back): it moves only the spots, never the came
 
 Both runs are fitted on the poses both saw, with one set of joint offsets (the old run's fitted ones), and the new
 transform is stored @ inverse(old fit) @ new fit: only the change between the runs is used, so the arm model's own
-errors cancel. --apply writes assets/T_cam_to_base.npy, and each layout's moved spots to data/layouts.json under its name
-plus --suffix: the originals stay, since old recordings are matched against them. The new transform
+errors cancel. --apply writes assets/T_cam_to_base.npy, and each layout's moved spots to data/layouts.json with --suffix in
+place of the last move's (even-hand14-fwd -> even-hand14-mid; refused if that name is taken): the ones moved from stay, since old
+recordings are matched against them. Then set markers.MOVED_SUFFIX to it, which the scripts' defaults and status.py read. The new transform
 sets the hover and return corrections and the drop zone aside, so run collect_corrections.py before saving a new setup
 reference. The table plane (config.TABLE_Z0) is not changed: the
 report says what to check.
@@ -32,7 +33,7 @@ from mahjong.session import is_sim, read_events
 
 MAX_FIT_PX = 2.0          # 2026-12-03's run fitted to under 1px: past this the marker flexed or something moved mid-run
 MAX_DISAGREE_MM = 5.0     # between the two arm models' answers
-LAYOUTS = "even-hand14,even-hand13"
+LAYOUTS = ",".join(name + markers.MOVED_SUFFIX for name in (markers.ZONE_TEST_LAYOUT, markers.PLAY_LAYOUT, wall_test.LAYOUT))  # on the mat now
 
 
 def parse_args(argv=None):
@@ -41,7 +42,8 @@ def parse_args(argv=None):
     p.add_argument("new", type=Path, help="joint_check session from after it")
     p.add_argument("--forward-mm", type=float, required=True, help="how far the arm moved toward the tiles, by ruler")
     p.add_argument("--layouts", default=LAYOUTS, help=f"layouts whose spots move with it (default {LAYOUTS})")
-    p.add_argument("--suffix", default=markers.MOVED_SUFFIX, help="added to each name for the moved copy (default %(default)s)")
+    p.add_argument("--suffix", required=True, help="names the new position in each moved copy, in place of "
+                   f"{markers.MOVED_SUFFIX}: --suffix=-mid (with the =, for its dash)")
     p.add_argument("--apply", action="store_true", help="write the transform and the spots")
     return p.parse_args(argv)
 
@@ -123,6 +125,9 @@ def main(argv=None):
         sys.exit(f"no layout {missing} in {config.LAYOUTS}")
     if not args.suffix:
         sys.exit("--suffix can't be empty: the original layouts are kept.")
+    moved = {name: name.removesuffix(markers.MOVED_SUFFIX) + args.suffix for name in names}
+    if len(set(moved.values())) < len(names):
+        sys.exit(f"--layouts names one layout at two positions: both would be saved as {', '.join(sorted(set(moved.values())))}")
     result = change(old, new)
     stored, T, forward = result["stored"], result["T"], args.forward_mm / 1000
     spots = layouts[names[0]]["spots"]
@@ -142,8 +147,7 @@ def main(argv=None):
     print(f"The plain arm model's answer differs by up to {disagree:.1f}mm.")
 
     correction = HoverCorrection.load()
-    stations = [s for name in (wall_test.LAYOUT, wall_test.MOVED_LAYOUT) if name not in names
-                for s in layouts.get(name, {}).get("spots", [])]
+    stations = [] if wall_test.MOVED_LAYOUT in names else layouts.get(wall_test.MOVED_LAYOUT, {}).get("spots", [])     # left where it is
     unreachable, on_a_station = [], []
     print(f"\nAt the hover target, old -> new:\n{'spot':20}{'reach mm':>16}{'jaw tilt deg':>16}")
     for name in names:
@@ -159,7 +163,7 @@ def main(argv=None):
             if station:
                 on_a_station.append(f"{label} on {station}")
     print(f"Every existing layout keeps its arm coordinates, so it lies elsewhere on the mat now; --apply adds "
-          f"{', '.join(n + args.suffix for n in names)}.")
+          f"{', '.join(moved.values())}.")
     print(f"\nTable: config.TABLE_Z0 ({config.TABLE_Z0}) is not changed. Don't shift it by the plane's x slope times the "
           "move: that slope is mostly the arm model's own error (about 3.5mm lower for 2026-12-10's 110mm move). Touch the "
           "mat to check it.")
@@ -181,12 +185,16 @@ def main(argv=None):
         sys.exit("Not applied: see the warnings above.")
     if not np.allclose(np.load(config.T_CAM_TO_BASE), stored):
         sys.exit(f"Not applied: {config.T_CAM_TO_BASE} isn't the transform the old run was made with (already applied?).")
+    taken = [n for n in moved.values() if n in layouts]
+    if taken:               # a move before this one's: recordings are matched against them, as against the originals
+        sys.exit(f"Not applied: {', '.join(taken)} already in {config.LAYOUTS}, from an earlier move, and would be written over. "
+                 "Give this position a --suffix of its own.")
     np.save(config.T_CAM_TO_BASE, T)
     for name in names:
-        layout.save(name + args.suffix, [{**s, "xy": shifted(s["xy"], forward)} for s in layouts[name]["spots"]],
-                    note=f"{name} with its spots {args.forward_mm:.0f}mm closer to the arm, after the arm was moved on its "
+        layout.save(moved[name], [{**s, "xy": shifted(s["xy"], forward)} for s in layouts[name]["spots"]],
+                    note=f"{name} with its spots {abs(args.forward_mm):.0f}mm {'closer to' if forward > 0 else 'further from'} the arm, after the arm was moved on its "
                          f"base ({args.new.name})")
-    print(f"Wrote {config.T_CAM_TO_BASE} and the layouts {', '.join(n + args.suffix for n in names)}. Next: collect_corrections.py, then "
+    print(f"Wrote {config.T_CAM_TO_BASE} and the layouts {', '.join(moved.values())}. Next: set markers.MOVED_SUFFIX to {args.suffix}, then collect_corrections.py, then "
           "setup_check.py --save-reference (it stores the correction it hovers with). Before the arm is moved again, run "
           "joint_check.py once: that is the next move's OLD_SESSION.")
     return result

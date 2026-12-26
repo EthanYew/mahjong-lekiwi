@@ -32,7 +32,7 @@ def parse_args(argv=None):
     p = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     p.add_argument("--hand", required=True, help="the 13 tile names you lay green side up, comma separated, in the layout's slot order")
     p.add_argument("--turns", type=int, default=6, help="draws to try (default %(default)s)")
-    p.add_argument("--layout", default="even-hand13", help="the layout of the hand's slots (default %(default)s)")
+    p.add_argument("--layout", default=markers.PLAY_LAYOUT + markers.MOVED_SUFFIX, help="the layout of the hand's slots (default %(default)s)")
     p.add_argument("--station", default="L2", help="the wall's station in --wall-layout (default %(default)s)")
     p.add_argument("--wall-layout", default=wall_test.MOVED_LAYOUT, help=wall_test.LAYOUT_HELP)
     p.add_argument("--stacked", action="store_true", help="a wall two high: top, bottom, then feed. Default: one tile high")

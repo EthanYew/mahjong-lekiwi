@@ -65,6 +65,9 @@ def parse_args():
     p.add_argument("--replace-mat", type=float, default=0.0, metavar="FRACTION",
                    help="swap the black table top for another surface (grid, plain, wood, cloth, paper) in this fraction of "
                         "the episodes, e.g. 0.7 (mahjong/dataset.py); --dry-run saves a preview")
+    p.add_argument("--actions", choices=("joint", "tool"), default="joint",
+                   help="what the policy sees and predicts: joint (how far each joint turns from the hover, every policy so "
+                        "far) or tool (how the gripper moves from it: mahjong/tool_actions.py)")
     p.add_argument("--steps", type=int, default=None, help="training steps (default: ~131 passes over the data)")
     p.add_argument("--private", action="store_true", help="upload the dataset and policy as private")
     p.add_argument("--default", action="store_true", help="make it the registry's default policy")
@@ -90,7 +93,7 @@ def names(args):
 
 def run_options(args):
     """This run's options, as mahjong/recipe.py compares and registers them."""
-    return recipe.options(args.augment, args.replace_mat, args.trim_narrowing)
+    return recipe.options(args.augment, args.replace_mat, args.trim_narrowing, args.actions)
 
 
 def train_command(n, steps, private, augment=False):
@@ -127,13 +130,14 @@ def preview_surfaces(repo, path, fraction, count=12):
     cv2.imwrite(str(path), np.vstack(rows))
 
 
-def verify(dataset_repo, trimmed_idle, dagger=()):
+def verify(dataset_repo, trimmed_idle, dagger=(), actions="joint"):
     from lerobot.datasets.lerobot_dataset import LeRobotDataset
     from mahjong.dataset import idle_mask
     ds = LeRobotDataset(dataset_repo)
     h = ds.hf_dataset
     ep = np.array(h["episode_index"])
-    state, action = np.stack(h["observation.state"]), np.stack(h["action"])
+    # idle is read off the absolute commands, which both action formats keep: its threshold is in joint degrees
+    state, action = np.stack(h["observation.state"]), np.stack(h["action_raw" if actions == "tool" else "action"])
     starts = [np.flatnonzero(ep == e)[0] for e in range(ds.num_episodes) if e not in set(dagger)]
     assert not starts or np.abs(state[starts]).max() < 1e-4, "an episode doesn't start at a zero state delta"
     if trimmed_idle:
@@ -144,8 +148,18 @@ def verify(dataset_repo, trimmed_idle, dagger=()):
     return ds.num_episodes
 
 
-def evaluate(policy, dataset_repo, hover):
-    """(replay MAE on training episodes — optimistic, mean freeze-probe descent onset in plan steps)."""
+def built_anchors(dataset_repo, summary):
+    """Each built episode's anchor for a dataset built before the summary kept them (joint deltas, so raw less delta)."""
+    from lerobot.datasets.lerobot_dataset import LeRobotDataset
+    ds = LeRobotDataset(dataset_repo)
+    h = ds.hf_dataset
+    first = [int(ds.meta.episodes[e]["dataset_from_index"]) for e in range(summary["episodes"])]
+    return [(np.array(h[i]["observation.state_raw"]) - np.array(h[i]["observation.state"])).tolist() for i in first]
+
+
+def evaluate(policy, dataset_repo, hover, anchors):
+    """(replay MAE on training episodes — optimistic, mean freeze-probe descent onset in plan steps). anchors: each built
+    episode's (build_summary.json); errors are in joint terms whatever the policy predicts, so the two formats compare."""
     import cv2
     from lerobot.datasets.lerobot_dataset import LeRobotDataset
     from mahjong.offline_eval import NARROWED_HOVER_BELOW, descent_onset, to_bgr
@@ -153,15 +167,18 @@ def evaluate(policy, dataset_repo, hover):
     errors = []
     for e in np.linspace(0, ds.num_episodes - 1, 3).astype(int):
         meta = ds.meta.episodes[int(e)]
+        anchor = np.array(anchors[int(e)])
+        policy.anchor_at(anchor)
         # the first action of a fresh plan at every 3rd frame (stepping the ensembler with gaps would
         # misalign its averaging)
         for i in range(int(meta["dataset_from_index"]), int(meta["dataset_to_index"]), 3):
             item = ds[i]
-            first = policy.plan(to_bgr(item["observation.images.wrist"]), item["observation.state"].numpy())[0]
-            errors.append(np.abs(first - item["action"].numpy()).mean())
+            first = policy.plan(to_bgr(item["observation.images.wrist"]), item["observation.state_raw"].numpy() - anchor)[0]
+            errors.append(np.abs(first - (item["action_raw"].numpy() - anchor)).mean())
     # The freeze frames were captured after the jaws had been narrowed from a 90% hover (gripper delta
     # -31); a policy recorded from a narrowed hover starts at that opening, i.e. delta 0.
     probe_state = np.array([0, 0, 0, 0, 0, 0.0 if hover["gripper"] < NARROWED_HOVER_BELOW else -31.0], np.float32)
+    policy.anchor_at(anchors[0])        # the frames' own hover isn't recorded: any hover's arm shape will do for "does it move"
     onsets = []
     for name in FREEZE_FRAMES:
         plan = policy.plan(cv2.imread(str(config.DATA / "fixtures" / "freeze_frames" / name)), probe_state)
@@ -217,6 +234,7 @@ def main():
         print(f"2. build: trims idle + pre-fix sag{' + gripper narrowing' if args.trim_narrowing else ''}, "
               f"~{est} frames kept (estimate)"
               + (f"; the mat swapped in ~{args.replace_mat:.0%} of episodes" if args.replace_mat else "")
+              + ("; state and action as gripper motion from the hover" if args.actions == "tool" else "")
               + f"\n   for scale, the default, {recipe.scale(reg)}: a new version should be no smaller"
               + f"\n3. verify\n4. upload ({'private' if args.private else 'public'})\n"
               f"5. train {steps} steps (~{steps / 4.6 / 3600:.1f}h at 4.6 steps/s){', colour jitter on' if args.augment else ''}:\n"
@@ -233,12 +251,16 @@ def main():
     print("2. build")
     if not args.skip_build:
         summary = build(args.source, n["dataset"], trim_narrowing=args.trim_narrowing, episodes=train_episodes,
-                        close_gripper=set(gripper_fixes(args.source)), extra=extra, replace_mat=args.replace_mat)
+                        close_gripper=set(gripper_fixes(args.source)), extra=extra, replace_mat=args.replace_mat,
+                        actions=args.actions)
         (HF_LEROBOT_HOME / n["dataset"] / "build_summary.json").write_text(json.dumps(summary, indent=2))
     summary = json.loads((HF_LEROBOT_HOME / n["dataset"] / "build_summary.json").read_text())
+    if (built_as := summary.get("actions", "joint")) != args.actions:
+        raise SystemExit(f"{n['dataset']} was built with {built_as} actions and this run asks for {args.actions}: match --actions, or "
+                         f"use another --version")
     print(f"   kept {summary['frames']}/{summary['source_frames']} frames")
     print("3. verify")
-    verify(n["dataset"], trimmed_idle=True, dagger=summary.get("dagger_episodes", ()))
+    verify(n["dataset"], trimmed_idle=True, dagger=summary.get("dagger_episodes", ()), actions=args.actions)
     if not args.skip_upload:
         print("4. upload")
         from lerobot.datasets.lerobot_dataset import LeRobotDataset
@@ -247,7 +269,7 @@ def main():
             dataset_description=f"{' + '.join([args.source, *args.add])}, trimmed (idle frames, pre-fix takeover sag"
                                 f"{', gripper narrowing' if args.trim_narrowing else ''}), "
                                 f"{f'the black table top swapped for other surfaces in {args.replace_mat:.0%} of episodes, ' if args.replace_mat else ''}"
-                                f"deltas re-anchored to each "
+                                f"{'state and action as gripper motion (mm, deg) relative to' if args.actions == 'tool' else 'deltas re-anchored to'} each "
                                 f"episode's first kept frame, wrist camera at 224x224. {summary['frames']} of "
                                 f"{summary['source_frames']} frames kept. Built by mahjong-lekiwi scripts/make_policy.py.")
     steps = args.steps or max(10_000, int(round(EPOCHS * summary["frames"] / BATCH, -3)))
@@ -268,10 +290,11 @@ def main():
         for src, _, _ in offline_eval.eval_items(split):
             if offline_eval.other_hover(hover, episode_log(src)):
                 print(f"   {src} isn't scored: {offline_eval.OTHER_HOVER}")
+    anchors = summary.get("anchors") or built_anchors(n["dataset"], summary)
     results = []
     for checkpoint in sorted((n["output_dir"] / "checkpoints").glob("[0-9]*")):
         policy = Policy(source=checkpoint / "pretrained_model", hover=hover)
-        mae, onset = evaluate(policy, n["dataset"], hover)
+        mae, onset = evaluate(policy, n["dataset"], hover, anchors)
         print(f"   {checkpoint.name}: replay error {mae:.2f} deg (training episodes), freeze-probe descent at plan step {onset:.0f}")
         slices = {}
         if has_eval:
@@ -296,6 +319,7 @@ def main():
              "notes": f"make_policy.py from {' + '.join([args.source, *args.add])}; {summary['frames']} frames, {steps} steps; "
                       + (f"mat swapped in {summary.get('replace_mat', 0):.0%} of episodes; " if summary.get("replace_mat") else "")
                       + ("colour jitter (AUGMENT); " if args.augment else "")
+                      + ("tool-relative actions; " if args.actions == "tool" else "")
                       + f"held out: {len(heldout)} episodes; checkpoints (replay, onset, eval slices): "
                       f"{[(c, round(m, 2), o, sl) for c, m, o, sl in results]}"}
     register(n["policy_id"], entry, make_default=args.default)

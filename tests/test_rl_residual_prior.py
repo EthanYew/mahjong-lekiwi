@@ -229,3 +229,11 @@ def test_one_attempt_in_three_is_held_out_and_the_demos_keep_one_in_ten():
     picks = [rl_prior.held_out("20261130_101646_bench", f"{n:03d}_000000_back", prior.HELDOUT_EVERY) for n in range(3000)]
     assert prior.HELDOUT_EVERY == 3 and abs(sum(picks) / len(picks) - 1 / 3) < 0.03
     assert rl_prior.HELDOUT_EVERY == 10                       # the driving policy's demos: as they were
+
+
+def test_the_neighbours_are_the_sessions_own_layouts():
+    """Attempts at the moved spots go in too, and that layout is turned 2.7 degrees from even-hand14."""
+    walked = [{"id": "S6", "xy": [0.0996, 0.0378]}, {"id": "S1", "xy": [0.1448, 0.142]}]
+    (near,) = prior.neighbours({"hover_xy": [0.12, 0.04]}, "S6", [{"type": "bench_setup", "spots": walked}])
+    assert near == pytest.approx([0.12 + 0.0452, 0.04 + 0.1042])
+    assert len(prior.neighbours({"hover_xy": [0.12, 0.04]}, "S6", [])) == len(SPOTS) - 1       # none logged: even-hand14's
