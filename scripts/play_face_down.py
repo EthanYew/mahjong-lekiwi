@@ -1,7 +1,7 @@
 """Face-down play on the arm: the robot reads its own face-down hand, then plays turns from the wall until a win or the wall
 runs out. Built on the crude run's turn (mahjong/crude_run.py), with every tile found by its saved position.
 
-    python scripts/play_face_down.py                         # even-hand13, the wall at L2 (wall-stations-fwd); you check the hand and every draw
+    python scripts/play_face_down.py                         # even-hand13-fwd, the wall at L2 (wall-stations-fwd); you check the hand and every draw
     python scripts/play_face_down.py --unattended            # the reader's name is taken: you only lay the hand and feed the wall
     python scripts/play_face_down.py --resume                # carry on the latest hand from its last finished turn
     python scripts/play_face_down.py --end-check             # the end check the latest hand never got (a stop there), no hardware
@@ -53,7 +53,7 @@ ZONE = play_log.ZONE.upper()     # what a person types for the drop zone in the 
 
 def parse_args(argv=None):
     p = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    p.add_argument("--layout", default="even-hand13", help="the hand's 13 slots (default %(default)s)")
+    p.add_argument("--layout", default=markers.PLAY_LAYOUT + markers.MOVED_SUFFIX, help="the hand's 13 slots (default %(default)s)")
     p.add_argument("--station", default="L2", help="the wall's station in --wall-layout (default %(default)s)")
     p.add_argument("--wall-layout", default=wall_test.MOVED_LAYOUT, help=wall_test.LAYOUT_HELP)
     p.add_argument("--wall-stacks", type=int, default=4, help="stacks of 2 to lay the wall with at the start (default %(default)s)")

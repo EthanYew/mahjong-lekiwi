@@ -96,11 +96,11 @@ moving the arm. `setup_check.py` grades and saves nothing if the arm didn't clos
 | See how well returns land tiles back where they were | `python -m mahjong.return_correction` |
 | Compare all bench sessions | `python scripts/session_report.py --all` |
 | See where each held tile sat between the jaws (low / fine / high, face down) | `python scripts/grip_report.py sessions/<folder>` (no folder: the band against your blind marks) |
-| Check the hand's slots and the drop zone on the bench before playing | `python scripts/bench.py --layout even-hand14 --trials 2` (a tile on every spot), then `--carry S7,S1` added (a tile on S7, S1 empty) |
+| Check the hand's slots and the drop zone on the bench before playing | `python scripts/bench.py --layout even-hand14-fwd --trials 2` (a tile on every spot), then `--carry S7,S1` added (a tile on S7, S1 empty) |
 | Check a new policy iteration against the default (`docs/scorecard.md`) | `python scripts/bench.py --policy BASELINE,CANDIDATE --layout even-hand14 --trials 1`, then `session_report.py` |
 | Check a policy is ready for scored hands | `python scripts/bench.py --policy ID --layout even-hand14 --trials 2`, then `session_report.py` (add `--face-down` for the face-down setup: counted on its own, `docs/scorecard.md`) |
 | A face-down candidate's face-up round | `python scripts/bench.py --policy FACE_UP_BEST,CANDIDATE --layout even-hand14 --trials 1`, face up: anything but Drop (`status.py` says when it's owed) |
-| Play a hand on its own (you only put drawn tiles on the drop zone) | `python scripts/play.py --layout even-hand13` |
+| Play a hand on its own (you only put drawn tiles on the drop zone) | `python scripts/play.py --layout even-hand13-fwd` |
 | Play a hand without the robot | `python scripts/play.py --sim` |
 | Make a video of a played hand (to show it) | `python scripts/game_video.py --crop mat` (play with `--record-desk` to see the arm move) |
 | Measure the hover's real error with the gamepad (first step of the loop; after a recalibration) | `python scripts/collect_corrections.py` |
@@ -751,30 +751,31 @@ drop zone and press Enter. Why it works the way it does, and the targets it's me
 `docs/autonomy_plan.md`.
 
 ```
-python scripts/play.py --layout even-hand13                 # play a hand
-python scripts/play.py --layout even-hand13 --teach-zone    # move the drop zone: read the marker for its new position
-python scripts/play.py --layout even-hand13 --resume        # carry on the latest play session's hand
+python scripts/play.py --layout even-hand13-fwd             # play a hand
+python scripts/play.py --layout even-hand13-fwd --teach-zone    # move the drop zone: read the marker for its new position
+python scripts/play.py --layout even-hand13-fwd --resume        # carry on the latest play session's hand
 python scripts/play.py --sim                           # no hardware: a fixed hand that wins in 3 draws
 ```
 
 Before the first hand:
-1. **The hand slots**: `even-hand13`, 13 spots in two rows (13 in one row don't fit the reach), part of the standard
+1. **The hand slots**: `even-hand13-fwd` (`even-hand13` before the arm was moved forward on 2026-12-10), 13 spots in two rows (13 in one row don't fit the reach), part of the standard
    setup (`data/standard_setup.json`).
-2. **The test layout** `even-hand14`: the same 13 slots plus one spot where the drawn tile will go (S7, at
-   (0.192, −0.012), the middle of the far row, where picks are most reliable). Check it with `bench.py --layout even-hand14 --trials 2`, a tile on
+2. **The test layout** `even-hand14-fwd`: the same 13 slots plus one spot where the drawn tile will go (S7, at
+   (0.152, −0.011), the middle of the far row, where picks are most reliable). Check it with `bench.py --layout even-hand14-fwd --trials 2`, a tile on
    every spot: pickups and returns at every slot *and* at the drop zone.
 3. **The drop zone**: lay ArUco marker 3 (DICT_6X6_250, as in MahjongBot) flat on the mat, uncovered, on
-   even-hand14's extra spot. The first run finds it and saves its position (`data/drop_zone.json`, tied to the
+   even-hand14-fwd's extra spot. The first run finds it and saves its position (`data/drop_zone.json`, tied to the
    RealSense calibration). Every hand after that uses the saved position and never reads the marker, so you can move it or
    take it off the mat; the window outlines the zone, and the startup line gives its position. Only `--teach-zone` reads
    the marker again (a recalibrated RealSense asks for it too).
 4. **The discard pose**: `bench.py`, `teach-discard`, over the container.
 
 Play reaches the drop zone only once a hand is under way, so it won't start a hand (on the arm) until it's
-checked: even-hand14 must still hold all of even-hand13's slots, have a spot within 25mm of the taught zone, and bench
+checked: even-hand14-fwd must still hold all of even-hand13-fwd's slots, have a spot within 25mm of the taught zone, and bench
 sessions must have picked up and returned a tile there, and carried at least 2 from there to a slot
-(`bench.py --layout even-hand14 --trials 2 --carry S7,S1`) landing a median of 12mm or less from home. If not, it prints the commands that fix it
-(e.g. `layout.py --name even-hand14 --remove S7` then `--add S7 X Y` at the zone, then the bench walk) and
+(`bench.py --layout even-hand14-fwd --trials 2 --carry S7,S1`) landing a median of 12mm or less from home. Only benches on
+that layout count: one from before the arm moved was at another place on the mat. If not, it prints the commands that fix it
+(e.g. `layout.py --name even-hand14-fwd --remove S7` then `--add S7 X Y` at the zone, then the bench walk) and
 stops. `--skip-zone-test` plays anyway, logged. `status.py` shows the same check.
 
 Each turn waits for a tile on the drop zone: after you press Enter, a scan has to see one within 25mm of the zone, or it asks again
@@ -1624,7 +1625,7 @@ poses placed by hand on 2026-11-05 (`manual_1`, `manual_2`: measured, not comman
 
 `joint_check.py` (moves the arm: asks a person to run it): tests whether the arm model's joint zeros are off, as the sim twin's wrist camera fit suggests (`sim_twin/README.md`, "Wrist camera"). First, `python scripts/joint_check.py --make-marker marker.png` writes an ArUco marker (4X4_50, id 7; no hardware): print it with the black square about 30mm, keep the white border, and measure the square with a ruler. Mount it on a stiff flag fixed to the fixed jaw (not the moving one): with the jaws pointing straight down, as at a hover, the flag sticks out away from the arm, about 10cm, level, marker face up. The RealSense looks down from behind the arm, so the jaws' own faces are edge-on or turned away from it, and a flag pointing back toward the arm puts the marker under the wrist, which hides a corner (2026-12-03: 5 of 34 poses read). It must not flex or shift during the run. Take tiles and rulers off the mat in front of the arm, every other print of the marker out of the RealSense's view, and don't move the RealSense. Then `python scripts/joint_check.py --marker-mm N` (N: what the ruler says) rests the arm, asks for Enter, and hovers at 36 poses (3 distances, 4 across, 40, 90 and 140mm above the grasp point, wrist roll -45, 0 or +45 degrees), reading the marker at each. It stops if the first 5 never see it, if it sees two copies of the marker, or if its first 5 sightings sit at the same pixels (a print lying in view, not the gripper's), and ends at rest. A run cut short later (Ctrl-C, or a second marker coming into view) still fits the poses it had read, if there are 12. It then fits (about a minute) the marker's place, the RealSense's pose and the marker's size against four arm models: as it is, with the servo calibration's offsets on shoulder lift, elbow and wrist flex, with the wrist camera fit's, and with fitted ones, each also scored on poses held out of the fit, and prints a one-line verdict. Pan and roll offsets can't be seen this way. It changes nothing on the arm or in the bench. Saved to `sessions/<time>_jointcheck/` (frames in `realsense/`, `joint_pose` and `joint_fit` events). Other options: `--analyze SESSION` (fit a saved run again, no hardware), `--poses` (up to 36), `--marker-id`, `--sim`.
 
-`remount_shift.py` (no arm, no hardware): after the arm is moved on its base, the new camera-to-arm transform without recalibrating. It needs a `joint_check.py` run from before the move and one from after (marker mounted any way in each; the RealSense may have moved too; at least 12 poses seen in both). `python scripts/remount_shift.py OLD_SESSION NEW_SESSION --forward-mm N` reports how the transform changed, each spot's reach and jaw tilt before and after, and what to check about the table's height; N is how far the spots move closer to the arm (as far as the arm moved keeps them put on the base; less leaves them further out on the mat). `--apply` writes `assets/T_cam_to_base.npy` and moved copies of `--layouts` (default `even-hand14,even-hand13`) named with `--suffix` (default `-fwd`); it refuses a `--sim` run, runs given the wrong way round, a poor fit, a moved spot out of reach or on a wall station, a second apply, and a name that is taken (after a second move, name the layouts on the mat now with `--layouts` and give a new `--suffix`). The original layouts stay as they were. Since the 2026-12-10 move, run with `--layout even-hand14-fwd` (bench, record) or `--layout even-hand13-fwd` (play; its drop zone is then benched on `even-hand14-fwd`). The new transform sets the hover and return corrections and the drop zone aside: then `collect_corrections.py`, then `setup_check.py --save-reference` (it stores the correction it hovers with). Run `joint_check.py` once more before any later move.
+`remount_shift.py` (no arm, no hardware): after the arm is moved on its base, the new camera-to-arm transform without recalibrating. It needs a `joint_check.py` run from before the move and one from after (marker mounted any way in each; the RealSense may have moved too; at least 12 poses seen in both). `python scripts/remount_shift.py OLD_SESSION NEW_SESSION --forward-mm N --suffix=-NAME` reports how the transform changed, each spot's reach and jaw tilt before and after, and what to check about the table's height; N is how far the spots move closer to the arm, negative when the arm goes back (as far as the arm moved keeps them put on the base; less leaves them further out on the mat). `--apply` writes `assets/T_cam_to_base.npy` and moved copies of `--layouts` (default the ones on the mat now, `even-hand14-fwd,even-hand13-fwd`), with `--suffix` in place of `-fwd` (`--suffix=-mid` makes `even-hand14-mid`); it refuses a `--sim` run, runs given the wrong way round, a poor fit, a moved spot out of reach or on a wall station, a second apply, and a name that is taken. The layouts it moves from stay as they were. After an applied move, set `MOVED_SUFFIX` in `mahjong/markers.py` to the new suffix, and teach the wall stations again. The arm is as far forward as it goes, so a next move is back. Since the 2026-12-10 move, run with `--layout even-hand14-fwd` (bench, record) or `--layout even-hand13-fwd` (play; its drop zone is then benched on `even-hand14-fwd`). The new transform sets the hover and return corrections and the drop zone aside: then `collect_corrections.py`, then `setup_check.py --save-reference` (it stores the correction it hovers with). Run `joint_check.py` once more before any later move.
 
 `grid_capture.py` (moves the arm: asks a person to run it): checks the wrist camera's calibration against the RealSense. Lay the 10x7-square checkerboard (about 8mm squares, 9x6 inner corners) flat on the mat with no tiles near it, and leave it and the RealSense alone. The RealSense finds the board and computes where its corners lie on the mat; the arm then hovers over it at `--poses` (default 24) positions spread over a `--jitter-mm` disc, with heights from `--clearances-mm` (default 60,80,100,120) and a wrist roll cycled through -`--roll-deg`, 0, +`--roll-deg`, and saves the wrist frame when the whole board is in it. Each pose's commanded and measured joints go in a `grid_pose` event; `grid_located` holds the RealSense's pixels and the corners' base-frame positions. Saved to `sessions/<time>_gridcal/frames/` (the board whole) and `frames_partial/` (it wasn't). It says if fewer than `--min-found` (15) saw the whole board. `--bench-poses` hovers the way the bench does before the policy takes over: the default policy's hover height and gripper opening, at 40 and 50mm, no added roll, over a 35mm disc centred 45mm beyond the board, since the wrist camera looks ahead of the jaws (it replaces `--clearances-mm`, `--roll-deg` and `--jitter-mm`). It measures the wrist camera where the sim twin needs it: the 2026-11-23 calibration came from higher, rolled poses and doesn't fit bench frames. `--stations N` (1-3) repeats the run with the board moved along the tile rows: S1's end, the middle, S13's end. Between stations the arm rests, it asks the person to move the board and press Enter, and the RealSense finds it again (its view saved as `realsense_N.jpg`); if it sees the board more than 60mm from that station it asks again, up to 3 times, then skips the station; each event says its station. For the sim twin: `python scripts/grid_capture.py --bench-poses --stations 3` (72 poses, about 15 minutes; don't run Isaac on this machine meanwhile). Other options: `--frames`, `--grid-xy X,Y` (the board's centre; skips the RealSense look; not with `--stations`), `--sim`. It's a check, not a recalibration: nothing reads its output yet (the sim twin will fit its wrist camera from a `--bench-poses` run).
 
@@ -1646,15 +1647,14 @@ A turn: the arm draws from the station and holds the tile up at each saved `base
 
 ### Face-down play: `scripts/play_face_down.py`
 
-The wall defaults to where the arm is now (`wall-stations-fwd`), the hand's `--layout` still to `even-hand13`, from before the arm
-moved: add `--layout even-hand13-fwd` so the two match (`crude_run.py` too). The drop zone was taught before the move as well
-(`play.py --teach-zone`). `--resume` needs the same `--layout`, `--wall-layout` and `--station` as the stopped hand, and refuses others.
+The hand (`--layout even-hand13-fwd`) and the wall (`wall-stations-fwd`) default to where the arm is now, in `crude_run.py` too.
+The drop zone was taught before the arm moved: teach it again (`play.py --teach-zone`). `--resume` needs the same `--layout`, `--wall-layout` and `--station` as the stopped hand, and refuses others.
 
 Moves the arm (asks a person to run it). A hand of play with face-down tiles, built on the crude run's turn: the robot reads its
 own hand, so you don't name it, and it plays until a win or the wall runs out. Every tile is found by its saved position.
 
 ```
-python scripts/play_face_down.py                          # even-hand13, the wall at L2 of wall-stations-fwd: you check the hand once, then each drawn tile
+python scripts/play_face_down.py                          # even-hand13-fwd, the wall at L2 of wall-stations-fwd: you check the hand once, then each drawn tile
 python scripts/play_face_down.py --unattended             # the reader's names are taken: you lay the hand and feed the wall, nothing else
 python scripts/play_face_down.py --resume                 # carry on the latest hand from its last finished turn (one that stopped
                                                           # part-way: you're told how to put the table right first)
@@ -1695,7 +1695,7 @@ consecutive hands clean, 0 silent errors; clean allows up to 3 fixes by hand, wh
 and kept out of training and the counts until you review them: `base_cam_review.py --play`, where the caption says who named
 each one. Space marks a page ok, a right-click renames (`X`: no tile visible, a hold whose tile slipped out of view). `--report [SESSION]` (no arm) then scores every read against your review,
 discards too, and lists the discards a wrong read changed. Other options: `--top-back-mm` (10, a top tile's hover nearer the
-robot), `--layout` (`even-hand13`), `--policy`, `--no-view`, `--record-desk` (a desk video, as `play.py`'s; it opens the
+robot), `--layout` (`even-hand13-fwd`), `--policy`, `--no-view`, `--record-desk` (a desk video, as `play.py`'s; it opens the
 RealSense even with `--no-view`), `--via-rest` (rest between every move, as `crude_run.py`'s: by default the arm goes straight from
 one move to the next and rests only to ask you something, unattended not at all mid-turn), `--dagger-dataset REPO` ([Taking over mid-pickup](#taking-over-mid-pickup---dagger-dataset)).
 `--end-check [SESSION]` (no arm, default: the latest hand) is for a hand that was won, or ran out of wall, but stopped before its
