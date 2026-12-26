@@ -129,7 +129,9 @@ def main():
         print(f"  {offline_eval.NOTHING_SHARED}")
     for ok, message in checks:
         print(f"  {'pass' if ok else 'FAIL'}  {message}")
-    print(("All gates pass: no gross failure. The bench decides." if compared else "No freezes; nothing else was checked.")
+    if not checks:
+        raise SystemExit("  no gated slice was scored: nothing was checked, and only the bench can judge it")
+    print(("All gates pass: no gross failure. The bench decides." if compared else "No freezes on the gated slices; nothing else was checked.")
           if all(ok for ok, _ in checks)
           else "Some gates fail: a gross failure. Look at it before spending bench time.")
 

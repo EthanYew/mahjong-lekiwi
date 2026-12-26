@@ -192,3 +192,7 @@ def test_policies_scored_on_different_episodes_arent_said_to_be_compared(monkeyp
     script.main()
     said = capsys.readouterr().out
     assert offline_eval.NOTHING_SHARED in said and "All gates pass" not in said
+    rows["new"] = [{**scored("u/turned", 40.0), "slice": "tilt", "freeze": True}]        # only a slice that isn't gated, and it froze
+    with pytest.raises(SystemExit, match="nothing was checked"):
+        script.main()
+    assert "No freezes" not in capsys.readouterr().out
