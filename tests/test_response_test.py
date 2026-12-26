@@ -1,4 +1,5 @@
 """scripts/response_test.py: plans checked before they're sent, the arm read through them, and delays read back right."""
+import json
 import sys
 import types
 from pathlib import Path
@@ -156,6 +157,27 @@ def test_esc_with_the_tile_in_the_air_sets_it_down_and_opens_first(tmp_path, mon
     after = robot.sent[n:]
     opened = next(q for q in after if q["gripper"] > 20)
     assert held and not robot.holding and kinematics.tip_clearance(opened) < 0.015
+
+
+def test_the_way_down_to_the_tile_never_stops_for_a_mat_felt_in_the_air(tmp_path, monkeypatch):
+    """20261226_210428_response: after a raise and a sideways move the servos' sag read as 2.4 mm of contact, high in the air, and
+    the jaws couldn't be lowered onto the tile."""
+    import response_test as rt
+    import touch_test
+    monkeypatch.setattr(config, "SESSIONS", tmp_path)
+    monkeypatch.setattr(touch_test.Probe, "contact", lambda self, measured, commanded: 0.0024)
+    monkeypatch.setattr(touch_test.Probe, "stop_m", lambda self: 0.002)
+    read, reads = rt.SimPad.read, []
+
+    def sideways_first(self, dt):
+        reads.append(dict(self.status))
+        assert len(reads) < 3000, "never got down to the tile"
+        return {"ly": 0.5} if len(reads) < 10 else read(self, dt)
+    monkeypatch.setattr(rt.SimPad, "read", sideways_first)
+    rt.main(["--sim", "--layout", "even-hand14", "--parts", "tile"])
+    assert min(r["above_m"] for r in reads if r) < 0.010
+    events = [json.loads(line) for line in next(tmp_path.glob("*_response/events.jsonl")).read_text().splitlines()]
+    assert any(e["type"] == "response" and e["part"] == "tile" for e in events)
 
 
 @pytest.mark.parametrize("how", ["lost", "ctrl-c"])
