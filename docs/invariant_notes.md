@@ -548,13 +548,15 @@ Face-down benches kept losing tiles that hadn't moved, each costing a wrist look
 dropped the boxes as mat pattern, from the named tiles and the faint ones alike. Measured on the saved scans (boxes from before the
 filter; height from the one depth frame a scan keeps, so per-frame heights are approximate):
 
-- **Heights.** Sure back boxes (0.5+) at a layout spot read a median ~18mm before the arm moved (2026-12-10) and ~10mm after (2,310
-  boxes, lowest 1% 3.8mm). Under 8mm: 0.1% before, 20.4% after; under 3mm: 0.5%. Likely `table_z`, which is set for the arm, no longer
-  matching the camera's depth; not proven.
+- **Heights.** Sure back boxes (0.5+) at a layout spot read a median 14.7mm in November (20,724 boxes, against that time's
+  `TABLE_Z0`, -0.0678) and ~10mm since the arm moved on 2026-12-10 (2,310 boxes, lowest 1% 3.8mm). Under 8mm: 3.9% (up to 12% on a
+  day), then 20.4%. Under 3mm: 0.01%, then 0.5%. The camera's depth and `table_z` no longer line up as well; why isn't proven.
 - **Replay**, 211 scans of the face-down benches 2026-12-22 to 12-26: of 60 tiles a wrist look found still there, the scan finds 9 at
   8mm and 56 at 3mm. Every tile it adds is within 25mm of a layout spot.
-- **Emptied spots**: after 58 successful pickups, no box at the spot at either cutoff, named or faint (down to 0.1).
-- **Mat pattern**: one clear patch in ~23,500 boxes since 2026-11-16 (far edge, `20261118_221723_bench`), reading 5.5-10mm, so 8mm
-  didn't keep it out either. One of its scans was sure enough to count as a tile.
+- **Emptied spots**: after 568 successful pickups (58 since 12-22, 510 from 11-16 to 11-30, when the mat itself read high), no box at
+  the spot at either cutoff, named or faint (down to 0.1).
+- **What 3mm lets in**, on those 510 November scans, away from the layout's spots: 141 tiles against 140, 204 faint boxes against 196.
+  The one clear mat patch (far edge, `20261118_221723_bench`) read 2-7mm: 8mm dropped it, 3mm keeps some of it, and one scan was sure
+  enough to count as a tile.
 - If backs flicker again, look at `height_m` before retraining. The height over the mat right around the tile would ignore drift and
   moves of the arm; not built.

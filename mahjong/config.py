@@ -56,6 +56,7 @@ DETECTION_PRESENCE_CONFIDENCE = 0.1
 # tile is there and which way up, never which tile: nothing reads a back. A back box whose centre sits under this above the
 # table is mat pattern, not a tile. A top is ~20mm up, but it reads ~10mm since the arm moved (2026-12-10) and the camera's
 # depth drifts: at 8mm this dropped 20% of sure boxes on real backs, and the wrist camera went to look at each (2026-12-26).
+# At 3mm nothing showed at 568 spots just emptied (docs/invariant_notes.md).
 BACK = "back"
 BACK_MIN_HEIGHT_M = 0.003
 UNNAMED = "unnamed"                    # a tile's name when no scan or person has given it one: never a spot id or a layout label
