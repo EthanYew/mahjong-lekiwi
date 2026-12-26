@@ -808,3 +808,29 @@ def test_alike_asks_for_the_same_moments_not_the_same_mean():
     assert real_look.alike(2 * b + 5, b, phase, session) == pytest.approx(1.0)
     assert abs(real_look.alike(rng.normal(size=(60, 3)) + 5, b + 5, phase, session)) < 0.3      # both move, not together
     assert np.isnan(real_look.alike(np.zeros((60, 3)), b, phase, session))
+
+
+def test_the_real_hovers_keep_the_hands_spacing_and_fit_picks_they_never_saw():
+    """The forward test of 2026-12-26 let its fit stretch the hand (55 mm along the rows for 51), which made its gaps easier."""
+    real = json.loads(spec.REAL_HOVERS.read_text())
+    lay = {s["id"]: s["xy"] for s in json.loads((spec.config.DATA / "layouts.json").read_text())[real["layout"]]["spots"]}
+    for a in lay:
+        for b in lay:
+            assert np.hypot(*np.subtract(real["spots"][a], real["spots"][b])) == pytest.approx(
+                np.hypot(*np.subtract(lay[a], lay[b])), abs=0.0003)
+    for seen in ("held_out", "bench_v18_v19"):
+        check = real["check"][seen]
+        assert check["close_from_tile_mm"][1] < 6 and abs(check["close_height_mm"][1]) < 1
+        assert check["hover_from_tile_mm"][2] < real["wide_mm"]["radius"]          # training's range covers every real hover
+        assert real["wide_mm"]["low"] < check["hover_height_mm"][0] and check["hover_height_mm"][2] < real["wide_mm"]["high"]
+
+
+def test_a_contact_start_puts_the_true_jaws_where_it_says():
+    from sim_twin.rl import real_hovers
+    row = hover_pool.solve_contact([0.19, 0.02, 0.015, -0.010, 0.045, 0.002, 1])
+    q = dict(zip(spec.config.JOINTS, [*row[5:10], 0.0], strict=True))
+    centre, up = real_hovers.jaws(q)
+    assert centre == pytest.approx([0.205, 0.010], abs=0.001) and up == pytest.approx(0.045, abs=0.001)
+    low = dict(zip(spec.config.JOINTS, [*row[10:15], 0.0], strict=True))
+    centre, up = real_hovers.jaws(low)
+    assert np.hypot(*(centre - [0.19, 0.02])) < 0.005 and up == pytest.approx(0.003, abs=0.003)     # the close, on the raised mat

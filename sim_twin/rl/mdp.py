@@ -419,8 +419,8 @@ class reset_pickup(ManagerTermBase):
         super().__init__(cfg, env)
         data = np.load(ASSETS / spec.POOL_FILE)
         self.train = torch.as_tensor(data["train"], device=env.device)
-        self.eval = torch.as_tensor(data["eval"], device=env.device)
-        self.eval_spot = torch.as_tensor(data["eval_spot"], device=env.device)
+        self.eval = torch.as_tensor(data[spec.EVAL_HOVERS], device=env.device)
+        self.eval_spot = torch.as_tensor(data[f"{spec.EVAL_HOVERS}_spot"], device=env.device)
         self.spot_rows = [torch.nonzero(self.eval_spot == s).flatten() for s in range(N_TILES)]
         self.servo = servo.load() if servo.SERVO_JSON.exists() else None
         self.spot_of_env = None             # evaluation sets it: a spot index per copy
