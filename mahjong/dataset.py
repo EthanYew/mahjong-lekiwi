@@ -35,7 +35,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import config, kinematics
+from . import config, kinematics, tool_actions
 from .session import read_jsonl
 
 IDLE_WINDOW = 7
@@ -143,14 +143,17 @@ def takeover_frame(record):
 
 
 def build(src_repo, dst_repo, trim_idle=True, trim_sag=True, trim_narrowing=False, size=(224, 224), episodes=None,
-          close_gripper=(), extra=(), replace_mat=0.0, seed=0, log=print, trim_pauses=False):
+          close_gripper=(), extra=(), replace_mat=0.0, seed=0, log=print, trim_pauses=False,
+          actions=tool_actions.JOINT):
     """Write dst_repo: src_repo's wrist camera at `size`, trimmed and re-anchored. episodes: the source
     episode indices to include (default all). extra: [(repo, episodes, close_gripper)] of other recorded
     datasets to add after them. Returns a summary; its source_episodes maps each built episode of src_repo
     back to its source index (and so to the source's episode log), sources every built one to
     [repo, index], and dagger_episodes lists the built DAgger ones (they start at a takeover, not at a
     zero state delta). replace_mat: the fraction of episodes whose mat is swapped (module docstring); the
-    summary's surfaces names each built episode's surface (None: the black table top as recorded)."""
+    summary's surfaces names each built episode's surface (None: the black table top as recorded).
+    actions: joint (deltas a joint, as recorded) or tool (state and action both as gripper motion from the same anchor,
+    mahjong/tool_actions.py). The frames kept, the anchors and the pictures are the same for both."""
     from lerobot.datasets.lerobot_dataset import LeRobotDataset
     from lerobot.utils.constants import HF_LEROBOT_HOME
 
@@ -160,41 +163,48 @@ def build(src_repo, dst_repo, trim_idle=True, trim_sag=True, trim_narrowing=Fals
     features = {k: dict(v) for k, v in src.meta.features.items()
                 if k in ("observation.state", "action", "observation.state_raw", "action_raw", "observation.images.wrist")}
     features["observation.images.wrist"]["shape"] = (size[0], size[1], 3)
+    if actions == tool_actions.TOOL:
+        for key in ("observation.state", "action"):
+            features[key] = {**features[key], "shape": (tool_actions.SIZE,), "names": list(tool_actions.NAMES)}
+    elif actions != tool_actions.JOINT:
+        raise ValueError(f"actions is {actions!r}: {tool_actions.JOINT} or {tool_actions.TOOL}")
     dst = LeRobotDataset.create(repo_id=dst_repo, fps=src.fps, features=features, robot_type=src.meta.robot_type,
                                 use_videos=True)
     trims = dict(trim_idle=trim_idle, trim_sag=trim_sag, trim_narrowing=trim_narrowing, trim_pauses=trim_pauses)
     surfacing = dict(fraction=replace_mat, seed=seed)
-    sources, dagger, source_frames, start_grippers, surfaces = [], [], 0, [], []
+    sources, dagger, source_frames, start_grippers, surfaces, anchors = [], [], 0, [], [], []
     for repo, eps, closing in [(src_repo, episodes, close_gripper), *extra]:
         ds = src if repo == src_repo else LeRobotDataset(repo)
         if ds.fps != src.fps:
             raise ValueError(f"{repo} is {ds.fps} fps, {src_repo} {src.fps}")
-        built, takeovers, frames, grippers, kinds = _add_episodes(dst, ds, repo, eps, set(closing), size, trims, log,
+        built, takeovers, frames, starts, kinds = _add_episodes(dst, ds, repo, eps, set(closing), size, trims, log,
                                                          label="" if repo == src_repo else f"{repo} ",
-                                                         surfacing=surfacing)
+                                                         surfacing=surfacing, tool=actions == tool_actions.TOOL)
         dagger += [len(sources) + k for k, t in enumerate(takeovers) if t is not None]
         sources += [[repo, ep] for ep in built]
         source_frames += frames
         if repo == src_repo:        # the hover it deploys from is the source's, however many episodes --add brings
-            start_grippers += grippers
+            start_grippers += [float(anchor[5]) for anchor in starts]
+        anchors += [[float(v) for v in anchor] for anchor in starts]
         surfaces += kinds
     dst.finalize()
     return {"episodes": len(sources), "source_episodes": [ep for repo, ep in sources if repo == src_repo],
             "sources": sources, "dagger_episodes": dagger, "frames": int(dst.meta.total_frames), "source_frames": source_frames,
             "start_gripper_median": float(np.median(start_grippers)), "root": str(dst.root),
-            "replace_mat": replace_mat, "surfaces": surfaces}
+            "replace_mat": replace_mat, "surfaces": surfaces, "actions": actions, "anchors": anchors}
 
 
-def _add_episodes(dst, src, repo, episodes, close_gripper, size, trims, log, label="", surfacing=None):
+def _add_episodes(dst, src, repo, episodes, close_gripper, size, trims, log, label="", surfacing=None, tool=False):
     """Add src's `episodes` (default all) to dst. Returns (episodes built, each one's takeover frame or
-    None, their source frames, each one's start gripper, each one's surface or None)."""
+    None, their source frames, each one's anchor (absolute joints), each one's surface or None)."""
     import torchvision.transforms.functional as F
     h = src.hf_dataset
     actions, actions_raw, states_raw = (np.stack(h[k]) for k in ("action", "action_raw", "observation.state_raw"))
     actions, actions_raw = actions.copy(), actions_raw.copy()
+    relative = tool_actions.encode if tool else (lambda anchor, joints: (joints - anchor).astype("float32"))
     records = episode_log(repo)
     episodes = list(range(src.num_episodes)) if episodes is None else sorted(int(e) for e in episodes)
-    built, takeovers, source_frames, start_grippers, kinds = [], [], 0, [], []
+    built, takeovers, source_frames, anchors, kinds = [], [], 0, [], []
     for n, ep in enumerate(episodes, start=1):
         meta = src.meta.episodes[ep]
         a, b = int(meta["dataset_from_index"]), int(meta["dataset_to_index"])
@@ -213,7 +223,7 @@ def _add_episodes(dst, src, repo, episodes, close_gripper, size, trims, log, lab
             log(f"  {label}episode {ep} ({n}/{len(episodes)}): left out, nothing kept")
             continue
         anchor = states_raw[a] if dagger else states_raw[a + keep[0]]
-        start_grippers.append(float(anchor[5]))
+        anchors.append(anchor)
         recorded_on = (records.get(ep, {}).get("conditions") or {}).get("surface", config.SURFACE_BEFORE_ASKED)
         kind, texture = (episode_surface(repo, ep, size, **(surfacing or {}))     # surface_keep knows only the black top
                          if recorded_on == config.SURFACE_BEFORE_ASKED else (None, None))
@@ -222,8 +232,8 @@ def _add_episodes(dst, src, repo, episodes, close_gripper, size, trims, log, lab
             image = F.resize(item["observation.images.wrist"], list(size), antialias=True)
             image = (image.permute(1, 2, 0).numpy() * 255).clip(0, 255).astype("uint8")
             dst.add_frame({
-                "observation.state": (states_raw[a + i] - anchor).astype("float32"),
-                "action": (actions_raw[a + i] - anchor).astype("float32"),
+                "observation.state": relative(anchor, states_raw[a + i]),
+                "action": relative(anchor, actions_raw[a + i]),
                 "observation.state_raw": states_raw[a + i].astype("float32"),
                 "action_raw": actions_raw[a + i].astype("float32"),
                 "observation.images.wrist": image if texture is None else replace_surface(image, texture),
@@ -235,7 +245,7 @@ def _add_episodes(dst, src, repo, episodes, close_gripper, size, trims, log, lab
         source_frames += b - a
         log(f"  {label}episode {ep} ({n}/{len(episodes)}): kept {len(keep)}/{b - a}"
             + (f" (from the takeover at frame {takeover})" if dagger else "") + (f", on {kind}" if kind else ""))
-    return built, takeovers, source_frames, start_grippers, kinds
+    return built, takeovers, source_frames, anchors, kinds
 
 
 # --- another surface under the tiles (build(replace_mat=...)) ---

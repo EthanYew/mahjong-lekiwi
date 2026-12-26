@@ -8,6 +8,10 @@ Dataset convention (every dataset so far): state and action are joint deltas fro
 episode started at. So the loop anchors at the measured pose when it takes over, feeds
 state - anchor, and commands anchor + predicted delta. The hover a policy starts from has to match
 its episodes' starts; that hover is stored with the policy in data/policies.json.
+
+A policy trained with `make_policy.py --actions tool` sees and predicts gripper motion from that same anchor instead
+(mahjong/tool_actions.py). Policy turns it into joint deltas itself, so everything that drives or scores one is the same for both;
+it only has to be told the anchor first (`anchor_at`), which next_command does.
 """
 import itertools
 import json
@@ -19,7 +23,7 @@ import numpy as np
 import torch
 import torchvision.transforms.functional as F
 
-from . import config, kinematics
+from . import config, kinematics, tool_actions
 from .arm import holds_tile
 from .camera import BLANK_STOP_FRAMES, LOST_S, TORN_STOP_FRAMES, blank, torn
 
@@ -106,6 +110,29 @@ class Policy:
         self.act.temporal_ensembler = ACTTemporalEnsembler(config.TEMPORAL_ENSEMBLE_COEFF, self.act.config.chunk_size)
         self.act.to(device).eval()
         self.preprocess, self.postprocess = make_pre_post_processors(self.act.config, pretrained_path=path)
+        self.actions = self._action_format()
+        self.anchor = self.limits = self._last = None
+
+    def _action_format(self):
+        """joint or tool, read off the network's own sizes, which can't be registered wrong; a registry entry that says
+        otherwise is refused, since either way round the arm would get nonsense."""
+        sizes = {k: int(f.shape[0]) for k, f in (("action", self.act.config.output_features["action"]),
+                                                 ("state", self.act.config.input_features["observation.state"]))}
+        known = {len(config.JOINTS): tool_actions.JOINT, tool_actions.SIZE: tool_actions.TOOL}
+        found = known.get(sizes["action"])
+        if found is None or sizes["state"] != sizes["action"]:
+            raise SystemExit(f"{self.id}: can't run a policy with state and action sizes {sizes}")
+        if (said := (self.spec.get("options") or {}).get("actions", found)) != found:
+            raise SystemExit(f"{self.id} is registered with {said} actions but its network makes {found} ones")
+        return found
+
+    def anchor_at(self, anchor, limits=None):
+        """The pose the deltas are from (absolute, config.JOINTS order) and the arm's joint limits: what a tool-relative
+        policy needs to turn gripper motion into joints. Changes nothing for a joint one."""
+        anchor = np.asarray(anchor, dtype=float)
+        if self.anchor is None or not np.array_equal(anchor, self.anchor):
+            self._last = None
+        self.anchor, self.limits = anchor, limits
 
     @property
     def hover(self):
@@ -113,8 +140,21 @@ class Policy:
 
     def reset(self):
         self.act.reset()
+        self.anchor = self._last = None         # the next pickup's anchor has to be given again
+
+    def _joint_deltas(self, moves):
+        """Tool-relative moves (n x 7) as joint deltas from the anchor (n x 6), each solved from the one before."""
+        seed, out = self._last, []
+        for move in moves:
+            seed = tool_actions.decode(self.anchor, move, seed=seed, limits=self.limits)
+            out.append(seed - self.anchor)
+        return np.stack(out).astype(np.float32)
 
     def observation(self, frame_bgr, state_delta):
+        if self.actions == tool_actions.TOOL:
+            if self.anchor is None:
+                raise RuntimeError(f"{self.id} predicts gripper motion: call anchor_at() with the hover's joints first")
+            state_delta = tool_actions.encode(self.anchor, self.anchor + np.asarray(state_delta, dtype=float))
         image = torch.from_numpy(np.ascontiguousarray(frame_bgr[:, :, ::-1])).permute(2, 0, 1).float() / 255.0
         image = F.resize(image, list(IMAGE_SIZE), antialias=True)
         return self.preprocess({"observation.images.wrist": image,
@@ -124,7 +164,11 @@ class Policy:
     def step(self, frame_bgr, state_delta):
         """The next action, as a delta from the episode anchor (temporal ensembling applied)."""
         action = self.act.select_action(self.observation(frame_bgr, state_delta))
-        return self.postprocess(action).squeeze(0).cpu().numpy()
+        action = self.postprocess(action).squeeze(0).cpu().numpy()
+        if self.actions == tool_actions.TOOL:       # after the ensembling, which averages gripper motion here
+            action = self._joint_deltas([action])[0]
+            self._last = self.anchor + action
+        return action
 
     def run(self, arm, camera, trace_dir, abort=None, mark=None, log=print, takeover=None):
         return run(self, arm, camera, trace_dir, abort=abort, mark=mark, log=log, takeover=takeover)
@@ -133,7 +177,8 @@ class Policy:
     def plan(self, frame_bgr, state_delta):
         """The full predicted chunk (chunk_size x 6 deltas), before ensembling — for diagnosis."""
         chunk = self.act.predict_action_chunk(self.observation(frame_bgr, state_delta))
-        return np.stack([self.postprocess(chunk[:, k]).squeeze(0).cpu().numpy() for k in range(chunk.shape[1])])
+        chunk = np.stack([self.postprocess(chunk[:, k]).squeeze(0).cpu().numpy() for k in range(chunk.shape[1])])
+        return self._joint_deltas(chunk) if self.actions == tool_actions.TOOL else chunk
 
 
 def _tip_below_floor(command, table_z=None):
@@ -163,8 +208,13 @@ def next_command(policy, frame, state, anchor_vec, limits, last_safe):
     from its own last command instead of the hover (mahjong/student.py) gives the command itself."""
     if hasattr(policy, "next_command"):
         return policy.next_command(frame, state, anchor_vec, limits, last_safe)
+    tool = getattr(policy, "actions", tool_actions.JOINT) == tool_actions.TOOL
+    if tool:
+        policy.anchor_at(anchor_vec, limits)
     delta = policy.step(frame, state - anchor_vec)
     command = {j: float(np.clip(anchor_vec[i] + delta[i], *limits[j])) for i, j in enumerate(config.JOINTS)}
+    if tool:        # a small error in gripper motion can be a leap at a joint
+        command = tool_actions.eased(command, last_safe)
     return tip_floor(command, last_safe)
 
 

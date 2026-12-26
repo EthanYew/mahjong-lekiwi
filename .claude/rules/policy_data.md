@@ -41,6 +41,12 @@ Recording, datasets, training and scoring a policy. Evidence in `docs/invariant_
   the tile (`layout.hover_heading`), not ~8° clockwise on the `-fwd` layouts. Deltas from the two starts differ by that roll, so they never mix
   (`dataset.check_turned`, `takeover.same_hover`), and a policy keeps its own kind everywhere it runs: **a new loop that hovers for a policy
   passes `heading_deg=layout.hover_heading(hover, spot)`**. The wrist look stays unturned (its thresholds were measured there). Unconfirmed on the arm.
+- **Joint deltas also tie a policy to where the arm is mounted; `make_policy.py --actions tool` is the untried way round it** (2026-12-26,
+  offline only). State and action become gripper motion from the hover (`mahjong/tool_actions.py`), worked back into joints inside
+  `Policy`, so everything downstream still sees joint deltas. Whatever calls `step` or `plan` itself must call `anchor_at(hover joints)` first
+  (`next_command` does). Recordings stay joint deltas; only the built dataset differs. It doesn't loosen the hover rule above: openings
+  still have to match. A small error in gripper motion can be a leap at a joint (18° at old S13, near full reach), so `next_command` caps these
+  policies at 2° a joint per command (`tool_actions.MAX_COMMAND_DEG`; real pickups stay under 1.6°). Unconfirmed on the arm. Don't zoom or crop the pictures in training: the tile's size is what says how high the hover is.
 - **Idle frames teach waiting.** A policy has no clock; still frames all look the same, so it learns to
   wait at the hover forever (v1). Training datasets drop idle frames (`dataset.build`); new
   recordings should avoid pauses before the descent.

@@ -269,6 +269,8 @@ def evaluate(policy, split=None, max_episodes=None, stride=EVAL_STRIDE, log=prin
             meta = ds.meta.episodes[built_ep]
             a, b = int(meta["dataset_from_index"]), int(meta["dataset_to_index"])
             states, actions, actions_raw = (np.stack(h[k][a:b]) for k in ("observation.state", "action", "action_raw"))
+            if hasattr(policy, "anchor_at"):       # what a tool-relative policy turns into joints from
+                policy.anchor_at(actions_raw[0] - actions[0])
             metrics = score_episode(policy.plan, lambda i: bgr_frame(ds, a + i), states, actions, actions_raw,  # noqa: B023 used only during this call
                                     fps=ds.fps, stride=stride)
             rows.append({"source": src, "episode": src_ep, **labels(records.get(src_ep, {}), default_slice), **metrics})
