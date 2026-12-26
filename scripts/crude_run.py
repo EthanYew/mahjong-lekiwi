@@ -6,7 +6,7 @@ the read, then the arm plays the discard. Crude on purpose: the point is a list 
     python scripts/crude_run.py --hand ... --sim                                            # simulated arm and cameras, no hardware
 
 --hand is the 13 names you lay GREEN side up on the layout's slots, in the layout's order: the robot goes by memory after that. The wall's tiles can be anything
-you can check, but the reader only knows the tiles it was trained on. A turn: pick from the station, hold the tile up at every saved base_view pose, then, with the tile
+you can check, but the reader only knows the tiles it was trained on. A turn: pick from the station, hold the tile up at the reading pose (base_cam_collect.READ_POSES), then, with the tile
 still in the jaws and the arm at rest, a window shows the photos and the reader's guess. Enter accepts it, or type the name; X says the face wasn't visible
 (the arm sets it on the drop zone; type the name from the tile). game.py chooses the discard. A drawn tile that's thrown goes from the jaws into the container. One that's
 kept is set on the drop zone while its slot's tile goes to the container, then picked up into the slot. Nothing can see a green back, so every pick goes by saved position, and a landing is only as good as the aim.
@@ -57,9 +57,7 @@ def main(argv=None, ask=input):
         raise SystemExit(f"layout {args.wall_layout} has no station {args.station} (has: {', '.join(stations)})")
     if args.turns < 1:
         raise SystemExit("--turns has to be at least 1")
-    poses = base_cam_collect.pose_names()
-    if not poses:
-        raise SystemExit(f"no {base_cam_collect.POSE_PREFIX}* poses in {config.CAMERA_POSES}: teach some with scripts/teleop_view.py")
+    poses = base_cam_collect.read_poses()
     config.discard_pose(why="The discards go in the container")
     zone = markers.zone_spot()
     if zone is None:
@@ -68,6 +66,9 @@ def main(argv=None, ask=input):
     all_spots = [station, zone, *layout.load(args.layout)["spots"]]
     reader = base_cam.load_reader()
     print(f"Reader: {base_cam.READER.name}, knows {', '.join(reader.classes)}" if reader else f"No reader ({base_cam.READER}): you'll name every tile. base_cam_train.py --save-reader trains one")
+    boxes = base_cam.tile_boxes()
+    if reader and (problem := base_cam_collect.no_box_problem(poses, boxes)):
+        print(f"You'll name every tile: {problem}")
     rig = face_down_rig.Rig(args, all_spots, poses, sim_empty=[zone])   # the sim's zone starts clear, as the real one does
     rig.direct = not args.via_rest
     run = None
@@ -77,7 +78,7 @@ def main(argv=None, ask=input):
         rig.session.conditions = conditions
         rig.session.event("crude_conditions", conditions=conditions)
         rig.arm.rest()
-        run = Run(rig, args, ask, slots, hand, station, zone, reader, base_cam.tile_boxes(), empty)
+        run = Run(rig, args, ask, slots, hand, station, zone, reader, boxes, empty)
         print("\n" + crude_run.FLOW + "\n")
         drain_stdin()
         if ask(f"Lay the hand GREEN side up: {crude_run.hand_text(slots, hand, empty)}. The drop zone stays clear. Enter when done (q = quit): ").strip().lower() != "q":

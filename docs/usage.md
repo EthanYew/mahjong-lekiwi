@@ -1616,6 +1616,24 @@ python scripts/base_cam_train.py --save-reader --sessions sessions/A_holdup,sess
 python scripts/base_cam_train.py --history                        # every score so far, oldest first
 ```
 
+### The pose a tile is read at
+
+`play_face_down.py`, `crude_run.py`, `wall_test.py` and `base_cam_collect.py` hold a tile up at the poses named in
+`READ_POSES` (`mahjong/base_cam_collect.py`), not at every saved one. `base_view_1` to `base_view_4` were taught before the arm
+was moved forward and no longer suit it; they stay saved because the older photos are cropped by their boxes. A newly
+taught pose is used once it's named there.
+
+A new pose has no tile box, and the reader can't read a tile without one: `play_face_down.py` and `crude_run.py` then say so
+and ask you for every name, and `--unattended` refuses to start. To give it one, photograph a few tiles there, then draw the box
+(`--target-holds 99` because holds at the older poses count toward the usual 6):
+
+```
+python scripts/base_cam_collect.py --tiles 1B,EW,7C --rounds 1 --target-holds 99       # (arm)
+python scripts/base_cam_train.py --mark-boxes --sessions sessions/<time>_holdup       # drag the box, Enter saves
+```
+
+The reader was trained on photos from the older poses, so check its names at a new one before relying on them.
+
 `base_cam_train.py`: `--sessions A,B` (default: every real holdup session, and face-down play's reviewed holds; simulated ones never count), `--by auto|session|hold`
 (auto holds out the newest session when every tile in it is also in an older one, else the last `--test-holds` 2 holds of each
 tile and way up, which is optimistic: the same light and hands are on both sides), `--test-session NAME` (hold out that
@@ -1659,7 +1677,7 @@ python scripts/crude_run.py --hand ... --turns 6 --stacked --top-back-mm 10     
 python scripts/crude_run.py --hand ... --sim                                                # simulated arm and cameras
 ```
 
-A turn: the arm draws from the station and holds the tile up at each saved `base_view_*` pose. It keeps the tile in the jaws while a window shows the photos and the reader's guess: Enter accepts it, or type the name, and `X` says the face wasn't visible. `game.py` chooses the discard: a drawn tile that's thrown goes straight from the jaws to the container; one that's kept is set on the drop zone while its slot's tile goes to the container, then put in that slot. A win's tile is set on the drop zone. Where the photos can't name the tile for you (`X`, no frames, `--no-view`, or an unattended read with no name), it's set on the drop zone first, for you to look at. Whatever fails is written down
+A turn: the arm draws from the station and holds the tile up to the base camera ([which pose](#the-pose-a-tile-is-read-at)). It keeps the tile in the jaws while a window shows the photos and the reader's guess: Enter accepts it, or type the name, and `X` says the face wasn't visible. `game.py` chooses the discard: a drawn tile that's thrown goes straight from the jaws to the container; one that's kept is set on the drop zone while its slot's tile goes to the container, then put in that slot. A win's tile is set on the drop zone. Where the photos can't name the tile for you (`X`, no frames, `--no-view`, or an unattended read with no name), it's set on the drop zone first, for you to look at. Whatever fails is written down
 (`crude_break`, printed as "Noted for the list") and you do that step by hand, in the outline the window shows; each turn ends by asking if anything else went wrong. If the jaws read too low for the held check but not as low as empty (the held reading fell from 9.5 to 3.0 over 2026-11-09), it asks whether there's a tile in them, and carries on if so.
 `--dagger-dataset REPO`: A on the gamepad takes over a draw or a pick going wrong, and your recovery is saved ([Taking over mid-pickup](#taking-over-mid-pickup---dagger-dataset)). `--leave-empty S7` is for a slot with no tile on the mat: still named in `--hand`, never chosen as a discard. The wall's station is `L2` of `wall-stations-fwd` (`--station`, `--wall-layout`; the default was `F` until 2026-12-25). At `F` (`--wall-layout wall-stations --station F`) a tile on S7 sits right behind the wall and threw the draw off.
 **The arm goes straight from one move to the next** (the pick, the base camera's poses, the set-down, the container). It goes to rest only before it asks you something, before the RealSense window, after a miss, and at the end: in the sim that's 2 trips to rest a turn. The swings to and from the base camera go straight too: the poses are in front of the LeKiwi base, and the old way past the raised rest turned the arm back toward the base's side. A sim turn (no photo window: on the arm the window rests first, holding the tile) that throws the drawn tile moves for ~27s (was ~50s); one that keeps it, ~59s (was ~66s). `--via-rest` goes back to rest between every move, as before. Other options: `--station ID` (of `--wall-layout`, default `L2`), `--layout NAME` (default `even-hand13`), `--policy ID`. The reader only knows the tiles it trained on (`--save-reader`, saved to `assets/holdup_reader.pt`); without it you name every tile. Results: `sessions/<time>_crude/`, with `crude_summary.json`. It needs a discard pose and a taught drop zone.
@@ -1686,7 +1704,7 @@ python scripts/play_face_down.py --sim                    # simulated arm and ca
 1. **Lay the hand and the wall.** A RealSense window outlines the 13 slots in green, the wall's station in blue (`WALL`, `--station`,
    default `L2`) and the drop zone in orange (keep it clear). Lay any 13 tiles GREEN side up on the outlines, and the wall:
    `--wall-stacks` (4) stacks of 2 from the station, running away from the robot. Space/Enter when done.
-2. **The arm reads the hand.** Each slot in turn: it picks up the tile, holds it up at the saved `base_view_*` poses, and puts it back
+2. **The arm reads the hand.** Each slot in turn: it picks up the tile, holds it up to the base camera ([which pose](#the-pose-a-tile-is-read-at)), and puts it back
    on its slot (aimed as a return is). A slot it can't pick is yours to leave in place, and you're asked its name.
 3. **You check the hand once.** A window shows each slot's photo with the name and the reader's confidence, low ones outlined red.
    Enter in the terminal if all 13 are right, or the wrong ones as `S3=5C S9=EW`. A hand with five of a tile isn't taken.
@@ -1728,7 +1746,7 @@ checkpointed. A bare `--resume` picks the same way.
 `--resume [SESSION]` starts from the last finished turn, with the tiles where they were: nothing is laid or read again. A drop zone
 the bench hasn't checked is a warning, not a refusal as in `play.py`: scans can't check a face-down carry. Results:
 `sessions/<time>_play_fd/` (the crude run's events, `fd_*` events, `holdup_shot` events and `photos/`, `checkpoint.json`,
-`play_fd_summary.json`). It needs a discard pose, a taught drop zone and saved `base_view_*` poses. Run `setup_check.py` first,
+`play_fd_summary.json`). It needs a discard pose, a taught drop zone and the [reading pose](#the-pose-a-tile-is-read-at). Run `setup_check.py` first,
 and from the main checkout.
 
 `wall_test.py` (moves the arm: asks a person to run it; `docs/face_down_plan.md`, "The wall: one station"): v8 draws face-down tiles from one saved spot, a station, while
@@ -1757,13 +1775,13 @@ draw asks you to put the wall right. `--push-check` wants the wall laid with the
 N mm higher than the one tile they always get (0-20), for a policy that closes low and lifts the tile underneath too; the two go together: `--cases top --trials 5 --top-back-mm 10 --top-raise-mm 10`. The close rises by less than the start
 does, and `--report` scores raised tries apart (`up mm`). Not with `--dagger-dataset`: corrections start at the usual height. A run that wasn't the test it was logged as (a wall laid another way, say)
 is left out of `--report` with `--exclude-session SESSION --why "..."`; its files stay.
-Other options: `--layout`, `--policy`, `--dagger-dataset REPO` (A takes over a pick going wrong; [Taking over mid-pickup](#taking-over-mid-pickup---dagger-dataset)). Sessions: `sessions/<time>_wall/` (`wall_attempt` events; per attempt `wrist.mp4`, `table_before_after.jpg`, `base.jpg`; `wall_summary.json`), `_wall_push`, `_wall_hover`. It needs a discard pose (`bench.py`'s teach-discard) and a saved `base_view_*` pose. Run `setup_check.py` first, and from the main checkout.
+Other options: `--layout`, `--policy`, `--dagger-dataset REPO` (A takes over a pick going wrong; [Taking over mid-pickup](#taking-over-mid-pickup---dagger-dataset)). Sessions: `sessions/<time>_wall/` (`wall_attempt` events; per attempt `wrist.mp4`, `table_before_after.jpg`, `base.jpg`; `wall_summary.json`), `_wall_push`, `_wall_hover`. It needs a discard pose (`bench.py`'s teach-discard) and the [reading pose](#the-pose-a-tile-is-read-at). Run `setup_check.py` first, and from the main checkout.
 
 `base_cam_collect.py` (moves the arm: asks a person to run it; face-down plan, tests 1b and 2): the arm picks up a face-down tile you laid
-on a layout spot, holds it up to the base camera at the saved `base_view_*` poses, saves frames and sets it back down.
+on a layout spot, holds it up to the base camera at the [reading pose](#the-pose-a-tile-is-read-at), saves frames and sets it back down.
 
 ```
-python scripts/base_cam_collect.py --empty                       # first: visit each saved pose with nothing in the jaws, one Enter each
+python scripts/base_cam_collect.py --empty                       # first: visit the reading pose with nothing in the jaws, one Enter each
 python scripts/base_cam_collect.py                               # collect what is short: every tile name, 6 holds per way up
 python scripts/base_cam_collect.py --tiles 1B,EW,7C --spots S5,S9 --rounds 3
 python scripts/base_cam_collect.py --sim                         # simulated arm and cameras
@@ -1788,9 +1806,9 @@ tile's picture points to; `far` = away from the robot, which is a guess until yo
 face-down tile, so nothing turns green: line it up by eye. Space/Enter = laid, `s` skips, `q` quits; the window closes before the arm
 moves. After a miss, or a tile lost on the way to a pose, the same window opens again for that tile and laying (same TOP end) to put
 it back by hand: Space/Enter tries again, `s` skips the tile, `q` quits. `--no-view` (and `--sim`) use a terminal prompt instead
-and don't open the RealSense. Other options: `--tiles` (default every tile name, flowers too; a name that isn't one fails at once), `--target-holds` (6), `--layout` (the standard setup's),
+and don't open the RealSense. Other options: `--tiles` (default every tile name, flowers too; a name that isn't one fails at once), `--target-holds` (6), `--layout` (`even-hand14-fwd`),
 `--hover-lower-mm` (as `bench.py`'s, for a spot where the policy closes high), `--spots` (S5,S7,S9, a tile on each; S8 missed every pickup on 2026-11-05), `--max-misses` (2: that many misses in a row on a spot and
-it sits out the rest of that arrangement, instead of asking forever), `--poses`, `--frames` per pose (3), `--settle-s`, `--gap-s`, `--seed`, `--policy`. Photos and
+it sits out the rest of that arrangement, instead of asking forever), `--poses A,B` (saved poses to use instead of the reading pose), `--frames` per pose (3), `--settle-s`, `--gap-s`, `--seed`, `--policy`. Photos and
 `holdup_shot` events (with `source: arm` and each frame's pose) go to `sessions/<time>_holdup/`, which `base_cam_train.py` reads. A
 run of every tile is 60+ arrangements of 3 tiles (~40 min each): quit with `q` whenever, and the next run carries on from what's saved.
 

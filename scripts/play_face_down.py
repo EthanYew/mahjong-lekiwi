@@ -10,7 +10,7 @@ runs out. Built on the crude run's turn (mahjong/crude_run.py), with every tile 
 
 1. A RealSense window outlines the 13 slots (green), the wall's station (blue, --station) and the drop zone (orange, kept
    clear). Lay any 13 tiles GREEN side up on the outlines, and the wall: --wall-stacks stacks of 2 from the station outward.
-2. The arm picks up each slot's tile, holds it up to the base camera at the saved base_view poses, and puts it back on its slot.
+2. The arm picks up each slot's tile, holds it up to the base camera at the reading pose (base_cam_collect.READ_POSES), and puts it back on its slot.
 3. You check the 13 names in one window (Enter, or the wrong ones as S3=5C S9=EW). A hand with five of a tile isn't taken.
 4. Each turn: you push the wall's next stack onto the station when asked (every other turn; e there = the wall's empty, end
    the hand). The arm draws the top tile, then the bottom one, shows it, and you confirm its name with the tile still in the
@@ -592,9 +592,7 @@ def main(argv=None, ask=input):
         raise SystemExit(f"layout {args.wall_layout} has no station {args.station} (has: {', '.join(stations)})")
     if args.wall_stacks < 1:
         raise SystemExit("--wall-stacks has to be at least 1")
-    poses = base_cam_collect.pose_names()
-    if not poses:
-        raise SystemExit(f"no {base_cam_collect.POSE_PREFIX}* poses in {config.CAMERA_POSES}: teach some with scripts/teleop_view.py")
+    poses = base_cam_collect.read_poses()
     config.discard_pose(why="The discards go in the container")
     zone = markers.zone_spot()
     if zone is None:
@@ -602,6 +600,11 @@ def main(argv=None, ask=input):
     reader = base_cam.load_reader()
     if reader is None and args.unattended:
         raise SystemExit(f"--unattended takes the reader's names, and there's no reader ({base_cam.READER}): base_cam_train.py --save-reader")
+    boxes = base_cam.tile_boxes()
+    if reader and (problem := base_cam_collect.no_box_problem(poses, boxes)):
+        if args.unattended:
+            raise SystemExit(f"--unattended takes the reader's names: {problem}")
+        print(f"You'll name every tile: {problem}")
     resumed = load_checkpoint(args.resume, args.sim) if args.resume else None
     if resumed:
         check_same_table(resumed[0], args)
@@ -623,7 +626,7 @@ def main(argv=None, ask=input):
         if not (args.sim or args.no_view or args.unattended):
             window = hand_view.Window()
         rig.arm.rest()
-        player = Player(rig, args, ask, slots, station, zone, reader, base_cam.tile_boxes(), window)
+        player = Player(rig, args, ask, slots, station, zone, reader, boxes, window)
         print("\n" + face_down_play.FLOW + "\n")
         result = player.play(resumed)
     except KeyboardInterrupt:
