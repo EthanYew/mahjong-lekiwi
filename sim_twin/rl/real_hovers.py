@@ -20,7 +20,7 @@ from pathlib import Path
 
 import numpy as np
 
-from mahjong import config, kinematics, layout
+from mahjong import config, kinematics
 from sim_twin import spec
 from sim_twin.replay import rigid_fit
 
@@ -89,6 +89,7 @@ def describe(picks, tiles, W):
 
 
 def build():
+    from mahjong import layout          # needs cv2, which Isaac's venv (scripted_pick's jaws) has not
     train, held = demos()
     spots = {s["id"]: s for s in layout.load(LAYOUT)["spots"]}
     R, t = rigid_fit(np.array([spots[p["spot"]]["xy"] for p in train]), np.array([p["close"] for p in train]))

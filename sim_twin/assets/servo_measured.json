@@ -1,0 +1,72 @@
+{
+ "what": "sim_twin/servo_response.py, in readings' units and seconds; check: against each move's second go",
+ "session": "20261226_195909_response",
+ "motors": {
+  "shoulder_pan": {
+   "delay": 0.0565,
+   "band": 0.7216,
+   "lean": -0.0058,
+   "rate": 24.3995,
+   "top": 35.8782,
+   "check": {
+    "median": 0.11,
+    "p95": 0.34
+   }
+  },
+  "shoulder_lift": {
+   "delay": 0.0563,
+   "band": 1.4152,
+   "lean": 2.333,
+   "rate": 24.0183,
+   "top": 10000.0,
+   "check": {
+    "median": 0.27,
+    "p95": 0.67
+   }
+  },
+  "elbow_flex": {
+   "delay": 0.0625,
+   "band": 1.335,
+   "lean": 1.7516,
+   "rate": 41.8465,
+   "top": 10000.0,
+   "check": {
+    "median": 0.14,
+    "p95": 0.49
+   }
+  },
+  "wrist_flex": {
+   "delay": 0.0575,
+   "band": 0.7368,
+   "lean": -0.0028,
+   "rate": 19.7817,
+   "top": 138.0266,
+   "check": {
+    "median": 0.09,
+    "p95": 0.44
+   }
+  },
+  "wrist_roll": {
+   "delay": 0.057,
+   "band": 0.7114,
+   "lean": -0.0063,
+   "rate": 22.9884,
+   "top": 171.3386,
+   "check": {
+    "median": 0.15,
+    "p95": 0.4
+   }
+  },
+  "gripper": {
+   "delay": 0.0703,
+   "band": 0.3903,
+   "lean": 0.0005,
+   "rate": 31.3238,
+   "top": 94.5903,
+   "check": {
+    "median": 0.13,
+    "p95": 0.72
+   }
+  }
+ }
+}

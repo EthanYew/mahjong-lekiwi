@@ -122,6 +122,15 @@ if PACE not in (None, "demo"):
     raise ValueError(f"{PACE_ENV}={PACE!r}: unset (the pace every policy so far trained at) or 'demo'")
 
 
+# SIMTWIN_SERVO=measured: every motor answers as the arm's did in the response test of 2026-12-26 (sim_twin/servo_response.py,
+# assets/servo_measured.json): dead time, deadband, lean and speed for the arm's joints and the gripper, stepped with the physics.
+# Unset: servo.json's fit to v13's traces for the arm, and the gripper on the asset's own drive, as every policy so far trained.
+SERVO_ENV = "SIMTWIN_SERVO"
+SERVO = os.environ.get(SERVO_ENV) or None
+if SERVO not in (None, "measured"):
+    raise ValueError(f"{SERVO_ENV}={SERVO!r}: unset or 'measured'")
+
+
 def config_mat_only(what):
     """Refuse SIMTWIN_MAT=touched where the mat isn't kept apart from config's table: so far only the pickup task's env
     (sim_twin/rl: mdp, evaluate, check, clips) lays tiles on MAT_PLANE and reads the bench's measure off TABLE_PLANE."""

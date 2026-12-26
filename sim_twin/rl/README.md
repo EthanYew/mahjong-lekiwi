@@ -674,7 +674,59 @@ is the arm joints' only. Then, with no training and no arm (`sessions/20261226_1
   from the camera, 59% (98-99% within 14 mm, 88% at 14-21; 896 each, one seed). Both still close 5-11 mm high where real picks close at 0. The
   gripper isn't fitted yet, so these aren't predictions for the arm.
 - **Every forward spot was touched on 12-21.** "Five spots outside the measured mat" compared tile centres with jaw-tip readings, about 25 mm apart.
-- Next: `scripts/response_test.py` on the arm (`docs/usage.md`), the twin's gripper and joints fitted to it, then the real picks replayed.
+### Gate 1, the arm's motors and its real picks (2026-12-26, `sessions/20261226_202022_simrl_gate1_replay`): not passed
+
+- **The motors match.** `servo_response.py` fits dead time (56-70 ms), deadband, lean and speed to `20261226_195909_response`, for the gripper too, each
+  move's first go fitted and its second the check. `SIMTWIN_SERVO=measured` steps it with the physics. In Isaac (`replay_real.py response`) the
+  second goes are off by a median of 0.09-0.44° a joint and 0.14 points at the gripper (limits 1° and 2). Unset, nothing changed.
+- **The jaws opened too wide.** The twin adds 5 points to every gripper reading; on a tile it then reads 7.0 where the arm read 9.8 (12-24/25) and 8.0-9.0
+  (12-26). `replay_real.py` takes the shift from each session's own good picks (2.2-3.8). Training still draws 4-6: **not changed yet**.
+- **Good picks replay, misses don't.** 32 copies an attempt, tiles from the scan and up to 3 mm and 3° off; picked when most copies hold it at the end:
+
+  | | good picks | misses |
+  |---|---|---|
+  | v18/v19's 20 (the gate: 14 of 16, 3 of 4), logged commands | 16 of 16 | **2 of 4** |
+  | the same, arm led through its readings | 16 of 16 | 3 of 4 |
+  | 25 of 12-26's, run once after everything was set, commands | 20 of 21 | **1 of 4** |
+  | the same, by readings | 21 of 21 | 1 of 4 |
+
+- **The twin holds what the arm drops.** In the wrist videos three misses had turned the tile before the close, and two (`20261226_191317_bench` 002, 003)
+  gripped it well and lost it during the lift. Squeezing as softly as the motor's load says didn't help and made the empty jaws lag (taken out again). Tile on jaw at the
+  mat's 0.39 was never measured: 0.12-0.30 changes nothing, 0.05 gives 32 of 37 and 7 of 8, **0.02 gives 35 of 37 and 7 of 8** (by readings, 24 copies). That was found on
+  these same attempts, and no plastic is that slippery, so it stands in for something else (rounded edges, jaws that give or crack): a lead to test on new grips, not a pass.
+- **Height is what loses a tile on the arm, not slipperiness** (six grips at S7, `20261226_213135` to `214032_response`; `replay_real.py grips`). Held: centred, 12 mm
+  toward the far end, 11 toward the near one, and 8.7 mm high; dropped on the way up: 9.7 mm high, though the closed jaws read 7.5 on it (7.5-7.7 for the high
+  grip that held, 7.9 for the low ones). The twin at 0.39 holds that one and loses it only from about 15 mm; at 0.02-0.05 it has the limit about right but drops the far-end
+  grip the arm held. Neither friction is the arm's, so it stays at the mat's. Not explained: jaws that give at the tips would do it.
+- **So a close over 5 mm counts as a likely loss, whatever the twin says.** Over v18/v19's real attempts, jaws on the tile: 0 of 35 closes at or under 5 mm lost it, 3 of 6
+  over 5 (jaws over the grasp point on the contact mat, `heights.py` in the session). The 5 was read off these attempts. The other five misses closed on nothing, the
+  tile turned or pushed first, at 0.5-7 mm: height alone doesn't catch those.
+- Next: no more tuning of the twin's grip. Gate 2's scripted pick, closing low, first here and then on the arm.
+
+### Gate 2, the scripted pick (2026-12-26, `sessions/20261226_215248_simrl_gate2_scripted`): works in the simulator, not run on the arm
+
+No learning: `mahjong/scripted_pick.py` lines up over the tile the scan saw, narrows the jaws to 18.5, goes straight down, feels for the mat, closes once
+and lifts. `sim_twin/rl/scripted.py` runs it here, `scripts/run_scripted.py` on the arm; both step the same `Picker`. The measured mat and motors, scans
+up to 3 mm off, seeds 3 and 4 (tuned on 0, checked on 1 and 2), 336 picks each:
+
+| Hovers | Held | Clean | Close, 5-50-95% | Hover to lifted and held 1.5 s |
+|---|---|---|---|---|
+| as the arm's (`measured`) | 99.4%, 98.5% | 91.4%, 90.8% | 1.1, 2.4, 4.8 mm | 7.5 s |
+| up to 28 mm off, 26-58 up (`wide`) | 98.2%, 98.8% | 88.1%, 89.3% | 1.1, 2.4, 4.9 mm | 7.7 s |
+
+- **Where it starts hardly matters**: 21-28 mm off, 90-91% clean (the student 59%). Scans 6 mm off: 91% clean; 10 mm off: 75%.
+- **Clean** = held, and closed at or under 5 mm, the tile not moved over 5 mm or turned over 10 degrees first, no neighbour moved over 5 mm, no push on the
+  mat over 66 N, no erratic gripper. What's left is mostly closes at 5-6 mm and hard pushes: the hidden joint and mat errors (0.3 degrees, 1 mm) are about as
+  wide as the room between touching the mat and 5 mm, so a fixed height got 63%, and feeling for the mat got the rest.
+- **The training's press rule (12 N) isn't one the arm obeys**: its own 37 good v18/v19 picks, replayed, break it in 80% of copies (46 N median, 66 N
+  90th percentile). It isn't used here; a policy trained under it learns to stay off the mat more than the arm needs.
+- **Off the mat**: stopped on a tile's top it eases off and goes back up with the jaws open, and it doesn't go down if it couldn't line up within 5 mm.
+- **Faults**: closing early, shut from the start and flapping came out 0% clean, closing at 9 mm 2% (one landed under 5). Aimed 16 mm off: 11%, all of
+  them low closes near the tile's end, which the arm also holds (Gate 1, 12 mm).
+- **The tiles here are probably about 4 mm off across, and this isn't settled.** They're placed where the demos' jaws closed (`real_hovers.json`), but a close
+  drags the tile to the fixed jaw. Here the best line down is 4 mm toward the fixed jaw; the arm's good picks go down 2 mm toward the moving jaw of the
+  scanned tile (p10-90: 4 to -1), its misses 4 mm. So the arm's script goes down at 0 (`ARM_ASIDE_M`). If the tiles here are right after all, 0 holds 86% and is
+  66% clean, with the tile nudged first: a tile that twists or slides before the close on the arm says so.
 
 ## The student's camera
 
