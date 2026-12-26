@@ -46,18 +46,18 @@ def test_it_finds_a_moved_arm_and_tripod_and_applies_them_once(tmp_path, monkeyp
     transform, layouts = tmp_path / "T.npy", tmp_path / "layouts.json"
     np.save(transform, stored)
     saved = json.loads(config.LAYOUTS.read_text())
-    taken = {"even-hand14-fwd": saved["even-hand13"]}            # an earlier move's: any other spots
+    taken = {"even-hand14-mid": saved["even-hand13"]}            # an earlier move's: any other spots
     layouts.write_text(json.dumps(saved))
     monkeypatch.setattr(config, "T_CAM_TO_BASE", transform)
     monkeypatch.setattr(config, "LAYOUTS", layouts)
-    args = [str(old), str(new), "--forward-mm", "30"]
+    args = [str(old), str(new), "--forward-mm", "30", "--suffix=-mid"]
 
     before = json.loads(layouts.read_text())
     script.main(args)
     assert np.allclose(np.load(transform), stored) and json.loads(layouts.read_text()) == before    # a report writes nothing
 
     layouts.write_text(json.dumps({**before, **taken}))
-    with pytest.raises(SystemExit, match="even-hand14-fwd"):         # a second move must not write over the first one's spots
+    with pytest.raises(SystemExit, match="even-hand14-mid"):         # a second move must not write over the first one's spots
         script.main([*args, "--apply"])
     assert np.allclose(np.load(transform), stored) and json.loads(layouts.read_text()) == {**before, **taken}
     layouts.write_text(json.dumps(before))
@@ -67,14 +67,16 @@ def test_it_finds_a_moved_arm_and_tripod_and_applies_them_once(tmp_path, monkeyp
     assert np.allclose(np.load(transform), result["T"])
     after = json.loads(layouts.read_text())
     assert all(after[name] == layout_ for name, layout_ in before.items())   # originals stay
-    for a, b in zip(after["even-hand14-fwd"]["spots"], before["even-hand14"]["spots"]):
+    for a, b in zip(after["even-hand14-mid"]["spots"], before["even-hand14-fwd"]["spots"]):
         assert a["xy"] == pytest.approx([b["xy"][0] - FORWARD_M, b["xy"][1]], abs=1e-4)
     with pytest.raises(SystemExit, match="already applied"):
         script.main([*args, "--apply"])
+    with pytest.raises(SystemExit, match="two positions"):
+        script.main([*args, "--layouts", "even-hand14,even-hand14-fwd"])
     with pytest.raises(SystemExit, match="wrong way round"):
-        script.main([str(new), str(old), "--forward-mm", "30"])
+        script.main([str(new), str(old), "--forward-mm", "30", "--suffix=-mid"])
     simulated = _run(tmp_path / "sim", stored, stored, np.eye(4), 3, sim=True)
     with pytest.raises(SystemExit, match="--sim run"):
-        script.main([str(simulated), str(new), "--forward-mm", "30"])
+        script.main([str(simulated), str(new), "--forward-mm", "30", "--suffix=-mid"])
     with pytest.raises(SystemExit, match="same run"):
-        script.main([str(old), str(old), "--forward-mm", "30", "--apply"])
+        script.main([str(old), str(old), "--forward-mm", "30", "--suffix=-mid", "--apply"])
