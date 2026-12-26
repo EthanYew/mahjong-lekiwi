@@ -612,8 +612,8 @@ python scripts/run_scripted.py --layout even-hand14-fwd --face-down --spots S6,S
 
 The jaws never open again once they close. If they close on nothing, or it can't get low enough to close, it says so, lifts and waits: Esc ends the
 attempt sooner than the 16 s cap. On the arm `--layout` has to be `even-hand14-fwd`: where the arm must go for a scanned tile was measured
-there, on 2026-12-21 to 26. If the arm or the mat has moved since, run `touch_test.py` first. Every other option, the menu and the keys are the
-bench's. The session is `sessions/<time>_scripted/`: it counts as no bench result, and its grasps stay out of the hover and return corrections.
+there, on 2026-12-21 to 26. If the arm or the mat has moved since, run `touch_test.py` first. Every other option but `--twin`, the menu and the keys are
+the bench's. The session is `sessions/<time>_scripted/`: it counts as no bench result, and its grasps stay out of the hover and return corrections.
 
 ## Checking what the scans said moved: `scripts/bump_report.py`
 

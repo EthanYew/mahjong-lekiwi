@@ -257,7 +257,7 @@ class ScriptedPick:
 
     def aim(self, scan_xy, yaw_deg):
         """The tile the scan saw (its xy in the layouts' frame) and how it lies (the layout's yaw there)."""
-        if self.sim:            # the bench's plain sim arm (not --twin's) has no gap between what the camera and the arm take for a place
+        if self.sim:            # the bench's sim arm has no gap between what the camera and the arm take for a place
             from sim_twin.rl import real_hovers as rh
             q, _ = kinematics.hover_command(*scan_xy, 0.0, 26.8, heading_deg=yaw_deg)       # where it closes
             if q is None:       # Picker.start says so

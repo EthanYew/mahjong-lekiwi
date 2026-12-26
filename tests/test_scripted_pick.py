@@ -162,3 +162,12 @@ def test_run_scripted_wants_the_forward_layout_on_the_arm():
     import run_scripted
     with pytest.raises(SystemExit):
         run_scripted.parse_args(["--layout", "even-hand14", "--face-down"])
+    assert run_scripted.parse_args(["--layout", run_scripted.LAYOUT, "--face-down", "--spots", "S6,S7,S8,S10", "--trials", "2"]).trials == 2
+
+
+def test_run_scripted_refuses_the_twin(tmp_path, capsys):
+    import run_scripted
+    (tmp_path / "twin.json").write_text("{}")
+    with pytest.raises(SystemExit):
+        run_scripted.parse_args(["--sim", "--face-down", "--twin", str(tmp_path / "twin.json"), "--layout", run_scripted.LAYOUT])
+    assert "a map of their own" in capsys.readouterr().err

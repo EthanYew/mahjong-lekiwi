@@ -35,7 +35,7 @@ class ScriptedBench(bench.Bench):
             self.arm.robot.grasps = True
 
     def load_policies(self, ids):
-        return [ScriptedPick(sim=bool(self.args.sim and not self.args.twin)) for _ in ids]
+        return [ScriptedPick(sim=self.args.sim) for _ in ids]
 
     sim_policies = load_policies
 
@@ -53,6 +53,8 @@ def parse_args(argv=None):
     args = bench.check_args(p, p.parse_args(argv))
     if args.policy != ScriptedPick.id:
         p.error("--policy: this runs the script only; a policy runs with bench.py")
+    if args.twin:
+        p.error("--twin: its tiles lie by a map of their own, which the script doesn't aim by; sim_twin/rl/scripted.py is this pick's simulator")
     if not args.sim and args.layout != LAYOUT:
         p.error(f"--layout {LAYOUT}: where the arm goes for a scanned tile was measured there")
     return args
