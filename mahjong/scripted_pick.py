@@ -185,10 +185,10 @@ class Picker:
         """The command has gone that much lower since the readings last fell."""
         up, asked = self._height(reading), self._asked_up()
         if self.lowest is None:         # the way down starts here
-            self.lowest, self.lowest_at, self.begun = up, asked, False
+            self.lowest, self.lowest_at, self.begun, self.most = up, asked, False, self._most(up)
         elif up < self.lowest - (FELL_M if self.begun else BEGUN_M):
-            self.lowest, self.lowest_at, self.falling, self.begun = up, asked, True, True
-        return self.lowest_at - asked > self._most(up)
+            self.lowest, self.lowest_at, self.falling, self.begun, self.most = up, asked, True, True, self._most(up)
+        return self.lowest_at - asked > self.most        # chosen at the last fall: creeping over a boundary doesn't change it
 
     def _stop(self, reading, stalled):
         """Low enough, or on something (stalled): ease the push off, then decide."""
@@ -279,6 +279,7 @@ class Picker:
                 elif self.feels < FEELS and not twice:
                     self.phase, self.feels = "feel", self.feels + 1
                     self.lowest, self.lowest_at = up, self.stopped_at + self._most(up) - AGAIN_M
+                    self.most = self._most(up)
                     self.asked, self.falling, self.begun = [], False, True
                 else:
                     self._lift(reading, f"stopped {1000 * up:.1f} mm up: too high to close")

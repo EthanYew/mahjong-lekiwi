@@ -260,6 +260,18 @@ def test_the_second_push_goes_no_further_than_the_first(stuck_at):
     assert len(asked) > 1 and min(asked[1]) > min(asked[0]) - 0.0025
 
 
+@pytest.mark.parametrize("edge", [sp.AIR_M, sp.MAT_MOST_M])
+def test_creeping_over_a_height_boundary_does_not_shorten_the_push(edge):
+    p = sp.Picker((0.2, 0.0), 0.0)
+    heights = iter([edge + 0.0001] + [edge - 0.0001] * 40)
+    p.phase, p.lowest, p.falling, p.begun = "feel", edge + 0.0001, True, True
+    p.most, p.lowest_at, asked = p._most(edge + 0.0001), 0.0, 0.0
+    p._height, p._asked_up = lambda _: next(heights), lambda: asked
+    while not p._on_something(None):
+        asked -= 0.001
+    assert -asked == pytest.approx(p._most(edge + 0.0001), abs=0.0011)
+
+
 @pytest.mark.parametrize("stuck_at", [0.005, 0.012, 0.030])
 def test_whatever_stops_it_it_ends(stuck_at):
     """S13's second try sat at 3.8 mm from 7 s to the 16 s cap."""

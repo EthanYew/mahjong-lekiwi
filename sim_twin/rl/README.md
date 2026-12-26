@@ -761,10 +761,10 @@ In Isaac (`sessions/20261227_095052_simrl_scripted_contact`, 224 picks each, sta
 
 | Sticking | Held | Clean | Gave up |
 |---|---|---|---|
-| none | 98.7% → 99.1% | 90.2% → 91.5% | 0 → 0 |
+| none | 98.7% → 99.6% | 90.2% → 92.4% | 0 → 0 |
 | 1 | 98.2% → 98.2% | 92.4% → 93.3% | 2 → 0 |
 | 1, `wide` hovers | 95.1% → 97.8% | 89.7% → 92.4% | 8 → 2 |
-| 2 | 83.5% → 95.1% | 69.2% → 83.5% | 27 → 8 |
+| 2 | 83.5% → 94.2% | 69.2% → 83.0% | 27 → 10 |
 
 Isaac held 98% with the code the arm got 24 of 28 with, so it doesn't show how often these misses happen; the recorded starts are the better test. Not run on the arm.
 
