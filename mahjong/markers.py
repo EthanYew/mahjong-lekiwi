@@ -12,7 +12,8 @@ pattern), and the detector (no marker class) reading the marker's edge as a tile
 
 Play reaches the zone only once a hand is under way, so it's checked on the bench beforehand: the test
 layout ZONE_TEST_LAYOUT (even-hand14) is the play layout's slots plus one spot on the zone, and play.py won't
-start until the bench has picked a tile up there and set it back down (`zone_test`).
+start until the bench has picked a tile up there and set it back down (`zone_test`). Only benches on that layout count, so
+after the arm is moved the zone is benched again.
 """
 import json
 import math
@@ -33,7 +34,8 @@ DICTIONARY = cv2.aruco.DICT_6X6_250
 ZONE_FILE = config.DATA / "drop_zone.json"
 ZONE_RADIUS_M = config.TILE_MERGE_RADIUS_M   # a drawn tile this close to the zone is on it (and pickable by spot)
 LOCATE_FRAMES = 10
-MOVED_SUFFIX = "-fwd"                   # the same layouts after the arm was moved forward on its base (2026-12-10)
+MOVED_SUFFIX = "-fwd"                   # the layouts where the arm is now: forward on its base since 2026-12-10, as far as it goes (owner,
+                                        # 2026-12-26: a later move is back). That move gets its own suffix (remount_shift.py), then this changes
 PLAY_LAYOUT = "even-hand13"             # the hand's slots on the standard layout (data/standard_setup.json)
 ZONE_TEST_LAYOUT = "even-hand14"        # the play layout's slots + one spot on the zone, walked by the bench
 SLOT_MATCH_M = 0.005                    # a test-layout spot this close to a play slot is that slot
@@ -94,13 +96,20 @@ def zone_spot():
     return None if zone is None else {"id": ZONE_ID, "xy": [float(v) for v in zone["xy"]], "yaw_deg": 0.0}
 
 
-def benched_at(xy, sessions_dir=None, radius_m=ZONE_RADIUS_M):
-    """Bench attempts at a layout spot within radius_m of xy, over every bench session: (attempts, picked up,
+def _on_layout(events, name):
+    """Was this bench walked on layout `name`? xy is measured from the arm, so once the arm is moved on its base an old bench's
+    spot at the same xy is another place on the mat: even-hand14's S8 is 10mm from even-hand14-fwd's S7, and its 116 attempts
+    counted there (owner, 2026-12-26: they don't). Each move has its own layouts, so the name tells them apart."""
+    return any(e["type"] == "bench_setup" and e.get("layout") == name for e in events)
+
+
+def benched_at(xy, sessions_dir=None, radius_m=ZONE_RADIUS_M, test_layout=ZONE_TEST_LAYOUT):
+    """Bench attempts at a layout spot within radius_m of xy, over every bench session on test_layout: (attempts, picked up,
     returns whose landing was scanned). A simulated bench says nothing about the real zone, and a voided one (data/void_sessions.json) nothing at all."""
     attempts = picked = returned = 0
     for events_file in sorted((sessions_dir or config.SESSIONS).glob("*_bench/events.jsonl")):
         events = read_events(events_file.parent)
-        if not counted_real(events_file.parent):
+        if not counted_real(events_file.parent) or not _on_layout(events, test_layout):
             continue
         here =[e for e in events if e["type"] == "attempt" and e.get("spot_xy")
                 and math.dist(e["spot_xy"], xy) <= radius_m]
@@ -111,14 +120,14 @@ def benched_at(xy, sessions_dir=None, radius_m=ZONE_RADIUS_M):
     return attempts, picked, returned
 
 
-def carried_from(xy, sessions_dir=None, radius_m=ZONE_RADIUS_M):
-    """How far from home each tile carried from xy landed, in real bench sessions (bench.py --carry): metres, inf where
+def carried_from(xy, sessions_dir=None, radius_m=ZONE_RADIUS_M, test_layout=ZONE_TEST_LAYOUT):
+    """How far from home each tile carried from xy landed, in real bench sessions on test_layout (bench.py --carry): metres, inf where
     the scan didn't find it. Landings from before carried tiles had their own aim, or a person's hands in, don't count. One
     logged as not seen is scored again from its scan, with today's matching (a misread once lost a landing, nearest_tile)."""
     errors = []
     for events_file in sorted((sessions_dir or config.SESSIONS).glob("*_bench/events.jsonl")):
         events = read_events(events_file.parent)
-        if not counted_real(events_file.parent):
+        if not counted_real(events_file.parent) or not _on_layout(events, test_layout):
             continue
         scored = {r["attempt_dir"]: r["error_m"] for r in landings(events)}
         for e in events:
@@ -129,8 +138,9 @@ def carried_from(xy, sessions_dir=None, radius_m=ZONE_RADIUS_M):
 
 
 def zone_test_layout(play_layout):
-    """The layout the bench checks the zone on, for this play layout: a moved one's partner is moved too."""
-    return ZONE_TEST_LAYOUT + (MOVED_SUFFIX if play_layout.endswith(MOVED_SUFFIX) else "")
+    """The layout the bench checks the zone on, for this play layout: a moved one's partner (even-hand13-fwd's is
+    even-hand14-fwd) is the one with the same suffix, whichever move it's from."""
+    return ZONE_TEST_LAYOUT + (play_layout.removeprefix(PLAY_LAYOUT) if play_layout.startswith(PLAY_LAYOUT + "-") else "")
 
 
 def zone_test(zone_xy, play_spots, test_spots, sessions_dir=None, play_layout=PLAY_LAYOUT,
@@ -157,12 +167,12 @@ def zone_test(zone_xy, play_spots, test_spots, sessions_dir=None, play_layout=PL
         if closest:
             fix.append(f"python scripts/layout.py --name {test_layout} --remove {spot_id}")
         fix.append(f"python scripts/layout.py --name {test_layout} --add {spot_id} {zone_xy[0]:.4f} {zone_xy[1]:.4f}")
-    attempts, picked, returned = benched_at(zone_xy, sessions_dir)
+    attempts, picked, returned = benched_at(zone_xy, sessions_dir, test_layout=test_layout)
     if not (picked and returned):
-        problems.append(f"the bench hasn't picked up and returned a tile on the drop zone ({attempts} attempt(s), "
+        problems.append(f"the bench hasn't picked up and returned a tile on the drop zone on {test_layout} ({attempts} attempt(s), "
                         f"{picked} picked up, {returned} returned)")
         fix.append(f"python scripts/bench.py --layout {test_layout} --trials 2   # a tile on every spot, the zone's too")
-    landed = carried_from(zone_xy, sessions_dir)
+    landed = carried_from(zone_xy, sessions_dir, test_layout=test_layout)
     median_mm = statistics.median(landed) * 1000 if landed else None
     if len(landed) < CARRY_MIN_LANDINGS or median_mm > config.RETURN_DRIFT_WARN_M * 1000:
         unseen = sum(math.isinf(error) for error in landed)
