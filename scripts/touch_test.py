@@ -54,7 +54,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import numpy as np
 
-from mahjong import config, kinematics, layout
+from mahjong import config, kinematics, layout, markers
 from mahjong.session import Session, read_events
 
 STILL_DEG = 0.5                 # the most any joint may move over a capture
@@ -88,7 +88,7 @@ SETTLE_RISE_M = 0.030           # a settle goes this far up and back: the servos
 LEVEL_WITHIN_DEG = 0.5          # a settle turns the wrist until the jaws lean less than this, as measured (the servos'
 LEVEL_TRIES = 3                 # sag tipped them 3.4 deg toward the base at S13, 20261221_202558_touchtest)
 CAPTURE_BUTTON = 305            # A (gamepad.TAKEOVER_KEY, the rightmost face button)
-LAYOUT = "even-hand14-fwd"      # what's on the mat since the arm moved (2026-12-10); --layout for another
+LAYOUT = markers.ZONE_TEST_LAYOUT + markers.MOVED_SUFFIX      # what's on the mat since the arm moved (2026-12-10); --layout for another
 CAPTURE_KEYS, UNDO_KEYS, END_KEYS = (" ", "\n", "\r"), ("u",), ("q",)
 
 

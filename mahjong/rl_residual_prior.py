@@ -6,7 +6,8 @@ end in a fine grip and which in a low or high one. What it can't: every action i
 about which corrections help. That comes from the arm, and from a person's nudges.
 
 An attempt goes in when it is the base policy's, face down, at one of the spots, has its trace and wrist video, logged the
-hover's sag, and nobody took over. One in HELDOUT_EVERY is kept apart for the learner's check (rl_residual_check.py).
+hover's sag, and nobody took over. The spots are where a tile lies in the hand, so attempts from before and after the arm was
+moved forward (even-hand14, even-hand14-fwd) both go in (owner, 2026-12-26). One in HELDOUT_EVERY is kept apart for the learner's check (rl_residual_check.py).
 
 How a trace becomes the environment's steps (policy.run saves act_trace.npz: per frame, the measured joints `state`, ACT's
 command `action`, and `anchor`, the measured pose ACT started from; wrist.mp4's frame k is the image behind row k):
@@ -92,10 +93,14 @@ def attempt_steps(states, commands, anchor, start, nearby=()):
     return steps, "end"
 
 
-def neighbours(attempt, spot, spots=None):
-    """Where the other tiles of even-hand14 were, as the arm reaches them: the hover point plus each other spot's offset
-    from this one. An estimate (the layout's spacing, not that session's scan), good for counting guard cuts."""
-    spots = spots or {s["id"]: np.asarray(s["xy"], float) for s in layout.load(rl_prior.SPOT_LAYOUT)["spots"]}
+def neighbours(attempt, spot, events=()):
+    """Where the other tiles were, as the arm reaches them: the hover point plus each other spot's offset from this one, in
+    the layout the session logged (even-hand14-fwd is turned 2.7 degrees), else even-hand14's. An estimate (the layout's
+    spacing, not that session's scan), good for counting guard cuts."""
+    walked = next((e["spots"] for e in events if e["type"] == "bench_setup" and e.get("spots")), [])
+    if spot not in {s["id"] for s in walked}:
+        walked = layout.load(rl_prior.SPOT_LAYOUT)["spots"]
+    spots = {s["id"]: np.asarray(s["xy"], float) for s in walked}
     here = np.asarray(attempt["hover_xy"], float)
     return [here + xy - spots[spot] for other, xy in spots.items() if other != spot]
 
@@ -168,7 +173,7 @@ def episode(folder, attempt, before, after, keys, events, segment, spot):
         return "a person took over"
     if len(commands) < rl_actions.STRIDE:
         return "too short"
-    start, nearby = start_aim(anchor, attempt), neighbours(attempt, spot)
+    start, nearby = start_aim(anchor, attempt), neighbours(attempt, spot, events)
     steps, ended = attempt_steps(states, commands, anchor, start, nearby)
     lifted = held_tile.last_frame(here)
     edge = held_tile.far_edge(lifted, segment) if lifted is not None and attempt.get("success") else None

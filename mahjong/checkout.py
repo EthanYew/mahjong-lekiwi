@@ -22,8 +22,8 @@ ENV = {k: v for k, v in os.environ.items() if k not in ("GIT_DIR", "GIT_INDEX_FI
 
 def claude_env():
     """For any `claude` these scripts start: the claude.ai login, never an ANTHROPIC_API_KEY in the shell. A headless run takes that key
-    over the login, which billed the owner $4.57 unasked on 2026-11-05, though their interactive sessions had rejected the key."""
-    return {k: v for k, v in ENV.items() if k != "ANTHROPIC_API_KEY"}
+    over the login, which billed the owner $4.57 unasked on 2026-11-05, though their interactive sessions had rejected the key. Nor a person's ARM_RUN_OK, which approved their own command, not Claude's."""
+    return {k: v for k, v in ENV.items() if k not in ("ANTHROPIC_API_KEY", "ARM_RUN_OK")}
 # Written by the scripts as they run (corrections, reviews, layouts...), not code: uncommitted is normal
 DATA_PREFIXES = ("data/", "sessions/")
 

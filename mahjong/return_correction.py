@@ -87,15 +87,16 @@ def landed_tile(tiles, tile_name, home_xy):
 def landings(events):
     """Every return in a session's events with where its tile landed: [{tile, attempt_dir, detection_xy,
     grasp_xy, target_xy, home_xy, landed_xy (None if not found), error_m (landed - home), by_hand (`r` was pressed
-    during the return)}]. Sessions from before homes: the home is the detection before the pickup."""
+    during the return)}]. Sessions from before homes: the home is the detection before the pickup. A return whose pickup was
+    voided is left out."""
     out, attempt, ret, by_hand = [], None, None, False
     for e in events:
         if e["type"] == "attempt":
             attempt, ret, by_hand = e, None, False
         elif e["type"] == "keys" and e.get("during") == "return":
             by_hand = any(p.get("kind") == "by_hand" for p in e.get("presses", []))
-        elif e["type"] == "return":
-            ret = e
+        elif e["type"] == "return":     # a voided pickup's tile set back (bench.py) has no attempt: not the one before it's
+            ret = e if attempt and e.get("attempt_dir") in (None, attempt["attempt_dir"]) else None
         elif e["type"] == "detections" and e.get("label") == "after_return" and attempt and ret:
             home = ret.get("home_xy") or attempt["detection_xy"]
             tile = landed_tile(e["tiles"], attempt["tile"], home)

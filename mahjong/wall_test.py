@@ -9,11 +9,11 @@ import statistics
 from datetime import datetime
 from pathlib import Path
 
-from . import config
+from . import config, markers
 from .session import append_jsonl, read_events
 
 LAYOUT = "wall-stations"      # the stations placed before the arm moved forward (2026-12-10)
-MOVED_LAYOUT = "wall-stations-fwd"   # L2 moved with even-hand14-fwd: every script's default
+MOVED_LAYOUT = LAYOUT + markers.MOVED_SUFFIX   # L2 moved with even-hand14-fwd: every script's default
 LAYOUT_HELP = f"the layout holding the station (default %(default)s; {LAYOUT}: the stations from before the arm moved)"
 PUSH_LIMIT_MM = 3.0         # half the jaws' ~6mm tolerance (a judgement, not a measurement): what a push may stray from where it usually lands
 PUSH_RADIUS_M = 0.030       # the lead tile is the one read this close to the station

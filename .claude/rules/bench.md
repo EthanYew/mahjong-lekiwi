@@ -11,8 +11,7 @@ paths:
   - "mahjong/bump_report.py"
   - "tests/test_bench.py"
   - "tests/test_bump_report.py"
-  - ".claude/hooks/arm_run_gate.py"
-  - "tests/test_arm_run_gate.py"
+  - "tests/test_arm_connect_check.py"
 ---
 Running and counting the bench, what a person did, what a session records.
 
@@ -58,9 +57,7 @@ Running and counting the bench, what a person did, what a session records.
 - **Counted bench results run on the standard setup** (`data/standard_setup.json`: one mat, one layout), with a passing
   `setup_check.py` and one hover opening within a comparison. Other surfaces are generalisation checks and never block.
   Which check answers which question: `docs/scorecard.md`. Don't change the setup to explain away a result.
-- A command that may run an arm script prompts for a person, in auto mode too (`.claude/hooks/arm_run_gate.py`, a
-  hook because no permission rule can exempt `--sim`); nothing else does: reads, `--sim`, `--help`, linters, flags that
-  never connect (`wall_test.py --report`), command substitutions that only read, and `python -c` code or a helper script
-  (e.g. a patch in the job folder) with nothing that could start a program. Only a likely real arm run should prompt; a
-  prompt on anything else is a hook bug to fix in `tests/test_arm_run_gate.py`. A new script that moves the arm goes in
-  its `ARM_SCRIPTS`.
+- **Claude opens the real arm only when a person said so**: `Arm.connect` stops if `CLAUDECODE` is set (Claude's shells) without
+  `ARM_RUN_OK=1`, and `.claude/settings.json` prompts on that text. All motion opens the arm there, so keep it the only place
+  that builds the robot (`tests/test_arm_connect_check.py`). It replaced a hook that guessed from the command's text: of the
+  28 prompts logged from 2026-11-25 to 12-26, none was clearly a real run, and a warning that's usually wrong gets approved unread.

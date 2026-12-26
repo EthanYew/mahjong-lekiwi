@@ -16,6 +16,9 @@
       "Bash(git worktree list*)"
     ],
     "ask": [
+      "Bash(*ARM_RUN_OK=*)",
+      "Bash(*ARM_RUN_OK\"*)",
+      "Bash(*ARM_RUN_OK'*)",
       "Bash(*scripts/status.py --set-default*)",
       "Bash(*scripts/push_session_data.py*)"
     ],
@@ -33,19 +36,6 @@
     ]
   },
   "hooks": {
-    "PreToolUse": [
-      {
-        "matcher": "Bash|Monitor",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "f=\"$(git rev-parse --show-toplevel 2>/dev/null)/.claude/hooks/arm_run_gate.py\"; [ -f \"$f\" ] || f=\"${CLAUDE_PROJECT_DIR}/.claude/hooks/arm_run_gate.py\"; python3 -I \"$f\"",
-            "timeout": 10,
-            "onFailure": "block"
-          }
-        ]
-      }
-    ],
     "PostToolUse": [
       {
         "matcher": "Edit|Write",

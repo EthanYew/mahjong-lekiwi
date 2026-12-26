@@ -36,4 +36,4 @@ Never `--no-verify`, never push to `main`.
 6. If a low review ran, say that a plain `/code-review` may now reuse the low level, so type `/code-review medium` next time. Then end
    with one plain line: merged, or not merged and what it waits on.
 
-Real arm runs still ask a person (the arm gate); everything here is `--sim`.
+Everything here is `--sim`: `Arm.connect` refuses a real run from Claude without the user's approval.
