@@ -161,6 +161,7 @@ class Episode:
         self.plane = z()                        # the bench's table (config's) moved up this far, the true one with it
         self.tiles0_w = z(N_TILES, 7)           # where every tile started (world pose, xyzw)
         self.present = b(N_TILES)
+        self.level = z(N_TILES)                 # how many tiles each lies on (a wall: evaluation only)
         self.spot = torch.full((n,), -1, dtype=torch.long, device=dev)     # even-hand14 spot in evaluation, else -1
         self.hover_off = torch.zeros(n, 3, device=dev)    # the hover's error as the pool has it (hover_pool.py: ex, ey, ez), m
         self.start_phase = torch.zeros(n, dtype=torch.long, device=dev)    # 0 hover, 1 low open, 2 low at tile, 3 mid
@@ -288,7 +289,7 @@ class Geometry:
         self.tile_up_w = up_w
         local = pos - env.scene.env_origins[:, None]
         self.tile_local = local
-        self.tile_lift = local[..., 2] - TILE_H / 2 - table_z_w(env, local[..., :2])    # bottom above the table (flat)
+        self.tile_lift = local[..., 2] - TILE_H / 2 - table_z_w(env, local[..., :2]) - ep.level * TILE_H    # bottom above what it lay on (flat)
         start = ep.tiles0_w
         self.tile_moved = (local[..., :2] - (start[..., :2] - env.scene.env_origins[:, None, :2])).norm(dim=-1)
         start_long = quat_apply(start[..., 3:], pos.new_tensor((1.0, 0.0, 0.0)).expand_as(pos))
@@ -382,9 +383,10 @@ def place_table(env, ids, t):
     table.write_root_pose_to_sim_index(root_pose=pose, env_ids=ids)
 
 
-def place_tiles(env, ids, laid, present, t, plane):
+def place_tiles(env, ids, laid, present, t, plane, level=None):
     """The tiles (n x N_TILES x [x, y, yaw_deg], base frame) lying on the true table t, the absent ones parked far from
-    the arm; their world poses (n x N_TILES x 7). plane: n, the bench's table raised by it (the pool's)."""
+    the arm; their world poses (n x N_TILES x 7). plane: n, the bench's table raised by it (the pool's). level: n x N_TILES, how many
+    tiles each lies on."""
     device = laid.device
     origins = env.scene.env_origins[ids]
     n = len(ids)
@@ -399,6 +401,8 @@ def place_tiles(env, ids, laid, present, t, plane):
     pos_w = torch.where(present[..., None], pos_w, park[None] + torch.zeros_like(pos_w))
     pos_w[..., 2] = torch.where(present, pos_w[..., 2],
                                 t[:, :1] + t[:, 1:2] * pos_w[..., 0] + t[:, 2:3] * pos_w[..., 1] + TILE_H / 2 + 0.0002)
+    if level is not None:
+        pos_w[..., 2] += level * (TILE_H + 0.0001)
     quat = _yaw_quat_deg(yaw_w)
     start = torch.cat([pos_w + origins[:, None], quat], -1)
     for j, tile in enumerate(tiles(env)):
@@ -428,6 +432,7 @@ class reset_pickup(ManagerTermBase):
         self.spot_rows = [torch.nonzero(self.eval_spot == s).flatten() for s in range(N_TILES)]
         self.servo = servo.load() if servo.SERVO_JSON.exists() else None
         self.spot_of_env = None             # evaluation sets it: a spot index per copy
+        self.lay = None                     # evaluation: (ids, pool, laid, present) to the last three and each tile's level: other tiles, another place (scripted.py)
         self.lone = False                   # evaluation: the target alone, its neighbours parked
         self.generator = None               # evaluation seeds it
 
@@ -454,6 +459,9 @@ class reset_pickup(ManagerTermBase):
             ep.spot[ids] = spots
             if self.lone:
                 present[:, 1:] = False
+            ep.level[ids] = 0.0
+            if self.lay is not None:
+                pool, laid, present, ep.level[ids] = self.lay(ids, pool, laid, present)
         else:
             pool = self.train[torch.randint(0, len(self.train), (n,), device=self.device)]
             laid, present = layouts.training_layouts(pool[:, :2], generator=self.generator)
@@ -530,7 +538,7 @@ class reset_pickup(ManagerTermBase):
         lekiwi.write_root_pose_to_sim_index(root_pose=pose, env_ids=ids)
 
         # the tiles: laid on the table, the absent ones parked far from the arm
-        ep.tiles0_w[ids] = place_tiles(env, ids, laid, present, t, ep.plane[ids])
+        ep.tiles0_w[ids] = place_tiles(env, ids, laid, present, t, ep.plane[ids], ep.level[ids])
 
         ep.reset(ids)
         env.sim.forward()

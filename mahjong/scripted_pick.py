@@ -9,6 +9,9 @@ scan saw the tile, and its own joint readings. Its order can't be changed by any
 - It closes low: the arm loses tiles gripped more than 5 mm up (sim_twin/rl/README.md, Gate 1). The last few mm are slow, until its readings say
   CLOSE_UP_M or stop following (it's on something), then the push is eased off. Stopped over CLOSE_MOST_M it goes down again: twice at one height is the mat,
   and anything else sends it back up without closing.
+- A tile on another (level_m) is the same pick a tile's thickness higher, and every height here is over the level it lies on. There's no mat under its
+  jaws, only the tile it lies on beside them: it stops by its readings alone, and never closes low enough to take both. Beside a higher stack
+  (beside_m) it lines up over that.
 - Heights and places are the jaws' own (real_hovers.jaws: true joints over the mat as the jaws touch it), not the pincer tip's by FK.
 
 The servos stop short of their commands by an amount that depends on the joint and the way it came (servo_response.py), so the command carries
@@ -28,7 +31,13 @@ ASIDE_M = -0.004                # toward the moving jaw from the tile's middle: 
                                 # jaws go down this far the other way, and the close slides the tile onto it
 ARM_ASIDE_M = 0.0               # the same on the arm, whose tiles are known by where the jaws closed on them (scan_map), after that slide. 37 good
                                 # picks went down 2 mm toward the moving jaw of the scanned tile (p10-90: 4 to -1), 8 misses 4 mm (7 to 1)
-LIFT_M = 0.085                  # over the mat. The bench wants 60 mm (policy.LIFTED_M) by its own measure, which reads up to 10 mm less than this one
+TOP_UP_M = 0.0045               # where it closes on a tile lying on another
+TOP_FEEL_MM_S, TOP_LAG_S = 20.0, 0.05       # no mat to feel for: it keeps its pace, as a joint that slows down catches, and stops this much time ahead
+TOP_LOW_M = 0.0035              # this far under that, by the readings, it comes back up first: a joint that caught lets go and drops the jaws a few mm more,
+RAISE_MOST_M = 0.012            # which the mat stops and a stack doesn't. At most this much more command
+LOW_MOST_M = 0.0                # a tile on another: lower than this under its grasp point the jaws are beside the one under it too, and take both (v18 did
+                                # at 7-10 mm under, v20 never at 0-5 over: the L2 draws of 2026-12-25 and 12-26)
+LIFT_M = 0.085                  # over the mat, whatever the tile lay on. The bench wants 60 mm (policy.LIFTED_M) by its own measure, which reads up to 10 mm less than this one
 ALIGN_MM_S, DOWN_MM_S, LIFT_MM_S = 30.0, 28.0, 60.0
 ALIGN_DEG_S = 15.0
 SETTLE_STEPS, SETTLES = 8, 7    # wait this long at each correction, at most this many
@@ -103,9 +112,10 @@ def scan_map():
 class Picker:
     """One pick. start() once at the hover, then step() 30 times a second: the readings in, the command out (config.JOINTS order)."""
 
-    def __init__(self, tile_xy, tile_deg, close_up_m=CLOSE_UP_M, aside_m=ASIDE_M, narrow=NARROW):
-        self.tile, self.deg, self.close_up = np.array(tile_xy, dtype=float), float(tile_deg), close_up_m
-        self.aside, self.narrow = aside_m, narrow
+    def __init__(self, tile_xy, tile_deg, close_up_m=None, aside_m=ASIDE_M, narrow=NARROW, level_m=0.0, beside_m=0.0):
+        """level_m: how far over the mat the tile lies (on another: its thickness); beside_m: how far the tiles around it stand over its own top."""
+        self.tile, self.deg, self.close_up = np.array(tile_xy, dtype=float), float(tile_deg), close_up_m or (TOP_UP_M if level_m else CLOSE_UP_M)
+        self.aside, self.narrow, self.level, self.beside = aside_m, narrow, level_m, beside_m
         self.phase, self.why = "new", None
 
     def start(self, reading, command):
@@ -119,19 +129,19 @@ class Picker:
         across = np.radians(self.deg + 90.0)
         side = np.array([np.cos(across), np.sin(across)])
         q = rh.true_joints(reading)
-        centre, height = rh.jaws(q)
+        centre, height = rh.jaws(q)[0], self._height(reading)
         side = side if side @ kinematics.forward(q)[1][:2, 2] > 0 else -side       # toward the moving jaw: the tool's +z
-        want, over = self.tile + self.aside * side, max(OVER_M, height)
+        want, over = self.tile + self.aside * side, max(OVER_M + self.beside, height)
 
         def at(up, xy=want):
-            return path_to(command, xy, up, self.deg)
+            return path_to(command, xy, up + self.level, self.deg)
         self.over = at(over)
         n = int(np.ceil((over - self.close_up) / 0.006))
         self.down = [at(u) for u in np.linspace(over, self.close_up + FEEL_FROM_M, n + 1)]
         low = np.linspace(self.close_up + FEEL_FROM_M, self.close_up - FEEL_PAST_M, 7)
         self.low = self.down + [at(u) for u in low[1:]]         # every height from over the tile to the deepest command
         self.low_up = np.append(np.linspace(over, low[0], n + 1), low[1:])
-        self.up_m = np.linspace(self.close_up, LIFT_M, 8)
+        self.up_m = np.linspace(self.close_up, LIFT_M - self.level, 8)
         self.up = [at(u) for u in self.up_m]
         if self.over is None or any(p is None for p in self.down + self.low + self.up):
             self.phase, self.why = "gave up", "out of reach"
@@ -160,7 +170,7 @@ class Picker:
         self.why = why or self.why
         h = self._height(reading)
         self._go("lift", [self.target] + [q for u, q in zip(self.up_m, self.up, strict=True) if u > h + 0.002 or u == self.up_m[-1]],
-                 1000 * max(LIFT_M - h, 0.02) / LIFT_MM_S)
+                 1000 * max(self.up_m[-1] - h, 0.02) / LIFT_MM_S)
 
     def _follow(self, reading, joints):
         """More push for the joints that lag their path by more than the servos' own delay."""
@@ -179,7 +189,9 @@ class Picker:
 
     def _most(self, up):
         """How much lower the command goes with the jaws staying at `up` before they're on something."""
-        return PUSH_AIR_M if up > AIR_M else PUSH_LOW_M if up < MAT_MOST_M and self.phase != "down" else PUSH_HIGH_M
+        if up > AIR_M + self.beside:
+            return PUSH_AIR_M
+        return PUSH_LOW_M if up < MAT_MOST_M and self.phase != "down" and not self.level else PUSH_HIGH_M
 
     def _on_something(self, reading):
         """The command has gone that much lower since the readings last fell."""
@@ -205,11 +217,11 @@ class Picker:
     def _missed(self, reading):
         from sim_twin.rl import real_hovers as rh
         centre, height = rh.jaws(rh.true_joints(reading))
-        return float(np.hypot(*(self.want_xy - centre))), height - self.settle_up
+        return float(np.hypot(*(self.want_xy - centre))), height - self.level - self.settle_up
 
     def _height(self, reading):
         from sim_twin.rl import real_hovers as rh
-        return rh.jaws(rh.true_joints(reading))[1]
+        return rh.jaws(rh.true_joints(reading))[1] - self.level
 
     def _low(self):
         """The target at command height at_m, between the low points."""
@@ -219,7 +231,9 @@ class Picker:
         reading = np.asarray(reading, dtype=float)
         grip, self.k = self.sent[5], self.k + 1
         if self.phase in ("align", "down", "lift"):
-            s = (1 - np.cos(np.pi * min(max(self.k, 0) / self.steps, 1.0))) / 2 * (len(self.points) - 1)
+            x = min(max(self.k, 0) / self.steps, 1.0)
+            on = self.phase == "down" and self.level        # doesn't slow down at the end: it goes on at that pace
+            s = (1 - np.cos(np.pi * x / 2) if on else (1 - np.cos(np.pi * x)) / 2) * (len(self.points) - 1)
             i = min(int(s), len(self.points) - 2)
             self.target = self.points[i] + (s - i) * (self.points[i + 1] - self.points[i])
             if self.phase != "align":
@@ -251,7 +265,7 @@ class Picker:
                 elif off > OFF_MOST_M:
                     self._lift(reading, f"still {1000 * off:.0f} mm off the tile after lining up: not going down")
                 else:
-                    self.asked, self.stops, self.feels, self.push, self.lowest = [], [], 1, np.zeros(5), None
+                    self.asked, self.stops, self.feels, self.raises, self.push, self.lowest = [], [], 1, 0, np.zeros(5), None
                     self.falling = True
                     self._go("down", self.down, 1000 * (self.over_m - self.close_up) / DOWN_MM_S)
                     self.k = -int(LEAD_S * config.FPS)
@@ -259,13 +273,15 @@ class Picker:
             up = self._height(reading)
             stalled = self._on_something(reading)
             deepest = min(self._asked_up(), self.at_m) <= self.close_up - FEEL_PAST_M       # as deep as it may push
-            if up <= self.close_up or stalled or deepest:
-                self._stop(reading, up > self.close_up)
+            pace = TOP_FEEL_MM_S if self.level and self.feels == 1 else FEEL_MM_S
+            low = up <= self.close_up + (TOP_LAG_S * pace / 1000 if self.level else 0.0)
+            if low or stalled or deepest:
+                self._stop(reading, not low)
             else:
-                self.at_m -= FEEL_MM_S / 1000 / config.FPS
+                self.at_m -= pace / 1000 / config.FPS
                 self._low()
                 self._lead(self.low, max(int(np.searchsorted(-self.low_up, -self.at_m)) - 1, 0))
-                self._follow(reading, range(5) if up > OFF_MAT_M else (0, 2, 3, 4))      # near the mat the lift is what feels for it
+                self._follow(reading, range(5) if up > OFF_MAT_M or self.level else (0, 2, 3, 4))      # near the mat the lift is what feels for it
         elif self.phase == "ease":
             if self.k <= EASE_STEPS // 2:
                 self.at_m += self.ease / (EASE_STEPS // 2)
@@ -273,8 +289,12 @@ class Picker:
             elif self.k >= EASE_STEPS:
                 up = self._height(reading)
                 twice = len(self.stops) > 1 and abs(self.stops[-1] - self.stops[-2]) < MAT_AGREE_M
-                mat = twice and self.stops[-1] < MAT_MOST_M
-                if up <= max(CLOSE_MOST_M, self.close_up + NEAR_UP_M) or mat:
+                mat = twice and self.stops[-1] < MAT_MOST_M and not self.level
+                if self.level and up < self.close_up - TOP_LOW_M and self.raises < FEELS:
+                    self.phase, self.raises, self.raised_from = "raise", self.raises + 1, self.at_m
+                elif self.level and up < LOW_MOST_M:
+                    self._lift(reading, f"{-1000 * up:.1f} mm too low: it would take the tile underneath as well")
+                elif up <= max(CLOSE_MOST_M, self.close_up + NEAR_UP_M) or mat:
                     self.phase, self.k = "close", 0
                 elif self.feels < FEELS and not twice:
                     self.phase, self.feels = "feel", self.feels + 1
@@ -283,6 +303,13 @@ class Picker:
                     self.asked, self.falling, self.begun = [], False, True
                 else:
                     self._lift(reading, f"stopped {1000 * up:.1f} mm up: too high to close")
+        elif self.phase == "raise":
+            if self._height(reading) >= self.close_up - TOP_LOW_M / 2 or self.at_m - self.raised_from > RAISE_MOST_M:
+                self.phase, self.k, self.ease = "ease", 0, 0.0
+            else:
+                self.at_m += FEEL_MM_S / 1000 / config.FPS
+                self._low()
+                self._lead(self.low[::-1], max(int(np.searchsorted(self.low_up[::-1], self.at_m)) - 1, 0))
         elif self.phase == "close":
             grip = max(grip - CLOSE_PCT_S / config.FPS, 0.0)
             if grip == 0.0:
@@ -311,15 +338,16 @@ class ScriptedPick:
     def __init__(self, sim=False):
         from .policy import spec
         self.spec = {"repo": "mahjong/scripted_pick.py", "kind": self.kind, "hover": dict(spec(self.HOVER_POLICY)[1]["hover"])}
-        self.sim, self.tile, self.picker = sim, None, None
+        self.sim, self.tile, self.picker, self.stack = sim, None, None, {}
         self.hover["turned"] = False
 
     @property
     def hover(self):
         return self.spec["hover"]
 
-    def aim(self, scan_xy, yaw_deg):
-        """The tile the scan saw (its xy in the layouts' frame) and how it lies (the layout's yaw there)."""
+    def aim(self, scan_xy, yaw_deg, level_m=0.0, beside_m=0.0):
+        """The tile the scan saw (its xy in the layouts' frame) and how it lies (the layout's yaw there); level_m, beside_m: Picker's."""
+        self.stack = {"level_m": level_m, "beside_m": beside_m}
         if self.sim:            # the bench's sim arm has no gap between what the camera and the arm take for a place
             from sim_twin.rl import real_hovers as rh
             q, _ = kinematics.hover_command(*scan_xy, 0.0, 26.8, heading_deg=yaw_deg)       # where it closes
@@ -341,7 +369,7 @@ class ScriptedPick:
     def next_command(self, frame, state, anchor_vec, limits, last_safe):
         from .policy import tip_floor
         if self.picker is None:
-            self.picker = Picker(*self.tile, aside_m=ARM_ASIDE_M)
+            self.picker = Picker(*self.tile, aside_m=ARM_ASIDE_M, **self.stack)
             if not self.picker.start(state, [last_safe[j] for j in J]):
                 print(f"  script: {self.picker.why}; the arm stays at the hover")
         if not hasattr(self.picker, "points"):
