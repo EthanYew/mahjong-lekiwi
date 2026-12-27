@@ -69,7 +69,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import cv2
 import numpy as np
 
-from mahjong import config, hardware, kinematics, lay, layout, markers, return_place, wall_test
+from mahjong import config, hardware, kinematics, layout, markers, return_place, wall_test
 from mahjong.arm import holds_tile
 from mahjong.camera import LOST_S, TORN_STOP_FRAMES, torn
 from mahjong.dataset import EPISODE_LOG, episode_log, turned
@@ -337,12 +337,7 @@ def main(argv=None):
                                  "placed_xy": found["xy"] if found else None,
                                  "placed_yaw_deg": found["yaw_deg"] if found else None}
                     if returns:         # where it goes back, settled while the arm is out of the picture (return_place)
-                        beside = return_place.near([t for t in tiles if t is not tile], spot, spots)
-                        if beside:
-                            beside = return_place.read_turns(beside, lay.pictures(realsense), realsense.intrinsics, realsense.T_cam_to_base,
-                                                             back_unseen=False)
-                        put_back = return_place.choose(spot["xy"], placement["spot_yaw_deg"], [(n["xy"], n["yaw_deg"]) for n in beside],
-                                                       [(s["xy"], s.get("yaw_deg") or 0.0) for s in spots if s["id"] != spot["id"]])
+                        put_back = return_place.settle(spot, spots, [t for t in tiles if t is not tile], realsense, back_unseen=False)
                         if put_back["blocked"]:
                             print(f"The tiles round {spot['id']} leave no room to set it back down: straighten them, then place it again.")
                             continue

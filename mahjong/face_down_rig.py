@@ -1,5 +1,5 @@
 """The arm, its cameras, the policy and the corrections for the face-down work: picking a tile at a layout spot by its saved
-position (the detector can't see a back), holding it up to the base camera at the taught poses, and setting it back down.
+position, holding it up to the base camera at the taught poses, and setting it back down where the bench would (return_place).
 Shared by scripts/base_cam_collect.py (the base camera's training photos), scripts/wall_test.py and scripts/crude_run.py.
 
 With --dagger-dataset (args.dagger_dataset), A on the gamepad during a pick hands a person the arm, and the recovery is saved
@@ -7,9 +7,11 @@ as a DAgger episode (mahjong/takeover.py).
 
 `guide` is the live RealSense window that shows a person where to lay a tile; `close_windows` closes it before the arm moves.
 """
+import math
+
 import cv2
 
-from . import base_cam_collect, camera_poses, config, hardware, layout, takeover, wall_test
+from . import base_cam_collect, camera_poses, config, hardware, layout, markers, return_place, takeover, wall_test
 from .camera import grab_frames
 from .hover_correction import HoverCorrection
 from .return_correction import ReturnCorrection
@@ -28,7 +30,7 @@ class Rig:
         scripted = args.policy == ScriptedPick.id
         if scripted and not getattr(args, "script_ok", False):
             raise SystemExit(f"{ScriptedPick.id} draws from a wall in scripts/wall_test.py only: it has to be told what lies under and around the tile")
-        self.desk_camera = None         # the RealSense a desk video records (--record-desk): opened for it if not for the above
+        self.desk_camera = None         # the RealSense, opened for either of the above or a desk video (--record-desk): what look() sees with
         if args.sim:
             from mahjong import sim
             tiles = [("5C", *s["xy"]) for s in spots if s not in sim_empty]
@@ -58,12 +60,15 @@ class Rig:
         self.events = new_events()
         self.terminal = TerminalKeys(self.events)
         self.abort = Abort(self.events)
-        self.correction = HoverCorrection.load()
+        self.correction = HoverCorrection([]) if args.sim else HoverCorrection.load()      # the sim's arm and camera agree, as bench.py's
         self.returns = None
         self.session = None
         # face-down play: from one move straight to the next, resting only before a person is asked something (crude_run.Run's
         # ask), the RealSense guide window (prompt), a miss and the end. Off (always via rest) for the collection and wall_test.
         self.direct = False
+        self.where = {}                 # {spot id: xy}: where its tile was last seen, or set down since (look, set_down)
+        self.beside = {}                # {spot id: xy}: a tile set down beside its spot, for its neighbours' sake: it's picked from there
+        self.tiles = []                 # look's last scan
         self.view_map = None            # {laying: upright / turned}, learned from the person's answer on the session's first photo
 
     def open_session(self, kind, **setup):
@@ -89,16 +94,72 @@ class Rig:
             if any(holding):
                 print("WARNING: the jaws still read as holding a tile. Take it from the arm before the next run.")
 
+    # --- where the tiles are ---
+
+    def look(self):
+        """Scan the mat for the tiles a set-down has to clear. Nothing without a RealSense: then they're where they were last put. With
+        a tile held up to the base camera the arm hides up to 9 of the 13 (20261126_204627_play_fd), so each spot keeps its last sighting."""
+        self.tiles = []
+        if self.desk_camera is None:
+            return
+        try:
+            self.tiles = self.desk_camera.detect_tiles()
+        except RuntimeError as exc:         # frames that didn't come: not worth stopping with a tile in the jaws
+            print(f"  The RealSense gave no picture ({exc}): going by where the tiles were last.")
+            return
+        for spot in self.spots:
+            seen = layout.nearest_tile(self.tiles, spot["xy"], config.TILE_MERGE_RADIUS_M)
+            if seen is not None:
+                self.where[spot["id"]] = [float(v) for v in seen["xy"]]
+
+    def laid(self, spot_id):
+        """A person put (or was asked to put) this spot's tile on its outline."""
+        self.where.pop(spot_id, None)
+        self.beside.pop(spot_id, None)
+
+    def place_for(self, held, to, ask):
+        """The place on spot `to`, or beside it, the held tile goes to (return_place.settle). The look with the arm up is enough while
+        nothing's in the way. Something is, or seems to be (a tile the arm half hides reads up to 10mm off): the arm rests and looks
+        again before anything is moved for it. With no room at all, `ask`; without it, where there's most."""
+        spots = [s for s in self.spots if s["id"] != markers.ZONE_ID or to["id"] == markers.ZONE_ID]       # the zone holds nothing while a tile's carried
+        self.look()
+        while True:
+            rested = self.arm.is_at_rest()
+            place = return_place.settle(to, spots, self.tiles, self.desk_camera if rested and self.tiles else None, last_places=self.where,
+                                        reachable=lambda xy: return_place.can_put_down(self.arm, self.returns, held, xy))
+            if not place["crowded"] and not place["blocked"]:
+                break
+            if not rested:
+                self.arm.rest()
+                self.look()
+                continue
+            if not place["blocked"]:
+                break
+            what = return_place.no_room("the tile", to["id"])
+            if ask is None:
+                print(f"  {what}. Going where there's most room.")
+                break
+            if ask(f"  {what}. {return_place.STRAIGHTEN}").strip().lower() == "g":
+                break
+            for spot in spots:
+                if math.dist(spot["xy"], to["xy"]) <= return_place.NEAR_M:
+                    self.laid(spot["id"])
+            self.look()
+        return_place.say(place, to["id"])
+        return place
+
     # --- one hold ---
 
     def pick(self, name, spot, raise_m=0.0, back_m=0.0, stack=None, aim_xy=None):
-        """Hover over the spot (the layout's xy stands for a detection: the detector can't see a back) and run the policy.
+        """Hover over the spot (the layout's xy stands for a detection; or where set_down left its tile beside it) and run the policy.
         raise_m: a hover this much higher, for a tile on top of another; back_m: this much nearer the robot along x (wall_test.py).
         stack: for the scripted pick, how high the tile lies and what stands beside it (scripted_pick.Picker's level_m and beside_m);
         aim_xy: where the camera has it, if not on the spot (lay.wall).
         Returns {"hover", "run", "attempt", "holding", ...} or {"unreachable": True}. The arm is left holding at rest, or with
         `direct` lifted clear over the spot (a miss, an abort or a takeover still rests: a person is asked next)."""
-        x, y = spot["xy"]
+        if self.direct and self.arm.is_at_rest():       # the arm's out of the picture now, and won't be at the set-down
+            self.look()
+        x, y = at = [float(v) for v in self.beside.get(spot["id"], spot["xy"])]
         hx, hy = self.correction.apply(x, y)
         hx -= back_m
         h = dict(self.policy.hover)
@@ -128,7 +189,7 @@ class Rig:
             self.arm.rest()
         lost_in_it = self.arm.recoveries != recoveries      # the squeeze, the lift, the rest too: not trained on
         if self.takeover:       # a recovery a person showed: saved, and logged as a rescue, before anything else is asked
-            self.takeover.save({**run, "takeover_end": "arm"} if lost_in_it and run.get("takeover_step") is not None else run, self.session, self.policy.id, tile_name=name, detection_xy=[float(v) for v in spot["xy"]],
+            self.takeover.save({**run, "takeover_end": "arm"} if lost_in_it and run.get("takeover_step") is not None else run, self.session, self.policy.id, tile_name=name, detection_xy=at,
                                hover=dict(self.policy.hover), hover_xy=hover["hover_xy"], hover_offset_m=h["offset_m"],
                                hover_clearance_m=hover["clearance_m"], hover_raise_m=raise_m, hover_back_m=back_m,
                                hover_lower_mm=self.args.hover_lower_mm, hover_correction=self.correction.name,
@@ -140,7 +201,9 @@ class Rig:
         arm_lost = self.arm.recoveries != recoveries or run["stop_reason"] == "arm"
         if arm_lost and run["stop_reason"] != "camera":
             run = {**run, "stop_reason": "arm"}
-        return {"hover": hover, "run": run, "attempt": attempt, "holding": holding, "squeezed_from": squeezed,
+        if holding:
+            self.beside.pop(spot["id"], None)
+        return {"hover": hover, "picked_xy": at, "run": run, "attempt": attempt, "holding": holding, "squeezed_from": squeezed,
                 "gripper_command": command, "gripper_measured": measured, "offset_m": h["offset_m"], "arm_lost": arm_lost}
 
     def show(self, rng, still_held=None):
@@ -174,19 +237,27 @@ class Rig:
             from_pose += [name] * len(got)
         return frames, from_pose, ""
 
-    def set_down(self, pick, picked_from, to=None, layer="flat"):
-        """Set the held tile on spot `to` (default: back on `picked_from`), aimed as a return is: `to` is its home and
-        `picked_from`'s saved position stands for its detection. A `layer` "top" pick's raise is taken off, so it's let go at
-        the mat and not a tile's height above it. Returns (Arm.place's result, None if out of reach; the (x, y) asked)."""
+    def set_down(self, pick, picked_from, to=None, layer="flat", ask=None):
+        """Set the held tile on spot `to` (default: back on `picked_from`), or beside it if its neighbours have drifted (place_for), turned
+        as the spot has it. A `layer` "top" pick's raise is taken off, so it's let go at the mat and not a tile's height above it.
+        ask: a person to straighten the neighbours when they leave no room; None asks nothing. Returns (Arm.place's result, None if out
+        of reach; the (x, y) asked; what the event says of the place)."""
         to = to or picked_from
-        grasp = pick["run"]["grasp_xy"] or pick["hover"]["hover_xy"]
-        x, y = self.returns.target([float(v) for v in to["xy"]], [float(v) for v in picked_from["xy"]], grasp)
+        held = {"detection_xy": pick.get("picked_xy") or [float(v) for v in picked_from["xy"]],
+                "grasp_xy": pick["run"]["grasp_xy"] or pick["hover"]["hover_xy"],
+                "approach_offset_m": pick["hover"]["offset_m"] - wall_test.HOVER_RAISE_M[layer],
+                "grasp_clearance_m": wall_test.above_own_level_m(pick["run"].get("grasp_clearance_m"), layer),
+                "heading_deg": layout.jaw_heading(to)}
         if not self.direct:
             self.arm.rest()
-        placed = self.arm.place(x, y, pick["hover"]["offset_m"] - wall_test.HOVER_RAISE_M[layer],
-                                grasp_clearance_m=wall_test.above_own_level_m(pick["run"].get("grasp_clearance_m"), layer),
-                                direct=self.direct, rest_after=not self.direct)
-        return placed, (x, y)
+        place = self.place_for(held, to, ask)
+        placed, asked = return_place.put_down(self.arm, self.returns, held, place["xy"], direct=self.direct, rest_after=not self.direct)
+        if placed is not None:
+            self.laid(to["id"])
+            self.where[to["id"]] = place["xy"]
+            if place["off_spot_m"]:
+                self.beside[to["id"]] = place["xy"]
+        return placed, asked, return_place.fields(place, to)
 
 
 GUIDE_WINDOW = "lay the tile (RealSense view)"

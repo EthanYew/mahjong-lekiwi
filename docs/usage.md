@@ -1732,6 +1732,11 @@ python scripts/play_face_down.py --sim                    # simulated arm and ca
    if it's wrong. The hand is graded as play's are (`session_report.py`): pressing Enter on
    a read isn't a question, a correction is (`name_corrected`), a step done by hand is a rescue (`fd_by_hand`).
 
+Every tile it sets down (back on its slot, on the drop zone, or into the hand) goes where the bench would put it: on its spot, turned as the
+spot is, or beside it if its neighbours have drifted ("Returns go home", in the bench's section). It looks while the tile is held up to the base camera;
+if a neighbour seems out of place the arm goes to rest and looks again first. With no room it asks you to straighten them, `--unattended`
+too. `crude_run.py` and `base_cam_collect.py` do the same. With `--no-view` there's no RealSense, so it goes by where tiles were last put.
+
 `--unattended` asks no names. A read under `--reshow-below` (0.6) gets a second hold at the poses, with both holds' votes added. The
 reader's name is taken, even when it makes a fifth copy (logged as `fd_conflict`). It still asks for the wall's feed and for a step
 the arm couldn't do (a pick missed twice, a tile lost), since only a person can put a tile right. It needs a reader. Wrong names

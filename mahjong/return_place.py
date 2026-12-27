@@ -12,6 +12,7 @@ import math
 import numpy as np
 
 from . import config
+from .arm import place_point, release_height
 
 LENGTH, WIDTH = config.TILE_FACE_M
 TILE = ((0.0, 0.0), (LENGTH / 2, WIDTH / 2))
@@ -111,3 +112,55 @@ def read_turns(neighbours, frames, intrinsics, T_cam_to_base, back_unseen=True):
         if r["read"].get("past"):
             out.append({**n, "yaw_deg": n["yaw_deg"] + 90.0})
     return out
+
+
+# --- the set-down itself: scripts/bench.py (and play.py on it), face_down_rig.Rig (face-down play, crude_run, base_cam_collect), record.py ---
+# held: what a set-down needs of the tile in the jaws: {"detection_xy" (where the camera, or its saved position, had it), "grasp_xy",
+# "approach_offset_m", "grasp_clearance_m", "heading_deg"}
+
+def settle(spot, spots, tiles, camera=None, yaw_deg=None, last_places=None, vacated=(), back_unseen=True, reachable=None):
+    """choose() for a tile going on `spot`, off a scan's `tiles`, with the "neighbours" it was chosen by. camera: read how they lie off its
+    picture too (read_turns), so only with the arm at rest, out of it. yaw_deg: the tile's turn, if not the spot's. The rest: near(), choose()."""
+    neighbours = near(tiles, spot, spots, last_places, vacated)
+    if neighbours and camera is not None:
+        from . import lay
+        neighbours = read_turns(neighbours, lay.pictures(camera), camera.intrinsics, camera.T_cam_to_base, back_unseen=back_unseen)
+    place = choose(spot["xy"], (spot.get("yaw_deg") or 0.0) if yaw_deg is None else yaw_deg, [(n["xy"], n["yaw_deg"]) for n in neighbours],
+                   [(s["xy"], s.get("yaw_deg") or 0.0) for s in spots if s["id"] != spot["id"]], reachable=reachable)
+    return {**place, "neighbours": neighbours}
+
+
+def can_put_down(arm, returns, held, xy):
+    """Whether the arm can set the held tile down so it lands at xy, without Arm.place moving it nearer the shoulder (into a neighbour)."""
+    x, y = returns.target(xy, held["detection_xy"], held["grasp_xy"], log=lambda *a: None)
+    return place_point(x, y, held["approach_offset_m"], arm.commanded()["gripper"], release_height(held.get("grasp_clearance_m")),
+                       held.get("heading_deg", 0.0), max_shift_m=0.0) is not None
+
+
+def put_down(arm, returns, held, xy, **how):
+    """Set the held tile down so it lands at xy. how: Arm.place's direct and rest_after. Returns (Arm.place's result, None if out of reach;
+    the (x, y) the arm was sent to)."""
+    x, y = returns.target(xy, held["detection_xy"], held["grasp_xy"])
+    return arm.place(x, y, held["approach_offset_m"], grasp_clearance_m=held.get("grasp_clearance_m"),
+                     heading_deg=held.get("heading_deg", 0.0), **how), (x, y)
+
+
+def no_room(what, spot_id):
+    return f"No room for {what} at {spot_id}: its neighbours have drifted into its place"
+
+
+STRAIGHTEN = "Straighten them, then Enter (g: go ahead anyway): "
+
+
+def say(place, spot_id):
+    """Tells a person when a tile isn't going on its spot, and why."""
+    if place["off_spot_m"]:
+        why = "Its neighbours have drifted" if place["crowded"] else "The arm cannot reach its spot to set it down"
+        print(f"  {why}: setting it down {place['off_spot_m'] * 1000:.0f}mm off {spot_id}"
+              + (f", {max(place['clear_m'], 0) * 1000:.0f}mm clear of them" if place["crowded"] else ""))
+
+
+def fields(place, spot):
+    """What a set-down's event says of the place chosen."""
+    return {"spot": spot["id"], "spot_xy": list(spot["xy"]), "off_spot_m": place["off_spot_m"], "blocked": place["blocked"],
+            "clear_m": place["clear_m"] if place["neighbours"] else None, "neighbours": place["neighbours"]}

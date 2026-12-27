@@ -33,6 +33,10 @@ Setting a held tile back down. Evidence in `docs/invariant_notes.md`.
   misses it) and where the arm reaches without `Arm.place` moving it in (that shift doesn't look at neighbours). The jaws need more room on the moving side (-y, 32mm from the tile's middle) than the fixed (+y, 22mm): even-hand
   layouts leave it 6mm, so a bigger buffer would shift tiles that lie right. A spot the scan saw nothing at counts as taken: it
   misses backs by the parked arm. Unconfirmed on the arm; the jaws' reach is off the meshes.
+- **Every script sets a tile down through `return_place`** (`settle` picks the place, `put_down` goes there): the bench, play, record.py, and
+  `face_down_rig.Rig.set_down` (face-down play, crude_run, base_cam_collect), which had its own copy from when the detector saw no backs.
+  wall_test discards. The Rig looks with the tile held up, when the arm hides up to 9 of 13 tiles and one it half hides reads up to
+  10mm off, so before moving anything for a neighbour it rests and looks again. A tile left beside its spot is picked from there. Unconfirmed on the arm.
 - **A return back to the same place needs the model to know where it is, and a landing past 30mm is no sample.** Grasp minus
   detection is mostly the gap across the mat (y: +9mm on the left, +24mm on the right), and a model without position (`grip`)
   read that as the tile keeping its offset in the jaws. When v11/v13 closed 15-19mm +y past the hover at S1/S2 face down, its
@@ -66,4 +70,4 @@ Setting a held tile back down. Evidence in `docs/invariant_notes.md`.
   ~8° clockwise, so in a pair the second policy got a tile already turned to the jaws. The offset goes with the arm's
   mounting; measure it again after a move. The hover is turned only
   where its record says `turned` (policy_data.md) or with `bench.py --turn-hover`.
-  `face_down_rig.set_down` (the wall, face-down play) isn't turned. Unconfirmed on the arm. Evidence: `docs/invariant_notes.md`.
+  Unconfirmed on the arm. Evidence: `docs/invariant_notes.md`.

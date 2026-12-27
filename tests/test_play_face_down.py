@@ -227,7 +227,7 @@ def test_a_step_done_by_hand_is_a_rescue(monkeypatch, tmp_path):
         result = real_pick(self, name, spot, raise_m, back_m)
         return {**result, "holding": False} if name == "reg_S4" else result
     monkeypatch.setattr(face_down_rig.Rig, "pick", pick)
-    monkeypatch.setattr(face_down_rig.Rig, "set_down", lambda self, *a, **k: ({"ok": True}, (0.0, 0.0)))
+    monkeypatch.setattr(face_down_rig.Rig, "set_down", lambda self, *a, **k: ({"ok": True}, (0.0, 0.0), {"spot": "zone"}))
     answers = [*LIGHT, "", "", "",           # lay; S4 missed: try again; missed again, the by-hand prompt (leave it on S4)
                "5C",                         # S4 has no read: its name, from the tile
                "", "", "end", ""]            # hand check; turn 1's read; the wall's empty; end check

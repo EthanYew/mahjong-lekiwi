@@ -106,9 +106,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import cv2
 
-from mahjong import (back_check, bump_report, config, detector, hardware, interventions, lay, layout, perception, placements,
+from mahjong import (back_check, bump_report, config, detector, hardware, interventions, layout, perception, placements,
                      play_log, return_place, takeover, wrist_check)
-from mahjong.arm import place_point, release_height
 from mahjong.camera import PROBLEMS as CAMERA_PROBLEMS, RERUNS as CAMERA_RERUNS, grab_frames
 from mahjong.gamepad import warn_off_centre
 from mahjong.hover_correction import HoverCorrection, append_record, grasp_record, parse_offsets
@@ -1023,12 +1022,6 @@ class Bench:
         drain_stdin()
         return input(prompt)
 
-    def can_set_down(self, held, xy):
-        """Whether the arm can set the held tile down so it lands at xy, without place() moving it nearer the shoulder (into a neighbour)."""
-        x, y = self.returns.target(xy, held["detection_xy"], held["grasp_xy"], log=lambda *a: None)
-        return place_point(x, y, held["approach_offset_m"], self.arm.commanded()["gripper"], release_height(held.get("grasp_clearance_m")),
-                           held.get("heading_deg", 0.0), max_shift_m=0.0) is not None
-
     def place_for(self, held):
         """Where the held tile goes back: its layout spot, or as near it as the tiles round it leave room (return_place.choose), as
         the last scan has them and the overhead picture shows them turned. Off the layout: its home, as it is. With no room for it
@@ -1043,34 +1036,27 @@ class Bench:
             stale = self.scan_n == self.chosen_scan     # no scan since the pickup: the last one still has the held tile where it lay
             gone = [held["detection_xy"]] if stale or elsewhere else []
             tiles = (self.mat.previous or {"tiles": []})["tiles"]
-            others = return_place.near(tiles, spot, spots, self.homes.homes, vacated=gone)
-            if others and self.arm.is_at_rest() and not self.args.twin:      # the twin serves no overhead picture
-                others = return_place.read_turns(others, lay.pictures(self.realsense), self.realsense.intrinsics,
-                                                 self.realsense.T_cam_to_base, back_unseen=bool(self.args.face_down))
-            place = return_place.choose(spot["xy"], yaw, [(n["xy"], n["yaw_deg"]) for n in others],
-                                        [(s["xy"], s.get("yaw_deg") or 0.0) for s in spots if s["id"] != spot["id"]],
-                                        reachable=lambda xy: self.can_set_down(held, xy))
+            clear_view = self.arm.is_at_rest() and not self.args.twin      # the twin serves no overhead picture
+            place = return_place.settle(spot, spots, tiles, self.realsense if clear_view else None, yaw, self.homes.homes, gone,
+                                        back_unseen=bool(self.args.face_down),
+                                        reachable=lambda xy: return_place.can_put_down(self.arm, self.returns, held, xy))
             if not place["blocked"]:
                 break
             if stale:           # look at the mat as the pickup left it before asking anyone, so a knock stays the arm's
                 self.arm.rest()
                 self.scan("after_pickup", look=False, attempt_dir=held["attempt_dir"], target_xy=held["detection_xy"])
                 continue
-            what = f"No room for {held['tile_name']} at {spot['id']}: its neighbours have drifted into its place"
+            what = return_place.no_room(held["tile_name"], spot["id"])
             if self.args.unattended:
                 print(f"  {what}. No one here to move them: going where there's most room.")
                 break
             self.arm.rest()
-            answer = self.ask_room(f"  {what}. Straighten them, then Enter (g: go ahead anyway): ")
+            answer = self.ask_room(f"  {what}. {return_place.STRAIGHTEN}")
             if answer.strip().lower() == "g":
                 break
             self.scan("after_reset", confirmed=["tile_reset"], attempt_dir=held["attempt_dir"])
-        if place["off_spot_m"]:
-            print(f"  {'Its neighbours have drifted' if place['crowded'] else 'The arm cannot reach its spot to set it down'}: setting it down "
-                  f"{place['off_spot_m'] * 1000:.0f}mm off {spot['id']}"
-                  + (f", {max(place['clear_m'], 0) * 1000:.0f}mm clear of them" if place["crowded"] else ""))
-        return place["xy"], {"spot": spot["id"], "spot_xy": list(spot["xy"]), "off_spot_m": place["off_spot_m"], "blocked": place["blocked"],
-                             "clear_m": place["clear_m"] if others else None, "neighbours": others}
+        return_place.say(place, spot["id"])
+        return place["xy"], return_place.fields(place, spot)
 
     def return_tile(self):
         """Set the held tile down so it lands where it belongs (place_for), then check where it landed (check_landing)."""
@@ -1080,11 +1066,9 @@ class Bench:
         home, why_there = self.place_for(held)
         held["home_xy"] = home
         print(f"Returning {held['tile_name']} home, to ({home[0]:.3f}, {home[1]:+.3f}) as the RealSense sees it")
-        x, y = self.returns.target(home, held["detection_xy"], held["grasp_xy"])
         self.keys.start("return")
         try:
-            placed = self.arm.place(x, y, held["approach_offset_m"], grasp_clearance_m=held.get("grasp_clearance_m"),
-                                    direct=self.direct, heading_deg=held.get("heading_deg", 0.0))
+            placed, (x, y) = return_place.put_down(self.arm, self.returns, held, home, direct=self.direct)
         finally:
             presses = self.keys.stop()
         self.log_keys(held["attempt_dir"], "return", presses)
