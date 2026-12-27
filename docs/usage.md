@@ -1763,6 +1763,7 @@ python scripts/wall_test.py --push-check --trials 10         # 2. no arm: does a
 python scripts/wall_test.py --cases control,flat --trials 5    # 3. face up against face down, alternating
 python scripts/wall_test.py --cases strip --trials 10        # 4. tiles touching end to end (then top, then bottom)
 python scripts/wall_test.py --cases cycle --trials 12        # 7. the real thing: top, bottom, you feed, and so on
+python scripts/wall_test.py --policy scripted_pick --cases top --trials 5     # the scripted pick, no learning: a top tile, then --cases bottom
 python scripts/wall_test.py --report                                      # every real session so far, scored
 python scripts/wall_test.py --sim --cases flat --trials 2  # simulated arm and cameras
 ```

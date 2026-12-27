@@ -35,6 +35,7 @@ from mahjong import config, gamepad, base_cam, base_cam_collect, layout, privacy
 from mahjong.camera import PROBLEMS as CAMERA_PROBLEMS
 from mahjong.face_down_rig import draw_picture, prompt  # noqa: F401  (draw_picture: shared with crude_run and play_face_down)
 from mahjong.perception import drain_stdin
+from mahjong.scripted_pick import ScriptedPick
 from mahjong.session import Session, read_events
 
 CROP_PX = 150               # table_before_after.jpg: this far around the station
@@ -59,10 +60,10 @@ def parse_args(argv=None):
     p.add_argument("--push-check", action="store_true", help="no arm: scan a face-up lead tile after each push, and say how far pushes stray")
     p.add_argument("--hover-check", action="store_true", help="no policy: hover over a face-up tile on each station and save the wrist view")
     p.add_argument("--report", action="store_true", help="score every real wall-test session so far; no hardware")
-    p.add_argument("--policy", default=None, help="policy id (default: the registry's default)")
+    p.add_argument("--policy", default=None, help="policy id (default: the registry's default), or scripted_pick: the pick with no learning, at wall-stations-fwd only")
     p.add_argument("--sim", action="store_true", help="simulated arm, cameras and policy: no hardware")
     takeover.add_argument(p)
-    p.set_defaults(empty=False, no_view=False, hover_lower_mm=None, frames=1, settle_s=1.0, gap_s=0.25, jitter_deg=0.0)       # what base_cam_collect's Rig reads
+    p.set_defaults(script_ok=True, empty=False, no_view=False, hover_lower_mm=None, frames=1, settle_s=1.0, gap_s=0.25, jitter_deg=0.0)       # what base_cam_collect's Rig reads
     return p.parse_args(argv)
 
 
@@ -109,7 +110,8 @@ def attempt(rig, rng, station, case, ask, ctx, layer=None, **extra):
     raise_m += ctx["top_raise_m"] if layer == "top" else 0.0
     while True:
         before = table.snapshot()       # taken again after a void: the station was laid again
-        pick = rig.pick(f"{station['id']}_{case}_{layer}", station, raise_m=raise_m, back_m=back_m)
+        stack = {"stack": {"level_m": wall_test.LEVEL_M[layer], "beside_m": config.TILE_THICKNESS_M if layer == "bottom" else 0.0}} if rig.policy.id == ScriptedPick.id else {}
+        pick = rig.pick(f"{station['id']}_{case}_{layer}", station, raise_m=raise_m, back_m=back_m, **stack)
         if pick.get("unreachable"):
             session.event("wall_unreachable", station=station["id"], case=case, layer=layer)
             print(f"{station['id']} is out of the hover's reach at this height: stopping this station.")
@@ -312,6 +314,11 @@ def check_cases(args, cases, stations):
         raise SystemExit(f"no case {', '.join(unknown)} (have: {', '.join(wall_test.CASES)}, {wall_test.CYCLE})")
     if wall_test.CYCLE in cases and (len(cases) > 1 or len(stations) > 1):
         raise SystemExit(f"{wall_test.CYCLE} runs alone, at one station")
+    if args.policy == ScriptedPick.id:
+        if args.layout != wall_test.MOVED_LAYOUT:
+            raise SystemExit(f"--policy {ScriptedPick.id} needs --layout {wall_test.MOVED_LAYOUT}: where the arm goes for a place on the mat was measured there")
+        if args.dagger_dataset or args.hover_back_mm or args.top_back_mm or args.top_raise_mm:
+            raise SystemExit(f"--policy {ScriptedPick.id} goes to the station itself: no --dagger-dataset, --hover-back-mm, --top-back-mm or --top-raise-mm")
     if args.trials < 1:
         raise SystemExit("--trials has to be at least 1")
     if abs(args.hover_back_mm) > wall_test.MAX_HOVER_BACK_MM:

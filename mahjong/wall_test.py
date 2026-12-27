@@ -213,20 +213,20 @@ def raise_short_mm(policy_clearance_m, raise_m, reached_clearance_m):
 
 
 def summarize(rows):
-    """One entry per layout, station, case, layer and hover shift (both layouts have an L2, 50mm apart): tries, clean, what went wrong, and the close heights above the
+    """One entry per policy, layout, station, case, layer and hover shift (both layouts have an L2, 50mm apart): tries, clean, what went wrong, and the close heights above the
     target's own level. A shifted or raised hover is a different test, so it's never pooled with the regular tries."""
     groups = {}
     for row in rows:
-        groups.setdefault((row.get("layout", LAYOUT), row["station"], row["case"], row["layer"], round(row.get("hover_back_m", 0.0) * 1000), extra_raise_mm(row)), []).append(row)
+        groups.setdefault((row.get("policy") or "-", row.get("layout", LAYOUT), row["station"], row["case"], row["layer"], round(row.get("hover_back_m", 0.0) * 1000), extra_raise_mm(row)), []).append(row)
     out = []
-    for (where, station, case, layer, back_mm, raise_mm), group in sorted(groups.items()):
+    for (policy, where, station, case, layer, back_mm, raise_mm), group in sorted(groups.items()):
         closes = [r["above_own_level_m"] * 1000 for r in group if r.get("above_own_level_m") is not None]
         clean = sum(r["outcome"] == CLEAN for r in group)
         not_clean = {}
         for r in group:
             if r["outcome"] != CLEAN:
                 not_clean[r["outcome"]] = not_clean.get(r["outcome"], 0) + 1
-        out.append({"layout": where, "station": station, "case": case, "layer": layer, "hover_back_mm": back_mm, "extra_raise_mm": raise_mm, "tries": len(group), "clean": clean,
+        out.append({"policy": policy, "layout": where, "station": station, "case": case, "layer": layer, "hover_back_mm": back_mm, "extra_raise_mm": raise_mm, "tries": len(group), "clean": clean,
                     "held": sum(bool(r["held"]) for r in group), "not_clean": not_clean,
                     "close_median_mm": round(statistics.median(closes), 1) if closes else None,
                     "close_max_mm": round(max(closes), 1) if closes else None,
@@ -236,11 +236,11 @@ def summarize(rows):
 
 def table(groups):
     """The summary as lines of text."""
-    lines = [f"{'layout':19}{'station':8}{'case':9}{'layer':8}{'back mm':>8}{'up mm':>6}{'clean':>7}{'held':>6}{'close mm (median, max)':>25}  verdict"]
+    lines = [f"{'policy':22}{'layout':19}{'station':8}{'case':9}{'layer':8}{'back mm':>8}{'up mm':>6}{'clean':>7}{'held':>6}{'close mm (median, max)':>25}  verdict"]
     for g in groups:
         close = "-" if g["close_median_mm"] is None else f"{g['close_median_mm']:.1f}, {g['close_max_mm']:.1f}"
-        lines.append(f"{g['layout']:19}{g['station']:8}{g['case']:9}{g['layer']:8}{g['hover_back_mm']:>8}{g['extra_raise_mm']:>6}{g['clean']:>4}/{g['tries']:<2}{g['held']:>6}{close:>25}  {g['verdict']}")
-        lines += [f"{'':52}{count} x {what}" for what, count in sorted(g["not_clean"].items())]
+        lines.append(f"{g['policy']:22}{g['layout']:19}{g['station']:8}{g['case']:9}{g['layer']:8}{g['hover_back_mm']:>8}{g['extra_raise_mm']:>6}{g['clean']:>4}/{g['tries']:<2}{g['held']:>6}{close:>25}  {g['verdict']}")
+        lines += [f"{'':74}{count} x {what}" for what, count in sorted(g["not_clean"].items())]
     return lines
 
 

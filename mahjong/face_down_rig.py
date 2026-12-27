@@ -24,6 +24,10 @@ class Rig:
         """sim_empty: spots the simulated mat starts without a tile on (the drop zone: on the arm it's empty until a draw)."""
         self.args, self.spots, self.pose_list = args, spots, pose_list
         self.realsense = None           # opened only to show where to lay tiles (not --sim, --no-view or --empty)
+        from mahjong.scripted_pick import ScriptedPick
+        scripted = args.policy == ScriptedPick.id
+        if scripted and not getattr(args, "script_ok", False):
+            raise SystemExit(f"{ScriptedPick.id} draws from a wall in scripts/wall_test.py only: it has to be told what lies under and around the tile")
         self.desk_camera = None         # the RealSense a desk video records (--record-desk): opened for it if not for the above
         if args.sim:
             from mahjong import sim
@@ -32,11 +36,13 @@ class Rig:
             self.arm, self.wrist, self.mat = devices["arm"], devices["wrist_camera"], devices["realsense"]
             self.desk_camera = self.mat
             self.base = sim.SimBaseCamera()
-            self.policy = sim.SimPolicy(mat=self.mat, policy_id=args.policy or "sim")
+            self.policy = ScriptedPick(sim=True) if scripted else sim.SimPolicy(mat=self.mat, policy_id=args.policy or "sim")
+            if scripted:                # it moves the sim arm itself: the jaws have to take hold of a tile
+                self.arm.robot.grasps = True
             self.takeover = takeover.make(getattr(args, "dagger_dataset", None), None)     # nothing to hand over in the sim
         else:
             from mahjong.policy import Policy
-            self.policy = Policy(args.policy)             # before connecting, so a mistyped id fails fast
+            self.policy = ScriptedPick() if scripted else Policy(args.policy)             # before connecting, so a mistyped id fails fast
             layout.check_turnable(self.policy.hover, spots)
             guided = not (args.no_view or args.empty)
             repo = getattr(args, "dagger_dataset", None)
@@ -85,9 +91,10 @@ class Rig:
 
     # --- one hold ---
 
-    def pick(self, name, spot, raise_m=0.0, back_m=0.0):
+    def pick(self, name, spot, raise_m=0.0, back_m=0.0, stack=None):
         """Hover over the spot (the layout's xy stands for a detection: the detector can't see a back) and run the policy.
         raise_m: a hover this much higher, for a tile on top of another; back_m: this much nearer the robot along x (wall_test.py).
+        stack: for the scripted pick, how high the tile lies and what stands beside it (scripted_pick.Picker's level_m and beside_m).
         Returns {"hover", "run", "attempt", "holding", ...} or {"unreachable": True}. The arm is left holding at rest, or with
         `direct` lifted clear over the spot (a miss, an abort or a takeover still rests: a person is asked next)."""
         x, y = spot["xy"]
@@ -106,6 +113,10 @@ class Rig:
             if hover is None:
                 return {"unreachable": True, "attempt": attempt}
             self.abort.clear()
+            if stack is not None:
+                self.policy.aim(spot["xy"], spot.get("yaw_deg") or 0.0, **stack)
+                if self.args.sim:
+                    self.arm.robot.level_m = stack["level_m"]
             run = self.policy.run(self.arm, self.wrist, attempt, abort=self.abort,
                                   **({"takeover": self.takeover} if self.takeover else {}))
             squeezed = self.arm.squeeze()

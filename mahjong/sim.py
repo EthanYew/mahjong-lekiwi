@@ -36,6 +36,7 @@ class SimRobot:
             SimRobot.live.append(self)
         self.holding = holding
         self.on_release = on_release
+        self.level_m = 0.0          # how far over the mat the tile to take lies (on another: face_down_rig.Rig.pick sets it)
         self.grasps = False         # jaws shut low over a tile of `mat` take it (SimPolicy sets holding itself)
         self._measured_offset = None
         self.sent = []          # every command sent, in order
@@ -100,7 +101,7 @@ class SimRobot:
         """The jaws came shut: with the tool point over a tile and the tip below its top, they hold it."""
         # where the jaws are, not where they were told to go: a command that allows for the sag is ~20mm past the tile
         tile = self.mat.nearest(*kinematics.tool_point(self._read("Present_Position"))[:2], within_m=GRASP_CLOSE_M)
-        if tile is not None and self.measured_clearance_mm() / 1000 < config.TILE_THICKNESS_M - config.GRASP_POINT_ABOVE_TABLE_M:
+        if tile is not None and self.measured_clearance_mm() / 1000 - self.level_m < config.TILE_THICKNESS_M - config.GRASP_POINT_ABOVE_TABLE_M:
             self.mat.grasp(tile)
             self.holding = True
 

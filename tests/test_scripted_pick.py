@@ -137,11 +137,85 @@ def test_the_scan_map_puts_the_layouts_spots_where_the_arm_closes():
     assert max(np.hypot(*(R @ np.array(spots[k]) + t - xy)) for k, xy in REAL["spots"].items()) < 0.001
 
 
+H = config.TILE_THICKNESS_M
+
+
+def stacked(level_m=0.0, beside_m=0.0, up=0.046, slip=0.0):
+    """(picker, commands, readings) of a draw at the wall station; slip: the jaws drop this many degrees of the lift once, near the close."""
+    tile, deg = scripted.station()
+    start = sp.path_to(np.array([0, 0, 0, 0, 0, 26.8]), tile + np.array([-0.006, -0.004]), up + level_m, deg)
+    p = sp.Picker(tile, deg, level_m=level_m, beside_m=beside_m)
+    assert p.start(start, start + GAP)
+    read, sent, reads, down = start, [], [], 0.0
+    while p.phase not in ("hold", "gave up") and len(sent) < 500:
+        c = p.step(read)
+        read = c - GAP
+        if p.phase == "ease" and not down:
+            down = slip
+        read[1] += down if p.phase in ("ease", "raise", "close", "check") else 0.0
+        read[5] = max(c[5], 8.0)
+        sent.append(c)
+        reads.append(read)
+    return p, np.array(sent), np.array(reads)
+
+
+def closed_at(sent, reads):
+    return rh.jaws(rh.true_joints(reads[int(np.flatnonzero(sent[:, 5] < config.GRIP_CLOSED_BELOW)[0])]))[1]
+
+
+def test_a_top_tile_is_closed_on_a_tile_higher_and_not_low_enough_to_take_the_one_under_it():
+    p, sent, reads = stacked(level_m=H)
+    assert p.phase == "hold" and closed_at(sent, reads) - H == pytest.approx(sp.TOP_UP_M, abs=0.0015)
+    assert min(rh.jaws(rh.true_joints(r))[1] for r in reads) - H > sp.LOW_MOST_M and p.feels == 1 and not p.raises      # one way down, no second try
+    flat = stacked()[2]
+    assert rh.jaws(rh.true_joints(reads[-1]))[1] == pytest.approx(rh.jaws(rh.true_joints(flat[-1]))[1], abs=0.002)        # as high over the mat as any other
+
+
+def test_beside_a_stack_it_lines_up_over_the_stack_and_closes_as_low_as_ever():
+    p, sent, reads = stacked(beside_m=H, up=0.036)
+    assert p.phase == "hold" and closed_at(sent, reads) == pytest.approx(sp.CLOSE_UP_M, abs=0.0015)
+    assert max(rh.jaws(rh.true_joints(r))[1] for r in reads[:90]) == pytest.approx(sp.OVER_M + H, abs=0.003)
+
+
+def test_dropped_low_over_a_stack_it_comes_back_up_before_it_closes():
+    p, sent, reads = stacked(level_m=H, slip=1.6)
+    assert p.phase == "hold" and p.raises and closed_at(sent, reads) - H > sp.LOW_MOST_M
+
+
+def test_too_low_over_a_stack_and_unable_to_rise_it_never_closes():
+    tile, deg = scripted.station()
+    start = sp.path_to(np.array([0, 0, 0, 0, 0, 26.8]), tile, 0.046 + H, deg)
+    p, read = sp.Picker(tile, deg, level_m=H), start
+    p.start(start, start + GAP)
+    asked = []
+    low = sp.path_to(start, tile, H - 0.004, deg)
+    for _ in range(500):
+        c = p.step(read)
+        read = np.append(low[:5], c[5]) if p.phase in ("feel", "ease", "raise") else c - GAP
+        asked += [p.at_m] if p.phase == "raise" else []
+        if p.ended:
+            break
+    assert max(asked) - min(asked) < sp.RAISE_MOST_M + 0.001            # over all its tries
+    assert p.ended and "too low" in p.why and c[5] > config.GRIP_CLOSED_BELOW
+
+
+def test_a_close_height_of_zero_is_not_the_default():
+    assert sp.Picker([0.1, 0.1], 0.0, close_up_m=0.0, level_m=H).close_up == 0.0 and sp.Picker([0.1, 0.1], 0.0, level_m=H).close_up == sp.TOP_UP_M
+
+
+def test_the_simulated_wall_stands_two_high_with_the_target_first():
+    for which, level in (("top", 1), ("bottom", 0)):
+        tiles, there, levels = scripted.wall(which, 3, np.random.default_rng(0))
+        assert tiles.shape == (3, 14, 3) and there.all() and (levels[:, 0] == level).all() and levels[0].sum() == (4 if which == "top" else 3)
+        under = [j for j in range(1, 14) if np.hypot(*(tiles[0, j, :2] - tiles[0, 0, :2])) < 0.005]
+        assert len(under) == level          # the bottom's own top is drawn
+
+
 def test_a_held_tile_is_clean_only_if_the_pick_was():
-    ok = {"spot": 0, "outcome": "clean", "why": None, "close_m": 0.002, "shove_m": 0.001, "turned_deg": 1.0, "neighbour_m": 0.0, "push_n": 40.0, "erratic": False,
+    ok = {"spot": 0, "outcome": "clean", "why": None, "close_m": 0.002, "shove_m": 0.001, "turned_deg": 1.0, "neighbour_m": 0.0, "raised_m": 0.0, "push_n": 40.0, "erratic": False,
           "seconds": 5.0}
     assert scripted.verdict(ok) is None
-    for change in ({"close_m": 0.0055}, {"shove_m": 0.006}, {"turned_deg": 12.0}, {"neighbour_m": 0.006}, {"push_n": 70.0}, {"erratic": True}, {"outcome": "dropped"},
+    for change in ({"close_m": 0.0055}, {"shove_m": 0.006}, {"turned_deg": 12.0}, {"neighbour_m": 0.006}, {"raised_m": 0.015}, {"push_n": 70.0}, {"erratic": True}, {"outcome": "dropped"},
                    {"close_m": float("nan")}):
         assert scripted.verdict({**ok, **change}), change
     got = scripted.summarize([ok, {**ok, "spot": 1, "close_m": 0.007}])

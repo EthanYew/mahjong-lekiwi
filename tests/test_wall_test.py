@@ -187,6 +187,12 @@ def test_a_shifted_hover_is_never_pooled_with_the_unshifted_tries():
     assert groups[0]["clean"] == 0 and groups[10]["clean"] == 1 and groups[0]["tries"] == groups[10]["tries"] == 1
 
 
+def test_two_policies_draws_are_never_pooled():
+    row = {"station": "L2", "case": "top", "layer": "top", "outcome": wall_test.CLEAN, "held": True, "above_own_level_m": 0.003}
+    groups = {g["policy"]: g["tries"] for g in wall_test.summarize([{**row, "policy": "scripted_pick"}, {**row, "policy": "v20"}, {**row, "policy": "v20"}])}
+    assert groups == {"scripted_pick": 1, "v20": 2}
+
+
 @pytest.mark.parametrize("argv", [["--hover-back-mm", "25"], ["--hover-back-mm", "-25"], ["--hover-back-mm", "5", "--push-check"], ["--hover-back-mm", "5", "--hover-check"]])
 def test_a_hover_shift_out_of_range_or_on_a_check_fails_before_any_hardware(monkeypatch, tmp_path, argv):
     script = script_in(monkeypatch, tmp_path)
@@ -314,6 +320,31 @@ def test_a_top_tile_is_hovered_one_tile_higher_on_the_arm(monkeypatch, tmp_path)
     assert (flat["layer"], top["layer"]) == ("flat", "top") and top["behind"] == "stack" and top["hover_raise_m"] == config.TILE_THICKNESS_M
     assert top["hover_clearance_m"] - flat["hover_clearance_m"] == pytest.approx(config.TILE_THICKNESS_M, abs=0.004)
     assert top["above_own_level_m"] == pytest.approx(top["grasp_clearance_m"] - config.TILE_THICKNESS_M)
+
+
+@pytest.mark.parametrize("layer", ["top", "bottom"])
+def test_the_scripted_pick_draws_from_the_wall_on_the_simulated_arm(monkeypatch, tmp_path, layer):
+    script = script_in(monkeypatch, tmp_path)
+    folder = run(script, ["--policy", "scripted_pick", "--cases", layer, "--trials", "1"], [*LIGHT, "n", "", "c"])
+    row, = attempts_of(folder)
+    assert (row["policy"], row["held"], row["outcome"], row["layer"]) == ("scripted_pick", True, wall_test.CLEAN, layer)
+
+
+@pytest.mark.parametrize("argv", [["--layout", "wall-stations", "--stations", "F"], ["--dagger-dataset", "Yewy/d"], ["--hover-back-mm", "5"],
+                                  ["--cases", "top", "--top-raise-mm", "5"]])
+def test_the_scripted_pick_takes_no_hover_shift_corrections_or_other_layout(monkeypatch, tmp_path, argv):
+    script = script_in(monkeypatch, tmp_path)
+    with pytest.raises(SystemExit, match="scripted_pick"):
+        run(script, ["--policy", "scripted_pick", *argv], [])
+
+
+def test_only_the_wall_test_draws_with_the_script(monkeypatch, tmp_path):
+    from mahjong import face_down_rig
+    script = script_in(monkeypatch, tmp_path)
+    args = script.parse_args(["--sim", "--policy", "scripted_pick"])
+    args.script_ok = False
+    with pytest.raises(SystemExit, match="wall_test.py only"):
+        face_down_rig.Rig(args, [{"id": "L2", "xy": [0.09, 0.2]}], ["base_view_1"])
 
 
 def test_a_cycle_asks_for_a_feed_every_second_draw_and_for_the_wall_put_right_after_a_miss(monkeypatch, tmp_path):
