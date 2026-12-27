@@ -96,7 +96,7 @@ def test_wall_test_asks_a_person_about_a_stack_too_far_off(monkeypatch):
 
 
 @pytest.mark.parametrize("colour", [GREEN, WHITE])
-@pytest.mark.parametrize("turn", [34, 40, 45, 55])
+@pytest.mark.parametrize("turn", [34, 40, 45, 55, 70, 80, 90, -60, -75])
 def test_a_tile_turned_past_the_search_is_unread_not_turned_that_far(colour, turn):
     got = lay.flat([put(mat(), SPOT["xy"], 3.0 + turn, colour=colour)], SPOT["xy"], 3.0, colour == GREEN, K, T)
     assert got["turned_deg"] == 0 and got["read"]["past"]
@@ -105,3 +105,24 @@ def test_a_tile_turned_past_the_search_is_unread_not_turned_that_far(colour, tur
 def test_a_mostly_hidden_tile_isnt_turned_to(monkeypatch):
     monkeypatch.setattr(lay, "measure", lambda *a, **k: {"xy": SPOT["xy"], "yaw_deg": 27.0, "score": 0.9, "seen": 0.46})
     assert lay.flat([], SPOT["xy"], 3.0, True, K, T)["turned_deg"] == 0
+
+
+def fit(turn, score, seen=1.0):
+    return {"xy": SPOT["xy"], "yaw_deg": 3.0 + turn, "score": score, "seen": seen}
+
+
+@pytest.mark.parametrize("near, crosswise, turned, past", [
+    (fit(2, 0.7), fit(85, 0.73), 0, False),             # a straight tile that fits crosswise about as well: as laid
+    (fit(20, 0.7), fit(85, 0.73), 0, True),             # as close, but neither says it's as laid
+    (fit(20, 0.7), fit(85, 0.8), 0, True),              # clearly crosswise
+    (fit(20, 0.7), fit(85, 0.6), 20, False),
+    (fit(20, 0.7), fit(85, 0.95, seen=0.5), 20, False),         # half hidden: it doesn't overrule
+    (fit(20, 0.7, seen=0.5), {"why": "-"}, 0, False),
+    ({"why": "-"}, fit(85, 0.7), 0, True),
+    ({"why": "-"}, fit(85, 0.7, seen=0.5), 0, False),
+    ({"why": "-"}, {"why": "-"}, 0, False)])
+def test_which_of_the_two_fits_is_believed(monkeypatch, near, crosswise, turned, past):
+    fits = iter([near, crosswise])
+    monkeypatch.setattr(lay, "measure", lambda *a, **k: next(fits))
+    got = lay.flat([], SPOT["xy"], 3.0, False, K, T)
+    assert got["turned_deg"] == pytest.approx(turned) and bool(got["read"].get("past")) == past

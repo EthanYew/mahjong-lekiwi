@@ -156,6 +156,7 @@ def _colour(pic, corners, span):
 
 FRAMES = 5                              # pictures averaged for one reading
 TURN_ACTS_DEG = {True: 7.0, False: 8.0}         # face down, face up: a turn under this is within what a reading is out by, and costs the pick nothing
+CLEARLY = {True: 0.0, False: 0.05}      # face down, face up: a crosswise fit has to beat the one near the layout's turn by this (white tiles on white stripes: 10 of 196 straight ones fit crosswise by up to 0.04)
 TURN_SEEN = 0.7                         # of the outline has to show for its turn to be believed
 FLAT_AGREES_M = 0.008                   # a reading further than this from where the scan saw the tile is of something else
 FACE_REACH_M = 0.005                    # a white face on white stripes: looked for only right where the detector's box is
@@ -166,12 +167,28 @@ def flat(frames, tile_xy, yaw_deg, back, intrinsics, T_cam_to_base):
     """How a tile lies flat on the mat where the scan saw it (tile_xy), the layout having it at yaw_deg: {"yaw_deg": what to aim by, "turned_deg": how far that
     is off the layout's, "read": measure's, with "past" for one turned further than is looked for: not to be picked by the layout}. Only its turn is used: where it is comes from the scan, which the arm's map was fitted to."""
     read = measure(frames, tile_xy, yaw_deg, intrinsics, T_cam_to_base, back=back, reach_m=REACH_M if back else FACE_REACH_M)
-    if "xy" in read and math.dist(read["xy"], tile_xy) > FLAT_AGREES_M:
-        read = {"why": "the outline found is of something beside it"}
-    elif "xy" in read and read["seen"] < TURN_SEEN:
+    # the other ways it could lie, crosswise say, always asked too: one can pass for a tile near the layout's turn, only not as well
+    other = measure(frames, tile_xy, yaw_deg + 90.0, intrinsics, T_cam_to_base, back=back, reach_m=REACH_M if back else FACE_REACH_M, most_turn_deg=90.0 - TURN_DEG)
+
+    def off(r):
+        return abs(layout.wrap_yaw(r["yaw_deg"] - yaw_deg))
+    why = read.get("why", "the outline found is of something beside it")
+    read, other = (r if "xy" in r and math.dist(r["xy"], tile_xy) <= FLAT_AGREES_M else None for r in (read, other))
+    hidden = [r is not None and r["seen"] < TURN_SEEN for r in (read, other)]
+    if hidden[1]:           # an outline half under the arm is scored on what shows, so it never overrules
+        other = None
+    crosswise = other is not None and (read is None or other["score"] - read["score"] > CLEARLY[back])
+    close = other is not None and read is not None and not crosswise and other["score"] > read["score"]
+    if crosswise:
+        read = {"why": f"it's turned about {off(other):.0f} degrees", "past": True}
+    elif read is None:
+        read = {"why": "too much of it is hidden" if hidden[1] else why}
+    elif hidden[0]:
         read = {"why": "too much of it is hidden"}
-    elif "xy" in read and abs(layout.wrap_yaw(read["yaw_deg"] - yaw_deg)) > TURN_DEG - 1:        # the edge of the search: it may be turned any amount more
-        read = {"why": f"it's turned about {TURN_DEG:.0f} degrees or more", "past": True}
+    elif off(read) > TURN_DEG - 1:              # at the edge of the first search: it may be turned any amount more
+        read = {"why": f"it's turned about {off(read):.0f} degrees or more", "past": True}
+    elif close:                                 # nothing to turn by; and not to be picked as laid if both say it isn't
+        read = {"why": "it could lie either of two ways", **({"past": True} if off(read) >= TURN_ACTS_DEG[back] else {})}
     turned = layout.wrap_yaw(read["yaw_deg"] - yaw_deg) if "xy" in read else 0.0
     turned = turned if abs(turned) >= TURN_ACTS_DEG[back] else 0.0
     return {"yaw_deg": yaw_deg + turned, "turned_deg": turned, "read": read}

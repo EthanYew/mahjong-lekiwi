@@ -828,7 +828,7 @@ Told the turn, 2.5 degrees out (one standard deviation), 224 picks each, joints 
 | 15 | 93.3% | 98.7% | 90.6% |
 | 30 | 84.8% | 96.9% | 87.5% |
 
-(By the layout none is clean from 15: the jaws square the tile up before they close.) So a reading under 7 degrees (8 face up) is left alone. A tile turned past about 31 degrees is left alone: it's the edge of the search. From the arm's real starts every aim up to 8 mm either side of L2
+(By the layout none is clean from 15: the jaws square the tile up before they close.) So a reading under 7 degrees (8 face up) is left alone. A tile turned past about 31 degrees, crosswise too, is left alone. Real tiles pasted back at every 10 degrees: at 40 and over, all 462 were left alone; up to 30, 1 of 294 (face up, 10 degrees) was read wrong. No tile lying as laid was left alone in 977 readings off three sessions; 10 of the 196 face-up ones fit crosswise as well, and go by the layout. From the arm's real starts every aim up to 8 mm either side of L2
 is in reach and 10 mm to the left isn't, so over 8 mm a person straightens the wall. A stack over about 20 mm off can't be read at all, so an unread one is for a person too.
 
 ## The student's camera
