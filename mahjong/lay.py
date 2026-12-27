@@ -183,7 +183,7 @@ def flat(frames, tile_xy, yaw_deg, back, intrinsics, T_cam_to_base, saved=False)
     hidden = [r is not None and r["seen"] < TURN_SEEN for r in (read, other)]
     if hidden[1]:           # an outline half under the arm is scored on what shows, so it never overrules
         other = None
-    place = read["xy"] if saved and read is not None else None          # good even where the turn isn't
+    place = read["xy"] if saved and read is not None and not hidden[0] else None         # good even where the turn isn't; half hidden, it can slide along the side that is
     crosswise = other is not None and other["score"] - near > CLEARLY
     close = other is not None and read is not None and not crosswise and other["score"] > read["score"]
     if crosswise:
