@@ -239,7 +239,7 @@ def test_run_scripted_turns_the_jaws_with_a_turned_tile(tmp_path, monkeypatch):
     from mahjong import lay
     monkeypatch.setattr(config, "SESSIONS", tmp_path)
     monkeypatch.setattr("builtins.input", lambda *_: "")
-    monkeypatch.setattr(lay, "flat", lambda frames, xy, yaw, back, *_: {"yaw_deg": yaw + 12, "turned_deg": 12.0, "read": {}})
+    monkeypatch.setattr(lay, "flat", lambda frames, xy, yaw, back, *_, **k: {"yaw_deg": yaw + 12, "turned_deg": 12.0, "xy": None, "read": {}})
     aimed, aim = [], sp.ScriptedPick.aim
     monkeypatch.setattr(sp.ScriptedPick, "aim", lambda self, xy, yaw, **k: (aimed.append(yaw), aim(self, xy, yaw, **k))[1])
     for name, extra in (("looks", []), ("doesnt", ["--no-look"])):          # a folder each: a session is named by the second
@@ -248,12 +248,30 @@ def test_run_scripted_turns_the_jaws_with_a_turned_tile(tmp_path, monkeypatch):
     assert aimed == [12.0, 0.0]
 
 
+def test_run_scripted_goes_where_the_check_has_a_tile_the_scan_missed(tmp_path, monkeypatch):
+    import bench
+    import run_scripted
+    from types import SimpleNamespace
+    from mahjong import lay
+    seen, over, aimed = [], [], []
+    monkeypatch.setattr(lay, "pictures", lambda _: [])
+    monkeypatch.setattr(lay, "flat", lambda frames, xy, yaw, back, k, t, saved: (seen.append(saved), {"yaw_deg": yaw, "turned_deg": 0.0, "xy": [0.11, 0.05] if saved else None, "read": {"xy": [0.11, 0.05]}})[1])
+    monkeypatch.setattr(bench.Bench, "hover_over", lambda self, tile, perturb, spot: over.append(tile["xy"]) or {})
+    rig = object.__new__(run_scripted.ScriptedBench)
+    rig.args, rig.spots = SimpleNamespace(look=True, face_down=True), []
+    rig.realsense, rig.session = SimpleNamespace(intrinsics=None, T_cam_to_base=None), SimpleNamespace(event=lambda *a, **k: None)
+    rig.policy = SimpleNamespace(aim=lambda xy, yaw: aimed.append(xy))
+    for saved in (True, False):
+        rig.hover_over({"tile_name": "back", "xy": [0.10, 0.04], **({"saved_position": True} if saved else {})}, spot={"id": "S6", "xy": [0.10, 0.04]})
+    assert seen == [True, False] and over == aimed == [[0.11, 0.05], [0.10, 0.04]]
+
+
 def test_run_scripted_leaves_a_tile_turned_too_far(tmp_path, monkeypatch):
     import run_scripted
     from mahjong import lay
     monkeypatch.setattr(config, "SESSIONS", tmp_path)
     monkeypatch.setattr("builtins.input", lambda *_: "")
-    monkeypatch.setattr(lay, "flat", lambda frames, xy, yaw, back, *_: {"yaw_deg": yaw, "turned_deg": 0.0, "read": {"why": "it's turned", "past": True}})
+    monkeypatch.setattr(lay, "flat", lambda frames, xy, yaw, back, *_, **k: {"yaw_deg": yaw, "turned_deg": 0.0, "xy": None, "read": {"why": "it's turned", "past": True}})
     run_scripted.main(["--sim", "--trials", "1", "--tile", "8D"])
     folder, = tmp_path.glob("*_scripted")
     events = [json.loads(x) for x in (folder / "events.jsonl").read_text().splitlines()]

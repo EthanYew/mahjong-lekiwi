@@ -122,7 +122,8 @@ def look(rig, station, layer, ask):
         if not seen["far"]:
             print(f"  The stack stands {mm:.0f} mm to the {side} of {station['id']}" + (": aiming there." if seen["xy"] != list(station["xy"]) else ", near enough."))
             return seen
-        answer = ask(f"The stack stands {mm:.0f} mm to the {side} of {station['id']}, too far to go for. Straighten the wall, then Enter to look again "
+        answer = ask(f"The stack stands about {mm:.0f} mm to the {side} of {station['id']} (from the robot), too far to go for. Move the wall about {mm:.0f} mm "
+                     f"to the {'right' if side == 'left' else 'left'}, then Enter to look again "
                      "(g = go to the station anyway, q = quit): ").strip().lower()
         if answer == "q":
             return None

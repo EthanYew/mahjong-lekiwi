@@ -16,7 +16,7 @@ import numpy as np
 
 from . import config, layout
 
-REACH_M, TURN_DEG = 0.016, 32.0         # how far from where it should be it's looked for
+REACH_M, TURN_DEG = 0.016, 46.0         # how far from where it should be it's looked for
 STEP_PX = 1.0                           # the outline is sampled this often
 BAND_PX = 1.5                           # the change across a side is taken this far to each side of it
 ARM_HSV = ((82, 100, 80), (104, 255, 255))      # the arm's teal, which is the mat's blue stripe's too: only a patch at least
@@ -160,12 +160,15 @@ CLEARLY = 0.12                          # a crosswise fit has to beat the one ne
 TURN_SEEN = 0.7                         # of the outline has to show for its turn to be believed
 FLAT_AGREES_M = 0.008                   # a reading further than this from where the scan saw the tile is of something else
 FACE_REACH_M = 0.005                    # a white face on white stripes: looked for only right where the detector's box is
+WALL_LOOKS_M = (0.0, 0.015, -0.015, 0.03, -0.03)         # across the wall, where it's looked for: past the first only to tell a person how far to move it
 WALL_ACTS_M, WALL_MOST_M = 0.004, 0.008         # across the wall: a stray under the first is left alone; over the second (10 mm to the left is out of reach) a person straightens it
 
 
-def flat(frames, tile_xy, yaw_deg, back, intrinsics, T_cam_to_base):
+def flat(frames, tile_xy, yaw_deg, back, intrinsics, T_cam_to_base, saved=False):
     """How a tile lies flat on the mat where the scan saw it (tile_xy), the layout having it at yaw_deg: {"yaw_deg": what to aim by, "turned_deg": how far that
-    is off the layout's, "read": measure's, with "past" for one turned further than is looked for: not to be picked by the layout}. Only its turn is used: where it is comes from the scan, which the arm's map was fitted to."""
+    is off the layout's, "read": measure's, with "past" for one turned further than is looked for: not to be picked by the layout}. Only its turn is used: where it is comes from the scan, which the arm's map was fitted to.
+    saved: the scan didn't see it, and tile_xy is only its spot's saved place: then where it's read is "xy" too, up to REACH_M off (None: not read)."""
+    agrees_m = REACH_M + 0.002 if saved else FLAT_AGREES_M
     read = measure(frames, tile_xy, yaw_deg, intrinsics, T_cam_to_base, back=back, reach_m=REACH_M if back else FACE_REACH_M)
     # the other ways it could lie, crosswise say, always asked too: one can pass for a tile near the layout's turn, only not as well
     other = measure(frames, tile_xy, yaw_deg + 90.0, intrinsics, T_cam_to_base, back=back, reach_m=REACH_M if back else FACE_REACH_M, most_turn_deg=90.0 - TURN_DEG)
@@ -173,8 +176,8 @@ def flat(frames, tile_xy, yaw_deg, back, intrinsics, T_cam_to_base):
     def off(r):
         return abs(layout.wrap_yaw(r["yaw_deg"] - yaw_deg))
     why, near = read.get("why", "the outline found is of something beside it"), read.get("score", 0.0)       # near: one too poor to read, or half hidden, still counts against crosswise
-    beside = "xy" in read and math.dist(read["xy"], tile_xy) > FLAT_AGREES_M
-    read, other = (r if "xy" in r and math.dist(r["xy"], tile_xy) <= FLAT_AGREES_M else None for r in (read, other))
+    beside = "xy" in read and math.dist(read["xy"], tile_xy) > agrees_m
+    read, other = (r if "xy" in r and math.dist(r["xy"], tile_xy) <= agrees_m else None for r in (read, other))
     if beside:              # but not another tile's
         near = 0.0
     hidden = [r is not None and r["seen"] < TURN_SEEN for r in (read, other)]
@@ -194,20 +197,25 @@ def flat(frames, tile_xy, yaw_deg, back, intrinsics, T_cam_to_base):
         read = {"why": "it could lie either of two ways", **({"past": True} if off(read) >= TURN_ACTS_DEG[back] else {})}
     turned = layout.wrap_yaw(read["yaw_deg"] - yaw_deg) if "xy" in read else 0.0
     turned = turned if abs(turned) >= TURN_ACTS_DEG[back] else 0.0
-    return {"yaw_deg": yaw_deg + turned, "turned_deg": turned, "read": read}
+    return {"yaw_deg": yaw_deg + turned, "turned_deg": turned, "xy": read.get("xy") if saved else None, "read": read}
 
 
 def wall(frames, station, layer, intrinsics, T_cam_to_base):
     """Where the wall's nearest stack stands against its station: {"xy": what to aim at, "across_m": how far it strays across the wall (None: not read),
-    "far": too far to go for (a stack over about 20 mm off isn't read at all), "read": measure's}. Across only: the parked arm hides the near end and the next stack the far one, so along the wall and the
+    "far": too far to go for, "read": measure's}. Across only: the parked arm hides the near end and the next stack the far one, so along the wall and the
     turn are guesses. It can't tell a top tile from the one under it: which there is, the draw says."""
     top, x_y, yaw = layer == "top", station["xy"], station.get("yaw_deg") or 0.0
-    read = measure(frames, x_y, yaw, intrinsics, T_cam_to_base, up_m=config.TILE_THICKNESS_M if top else 0.0, sides=(1, 0.6, 1, 0.6 if top else 0), most_turn_deg=5.0,
-                   edge_full=WALL_EDGE_FULL)
-    if "xy" not in read:
-        return {"xy": list(x_y), "across_m": None, "far": False, "read": read}
     a = math.radians(yaw)
     side = np.array([-math.sin(a), math.cos(a)])
+    first = None
+    for look in WALL_LOOKS_M:
+        read = measure(frames, [float(v) for v in np.array(x_y) + look * side], yaw, intrinsics, T_cam_to_base, up_m=config.TILE_THICKNESS_M if top else 0.0,
+                       sides=(1, 0.6, 1, 0.6 if top else 0), most_turn_deg=5.0, edge_full=WALL_EDGE_FULL)
+        first = first or read
+        if "xy" in read:
+            break
+    if "xy" not in read:
+        return {"xy": list(x_y), "across_m": None, "far": False, "read": first}
     across = float(side @ (np.array(read["xy"]) - x_y))
     moved = across if WALL_ACTS_M <= abs(across) <= WALL_MOST_M else 0.0
     return {"xy": [float(v) for v in np.array(x_y) + moved * side], "across_m": across, "far": abs(across) > WALL_MOST_M, "read": read}

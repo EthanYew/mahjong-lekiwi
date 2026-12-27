@@ -47,7 +47,7 @@ def test_an_empty_spot_reads_as_nothing():
 
 
 def test_a_turn_is_acted_on_only_past_what_a_reading_is_out_by():
-    for turn, acted in ((2.0, False), (15.0, True)):
+    for turn, acted in ((2.0, False), (15.0, True), (40.0, True), (-40.0, True)):
         got = lay.flat([put(mat(), SPOT["xy"], 3.0 + turn)] * 2, SPOT["xy"], 3.0, True, K, T)
         assert (got["turned_deg"] != 0) == acted and abs(got["yaw_deg"] - (3.0 + turn if acted else 3.0)) < 4
     assert lay.flat([mat()], SPOT["xy"], 3.0, True, K, T)["yaw_deg"] == 3.0          # unread: the layout's
@@ -56,6 +56,27 @@ def test_a_turn_is_acted_on_only_past_what_a_reading_is_out_by():
 def test_a_turned_face_is_read_right_by_its_detection():
     got = lay.flat([put(mat(), SPOT["xy"], 23.0, colour=WHITE)], SPOT["xy"], 3.0, False, K, T)
     assert abs(got["yaw_deg"] - 23.0) < 5
+
+
+def test_a_tile_the_scan_missed_is_gone_for_where_its_read():
+    """S6, 20261227_202945_scripted: right reading, 9 mm off the saved place, thrown away; the pick closed on nothing."""
+    xy = [SPOT["xy"][0] + 0.006, SPOT["xy"][1] + 0.0075]
+    image = put(mat(), xy, 28.0)
+    got = lay.flat([image], SPOT["xy"], 3.0, True, K, T, saved=True)
+    assert math.dist(got["xy"], xy) < 0.002 and abs(got["yaw_deg"] - 28.0) < 4
+    scanned = lay.flat([image], SPOT["xy"], 3.0, True, K, T)            # a scan's place is trusted over it
+    assert scanned["xy"] is None and scanned["turned_deg"] == 0
+    assert lay.flat([mat()], SPOT["xy"], 3.0, True, K, T, saved=True)["xy"] is None
+
+
+@pytest.mark.parametrize("layer", ["top", "bottom"])
+@pytest.mark.parametrize("stray_mm", [-40, -28, 22, 30, 42])
+def test_a_stack_far_off_is_said_how_far(layer, stray_mm):
+    a = math.radians(STATION["yaw_deg"])
+    side = np.array([-math.sin(a), math.cos(a)])
+    image = put(mat(), np.array(STATION["xy"]) + stray_mm / 1000 * side, STATION["yaw_deg"], config.TILE_THICKNESS_M if layer == "top" else 0.0)
+    got = lay.wall([image], STATION, layer, K, T)
+    assert got["far"] and abs(got["across_m"] * 1000 - stray_mm) < 3 and got["xy"] == STATION["xy"]
 
 
 @pytest.mark.parametrize("layer", ["top", "bottom"])
@@ -96,7 +117,7 @@ def test_wall_test_asks_a_person_about_a_stack_too_far_off(monkeypatch):
 
 
 @pytest.mark.parametrize("colour", [GREEN, WHITE])
-@pytest.mark.parametrize("turn", [34, 40, 45, 55, 70, 80, 90, -60, -75])
+@pytest.mark.parametrize("turn", [50, 55, 70, 80, 90, -60, -75])
 def test_a_tile_turned_past_the_search_is_unread_not_turned_that_far(colour, turn):
     got = lay.flat([put(mat(), SPOT["xy"], 3.0 + turn, colour=colour)], SPOT["xy"], 3.0, colour == GREEN, K, T)
     assert got["turned_deg"] == 0 and got["read"]["past"]
