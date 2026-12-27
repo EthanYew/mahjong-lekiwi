@@ -87,6 +87,8 @@ def _score(pic, poses, up_m, intrinsics, T, ref, sides, edge_full):
         step = np.clip(np.abs(inn - out).max(-1) / edge_full, 0, 1)
         shade = np.clip(ref[0] / np.maximum(lab_in[..., :1], 20), 0.6, 2.2)        # a colour in shadow is that much nearer grey
         own = np.exp(-((((lab_in[..., 1:] - 128) * shade - (ref[1:] - 128)) ** 2).sum(-1) + (0.25 * (lab_in[..., 0] - ref[0])) ** 2) / (2 * 9.0 ** 2))
+        # the blue stripe runs into the arm there, so the mask reaches past it: where a back's own green shows just inside, nothing is over it
+        clear |= (own > 0.5) & (lab_in[..., 1] <= BACK_LAB[1][1])
         w = sides[k] * np.linalg.norm(b - a, axis=1)[:, None] / len(t)
         total += (step * own * clear * w).sum(1)
         weight += (clear * w).sum(1)
