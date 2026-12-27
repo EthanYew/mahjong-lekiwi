@@ -19,7 +19,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import bench  # noqa: E402
 
-from mahjong import lay, markers  # noqa: E402
+from mahjong import layout, lay, markers  # noqa: E402
+from mahjong.config import BACK  # noqa: E402
 from mahjong.perception import is_back  # noqa: E402
 from mahjong.scripted_pick import ScriptedPick  # noqa: E402
 
@@ -65,6 +66,18 @@ class ScriptedBench(bench.Bench):
         if hover is not None:
             self.policy.aim(tile["xy"], yaw)
         return hover
+
+
+    def check_landing(self, held, placed, tiles, scan_n):
+        """A back the scan doesn't show near its home is looked for there with the camera check first."""
+        home = held["home_xy"]
+        if self.args.look and held["tile_name"] == BACK and layout.nearest_tile([t for t in tiles if is_back(t)], home) is None:
+            spot = self.spot_under({"xy": home}, next((s for s in self.spots if s["id"] == held["spot"]), None)) or {}
+            seen = lay.flat(lay.pictures(self.realsense), home, spot.get("yaw_deg") or 0.0, True, self.realsense.intrinsics, self.realsense.T_cam_to_base, saved=True)
+            self.session.event("landing_look", spot=held["spot"], tile=held["tile_name"], home_xy=list(home), **seen)
+            if seen["xy"]:
+                tiles = [*tiles, {"tile_name": BACK, "xy": tuple(seen["xy"]), "confidence": 0.0}]
+        super().check_landing(held, placed, tiles, scan_n)
 
 
 def parse_args(argv=None):
