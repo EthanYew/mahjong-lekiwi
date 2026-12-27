@@ -46,6 +46,10 @@ class ScriptedBench(bench.Bench):
             back = bool(getattr(self.args, "face_down", False)) or is_back(tile)
             seen = lay.flat(lay.pictures(self.realsense), tile["xy"], yaw, back, self.realsense.intrinsics, self.realsense.T_cam_to_base)
             self.session.event("lay_check", spot=(spot or {}).get("id"), tile=tile["tile_name"], layout_yaw_deg=yaw, **seen)
+            if seen["read"].get("past"):
+                print(f"  Left alone: {seen['read']['why']} from the layout, too far to judge. Straighten it.")
+                self.session.event("attempt_skipped", reason="turned_too_far", tile=tile["tile_name"], hover_xy=list(tile["xy"]))
+                return None
             if seen["turned_deg"]:
                 print(f"  The tile lies turned {seen['turned_deg']:+.0f} degrees from the layout: the jaws turn with it.")
             elif "why" in seen["read"]:

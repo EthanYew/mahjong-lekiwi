@@ -164,14 +164,14 @@ WALL_ACTS_M, WALL_MOST_M = 0.004, 0.008         # across the wall: a stray under
 
 def flat(frames, tile_xy, yaw_deg, back, intrinsics, T_cam_to_base):
     """How a tile lies flat on the mat where the scan saw it (tile_xy), the layout having it at yaw_deg: {"yaw_deg": what to aim by, "turned_deg": how far that
-    is off the layout's, "read": measure's}. Only its turn is used: where it is comes from the scan, which the arm's map was fitted to."""
+    is off the layout's, "read": measure's, with "past" for one turned further than is looked for: not to be picked by the layout}. Only its turn is used: where it is comes from the scan, which the arm's map was fitted to."""
     read = measure(frames, tile_xy, yaw_deg, intrinsics, T_cam_to_base, back=back, reach_m=REACH_M if back else FACE_REACH_M)
     if "xy" in read and math.dist(read["xy"], tile_xy) > FLAT_AGREES_M:
         read = {"why": "the outline found is of something beside it"}
     elif "xy" in read and read["seen"] < TURN_SEEN:
         read = {"why": "too much of it is hidden"}
     elif "xy" in read and abs(layout.wrap_yaw(read["yaw_deg"] - yaw_deg)) > TURN_DEG - 1:        # the edge of the search: it may be turned any amount more
-        read = {"why": f"it's turned {TURN_DEG:.0f} degrees or more"}
+        read = {"why": f"it's turned about {TURN_DEG:.0f} degrees or more", "past": True}
     turned = layout.wrap_yaw(read["yaw_deg"] - yaw_deg) if "xy" in read else 0.0
     turned = turned if abs(turned) >= TURN_ACTS_DEG[back] else 0.0
     return {"yaw_deg": yaw_deg + turned, "turned_deg": turned, "read": read}

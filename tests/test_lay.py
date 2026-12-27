@@ -99,7 +99,7 @@ def test_wall_test_asks_a_person_about_a_stack_too_far_off(monkeypatch):
 @pytest.mark.parametrize("turn", [34, 40, 45, 55])
 def test_a_tile_turned_past_the_search_is_unread_not_turned_that_far(colour, turn):
     got = lay.flat([put(mat(), SPOT["xy"], 3.0 + turn, colour=colour)], SPOT["xy"], 3.0, colour == GREEN, K, T)
-    assert got["turned_deg"] == 0 and "why" in got["read"]
+    assert got["turned_deg"] == 0 and got["read"]["past"]
 
 
 def test_a_mostly_hidden_tile_isnt_turned_to(monkeypatch):

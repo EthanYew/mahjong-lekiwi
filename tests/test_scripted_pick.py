@@ -247,6 +247,18 @@ def test_run_scripted_turns_the_jaws_with_a_turned_tile(tmp_path, monkeypatch):
     assert aimed == [12.0, 0.0]
 
 
+def test_run_scripted_leaves_a_tile_turned_too_far(tmp_path, monkeypatch):
+    import run_scripted
+    from mahjong import lay
+    monkeypatch.setattr(config, "SESSIONS", tmp_path)
+    monkeypatch.setattr("builtins.input", lambda *_: "")
+    monkeypatch.setattr(lay, "flat", lambda frames, xy, yaw, back, *_: {"yaw_deg": yaw, "turned_deg": 0.0, "read": {"why": "it's turned", "past": True}})
+    run_scripted.main(["--sim", "--trials", "1", "--tile", "8D"])
+    folder, = tmp_path.glob("*_scripted")
+    events = [json.loads(x) for x in (folder / "events.jsonl").read_text().splitlines()]
+    assert any(e["type"] == "attempt_skipped" and e["reason"] == "turned_too_far" for e in events) and not any(e["type"] == "attempt" for e in events)
+
+
 def test_run_scripted_wants_the_forward_layout_on_the_arm():
     import run_scripted
     with pytest.raises(SystemExit):

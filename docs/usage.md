@@ -613,7 +613,7 @@ python scripts/run_scripted.py --layout even-hand14-fwd --face-down --spots S3,S
 ```
 
 Before the arm goes over a tile, the overhead camera reads how it's turned (`mahjong/lay.py`), and the jaws turn with it if it's 7 degrees or more off the
-layout's angle (8 face up); it prints when they do, and when it can't read the tile and goes by the layout. `--no-look` turns that off. Where the tile is still comes from the scan.
+layout's angle (8 face up); it prints when they do, and when it can't read the tile and goes by the layout. A tile turned about 31 degrees or more is left alone: straighten it. `--no-look` turns that off. Where the tile is still comes from the scan.
 
 The jaws never open again once they close. If they close on nothing, or it can't get low enough to close, it says so, lifts and the
 attempt ends. On the arm `--layout` has to be `even-hand14-fwd`: where the arm must go for a scanned tile was measured
