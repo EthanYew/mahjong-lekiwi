@@ -733,3 +733,68 @@ def test_the_scripted_pick_plays_only_where_it_was_measured(argv):
     with pytest.raises(SystemExit):
         script.parse_args([*FWD, *argv])
     assert script.parse_args([]).policy is None         # the registry's default, as ever
+
+
+def test_a_quit_while_the_hand_is_read_is_reported_with_gaps(monkeypatch, tmp_path, capsys):
+    import session_report
+    script, _, _ = scripted_hand(monkeypatch, tmp_path, lambda mat: mat.tiles.remove(tile_at(mat, "S6")))
+    folder, _ = run(script, FWD, [*LIGHT, "", "q"])
+    capsys.readouterr()
+    monkeypatch.setattr(sys, "argv", ["session_report.py", str(folder)])
+    session_report.main()
+    assert "hand ? ? ?" in capsys.readouterr().out
+
+
+def test_a_quit_at_the_wall_look_doesnt_have_the_wall_fed_again(monkeypatch, tmp_path):
+    from mahjong import lay
+    script, _, _ = scripted_hand(monkeypatch, tmp_path)
+    wall, calls = lay.wall, []
+
+    def strayed(*a):
+        calls.append(1)
+        return {"xy": [0.09, 0.2], "across_m": 0.02, "far": True, "read": {}} if len(calls) == 3 else wall(*a)
+    monkeypatch.setattr(lay, "wall", strayed)
+    folder, prompts = run(script, [*FWD, "--unattended"], [*LIGHT, "", "", "q"])          # fed before turn 3, then q at its look
+    assert "too far to go for" in prompts[-1] and events_of(folder, "hand_end")[0]["result"] == "quit"
+    left = face_down_play.unfinished_turn(read_events(folder), 2)
+    assert left == {"turn": 3, "layer": "top", "choice": None, "drawn": False}          # so --resume draws again and asks for no feed
+
+
+def player(monkeypatch, tmp_path, ask=lambda _: ""):
+    """A Player over the sim, nothing played yet."""
+    from mahjong import face_down_rig
+    script = script_in(monkeypatch, tmp_path, HAND)
+    args = script.parse_args(["--sim", *FWD])
+    spots, station = layout.load(args.layout)["spots"], layout.load(args.wall_layout)["spots"][0]
+    zone = {"id": "zone", "xy": [0.152, -0.011], "yaw_deg": 0.0}
+    rig = face_down_rig.Rig(args, [station, zone, *spots], ["base_view_1"], sim_empty=[zone])
+    rig.open_session("play_fd")
+    return script.Player(rig, args, ask, SLOTS, station, zone, None, {})
+
+
+def test_a_picture_is_dropped_once_a_person_has_reached_in(monkeypatch, tmp_path):
+    from mahjong import lay
+    p = player(monkeypatch, tmp_path)
+    looks = iter([{"xy": [0.09, 0.2], "across_m": 0.02, "far": True, "read": {}}, {"xy": [0.09, 0.2], "across_m": 0.0, "far": False, "read": {}}])
+    monkeypatch.setattr(lay, "wall", lambda *_: next(looks))
+    assert p.aim("draw", p.station, "top", False)["aim_xy"] == [0.09, 0.2] and p.view is None          # the wall was moved
+    p.look_over()
+    monkeypatch.setattr(p, "confirm", lambda *a, **k: (p.reads.append({"guess": "4D"}), ("4D", [], [], None))[1])
+    monkeypatch.setattr(p, "guess", lambda *a, **k: None)
+    p.in_jaws = ({}, "top")
+    p.read([], [])
+    assert p.view is not None           # read in the jaws: nobody touched the table
+    p.in_jaws = None
+    p.read([], [])
+    assert p.view is None               # on the drop zone, lifted to be named
+
+
+def test_q_at_a_regrips_look_stops_the_hand(monkeypatch, tmp_path):
+    p = player(monkeypatch, tmp_path, ask=lambda _: "q")          # nothing on the zone: it can't be placed
+    assert p.regrip(p.zone_spot, 1) is None and p.quitting
+
+
+@pytest.mark.parametrize("stop, again", [("gave up", True), ("cap", True), ("aborted", False), ("camera", False)])
+def test_what_is_tried_again_without_asking(monkeypatch, tmp_path, stop, again):
+    p = player(monkeypatch, tmp_path)
+    assert p.goes_again({"run": {"stop_reason": stop}}, "flat") == again and not p.goes_again({"run": {"stop_reason": stop}}, "top")

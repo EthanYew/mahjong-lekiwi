@@ -153,6 +153,7 @@ class Run:
         self.pose = config.discard_pose()
         self.spot_of = {s["id"]: s for s in layout.load(args.layout)["spots"]}
         self.turn_no, self.breaks, self.reads, self.discards, self.done = 0, [], [], [], 0
+        self.quitting = False       # q at a question `aim` asked: the step it was for asks nothing more
         self.winning = None         # the drawn tile that completed the hand
         self.in_jaws = None         # (the draw's pick, its layer) while the drawn tile is still held: until play_it sets it down or throws it
 
@@ -353,7 +354,7 @@ class Run:
         self.rig.session.event("crude_regrip", turn=self.turn_no, spot=spot["id"], tries=tries)
         pick = self.pick("regrip", spot, f"t{self.turn_no}_regrip{tries}")
         if pick is None:
-            return [], []
+            return None if self.quitting else ([], [])
         frames, from_pose = self.show_held(pick, "regrip_show")
         if not self.rig.direct:
             self.rig.arm.rest()

@@ -501,7 +501,7 @@ def play_report(events, found, folder=None):
         names = play_log.in_order(h["slots"] or list(end["hand"]), end["hand"])
         winning = end.get("winning") or end.get("won_on") or (h["win"] or {}).get("drawn")
         won = f", won on {winning}" if winning and end["result"] == "win" else ""
-        print(f"  hand {' '.join(names)}{won}; discards {' '.join(end['discards']) or '-'}")
+        print(f"  hand {' '.join(n or '?' for n in names)}{won}; discards {' '.join(end['discards']) or '-'}")
         if winning and end["result"] == "win" and h["win"] and h["win"].get("before"):
             print(f"  winning hand: {play_log.melds_line(h['win']['before'] + [winning])}")
         reads = fd_reads(folder, h) if folder else None

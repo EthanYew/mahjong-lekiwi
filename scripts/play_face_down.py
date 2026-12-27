@@ -159,7 +159,6 @@ class Player(crude_run.Run):
         self.fed_already = None     # a resumed turn whose feed was done before the stop: not asked again
         self.phase = "register"
         self.view, self.moved = None, set()     # the overhead pictures the scripted pick goes by, and the spots with a tile set down since
-        self.quitting = False                   # q at one of its questions: the step it was for asks nothing more
 
     # --- where the scripted pick is told to go ---
 
@@ -192,7 +191,11 @@ class Player(crude_run.Run):
                 return {"stack": stack}
             if self.view is None or again:
                 self.look_over()
-            seen = face_down_rig.look_at_wall(self.rig, spot, layer, self.ask)
+            self.rig.session.event("fd_wall_look", turn=self.turn_no, step=step, layer=layer)     # a stop from here on: the wall's been fed
+            asked = []
+            seen = face_down_rig.look_at_wall(self.rig, spot, layer, lambda text: (asked.append(text), self.ask(text))[1])
+            if asked:
+                self.view = None        # a person moved the wall, beside S1 and S2
             if seen is None:
                 self.quitting = True
                 return None
@@ -225,9 +228,9 @@ class Player(crude_run.Run):
             again = True
 
     def goes_again(self, pick, layer):
-        """The scripted pick's miss on the mat: looked for again and tried once more. A person is asked after an Esc, for a tile it wouldn't
+        """The scripted pick's miss on the mat: looked for again and tried once more. A person is asked after an Esc or a lost camera, for a tile it wouldn't
         go down on, and at the wall, where the camera can't tell a top tile that's gone."""
-        return self.rig.scripted and self.args.look and layer == "flat" and pick["run"]["stop_reason"] != "aborted" and not self.rig.policy.refused
+        return self.rig.scripted and self.args.look and layer == "flat" and pick["run"]["stop_reason"] not in ("aborted", "camera") and not self.rig.policy.refused
 
     def set_down(self, step, pick, picked_from, spot, layer="flat"):
         self.moved.add(spot["id"])
@@ -319,6 +322,8 @@ class Player(crude_run.Run):
             if got is None:
                 return None
             name, frames, from_pose, guess = got
+        if self.in_jaws is None:
+            self.view = None        # it's on the drop zone, where a person may have lifted it to look
         if name is None:
             return None
         if self.reads[-1]["guess"] != name:
