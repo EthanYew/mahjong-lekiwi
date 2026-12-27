@@ -86,6 +86,7 @@ def parse_args(argv=None):
 def put_back_by_hand(rig, placement, spot, ask, why, prompt):
     """The tile has to go back on its spot by hand (a miss, a drop): the same window as when it was first laid, same TOP end,
     so it goes back as it was. Returns "" (back, go on), "s" or "q"; the terminal prompt `prompt` without the RealSense."""
+    rig.laid(spot["id"])
     if rig.realsense is None:
         return ask(prompt).strip().lower()
     print(f"{why}\n  (the RealSense window shows where: Space/Enter when it is back, s skip this tile, q quit)")
@@ -194,7 +195,7 @@ def do_placement(rig, rng, placement, spot, ask, counters):
             holding = rig.arm.holding()[0]
             print(f"Stopped: {problem}." + (" The jaws still read as holding it." if holding else " Find the tile before going on."))
         else:
-            placed, asked = rig.set_down(pick, spot)        # before the question, so the arm isn't left holding while you look
+            placed, asked, where = rig.set_down(pick, spot, ask=ask)        # before the question, so the arm isn't left holding while you look
             if placed is None:
                 session.event("holdup_stopped", tile=tile, reason="return out of reach")
                 print("Couldn't set the tile back down (out of reach): it is still in the jaws.")
@@ -212,7 +213,7 @@ def do_placement(rig, rng, placement, spot, ask, counters):
             return "quit" if answer == "q" else "skip" if answer == "s" else "ok"
         if placed is None:
             return "quit"
-        session.event("holdup_return", tile=tile, spot=spot["id"], asked_xy=list(asked), attempt_dir=pick["attempt"].name, **placed)
+        session.event("holdup_return", tile=tile, asked_xy=list(asked), attempt_dir=pick["attempt"].name, **where, **placed)
         done += 1
     return "ok"
 
@@ -236,6 +237,7 @@ def lay(rig, arrangement, spots, where, ask):
             close_windows()
             return None
         if answer != "s":
+            rig.laid(spot["id"])
             laid.append((spot, tile))
     close_windows()
     return laid

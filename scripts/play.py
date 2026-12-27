@@ -93,6 +93,9 @@ class PlayBench(bench.Bench):
         self.player.observe(tiles)
         return tiles
 
+    def ask_room(self, prompt):
+        return self.player.question(prompt)
+
     def at_hover(self, spot, attempt):
         return self.player.second_read(spot["id"], attempt) if spot else True
 
@@ -141,8 +144,7 @@ class Player:
     # --- what the scans see ---
 
     def home(self, slot):
-        """Where a slot's tile lives: where the slot's first tile was seen this session (the bench's home),
-        else where the layout puts it."""
+        """Where a slot's tile lives: where the arm last set one down there (the bench's home), else where the layout puts it."""
         if slot == ZONE:
             return self.zone["xy"]
         return self.bench.homes.get(slot) or next(s["xy"] for s in self.slots if s["id"] == slot)
@@ -709,7 +711,7 @@ class Player:
             return False
         name = self.state["drawn"]          # a person may have corrected it at the hover
         if picked:
-            self.bench.held["home_xy"] = list(self.home(slot))
+            self.bench.held["home_xy"] = list(next(s["xy"] for s in self.slots if s["id"] == slot))     # not where the last one had to go
             self.bench.held["spot"] = slot
             self.bench.held["heading_deg"] = layout.jaw_heading(self.spot(slot))
             self.bench.return_tile()

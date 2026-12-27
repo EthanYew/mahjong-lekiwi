@@ -20,6 +20,18 @@ back at its old home. The fit pools every policy; one that grips differently may
 landing check (`return_correction.Homes`, `check_landing`), and its teleop returns are logged as `policy`
 "teleop", `source` "record".
 
+**On a layout, home is the spot (2026-12-27).** `20261227_213628_scripted` had backs laid turned and off centre on purpose: first-seen
+homes set S6 back 15mm off its spot, S7 21mm, S10 13mm, every round, and most of the face-up tiles round them sat 8-15mm off too. Over
+about 750 first pickups on the even-hand layouts, first seen and spot agree to 3mm (median), so aiming at the spot moves nothing that
+was laid right. Replaying that session's scans through `return_place`: S6, S8 and S10 exactly on their spots, S7 2mm off (S9 had
+drifted 10mm). The jaws' footprint is the SO-101 meshes' at five places on the mat, at the opening a return lets go with: 22mm from the
+tile's middle on the fixed jaw's side, 32mm on the moving one's. Not yet run on the arm.
+
+Face-down play's set-downs (`Rig.set_down`) took the same rules the same day. Can it look while a tile is held up? Off the desk videos of
+`20261126_204627_play_fd` and `20261119_142253_play_fd`, at 4 and 6s after each pick of the hand's read: 4 to 12 of the 13 tiles seen, none
+seen where there was none (the arm and the held tile included). Tiles half under the arm had boxes centred up to 8px (~10mm) off. Those were
+the hold poses of before the arm was moved forward; `base_view_5` itself is unchecked.
+
 ## A tile carried across the mat is aimed from its destination
 
 Full account: `docs/retrospectives/2026-11-04_first_play_return.md`. All 5 tiles placed in `20261104_183142_play` aimed 12-22mm

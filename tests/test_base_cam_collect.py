@@ -210,7 +210,7 @@ def test_a_miss_reopens_the_window_for_the_same_laying_and_the_answer_decides_wh
     seen = []
     monkeypatch.setattr(script, "guide", lambda rs, placement, spot, sign, text=None: seen.append((placement["laying"], sign, text)) or "s")
     monkeypatch.setattr(script, "close_windows", lambda: seen.append("closed"))
-    rig = SimpleNamespace(realsense=object(), args=SimpleNamespace(layout_top="far"))
+    rig = SimpleNamespace(realsense=object(), args=SimpleNamespace(layout_top="far"), laid=lambda spot_id: None)
     placement, spot = {"tile": "5C", "laying": "rotated", "holds": 2}, {"id": "S7", "xy": [0.19, 0.0]}
     answer = script.put_back_by_hand(rig, placement, spot, lambda p: pytest.fail("no terminal prompt with a window"),
                                      "5C: missed", "unused")
