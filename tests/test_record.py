@@ -624,3 +624,21 @@ def test_turn_hover_is_refused_where_it_cant_turn_and_on_a_dataset_without_its_l
     with pytest.raises(SystemExit, match="unknown"):
         record.check_one_turn("u/old", {"turned": True})
     record.check_one_turn("u/old", {})
+
+
+def test_on_a_layout_the_tile_goes_back_on_its_spot_clear_of_a_drifted_neighbour(tmp_path, monkeypatch):
+    """8D is laid 5mm off A; 9B, beside it at B, has drifted 7mm towards it."""
+    from mahjong import layout, return_place, sim
+    monkeypatch.setattr(config, "LAYOUTS", tmp_path / "layouts.json")
+    a = [0.20, 0.02]
+    layout.save("row", [{"id": "A", "xy": a, "yaw_deg": 0.0}, {"id": "B", "xy": [0.20, -0.031], "yaw_deg": 0.0}])
+    monkeypatch.setattr(sim.SimPerception.__init__, "__defaults__", ([("8D", 0.205, 0.02), ("9B", 0.20, -0.024)], True))
+    monkeypatch.setattr("cv2.destroyWindow", lambda name: None)
+    monkeypatch.setattr(layout, "place", lambda *args, **kwargs: {"action": "done", "found": {"xy": [0.205, 0.02], "yaw_deg": 0.0}, "status": "ok"})
+    mats = []
+    dataset, session = run_record(tmp_path, monkeypatch, ["--no-correction", "--layout", "row", "--start-spot", "A", "--episodes", "1"],
+                                  [("hover", {}), ("rec", {})], gamepad=GrippingGamepad, mats=mats)
+    (ret,) = [e for e in read_events(session) if e["type"] == "return"]
+    assert dataset.saved == [3] and ret["home_xy"][0] == pytest.approx(a[0]) and 0.004 < ret["home_xy"][1] - a[1] < 0.009
+    others = [(t["xy"], 0.0) for t in mats[0].tiles if t["tile_name"] == "9B"]
+    assert return_place.clearance(ret["home_xy"], 0.0, others)[0] >= return_place.BUFFER_M - 1e-6

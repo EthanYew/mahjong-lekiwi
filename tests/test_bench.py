@@ -1342,6 +1342,14 @@ def test_the_old_aim_misses_on_the_same_mat_which_is_what_this_sim_is_for(tmp_pa
     assert landed["error_m"] > 0.015
 
 
+def test_a_back_no_scan_sees_is_carried_there_and_back(tmp_path, monkeypatch):
+    b = carry_bench(tmp_path, monkeypatch, argv=["--face-down"])
+    b.realsense.arm_offset, b.sees_backs = None, False
+    monkeypatch.setattr("builtins.input", lambda *_: "")
+    carried_landings(b)
+    assert [e["home_xy"] for e in read_events(b.session.dir) if e["type"] == "return"] == [[0.142, 0.09], [0.192, -0.165]]
+
+
 @pytest.mark.parametrize("argv", [["--carry", "A"], ["--carry", "A,A"], ["--carry", "A,B"]])
 def test_carry_needs_two_spots_of_a_layout(argv):
     import bench

@@ -69,7 +69,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import cv2
 import numpy as np
 
-from mahjong import config, hardware, kinematics, layout, markers, wall_test
+from mahjong import config, hardware, kinematics, layout, markers, return_place, wall_test
 from mahjong.arm import holds_tile
 from mahjong.camera import LOST_S, TORN_STOP_FRAMES, torn
 from mahjong.dataset import EPISODE_LOG, episode_log, turned
@@ -275,6 +275,7 @@ def main(argv=None):
         print(f"Return correction: {returns.summary()}")
     listener, events = init_keyboard_listener()
     saved, dt = 0, 1.0 / config.FPS
+    put_back = None            # where the tile on the layout spot being recorded goes back (return_place.choose)
     rng, offset = random.Random(args.jitter_seed), None     # offset: the next saved episode's, kept until it's saved
     retry = None               # (tile, placement) to hover over again after a discard, skipping rest
     try:
@@ -335,6 +336,11 @@ def main(argv=None):
                                  "spot_yaw_deg": spot.get("yaw_deg", 0.0), "placement_status": placed["status"],
                                  "placed_xy": found["xy"] if found else None,
                                  "placed_yaw_deg": found["yaw_deg"] if found else None}
+                    if returns:         # where it goes back, settled while the arm is out of the picture (return_place)
+                        put_back = return_place.settle(spot, spots, [t for t in tiles if t is not tile], realsense, back_unseen=False)
+                        if put_back["blocked"]:
+                            print(f"The tiles round {spot['id']} leave no room to set it back down: straighten them, then place it again.")
+                            continue
                 else:
                     tiles = realsense.detect_tiles()
                     tile = choose_tile(tiles)
@@ -344,7 +350,10 @@ def main(argv=None):
                     session.event("attempt_skipped", reason="cancelled" if tiles else "no_tiles")
                     continue
             x, y = tile["xy"]
-            home = homes(tile, {"id": placement["spot"]} if placement else None)
+            beside = None              # for return_tile: the layout spot, and what lies round it
+            home = homes(tile, {"id": placement["spot"], "xy": placement["spot_xy"]} if placement.get("spot_xy") else None)
+            if put_back and "placed_xy" in placement and not args.face_down:
+                home, beside = put_back["xy"], (spot, spots, put_back["neighbours"])
             hx, hy = correction.apply(x, y) if correction else (x, y)
             hx -= placement.get("hover_back_m", 0.0)            # a wall's top tile
             raise_m = placement.get("hover_raise_m", 0.0)
@@ -453,7 +462,7 @@ def main(argv=None):
             if frames and fps < 0.9 * config.FPS:     # the policy and the gamepad both assume 30 steps a second
                 print(f"  recorded at {fps:.0f} fps, not {config.FPS}: the loop is running slow")
             held = {"tile_name": tile["tile_name"], "detection_xy": [x, y], "home_xy": home, "attempt_dir": None,
-                    "spot": placement.get("spot"),
+                    "spot": placement.get("spot"), "beside": beside,
                     "heading_deg": layout.jaw_heading({"yaw_deg": placement.get("spot_yaw_deg")})}
             arm.squeeze()              # jaws a person stopped closing on the tile: shut, so holding() sees it
             if wall or args.face_down:
@@ -563,6 +572,16 @@ def return_tile(arm, actions, hovered, held, returns, realsense, session, correc
     closed_at = kinematics.grasp_clearance(states, actions)
     held = {**held, "grasp_xy": grasp_xy or hovered["hover_xy"]}
     home, name = held["home_xy"], held["tile_name"]
+    if held.get("beside"):          # chosen before the hover, blind to the arm's reach, which the grasp decides: again, with it
+        spot, spots, neighbours = held["beside"]
+        held.update(approach_offset_m=hovered["offset_m"], grasp_clearance_m=closed_at)
+        place = return_place.choose_beside(spot, spots, neighbours, reachable=lambda xy: return_place.can_put_down(arm, returns, held, xy))
+        if place["blocked"]:
+            print(f"  {return_place.no_room(name, spot['id'])}, where the arm can reach: it's released at rest instead.")
+            session.event("return_skipped", reason="no_room", tile=name, xy=place["xy"])
+            return False
+        return_place.say(place, spot["id"])
+        home = held["home_xy"] = place["xy"]
     print(f"Returning {name} home, to ({home[0]:.3f}, {home[1]:+.3f}) as the RealSense sees it")
     tx, ty = returns.target(home, held["detection_xy"], held["grasp_xy"])
     hx, hy = hovered["hover_xy"]

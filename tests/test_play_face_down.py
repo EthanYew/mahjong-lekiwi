@@ -195,10 +195,12 @@ def test_a_hand_carries_on_from_its_last_turn_with_resume(monkeypatch, tmp_path)
     first, _ = run(script, [], [*LIGHT, "", "", "", "q"])          # turn 1, then quit after it
     state = json.loads((first / "checkpoint.json").read_text())
     assert state["phase"] == "play" and state["turn"] == 1
+    (first / "checkpoint.json").write_text(json.dumps({**state, "beside": {"S9": [0.154, -0.056]}}))        # left beside its spot
     second, prompts = run(script, ["--resume"], [*LIGHT, "", "end", ""])
     assert not any("GREEN side up" in p for p in prompts)            # the tiles are where they were: nothing laid, nothing read
     (resumed,) = events_of(second, "fd_resumed")
     assert resumed["from_session"] == first.name and resumed["hand"] == state["hand"]
+    assert "S9" in json.loads((second / "checkpoint.json").read_text())["beside"]
     assert [c["turn"] for c in events_of(second, "discard_chosen")] == [2]
     assert not events_of(second, "fd_register_read")
     with pytest.raises(SystemExit, match="is over"):
@@ -227,7 +229,7 @@ def test_a_step_done_by_hand_is_a_rescue(monkeypatch, tmp_path):
         result = real_pick(self, name, spot, raise_m, back_m)
         return {**result, "holding": False} if name == "reg_S4" else result
     monkeypatch.setattr(face_down_rig.Rig, "pick", pick)
-    monkeypatch.setattr(face_down_rig.Rig, "set_down", lambda self, *a, **k: ({"ok": True}, (0.0, 0.0)))
+    monkeypatch.setattr(face_down_rig.Rig, "set_down", lambda self, *a, **k: ({"ok": True}, (0.0, 0.0), {"spot": "zone"}))
     answers = [*LIGHT, "", "", "",           # lay; S4 missed: try again; missed again, the by-hand prompt (leave it on S4)
                "5C",                         # S4 has no read: its name, from the tile
                "", "", "end", ""]            # hand check; turn 1's read; the wall's empty; end check
@@ -659,13 +661,13 @@ def test_the_scripted_pick_looks_only_with_the_arm_parked_and_after_a_tile_was_s
     assert zone and all(at_rest) and len(at_rest) == 1 + 2 * 2 + zone        # the hand once; each turn the table and the wall; the drop zone
 
 
-@pytest.mark.parametrize("policy, headings", [("scripted_pick", {7.7}), ("sim", {0.0})])
-def test_only_the_scripted_pick_turns_the_jaws_to_the_slot_as_it_sets_down(monkeypatch, tmp_path, policy, headings):
+@pytest.mark.parametrize("policy", ["scripted_pick", "sim"])
+def test_every_pick_turns_the_jaws_to_the_slot_as_it_sets_down(monkeypatch, tmp_path, policy):
     from mahjong.arm import Arm
     script, got, place = script_in(monkeypatch, tmp_path, HAND), set(), Arm.place
     monkeypatch.setattr(Arm, "place", lambda self, *a, **k: (got.add(round(k["heading_deg"], 1)), place(self, *a, **k))[1])
     run(script, [*FWD[:-1], policy], [*LIGHT, "", "q"])
-    assert got == headings
+    assert got == {7.7}
 
 
 def test_the_scripted_pick_looks_again_after_a_miss_and_asks_after_an_esc(monkeypatch, tmp_path):
@@ -927,3 +929,16 @@ def test_reveal_is_for_a_new_hand(other):
     import play_face_down as script
     with pytest.raises(SystemExit):
         script.parse_args(["--reveal", other])
+
+
+def test_a_tile_left_beside_its_slot_is_looked_for_there_and_straightening_drops_the_picture(monkeypatch, tmp_path):
+    from mahjong import lay
+    p = player(monkeypatch, tmp_path)
+    slot = p.spot_of["S9"]
+    left = [slot["xy"][0] - 0.004, slot["xy"][1] + 0.013]          # 14mm off, out of the look's sight once the landing's own error is on it
+    p.rig.beside["S9"], looked = left, []
+    monkeypatch.setattr(lay, "flat", lambda view, xy, yaw, *a, **k: (looked.append(xy), {"xy": list(xy), "yaw_deg": yaw, "turned_deg": 0.0, "read": {}})[1])
+    assert p.aim("pick_from_hand", slot, "flat", False)["aim_xy"] == left and looked == [left]
+    assert p.view is not None
+    monkeypatch.setattr(p.rig, "set_down", lambda pick, frm, spot, layer, ask: (ask("Straighten them"), ({"ok": True}, (0.0, 0.0), {"spot": "S9"}))[1])
+    assert p.set_down("place_in_hand", {}, p.zone_spot, slot) and p.view is None

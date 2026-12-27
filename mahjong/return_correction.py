@@ -1,5 +1,5 @@
-"""Return correction: where to set a held tile down so it lands back at its home (where it was first
-seen this session), not wherever the last grasp happened to be.
+"""Return correction: where to set a held tile down so it lands back at its home (its layout spot, or without
+a layout where it was first seen this session), not wherever the last grasp happened to be.
 
 Returning a tile to where the jaws closed on it lets every return's error carry into the next pickup:
 tiles walked 77mm in 9 rounds (4D, 2026-10-27) and 100mm in 10 (6C), toward the edge of the reach.
@@ -114,20 +114,27 @@ def landings(events):
 
 
 class Homes:
-    """Where each tile picked up this session is returned to: where its spot's (or its name's) tile was first
-    seen, unless it's now more than HOME_RADIUS_M from there (moved on purpose: a new home). Returning to
+    """Where each tile picked up this session belongs: its layout spot (spot: {"id", "xy"}), or without a layout where its name's tile
+    was first seen, unless it's now more than HOME_RADIUS_M from there (moved on purpose: a new home). Returning to
     each round's own grasp point walked tiles ~1cm a round (8cm in 10, 2026-10-27, v3b at 6C; 25-31mm in
-    one recording, 2026-10-28): any off-centre grip carried into the next round."""
+    one recording, 2026-10-28): any off-centre grip carried into the next round. Until 2026-12-27 a spot's tile went back to where
+    it was first seen too, so one laid off its spot stayed off it (20261227_213628_scripted: 15 and 21mm).
+    Neighbours can keep a tile a little off its spot (return_place.choose): `put` says where it was last aimed, and `get` finds it there."""
 
     def __init__(self):
         self.homes = {}
 
     def __call__(self, tile, spot=None):
+        if spot and spot.get("xy") is not None:
+            return [float(v) for v in spot["xy"]]
         key = spot["id"] if spot else tile["tile_name"]
         home = self.homes.get(key)
         if home is None or math.dist(tile["xy"], home) > config.HOME_RADIUS_M:
             home = self.homes[key] = [float(v) for v in tile["xy"]]
         return home
+
+    def put(self, key, xy):
+        self.homes[key] = [float(v) for v in xy]
 
     def get(self, key):
         return self.homes.get(key)

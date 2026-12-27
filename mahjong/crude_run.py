@@ -2,6 +2,7 @@
 discard or keep. Its job is a list of where it breaks, so nothing here tries to be robust: a step that fails is written down and a person does it.
 scripts/crude_run.py runs this on the arm.
 """
+import math
 import time
 
 import cv2
@@ -176,6 +177,7 @@ class Run:
         self.broke(step, what, by_hand=True)
         drain_stdin()
         if spot is not None:
+            self.rig.laid(spot["id"])
             return face_down_rig.prompt(self.rig, spot, place_step(where), self.ask) != "q"
         return self.ask(f"{instruction}, then Enter (q = quit): ").strip().lower() != "q"
 
@@ -196,6 +198,9 @@ class Run:
         """What Rig.pick has to be told besides the spot, worked out before each try (again: not the first). None: a person does this
         one. Nothing for a policy, which sees the tile; play_face_down's looks from above for the scripted pick."""
         return {}
+
+    def reached_in(self):
+        """A person moved tiles: what was seen of the mat before is no longer so (play_face_down's pictures)."""
 
     def goes_again(self, pick, layer):
         """Whether a missed pick is tried again without asking a person first."""
@@ -238,7 +243,7 @@ class Run:
                 policy=self.rig.policy.id, attempt_dir=pick["attempt"].name, tile=tile, hover=pick["hover"], offset_m=pick["offset_m"],
                 holding=pick["holding"], command=pick["gripper_command"], measured=pick["gripper_measured"], success=bool(pick["holding"] or shallow),
                 correction=self.rig.correction.name, layout=self.args.layout, spot=spot, squeezed_from=pick.get("squeezed_from")),
-                face_down=True, step=step, turn=self.turn_no, hover_raise_m=raise_m, hover_back_m=back_m, **takeover.policy_view(pick["run"]))
+                face_down=True, step=step, turn=self.turn_no, **({"picked_xy": pick["picked_xy"]} if pick["picked_xy"] != list(spot["xy"]) else {}), hover_raise_m=raise_m, hover_back_m=back_m, **takeover.policy_view(pick["run"]))
             if shallow:
                 self.shallow += 1
                 print("  A tile in the jaws, on a low reading: carrying on with it.")
@@ -249,14 +254,25 @@ class Run:
             if tries < 2 and self.goes_again(pick, layer):
                 continue
             drain_stdin()
-            if tries < 2 and self.ask("Check the tile is where it should be. Enter = try again, h = do this one by hand: ").strip().lower() == "h":
+            beside = self.rig.beside.get(spot["id"])
+            where = f"{math.dist(beside, spot['xy']) * 1000:.0f}mm off {spot['id']}, where the arm left it (don't square it)" if beside else "where it should be"
+            if tries < 2 and self.ask(f"Check the tile is {where}. Enter = try again, h = do this one by hand: ").strip().lower() == "h":
                 return None
         return None
 
-    def set_down(self, step, pick, picked_from, spot, layer="flat"):
-        """Set the held tile on `spot`, aimed as a return is. False if it couldn't be."""
-        placed, (x, y) = self.rig.set_down(pick, picked_from, spot, layer)
-        self.rig.session.event("crude_set_down", turn=self.turn_no, step=step, spot=spot["id"], asked_xy=[x, y], reachable=placed is not None)
+    def set_down(self, step, pick, picked_from, spot, layer="flat", ask=True):
+        """Set the held tile on `spot`, as the bench does a return (Rig.set_down). `ask`: whether a person may be asked to straighten
+        neighbours that leave it no room. False if it couldn't be."""
+        def straighten(question):
+            self.broke(step, f"no room at {spot['id']}: the tiles beside it have drifted", by_hand=True)
+            drain_stdin()
+            self.in_jaws = (pick, layer)        # a stop at the question: put_down_held sets it on the zone
+            answer = self.ask(question)
+            self.in_jaws = None
+            self.reached_in()
+            return answer
+        placed, asked, where = self.rig.set_down(pick, picked_from, spot, layer, ask=straighten if ask else None)
+        self.rig.session.event("crude_set_down", turn=self.turn_no, step=step, asked_xy=list(asked), reachable=placed is not None, **where)
         if placed is None:
             self.broke(step, f"couldn't reach {spot['id']} to set it down")
             return False
@@ -324,7 +340,7 @@ class Run:
             return
         (pick, layer), self.in_jaws = self.in_jaws, None
         try:
-            if self.jaws_have_tile() and self.set_down("set_on_zone_at_stop", pick, self.station, self.zone_spot, layer):
+            if self.jaws_have_tile() and self.set_down("set_on_zone_at_stop", pick, self.station, self.zone_spot, layer, ask=False):
                 print("The drawn tile was still in the jaws: it's on the drop zone now.")
                 return
         except BaseException as exc:    # shutting down: a second Ctrl-C included, the rig must still close
