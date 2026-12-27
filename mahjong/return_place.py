@@ -1,0 +1,99 @@
+"""Where a held tile is set back down: on its layout spot, or as near it as its neighbours leave room for.
+
+Returns used to aim at where a tile was first seen, so one laid (or knocked) off its spot went back off its spot all session: 15 mm at
+S6, 21 mm at S7 (sessions/20261227_213628_scripted). Now the layout says where it belongs. Its neighbours may have drifted too, so the
+place has to leave BUFFER_M between them and everything that comes down: the tile, and the jaws, which open as they let go.
+
+Everything here is in the scan's frame (the layouts'): xy in metres, yaw in degrees, a tile's long side along its yaw. A tile, or the
+jaws, is a box: (along, across) of its middle from the tile's, and its half sizes.
+"""
+import math
+
+import numpy as np
+
+from . import config
+
+LENGTH, WIDTH = config.TILE_FACE_M
+TILE = ((0.0, 0.0), (LENGTH / 2, WIDTH / 2))
+# The jaws round a tile at the height of the ones beside it, off the SO-101's meshes at five places on the mat: the fixed jaw (+across) is
+# 9 mm thick; the moving one (-across), opened config.GRIPPER_RELEASE_PAST_HELD past the tile, reaches 32 mm. Not measured on the arm.
+JAWS_ACROSS_M = (-0.032, 0.022)
+JAWS = ((0.0, sum(JAWS_ACROSS_M) / 2), (0.010, (JAWS_ACROSS_M[1] - JAWS_ACROSS_M[0]) / 2))
+BUFFER_M = 0.005                # a return lands 4 mm off its aim (median); the even-hand layouts leave the moving jaw 6 mm
+SHIFT_MOST_M = 0.015            # from the spot: further, and with a landing's own error the next scan wouldn't take it for this spot's tile (25 mm)
+STEP_M = 0.001
+NEAR_M = 0.09                   # tiles further than this from the spot can't be in the way
+
+
+def _axes(yaw_deg):
+    a = math.radians(yaw_deg)
+    return np.array([[math.cos(a), math.sin(a)], [-math.sin(a), math.cos(a)]])         # along, across
+
+
+def _gap(places, yaw_deg, box, other_xy, other_yaw_deg):
+    """How far `box`, of a tile at each of places (n x 2), stays from the tile at other_xy (n; negative: into it by that much). By the
+    axis that parts them best, so corner to corner it says a little less than there is."""
+    own, its = _axes(yaw_deg), _axes(other_yaw_deg)
+    middle, half = np.array(box[0]) @ own, np.array(box[1])
+    axes = np.vstack([own, its])
+    reach = np.abs(axes @ own.T) @ half + np.abs(axes @ its.T) @ np.array(TILE[1])
+    return (np.abs((np.atleast_2d(places) + middle - np.asarray(other_xy)) @ axes.T) - reach).max(axis=1)
+
+
+def clearance(places, yaw_deg, neighbours):
+    """The least room round a tile set down at each of places (n x 2) turned yaw_deg, with the jaws opening. neighbours: [(xy, yaw_deg)]."""
+    places = np.atleast_2d(np.asarray(places, float))
+    if not neighbours:
+        return np.full(len(places), np.inf)
+    return np.min([_gap(places, yaw_deg, box, xy, yaw) for box in (TILE, JAWS) for xy, yaw in neighbours], axis=0)
+
+
+def choose(spot_xy, yaw_deg, neighbours, spots=(), picked_xy=None):
+    """Where to set down a tile that belongs at spot_xy: {"xy", "clear_m", "off_spot_m", "blocked"}. The nearest place to the spot with
+    BUFFER_M round it, or what the layout itself leaves there if that's less (spots: its other spots' [(xy, yaw_deg)]), so tiles that all lie
+    where they should never move one. With no such place in SHIFT_MOST_M, the roomiest, picked_xy (where the jaws just took it from)
+    included; blocked if even there it would touch a neighbour."""
+    spot = np.asarray(spot_xy, float)
+    want = min(BUFFER_M, float(clearance(spot, yaw_deg, list(spots))[0]))
+    steps = np.arange(-round(SHIFT_MOST_M / STEP_M), round(SHIFT_MOST_M / STEP_M) + 1) * STEP_M
+    grid = np.array([(dx, dy) for dx in steps for dy in steps if math.hypot(dx, dy) <= SHIFT_MOST_M + 1e-9])
+    grid = spot + grid[np.argsort(np.hypot(*grid.T), kind="stable")]           # nearest first, the spot itself first of all
+    room = clearance(grid, yaw_deg, neighbours)
+    good = np.flatnonzero(room >= want - 1e-6)
+    if not len(good) and picked_xy is not None:
+        grid = np.vstack([grid, picked_xy])
+        room = np.append(room, clearance(picked_xy, yaw_deg, neighbours))
+    i = int(good[0]) if len(good) else int(np.argmax(room))
+    return {"xy": [float(v) for v in grid[i]], "clear_m": float(room[i]), "off_spot_m": float(math.dist(grid[i], spot)),
+            "blocked": bool(room[i] < min(0.0, want) - 1e-6)}
+
+
+def near(tiles, spot, spots, last_places=None, vacated=()):
+    """The tiles that could be in the way at `spot`: [{"xy", "yaw_deg", "seen", "back"}]. tiles: a scan's; yaw_deg: the layout's there. A
+    spot the scan saw no tile at counts as taken (`seen` False; it misses backs near the parked arm), where its tile was last set down
+    (last_places: {spot id: xy}), unless it's within the merge radius of a `vacated` place."""
+    others = [s for s in spots if s["id"] != spot["id"]]
+
+    def yaw_at(xy):
+        return min([spot, *others], key=lambda s: math.dist(s["xy"], xy)).get("yaw_deg") or 0.0
+    out = [{"xy": [float(v) for v in t["xy"]], "yaw_deg": yaw_at(t["xy"]), "seen": True, "back": t["tile_name"] == config.BACK} for t in tiles]
+    for s in others:
+        xy = [float(v) for v in (last_places or {}).get(s["id"]) or s["xy"]]
+        if all(math.dist(xy, t["xy"]) > config.TILE_MERGE_RADIUS_M and math.dist(s["xy"], t["xy"]) > config.TILE_MERGE_RADIUS_M for t in tiles):
+            out.append({"xy": xy, "yaw_deg": s.get("yaw_deg") or 0.0, "seen": False, "back": True})
+    return [n for n in out if math.dist(n["xy"], spot["xy"]) <= NEAR_M
+            and all(math.dist(n["xy"], v) > config.TILE_MERGE_RADIUS_M for v in vacated)]
+
+
+def read_turns(neighbours, frames, intrinsics, T_cam_to_base, back_unseen=True):
+    """neighbours with how each really lies, off overhead pictures taken with the arm at rest (lay.flat): its turn, and its place too where
+    the scan missed it. One the picture can't read keeps the layout's turn; one turned too far to say how counts lying both ways."""
+    from . import lay
+    out = []
+    for n in neighbours:
+        r = lay.flat(frames, n["xy"], n["yaw_deg"], n["back"] if n["seen"] else back_unseen, intrinsics, T_cam_to_base, saved=not n["seen"])
+        n = {**n, "xy": r["xy"] or n["xy"], "yaw_deg": r["yaw_deg"], "read": "xy" in r["read"]}
+        out.append(n)
+        if r["read"].get("past"):
+            out.append({**n, "yaw_deg": n["yaw_deg"] + 90.0})
+    return out

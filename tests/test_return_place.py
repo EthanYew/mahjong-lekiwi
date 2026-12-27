@@ -1,0 +1,162 @@
+"""Where a held tile goes back: its layout spot, or as near it as drifted neighbours allow (mahjong/return_place.py), and the bench doing it."""
+import builtins
+import math
+
+import numpy as np
+import pytest
+
+from mahjong import config, layout, return_place
+from mahjong.session import read_events
+
+EVEN = layout.load("even-hand14-fwd")["spots"]
+S7 = next(s for s in EVEN if s["id"] == "S7")
+OTHERS = [(s["xy"], s["yaw_deg"]) for s in EVEN if s is not S7]
+
+
+def drifted(spot_id, dx, dy, turn=0.0):
+    return [((s["xy"][0] + dx, s["xy"][1] + dy), s["yaw_deg"] + turn) if s["id"] == spot_id else (s["xy"], s["yaw_deg"]) for s in EVEN if s is not S7]
+
+
+@pytest.mark.parametrize("name", ["hand14", "close-hand14", "even-hand14", "even-hand14-fwd", "eval_new"])
+def test_on_a_mat_laid_right_every_tile_goes_back_on_its_spot(name):
+    spots = layout.load(name)["spots"]
+    for s in spots:
+        others = [(o["xy"], o["yaw_deg"]) for o in spots if o is not s]
+        got = return_place.choose(s["xy"], s["yaw_deg"], others, others, picked_xy=[s["xy"][0] + 0.02, s["xy"][1]])
+        assert got["off_spot_m"] == 0 and got["xy"] == pytest.approx(s["xy"]) and not got["blocked"]
+
+
+@pytest.mark.parametrize("spot_id, dx, dy, turn", [("S9", 0, 0.008, 0), ("S9", 0.005, 0.004, 20), ("S8", 0.013, 0, 0)])
+def test_a_neighbour_in_the_way_moves_the_return_only_as_far_as_it_must(spot_id, dx, dy, turn):
+    others = drifted(spot_id, dx, dy, turn)
+    assert return_place.clearance(S7["xy"], S7["yaw_deg"], others)[0] < return_place.BUFFER_M
+    got = return_place.choose(S7["xy"], S7["yaw_deg"], others, OTHERS)
+    assert got["clear_m"] >= return_place.BUFFER_M - 1e-6 and 0 < got["off_spot_m"] <= return_place.SHIFT_MOST_M and not got["blocked"]
+    # a step nearer the spot isn't clear
+    back = np.array(got["xy"]) + (np.array(S7["xy"]) - got["xy"]) * 0.0015 / got["off_spot_m"]
+    assert return_place.clearance(back, S7["yaw_deg"], others)[0] < return_place.BUFFER_M
+
+
+def test_too_tight_for_the_whole_buffer_it_goes_midway():
+    """S5 18 mm in leaves 4 mm to share."""
+    got = return_place.choose(S7["xy"], S7["yaw_deg"], drifted("S5", 0, -0.018), OTHERS)
+    assert not got["blocked"] and got["clear_m"] == pytest.approx(0.002, abs=0.0006)
+
+
+def test_a_neighbour_that_drifted_away_moves_nothing():
+    assert return_place.choose(S7["xy"], S7["yaw_deg"], drifted("S9", 0, -0.02), OTHERS)["off_spot_m"] == 0
+
+
+def test_the_opening_jaw_needs_more_room_than_the_fixed_one():
+    """The moving jaw is on the side away from +y."""
+    def room(dy):
+        return return_place.clearance([0.0, 0.0], 0.0, [((0.0, dy), 0.0)])[0]
+    assert room(0.051) == pytest.approx(0.016) and room(-0.051) == pytest.approx(0.006)
+
+
+def test_with_neighbours_closed_in_from_both_sides_its_blocked():
+    x, y = S7["xy"]
+    got = return_place.choose(S7["xy"], S7["yaw_deg"], [((x, y + 0.025), 0.0), ((x, y - 0.030), 0.0)], OTHERS)
+    assert got["blocked"] and got["clear_m"] < 0
+
+
+def test_a_spot_the_scan_missed_counts_as_taken_and_a_vacated_one_doesnt():
+    tiles = [{"tile_name": "7D", "xy": s["xy"]} for s in EVEN if s["id"] not in ("S7", "S8", "S9")]
+    last = {"S8": [0.105, -0.010]}
+    s9 = next(s["xy"] for s in EVEN if s["id"] == "S9")
+    got = return_place.near(tiles, S7, EVEN, last, vacated=[s9])
+    assert [n["xy"] for n in got if not n["seen"]] == [[0.105, -0.010]]
+    assert not any(math.dist(n["xy"], s9) < 0.01 for n in got)
+
+
+# --- on the bench ---
+
+ROW = [{"id": "A", "xy": [0.20, 0.02], "yaw_deg": 0.0}, {"id": "B", "xy": [0.20, -0.031], "yaw_deg": 0.0}]
+
+
+def row_bench(tmp_path, monkeypatch, a=(0, 0), b=(0, 0), argv=()):
+    """Two tiles in a row, each laid off its spot by so much (m); trials at A only."""
+    import bench
+    monkeypatch.setattr(config, "SESSIONS", tmp_path / "sessions")
+    monkeypatch.setattr(config, "LAYOUTS", tmp_path / "layouts.json")
+    monkeypatch.setattr(config, "LAYOUT_IMAGES", tmp_path / "layouts", raising=False)
+    layout.save("row", ROW)
+    out = bench.Bench(bench.parse_args(["--sim", "--trials", "1", "--layout", "row", "--spots", "A", *argv]))
+    out.realsense.tiles = [{"tile_name": n, "xy": [s["xy"][0] + d[0], s["xy"][1] + d[1]]} for n, s, d in zip(("8D", "3B"), ROW, (a, b), strict=True)]
+    out.arm.rest()
+    return out
+
+
+def returns(b, n=1):
+    try:
+        b.trials(n)
+    finally:
+        b.close()
+    events = read_events(b.session.dir)
+    return [e for e in events if e["type"] == "return"], [e for e in events if e["type"] == "return_landed"]
+
+
+def test_a_tile_laid_off_its_spot_goes_back_on_it(tmp_path, monkeypatch):
+    b = row_bench(tmp_path, monkeypatch, a=(0.012, 0.010))
+    (first, second), landed = returns(b, 2)
+    assert first["home_xy"] == second["home_xy"] == ROW[0]["xy"] and first["off_spot_m"] == 0
+    assert all(e["error_m"] < 0.001 for e in landed)
+    tile = next(t for t in b.realsense.tiles if t["tile_name"] == "8D")
+    assert math.dist(tile["xy"], ROW[0]["xy"]) < 0.001
+
+
+def test_a_drifted_neighbour_keeps_the_return_clear_of_it(tmp_path, monkeypatch):
+    b = row_bench(tmp_path, monkeypatch, b=(0, 0.007))
+    (ret,), (landed,) = returns(b)
+    assert ret["home_xy"][1] > ROW[0]["xy"][1] and ret["off_spot_m"] == pytest.approx(0.006, abs=0.0015)
+    assert ret["clear_m"] >= return_place.BUFFER_M - 1e-6 and landed["error_m"] < 0.001
+    assert b.homes.get("A") == ret["home_xy"]           # where the next look for it goes
+
+
+def test_with_no_room_a_person_makes_some_before_the_tile_comes_down(tmp_path, monkeypatch):
+    b = row_bench(tmp_path, monkeypatch, b=(0, 0.007))
+    blocker, asked = {"tile_name": "5C", "xy": [0.20, 0.048]}, []
+    after = b.policy.run
+
+    def run(*args, **kwargs):           # it slid in while the tile was being picked
+        out = after(*args, **kwargs)
+        b.realsense.tiles.append(blocker)
+        return out
+    b.policy.run = run
+
+    def person(prompt):
+        asked.append(prompt)
+        if "No room for 8D at A" in prompt:
+            b.realsense.tiles.remove(blocker)
+        return ""
+    monkeypatch.setattr(builtins, "input", person)
+    (ret,), _ = returns(b)
+    assert sum("No room" in p for p in asked) == 1 and not ret["blocked"] and ret["clear_m"] >= return_place.BUFFER_M - 1e-6
+
+
+def test_with_no_room_and_no_one_here_it_goes_where_theres_most(tmp_path, monkeypatch):
+    b = row_bench(tmp_path, monkeypatch, b=(0, 0.007), argv=["--unattended"])
+    held = {"tile_name": "8D", "detection_xy": ROW[0]["xy"], "home_xy": ROW[0]["xy"], "spot": "A", "attempt_dir": "x", "heading_deg": 5.0}
+    try:
+        b.realsense.tiles = [{"tile_name": "5C", "xy": [0.20, 0.048]}, {"tile_name": "3B", "xy": [0.20, -0.015]}]
+        b.scan("choose")
+        monkeypatch.setattr(builtins, "input", lambda *_: pytest.fail("no one is here"))
+        xy, why = b.place_for(held)
+    finally:
+        b.close()
+    assert why["blocked"] and math.dist(xy, ROW[0]["xy"]) <= return_place.SHIFT_MOST_M + 1e-9
+
+
+def test_going_straight_from_the_pickup_the_old_scan_still_shows_whats_gone(tmp_path, monkeypatch):
+    """Play carries a tile from the zone to a slot whose own tile it just discarded: neither is in the way."""
+    b = row_bench(tmp_path, monkeypatch)
+    try:
+        zone = [0.20, 0.15]
+        b.realsense.tiles.append({"tile_name": "7D", "xy": zone})
+        b.scan("choose")
+        b.unseen = {"xy": zone, "attempt_dir": "x"}
+        xy, why = b.place_for({"tile_name": "7D", "detection_xy": zone, "home_xy": ROW[0]["xy"], "spot": "A", "attempt_dir": "x", "heading_deg": 5.0})
+    finally:
+        b.unseen = None
+        b.close()
+    assert xy == pytest.approx(ROW[0]["xy"]) and not why["blocked"] and len(why["neighbours"]) == 1

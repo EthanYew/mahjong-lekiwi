@@ -16,6 +16,7 @@ What each file is for. `tests/test_docs.py` fails on a script not listed here.
 | `mahjong/handoff_trace.py`, `scripts/handoff_report.py` | what the arm does once the gamepad has it (collect_corrections' `handoff/` traces): sag, drift, command moves |
 | `mahjong/hover_correction.py` | measured hover correction (`data/hover_corrections.jsonl`; live sources in `data/hover_model.json`) |
 | `mahjong/return_correction.py`, `scripts/return_samples.py` | where to set a held tile down so it lands at its home (`data/return_corrections.jsonl`, from each return's after-return scan) |
+| `mahjong/return_place.py` | which place a held tile goes back to: its layout spot, or the nearest one that keeps the tile and the opening jaws clear of neighbours that have drifted (bench, record.py, play) |
 | `mahjong/dataset.py`, `quality.py` | trims + re-anchoring + resize; episode quality, and grip reach (demos that closed short of the tile) |
 | `mahjong/held_tile.py`, `scripts/grip_report.py` | where a held tile sits between the jaws (low / fine / high) from the wrist camera's last frame, face down only: the band and its evidence in `data/grip_reward.json`, the owner's blind marks in `data/grip_labels.jsonl`; the reward's grip test for HIL-SERL |
 | `mahjong/rl_actions.py`, `rl_data.py`, `scripts/rl_data_report.py` | the HIL-SERL policy's actions (10 Hz steps of the tool point, wrist roll and jaws, pitch held, inside a box around the hover, solved by the project's own IK) and recorded demos converted into them, with what the conversion loses |

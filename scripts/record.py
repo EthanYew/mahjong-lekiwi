@@ -69,7 +69,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import cv2
 import numpy as np
 
-from mahjong import config, hardware, kinematics, layout, markers, wall_test
+from mahjong import config, hardware, kinematics, lay, layout, markers, return_place, wall_test
 from mahjong.arm import holds_tile
 from mahjong.camera import LOST_S, TORN_STOP_FRAMES, torn
 from mahjong.dataset import EPISODE_LOG, episode_log, turned
@@ -275,6 +275,7 @@ def main(argv=None):
         print(f"Return correction: {returns.summary()}")
     listener, events = init_keyboard_listener()
     saved, dt = 0, 1.0 / config.FPS
+    beside = []                # the tiles round the layout spot being recorded, for where its tile goes back (return_place)
     rng, offset = random.Random(args.jitter_seed), None     # offset: the next saved episode's, kept until it's saved
     retry = None               # (tile, placement) to hover over again after a discard, skipping rest
     try:
@@ -335,6 +336,11 @@ def main(argv=None):
                                  "spot_yaw_deg": spot.get("yaw_deg", 0.0), "placement_status": placed["status"],
                                  "placed_xy": found["xy"] if found else None,
                                  "placed_yaw_deg": found["yaw_deg"] if found else None}
+                    if returns:
+                        beside = return_place.near([t for t in tiles if t is not tile], spot, spots)
+                        if beside:
+                            beside = return_place.read_turns(beside, lay.pictures(realsense), realsense.intrinsics, realsense.T_cam_to_base,
+                                                             back_unseen=False)
                 else:
                     tiles = realsense.detect_tiles()
                     tile = choose_tile(tiles)
@@ -344,7 +350,13 @@ def main(argv=None):
                     session.event("attempt_skipped", reason="cancelled" if tiles else "no_tiles")
                     continue
             x, y = tile["xy"]
-            home = homes(tile, {"id": placement["spot"]} if placement else None)
+            home = homes(tile, {"id": placement["spot"], "xy": placement["spot_xy"]} if placement.get("spot_xy") else None)
+            if beside and placement.get("spot_xy") and not args.face_down:
+                place = return_place.choose(home, placement["spot_yaw_deg"], [(n["xy"], n["yaw_deg"]) for n in beside],
+                                            [(s["xy"], s.get("yaw_deg") or 0.0) for s in spots if s["id"] != placement["spot"]], picked_xy=[x, y])
+                home = place["xy"]
+                if place["blocked"]:
+                    print("  Its neighbours leave no room to set it back down: straighten them before you save or discard")
             hx, hy = correction.apply(x, y) if correction else (x, y)
             hx -= placement.get("hover_back_m", 0.0)            # a wall's top tile
             raise_m = placement.get("hover_raise_m", 0.0)
