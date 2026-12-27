@@ -125,6 +125,16 @@ def test_never_lined_up_it_does_not_go_down():
     assert p.phase == "gave up" and "not going down" in p.why and c[5] == sp.NARROW
 
 
+def test_past_the_wrists_roll_it_does_not_start():
+    """A tile turned 35-45 degrees clockwise at S1, S2 or S4: the roll was cut short at its limit and the jaws went down crooked."""
+    tile = np.array(REAL["spots"]["S2"])
+    start = sp.path_to(np.array([0, 0, 0, 0, 0, 26.8]), tile, 0.040, REAL["yaw_deg"])
+    for turned, goes in ((0.0, True), (45.0, True), (-45.0, False)):
+        p = sp.Picker(tile, REAL["yaw_deg"] + turned)
+        assert p.start(start, start + GAP) == goes and p.ended != goes
+    assert "roll" in p.why
+
+
 def test_out_of_reach_it_does_not_start():
     p = sp.Picker((0.60, 0.0), 0.0)
     q = np.zeros(6)
@@ -261,9 +271,11 @@ def test_run_scripted_goes_where_the_check_has_a_tile_the_scan_missed(tmp_path, 
     rig.args, rig.spots = SimpleNamespace(look=True, face_down=True), []
     rig.realsense, rig.session = SimpleNamespace(intrinsics=None, T_cam_to_base=None), SimpleNamespace(event=lambda *a, **k: None)
     rig.policy = SimpleNamespace(aim=lambda xy, yaw: aimed.append(xy))
-    for saved in (True, False):
-        rig.hover_over({"tile_name": "back", "xy": [0.10, 0.04], **({"saved_position": True} if saved else {})}, spot={"id": "S6", "xy": [0.10, 0.04]})
-    assert seen == [True, False] and over == aimed == [[0.11, 0.05], [0.10, 0.04]]
+    tiles = [{"tile_name": "back", "xy": (0.10, 0.04), **missed} for missed in ({"saved_position": True}, {"wrist_seen": True}, {})]       # wrist_seen: Bench.look_at_home's
+    for tile in tiles:
+        rig.hover_over(tile, spot={"id": "S6", "xy": [0.10, 0.04]})
+    assert seen == [True, True, False] and over == aimed == [(0.11, 0.05), (0.11, 0.05), (0.10, 0.04)]
+    assert [t["xy"] for t in tiles] == over         # what the return and the log go by
 
 
 def test_run_scripted_leaves_a_tile_turned_too_far(tmp_path, monkeypatch):

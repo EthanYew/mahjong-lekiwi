@@ -69,6 +69,15 @@ def test_a_tile_the_scan_missed_is_gone_for_where_its_read():
     assert lay.flat([mat()], SPOT["xy"], 3.0, True, K, T, saved=True)["xy"] is None
 
 
+@pytest.mark.parametrize("near, crosswise", [({"score": 0.7, "seen": 1.0}, {"score": 0.75, "seen": 1.0}), ({"score": 0.8, "seen": 0.55}, {"score": 0.6, "seen": 0.55})])
+def test_a_missed_tiles_place_is_kept_when_only_its_turn_is_in_doubt(monkeypatch, near, crosswise):
+    xy = [SPOT["xy"][0] + 0.012, SPOT["xy"][1]]
+    fits = iter([{"xy": xy, "yaw_deg": 5.0, **near}, {"xy": xy, "yaw_deg": 90.0, **crosswise}])
+    monkeypatch.setattr(lay, "measure", lambda *a, **k: next(fits))
+    got = lay.flat([], SPOT["xy"], 3.0, True, K, T, saved=True)
+    assert "why" in got["read"] and got["turned_deg"] == 0 and got["xy"] == xy
+
+
 @pytest.mark.parametrize("layer", ["top", "bottom"])
 @pytest.mark.parametrize("stray_mm", [-40, -28, 22, 30, 42])
 def test_a_stack_far_off_is_said_how_far(layer, stray_mm):

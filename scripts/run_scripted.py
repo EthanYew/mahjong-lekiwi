@@ -46,7 +46,7 @@ class ScriptedBench(bench.Bench):
         if self.args.look:          # before the arm goes over it
             back = bool(getattr(self.args, "face_down", False)) or is_back(tile)
             seen = lay.flat(lay.pictures(self.realsense), tile["xy"], yaw, back, self.realsense.intrinsics, self.realsense.T_cam_to_base,
-                            saved=bool(tile.get("saved_position")))
+                            saved=bool(tile.get("saved_position") or tile.get("wrist_seen")))        # wrist_seen: the scan missed it, the wrist camera didn't
             self.session.event("lay_check", spot=(spot or {}).get("id"), tile=tile["tile_name"], layout_yaw_deg=yaw, **seen)
             if seen["read"].get("past"):
                 print(f"  Left alone: {seen['read']['why']} from the layout, too far to judge. Straighten it.")
@@ -60,7 +60,7 @@ class ScriptedBench(bench.Bench):
             if seen["xy"]:          # the scan missed it: the spot's saved place was all there was
                 off = math.dist(seen["xy"], tile["xy"]) * 1000
                 print(f"  The scan missed this tile; the camera check has it {off:.0f} mm from its saved place: going there.")
-                tile = {**tile, "xy": seen["xy"]}
+                tile["xy"] = tuple(seen["xy"])          # in place: the return and the log go by where it was picked, too
         hover = super().hover_over(tile, perturb, spot)
         if hover is not None:
             self.policy.aim(tile["xy"], yaw)

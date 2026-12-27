@@ -183,6 +183,7 @@ def flat(frames, tile_xy, yaw_deg, back, intrinsics, T_cam_to_base, saved=False)
     hidden = [r is not None and r["seen"] < TURN_SEEN for r in (read, other)]
     if hidden[1]:           # an outline half under the arm is scored on what shows, so it never overrules
         other = None
+    place = read["xy"] if saved and read is not None else None          # good even where the turn isn't
     crosswise = other is not None and other["score"] - near > CLEARLY
     close = other is not None and read is not None and not crosswise and other["score"] > read["score"]
     if crosswise:
@@ -197,7 +198,7 @@ def flat(frames, tile_xy, yaw_deg, back, intrinsics, T_cam_to_base, saved=False)
         read = {"why": "it could lie either of two ways", **({"past": True} if off(read) >= TURN_ACTS_DEG[back] else {})}
     turned = layout.wrap_yaw(read["yaw_deg"] - yaw_deg) if "xy" in read else 0.0
     turned = turned if abs(turned) >= TURN_ACTS_DEG[back] else 0.0
-    return {"yaw_deg": yaw_deg + turned, "turned_deg": turned, "xy": read.get("xy") if saved else None, "read": read}
+    return {"yaw_deg": yaw_deg + turned, "turned_deg": turned, "xy": place, "read": read}
 
 
 def wall(frames, station, layer, intrinsics, T_cam_to_base):
