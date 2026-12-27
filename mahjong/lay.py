@@ -156,7 +156,7 @@ def _colour(pic, corners, span):
 
 FRAMES = 5                              # pictures averaged for one reading
 TURN_ACTS_DEG = {True: 7.0, False: 8.0}         # face down, face up: a turn under this is within what a reading is out by, and costs the pick nothing
-CLEARLY = {True: 0.0, False: 0.05}      # face down, face up: a crosswise fit has to beat the one near the layout's turn by this (white tiles on white stripes: 10 of 196 straight ones fit crosswise by up to 0.04)
+CLEARLY = 0.12                          # a crosswise fit has to beat the one near the layout's turn by this: straight tiles have fitted crosswise by up to 0.11 more
 TURN_SEEN = 0.7                         # of the outline has to show for its turn to be believed
 FLAT_AGREES_M = 0.008                   # a reading further than this from where the scan saw the tile is of something else
 FACE_REACH_M = 0.005                    # a white face on white stripes: looked for only right where the detector's box is
@@ -177,7 +177,7 @@ def flat(frames, tile_xy, yaw_deg, back, intrinsics, T_cam_to_base):
     hidden = [r is not None and r["seen"] < TURN_SEEN for r in (read, other)]
     if hidden[1]:           # an outline half under the arm is scored on what shows, so it never overrules
         other = None
-    crosswise = other is not None and (read is None or other["score"] - read["score"] > CLEARLY[back])
+    crosswise = other is not None and (read is None or other["score"] - read["score"] > CLEARLY)
     close = other is not None and read is not None and not crosswise and other["score"] > read["score"]
     if crosswise:
         read = {"why": f"it's turned about {off(other):.0f} degrees", "past": True}
