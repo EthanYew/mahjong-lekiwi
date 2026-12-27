@@ -23,6 +23,7 @@ BUFFER_M = 0.005                # a return lands 4 mm off its aim (median); the 
 SHIFT_MOST_M = 0.015            # from the spot: further, and with a landing's own error the next scan wouldn't take it for this spot's tile (25 mm)
 STEP_M = 0.001
 REACH_STEP_M = 0.003            # how finely the edge of the arm's reach is looked for
+REACH_AGAIN = 40                # places beside one out of reach tried after all, nearest first: each is an IK, up to ~50 ms, with a tile in the jaws
 NEAR_M = 0.09                   # tiles further than this from the spot can't be in the way
 
 
@@ -74,7 +75,7 @@ def choose(spot_xy, yaw_deg, neighbours, spots=(), reachable=None):
                 return i
             else:
                 out.append(grid[i])
-        return next((i for i in waiting if reachable([float(v) for v in grid[i]])), None)
+        return next((i for i in waiting[:REACH_AGAIN] if reachable([float(v) for v in grid[i]])), None)
     best = next((i for i in map(first, (roomy, tight)) if i is not None), None) if reachable else None
     best = int((roomy if len(roomy) else tight)[0]) if best is None else int(best)
     return {"xy": [float(v) for v in grid[best]], "clear_m": float(room[best]), "off_spot_m": float(math.dist(grid[best], spot)),

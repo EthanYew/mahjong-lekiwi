@@ -1026,9 +1026,8 @@ class Bench:
     def can_set_down(self, held, xy):
         """Whether the arm can set the held tile down so it lands at xy, without place() moving it nearer the shoulder (into a neighbour)."""
         x, y = self.returns.target(xy, held["detection_xy"], held["grasp_xy"], log=lambda *a: None)
-        point = place_point(x, y, held["approach_offset_m"], self.arm.commanded()["gripper"], release_height(held.get("grasp_clearance_m")),
-                            held.get("heading_deg", 0.0))
-        return point is not None and point[2] == 0
+        return place_point(x, y, held["approach_offset_m"], self.arm.commanded()["gripper"], release_height(held.get("grasp_clearance_m")),
+                           held.get("heading_deg", 0.0), max_shift_m=0.0) is not None
 
     def place_for(self, held):
         """Where the held tile goes back: its layout spot, or as near it as the tiles round it leave room (return_place.choose), as

@@ -80,6 +80,12 @@ def test_a_roomy_place_beside_one_out_of_reach_is_still_found():
     assert got["xy"] == pytest.approx(only) and got["clear_m"] >= return_place.BUFFER_M - 1e-6
 
 
+def test_out_of_reach_everywhere_is_found_out_in_a_few_tries():
+    tried = []
+    return_place.choose(S7["xy"], S7["yaw_deg"], drifted("S9", 0, 0.008), OTHERS, reachable=lambda xy: tried.append(xy))
+    assert len(tried) < 250
+
+
 def test_a_spot_the_scan_missed_counts_as_taken_and_a_vacated_one_doesnt():
     tiles = [{"tile_name": "7D", "xy": s["xy"]} for s in EVEN if s["id"] not in ("S7", "S8", "S9")]
     last = {"S8": [0.105, -0.010]}
