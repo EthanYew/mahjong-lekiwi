@@ -1327,7 +1327,7 @@ class Bench:
                     if self.held:
                         return print("Couldn't set it down — stopping the carries.")
                     moved = self.placements.end(frm["id"], "moved")
-                    self.placements.start(to["id"], self.homes.get(to["id"]), truth_source="game", read=name,
+                    self.placements.start(to["id"], self.homes.get(to["id"]) or to["xy"], truth_source="game", read=name,
                                           from_placement=moved)
         finally:
             self.session.event("trials_done", tile=None, policy=self.policy.id, results=[d[2] for d in done],
