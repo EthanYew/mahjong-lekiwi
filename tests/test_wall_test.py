@@ -153,12 +153,11 @@ def test_a_simulated_session_prompts_with_what_to_lay_and_no_top_mark(monkeypatc
 
 def test_a_shifted_hover_starts_nearer_the_robot_and_is_logged(monkeypatch, tmp_path):
     from mahjong import layout
-    from mahjong.hover_correction import HoverCorrection
     script = script_in(monkeypatch, tmp_path)
     folder = run(script, ["--layout", "wall-stations", "--stations", "F", "--cases", "top", "--trials", "1", "--hover-back-mm", "10"], [*LIGHT, "n", "", "w"])
     row = attempts_of(folder)[0]
     station = next(s for s in layout.load(wall_test.LAYOUT)["spots"] if s["id"] == "F")
-    x, y = HoverCorrection.load().apply(*station["xy"])
+    x, y = station["xy"]            # the sim's arm and camera agree: no hover correction
     assert row["hover_xy"] == pytest.approx([x - 0.010, y]) and row["hover_back_m"] == 0.010
     assert row["outcome"] == "took the wrong tile"
 

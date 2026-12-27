@@ -448,9 +448,13 @@ robot gave up or put on an empty slot.
 Every scan also saves the frames the detector looked at in the session's `scans/` folder, for improving
 the detector (see below).
 
-**Returns go home.** A tile's home is where it was first seen this session (per layout spot, or per
-tile name; a tile found more than 40mm from its home was moved on purpose and gets a new one; moved
-on purpose by less, the next return puts it back, so restart the bench to give it a new home there). A return
+**Returns go home.** With `--layout`, a tile's home is its spot, however far off it the tile was found, so drift
+doesn't stay. If tiles beside it have drifted, it's set down at the nearest place that leaves 5mm between them and the
+tile and the opening jaws (at most 15mm from its spot; the terminal says how far off and how clear). If it can't be set down
+without touching one, the bench asks you to straighten them first (Enter to look again, `g` to go ahead); `--unattended` goes
+where there's most room. Where a neighbour is, and how it's turned, comes from the scan and the overhead picture.
+Without a layout, home is where that tile name was first seen this session (found more than 40mm from it, it was moved
+on purpose and gets a new one; moved by less, the next return puts it back). A return
 aims the tile at its home, not where the jaws closed, so errors don't add up round after round, using
 the return correction (below). The scan after a return checks where it landed: over 12mm from home it
 says so; over 25mm, or out of the hover's reach, it asks you to put the tile back on its home (Enter
@@ -878,8 +882,8 @@ The arm hovers over a tile, then you take over with the gamepad. `→` starts re
 straight back to the same hover (same tile, same jitter offset, no trip to rest), `n` goes to rest and
 asks for a tile. Enter means no after "knocked a tile" or "hover was wrong".
 
-A tile still in the jaws when an episode ends (saved, discarded or Esc) is set back down at its home (where
-it was first seen this session, as the bench does: aimed with the return model, so tiles don't walk across
+A tile still in the jaws when an episode ends (saved, discarded or Esc) is set back down at its home (with `--layout`
+its spot, or beside it if neighbours have drifted, and if they leave no room you're asked to straighten them before the hover; else where it was first seen this session, as the bench does: aimed with the return model, so tiles don't walk across
 the mat episode after episode), then the arm rests — no putting it back by hand. A RealSense scan then logs
 where it landed (a sample for `data/return_corrections.jsonl`); past 25mm from home, or out of the hover's
 reach, you're asked to put it back. It's a little off from where it was detected, so a discard doesn't offer
@@ -1729,10 +1733,15 @@ python scripts/play_face_down.py --sim                    # simulated arm and ca
    if it's wrong. The hand is graded as play's are (`session_report.py`): pressing Enter on
    a read isn't a question, a correction is (`name_corrected`), a step done by hand is a rescue (`fd_by_hand`).
 
+Every tile it sets down (back on its slot, on the drop zone, or into the hand) goes where the bench would put it: on its spot, turned as the
+spot is, or beside it if its neighbours have drifted ("Returns go home", in the bench's section). It looks while the tile is held up to the base camera;
+if a neighbour seems out of place the arm goes to rest and looks again first. With no room it asks you to straighten them, `--unattended`
+too. `crude_run.py` and `base_cam_collect.py` do the same. With `--no-view` there's no RealSense, so it goes by where tiles were last put.
+
 **`--policy scripted_pick`** picks with the [script](#the-scripted-pick-on-the-arm-scriptsrun_scriptedpy) instead of a policy, on the default layouts only. It can't see, so the
 overhead camera finds each tile first, with the arm parked: once for the whole hand before it's read, then at the start of each turn
 (the wall's stack and the hand), and again for a tile just set on the drop zone. It goes where the tile lies, up to 16 mm off its place and
-turned up to 45 degrees, and sets tiles down turned to their slot. A tile it can't place is asked about before the arm goes: lay it
+turned up to 45 degrees. A tile it can't place is asked about before the arm goes: lay it
 straight and press Enter, `g` goes to its saved place anyway, `h` you do it, `q` quits. A miss on the mat is looked for again and tried
 once more without asking; at the wall, or after Esc, you're asked. `--no-look` goes by the saved places. No `--dagger-dataset` or `--top-back-mm`.
 

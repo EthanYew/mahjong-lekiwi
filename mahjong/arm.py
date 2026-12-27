@@ -116,8 +116,8 @@ def release_height(grasp_clearance_m=None):
     return float(min(max(grasp_clearance_m + RELEASE_ABOVE_GRASP_M, RELEASE_MIN_M), RELEASE_MAX_M))
 
 
-def place_point(x, y, approach_offset_m, gripper, release_m=PLACE_TIP_CLEARANCE_M, heading_deg=0.0):
-    """(x, y), or the nearest point toward the shoulder (at most PLACE_MAX_SHIFT_M in), from which the
+def place_point(x, y, approach_offset_m, gripper, release_m=PLACE_TIP_CLEARANCE_M, heading_deg=0.0, max_shift_m=PLACE_MAX_SHIFT_M):
+    """(x, y), or the nearest point toward the shoulder (at most max_shift_m in), from which the
     whole set-down is reachable: every height from the release up to the approach. (x, y, shift_m), or
     None. 2026-10-23: the policy closed on 4D 11-12mm beyond its hover, ~0.29m from the shoulder and
     outside the IK's envelope (15 deg tilt, 10 deg joint margins), though the policy got there; 7 and
@@ -125,7 +125,7 @@ def place_point(x, y, approach_offset_m, gripper, release_m=PLACE_TIP_CLEARANCE_
     height alone isn't enough: 4mm in reached 50mm up but not the release, and would drop the tile."""
     r = np.hypot(x - kinematics.SHOULDER_PAN_X, y)
     heights = np.append(np.arange(release_m, approach_offset_m, 0.005), approach_offset_m)
-    for shift in np.arange(0.0, PLACE_MAX_SHIFT_M + 1e-9, 0.001):
+    for shift in np.arange(0.0, max_shift_m + 1e-9, 0.001):
         k = 1 - shift / r
         px, py = kinematics.SHOULDER_PAN_X + (x - kinematics.SHOULDER_PAN_X) * k, y * k
         if all(kinematics.hover_command(px, py, h, gripper, heading_deg=heading_deg)[0] is not None for h in heights):

@@ -207,7 +207,8 @@ class Player(crude_run.Run):
         while True:
             if again or self.view is None or spot["id"] in self.moved:
                 self.look_over()
-            seen = lay.flat(self.view, spot["xy"], spot.get("yaw_deg") or 0.0, True, table.intrinsics, table.T_cam_to_base, saved=True)
+            left = self.rig.beside.get(spot["id"], spot["xy"])          # looked for where it was set down
+            seen = lay.flat(self.view, left, spot.get("yaw_deg") or 0.0, True, table.intrinsics, table.T_cam_to_base, saved=True)
             self.rig.session.event("lay_check", turn=self.turn_no, step=step, spot=spot["id"], layout_yaw_deg=spot.get("yaw_deg") or 0.0, **seen)
             why = seen["read"].get("why")
             if seen["xy"] and not seen["read"].get("past"):
@@ -225,6 +226,7 @@ class Player(crude_run.Run):
                 self.quitting = answer == "q"
                 return None
             self.broke(step, f"{spot['id']}'s tile straightened ({why})", by_hand=True)
+            self.rig.laid(spot["id"])
             again = True
 
     def goes_again(self, pick, layer):
@@ -232,14 +234,17 @@ class Player(crude_run.Run):
         go down on, and at the wall, where the camera can't tell a top tile that's gone."""
         return self.rig.scripted and self.args.look and layer == "flat" and pick["run"]["stop_reason"] not in ("aborted", "camera") and not self.rig.policy.refused
 
-    def set_down(self, step, pick, picked_from, spot, layer="flat"):
+    def set_down(self, step, pick, picked_from, spot, layer="flat", ask=True):
         self.moved.add(spot["id"])
-        return super().set_down(step, pick, picked_from, spot, layer)
+        return super().set_down(step, pick, picked_from, spot, layer, ask)
+
+    def reached_in(self):
+        self.view = None
 
     def by_hand(self, step, what, instruction=None, spot=None, where=None):
         if self.quitting:
             return False
-        self.view = None            # a person's hands were on the table
+        self.reached_in()
         return super().by_hand(step, what, instruction, spot, where)
 
     # --- what a person did, for the grade ---
@@ -452,7 +457,8 @@ class Player(crude_run.Run):
 
     def checkpoint(self, phase="play"):
         self.phase = phase
-        state = {"phase": phase, "hand": self.hand, "discards": self.discards, "turn": self.turn_no, "unattended": self.unattended}
+        state = {"phase": phase, "hand": self.hand, "discards": self.discards, "turn": self.turn_no, "unattended": self.unattended,
+                 "beside": self.rig.beside}        # tiles set down beside their spots: a resume picks them from there
         path = self.rig.session.dir / "checkpoint.json"
         path.with_suffix(".tmp").write_text(json.dumps(state, indent=2) + "\n")
         path.with_suffix(".tmp").replace(path)
@@ -475,6 +481,7 @@ class Player(crude_run.Run):
         if c is not None:
             if c["slot"]:
                 self.hand[c["slot"]] = c["drawn"]
+                self.rig.laid(c["slot"])
             self.discards.append(c["discard"])
         return True
 
@@ -549,6 +556,8 @@ class Player(crude_run.Run):
         else:
             folder, state = resumed
             self.hand, self.discards = dict(state["hand"]), list(state["discards"])
+            for known in (self.rig.beside, self.rig.where):
+                known.update(state.get("beside", {}))
             start = state["turn"] + 1
             self.rig.session.event("fd_resumed", from_session=folder.name, turn=state["turn"], hand=self.hand)
             left = face_down_play.unfinished_turn(read_events(folder), state["turn"])
