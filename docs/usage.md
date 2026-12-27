@@ -146,7 +146,7 @@ moving the arm. `setup_check.py` grades and saves nothing if the arm didn't clos
 | Check the arm's joint zeros: a printed marker on the gripper, watched by the RealSense at 36 hovers, then a fit (about 6 min; changes nothing) | `python scripts/joint_check.py --marker-mm 30` (arm) |
 | Check the saved base-camera poses with nothing in the jaws, before collecting | `python scripts/base_cam_collect.py --empty` |
 | Try a whole face-down turn: draw, show, read, you check, discard (crude, to find where it breaks) | `python scripts/crude_run.py --hand <13 names> --turns 6` |
-| Play a face-down hand: the arm reads its own hand, then draws from the wall until a win or the wall runs out | `python scripts/play_face_down.py` (`--unattended`: no names asked, only the wall) ([below](#face-down-play-scriptsplay_face_downpy)) |
+| Play a face-down hand: the arm reads its own hand, then draws from the wall until a win or the wall runs out | `python scripts/play_face_down.py` (`--unattended`: no names asked, only the wall; `--reveal`: the starting hand named face up from above, then turned over by you) ([below](#face-down-play-scriptsplay_face_downpy)) |
 | Check the photos face-down play saved before the reader trains on them, then score its reads | `python scripts/base_cam_review.py --play`, then `python scripts/play_face_down.py --report` |
 | Test drawing face-down tiles from a wall, at one station you feed by hand | `python scripts/wall_test.py --cases flat --trials 10`; `--report` scores every session so far |
 | Re-split a Roboflow download so no scene is in train and valid | `python scripts/split_by_scene.py --data <download>/data.yaml --out data/detector/train_<v> --list` (then drop `--list`) |
@@ -1700,6 +1700,7 @@ own hand, so you don't name it, and it plays until a win or the wall runs out. E
 ```
 python scripts/play_face_down.py                          # even-hand13-fwd, the wall at L2 of wall-stations-fwd: you check the hand once, then each drawn tile
 python scripts/play_face_down.py --unattended             # the reader's names are taken: you lay the hand and feed the wall, nothing else
+python scripts/play_face_down.py --unattended --reveal    # the quick start: lay the 13 face up, check the names once, turn them over; then only the wall
 python scripts/play_face_down.py --policy scripted_pick   # the pick with no learning, a hand on Esc: the overhead camera looks before each pick
 python scripts/play_face_down.py --resume                 # carry on the latest hand from its last finished turn (one that stopped
                                                           # part-way: you're told how to put the table right first)
@@ -1728,6 +1729,22 @@ python scripts/play_face_down.py --sim                    # simulated arm and ca
    had wrong without anyone noticing is a silent error. After a win, the tile it won on is on the drop zone: say it as `ZONE=5C`
    if it's wrong. The hand is graded as play's are (`session_report.py`): pressing Enter on
    a read isn't a question, a correction is (`name_corrected`), a step done by hand is a rescue (`fd_by_hand`).
+
+**`--reveal`** skips step 2, the arm picking up all 13 to read them. It replaces steps 1-3, the same with `--unattended`:
+
+1. Lay the 13 **face up** on the green outlines, and the wall face down as usual. Space/Enter in the window.
+2. The overhead camera names all 13 at once (3 scans, voted together). A slot with no tile, or one lying green side up, is asked about;
+   a tile it can't name you type.
+3. A window shows the names on the mat, the doubtful ones picked out. Enter in the terminal if all 13 are right, or the wrong ones as
+   `S3=5C S9=EW`. This is asked with `--unattended` too, since you're there to turn the tiles over anyway.
+4. Turn the 13 over where they lie, one at a time (two swapped would be a wrong hand), and press Space/Enter in the window. A scan
+   checks that every slot shows a back before the arm moves; if one doesn't, put it right and press Enter, or `g` to go on as it is.
+
+Then the turns start. The wall is still yours to feed every other turn, a step the arm couldn't do is still asked about, and the end check
+stays. A name you correct counts as a question in the grade, as in the usual hand check. No photos of the starting 13 are saved, so there is less to
+review and the reader learns only from the draws. The tally lists such a hand as "hand revealed at the start" and as its own setup:
+it isn't pooled with hands the arm read itself. The pictures are in the session folder (`reveal.jpg`, `flipped.jpg`). Not with
+`--resume`, which needs no hand laid. Its first run on the arm is still to come.
 
 **`--policy scripted_pick`** picks with the [script](#the-scripted-pick-on-the-arm-scriptsrun_scriptedpy) instead of a policy, on the default layouts only. It can't see, so the
 overhead camera finds each tile first, with the arm parked: once for the whole hand before it's read, then at the start of each turn

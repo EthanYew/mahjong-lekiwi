@@ -798,3 +798,127 @@ def test_q_at_a_regrips_look_stops_the_hand(monkeypatch, tmp_path):
 def test_what_is_tried_again_without_asking(monkeypatch, tmp_path, stop, again):
     p = player(monkeypatch, tmp_path)
     assert p.goes_again({"run": {"stop_reason": stop}}, "flat") == again and not p.goes_again({"run": {"stop_reason": stop}}, "top")
+
+
+# --- the hand revealed at the start (--reveal) ---
+
+def revealed_hand(monkeypatch, tmp_path, laid=lambda mat: None, flipped=lambda mat: None, reads=("4D", "8B")):
+    """The script, with what a person might get wrong laying the hand face up (`laid`) or turning it over (`flipped`)."""
+    script = script_in(monkeypatch, tmp_path, list(reads))
+    lay, flip = face_down_play.sim_reveal, face_down_play.sim_flip
+    monkeypatch.setattr(face_down_play, "sim_reveal", lambda mat, spots: (lay(mat, spots), laid(mat)))
+    monkeypatch.setattr(face_down_play, "sim_flip", lambda mat, spots: (flip(mat, spots), flipped(mat)))
+    return script
+
+
+def on(mat, slot):
+    return mat.nearest(*next(s["xy"] for s in layout.load("even-hand13")["spots"] if s["id"] == slot))
+
+
+@pytest.mark.parametrize("argv, answers", [
+    (["--unattended"], ["", "", "", "e", ""]),                  # laid, names right, turned over; turn 3's feed: empty; end check
+    ([], ["", "", "", "", "", "", "", "e", ""])])               # attended: each draw's name and each turn's end too
+def test_a_revealed_hand_is_named_from_above_turned_over_and_played(monkeypatch, tmp_path, argv, answers):
+    script = revealed_hand(monkeypatch, tmp_path)
+    folder, prompts = run(script, ["--reveal", *argv], [*LIGHT, *answers])
+    assert len(prompts) == 3 + len(answers)
+    assert "FACE UP" in prompts[3] and "against the table" in prompts[4] and "GREEN side up" in prompts[5]
+    (confirmed,) = events_of(folder, "fd_hand_confirmed")
+    assert confirmed["hand"] == dict(zip(SLOTS, face_down_play.SIM_HAND)) and confirmed["by"] == "person" and not confirmed["fixed"]
+    picks = events_of(folder, "crude_pick")
+    assert picks and not any(p["step"].startswith("register") for p in picks) and not events_of(folder, "fd_register_read")
+    assert all(s["spot"].startswith("draw") for s in events_of(folder, "holdup_shot"))         # the 13 leave no photos to review
+    (end,) = events_of(folder, "hand_end")
+    assert end["result"] == "end" and end["turns"] == 2 and end["grade"] == "clean" and end["reads"] == 2
+    assert (folder / "reveal.jpg").exists() and (folder / "flipped.jpg").exists()
+
+
+def test_a_revealed_hand_s_name_a_person_corrects_is_a_question_in_the_grade(monkeypatch, tmp_path):
+    script = revealed_hand(monkeypatch, tmp_path)
+    folder, _ = run(script, ["--reveal", "--unattended"], [*LIGHT, "", "S1=9B", "", "", "e", ""])
+    (confirmed,) = events_of(folder, "fd_hand_confirmed")
+    assert confirmed["hand"]["S1"] == "9B" and confirmed["fixed"] == {"S1": "9B"}
+    assert events_of(folder, "fd_turn_start")[0]["hand"]["S1"] == "9B" and events_of(folder, "hand_end")[0]["grade"] == "attended"
+
+
+def test_a_slot_that_cant_be_read_face_up_is_put_right_or_named(monkeypatch, tmp_path):
+    def laid(mat):
+        on(mat, "S2")["tile_name"] = config.BACK
+        mat.names = [*mat.names, config.BACK]
+        mat.tiles.remove(on(mat, "S4"))
+        faint = on(mat, "S9")               # seen, but too unsure to name
+        mat.tiles.remove(faint)
+        mat.faint = [{"tile_name": "8C", "confidence": 0.2, "xy": tuple(faint["xy"])}]
+        mats.append((mat, faint))
+    mats, spots, prompts = [], {s["id"]: s["xy"] for s in layout.load("even-hand13")["spots"]}, []
+    script = revealed_hand(monkeypatch, tmp_path, laid)
+    answers = iter([*LIGHT, "", "", "9C", "", "", "e", ""])
+
+    def ask(text):
+        prompts.append(text)
+        mat, faint = mats[0] if mats else (None, None)
+        if "Not ready to read" in text:
+            on(mat, "S2")["tile_name"] = "2C"
+            mat.tiles.append({"tile_name": "5C", "xy": list(spots["S4"])})
+        if "GREEN side up" in text:
+            mat.tiles.append(faint)
+        return next(answers)
+    folder = script.main(["--sim", "--layout", "even-hand13", "--wall-layout", "wall-stations", "--station", "F", "--reveal", "--unattended"], ask=ask)
+    assert "S2 green side up, S4 no tile seen" in prompts[4] and "S9" not in prompts[4]
+    assert "can't name the tile on S9" in prompts[5]
+    assert events_of(folder, "fd_hand_confirmed")[0]["hand"] == dict(zip(SLOTS, face_down_play.SIM_HAND))
+
+
+@pytest.mark.parametrize("answer, turns", [("g", 2), ("q", None)])
+def test_the_arm_waits_until_every_tile_is_turned_over(monkeypatch, tmp_path, answer, turns):
+    def one_left(mat):
+        on(mat, "S5")["tile_name"] = "5C"
+    script = revealed_hand(monkeypatch, tmp_path, flipped=one_left)
+    folder, prompts = run(script, ["--reveal", "--unattended"], [*LIGHT, "", "", "", "", answer, "e", ""])      # looked at twice
+    assert all("S5 still face up (5C)" in p for p in prompts[6:8])
+    assert len(events_of(folder, "fd_turn_start")) == (turns + 1 if turns else 0)
+    if answer == "q":
+        assert not events_of(folder, "crude_pick") and not (folder / "checkpoint.json").exists()
+
+
+def test_a_back_one_scan_misses_isnt_asked_about(monkeypatch, tmp_path):
+    script = revealed_hand(monkeypatch, tmp_path, flipped=lambda mat: mat.flicker_at(on(mat, "S5")["xy"]))
+    folder, prompts = run(script, ["--reveal", "--unattended"], [*LIGHT, "", "", "", "e", ""])
+    assert len(prompts) == 8 and not any("Not all turned over" in p for p in prompts)
+
+
+def test_weights_with_no_back_class_only_say_a_face_still_shows():
+    seen = {"S1": None, "S2": {"tile_name": "5C"}, "S3": {"tile_name": config.BACK}, "S4": {"tile_name": "5C", "faint": True}}
+    assert list(face_down_play.not_flipped(seen, sees_backs=False)) == ["S2"]
+    assert list(face_down_play.not_flipped(seen, sees_backs=True)) == ["S1", "S2", "S4"]
+
+
+def test_the_revealed_hand_s_window_picks_out_the_doubtful_names():
+    from mahjong import sim
+    from mahjong.identity import Votes
+    spots, votes = layout.load("even-hand13")["spots"], Votes()
+    mat = sim.SimPerception([(n, *s["xy"]) for n, s in zip(HAND, spots)])
+    seen = face_down_play.at_slots(spots, mat.detect_tiles(), mat.faint)
+    for slot, tile in seen.items():
+        votes.add(slot, tile)
+    hand = {slot: face_down_play.reveal_guess(votes, slot)["name"] for slot in SLOTS}
+    assert hand == dict(zip(SLOTS, HAND))
+    out = face_down_play.reveal_frame(mat.snapshot(), spots, seen, {**hand, "S1": None}, votes, mat.intrinsics, mat.T_cam_to_base)
+    assert out.ndim == 3 and out.shape[0] > 480
+
+
+def test_a_revealed_hand_carries_on_as_one_and_plays_with_the_scripted_pick(monkeypatch, tmp_path):
+    script = revealed_hand(monkeypatch, tmp_path)
+    first, _ = run(script, [*FWD, "--reveal", "--unattended"], [*LIGHT, "", "", "", "q"])           # quit at turn 3's feed
+    assert all(p["held"] for p in events_of(first, "crude_pick")) and not events_of(first, "crude_break")
+    second, prompts = run(script, [*FWD, "--resume", "--unattended"], [*LIGHT, "e", ""])
+    assert not any("FACE UP" in p for p in prompts)
+    starts = [events_of(f, "session_start")[0] for f in (first, second)]
+    assert starts[0]["reveal"] and starts[1]["reveal"] and hand_tally.setup_of(starts[0]) == hand_tally.setup_of(starts[1])
+
+
+@pytest.mark.parametrize("other", ["--resume", "--end-check", "--report"])
+def test_reveal_is_for_a_new_hand(other):
+    import play_face_down as script
+    with pytest.raises(SystemExit):
+        script.parse_args(["--reveal", other])

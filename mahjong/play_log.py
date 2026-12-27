@@ -109,13 +109,13 @@ def pickups(events):
 
 
 def hand(events):
-    """A played hand as it went: {kind, unattended, slots, register: [{time, slot, name, confidence}], start: {time, hand},
+    """A played hand as it went: {kind, unattended, revealed (face down: named face up at the start, --reveal), slots, register: [{time, slot, name, confidence}], start: {time, hand},
     turns: [{turn, time, done, drawn, read, discard, slot, before, after, discards}], win: {turn, time, drawn, read} or None,
     end: the hand_end event or None, audit: {checked, wrong, covers} or None}. `before` / `after`: the 13 names in slot order
     (`slots`) around the turn, `seen` / `discards` the discards before and after it; `done`: when it finished (None if the
     log never says). Reads old and new logs alike."""
     start_event = next((e for e in events if e["type"] == "session_start"), {})
-    out = {"kind": start_event.get("kind"), "unattended": bool(start_event.get("unattended")), "slots": None,
+    out = {"kind": start_event.get("kind"), "unattended": bool(start_event.get("unattended")), "revealed": bool(start_event.get("reveal")), "slots": None,
            "register": [], "start": None, "turns": [], "win": None, "end": None, "audit": None}
     reads, current, discards, wrong_logged, audited = {}, None, [], {}, False
     by_turn = {}
@@ -261,7 +261,9 @@ def verdict(hand_log, reads=None):
         return None
     lines, missing = [], []
     if hand_log["unattended"]:
-        lines.append("Unattended: the reader named every tile, no person confirmed a read during play")
+        lines.append("Unattended: a person checked the starting hand face up, then the reader named every draw with no one confirming"
+                     if hand_log.get("revealed") else
+                     "Unattended: the reader named every tile, no person confirmed a read during play")
     audit = hand_log["audit"]
     word = (audit or {}).get("on_word")
     if end.get("slots") and isinstance(end.get("hand"), list):     # hand_end's own: the hand in slot order, even with no turn_done

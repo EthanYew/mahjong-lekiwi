@@ -86,9 +86,10 @@ def _start(folder):
 
 def setup_of(start):
     """What has to be the same for hands to be counted together, from a session's start: the policy, the hand's layout and
-    where the wall was (a station's id is in both wall layouts; one that doesn't say is from when there was one)."""
+    where the wall was (a station's id is in both wall layouts; one that doesn't say is from when there was one). A hand revealed at
+    the start (--reveal) is its own setup: its 13 starting tiles weren't picked, read and set back by the robot."""
     return (f"{start.get('policy')}, {start.get('layout')}, station {start.get('station')} of "
-            f"{start.get('wall_layout') or wall_test.LAYOUT}")
+            f"{start.get('wall_layout') or wall_test.LAYOUT}" + (", hand revealed" if start.get("reveal") else ""))
 
 
 def carried_over(folder):
@@ -156,7 +157,7 @@ def tally(sessions_dir=None, review=None):
         start = starts[folder.name]
         end = hand_log["end"] or {}
         rows.append({"name": folder.name, "mode": "unattended" if hand_log["unattended"] else "attended",
-                     "turns": end.get("turns"), "result": end.get("result") or "-", **verdict,
+                     "revealed": hand_log["revealed"], "turns": end.get("turns"), "result": end.get("result") or "-", **verdict,
                      "setup": setup_of(start)})
     return rows
 
@@ -171,6 +172,7 @@ def lines(rows):
         mark = "  (not consecutive yet: behind a hand waiting for review)" \
             if i >= len(rows) - len(behind) and r["status"] not in (WAITING, VOIDED) else ""
         out.append(f"  {r['name']:<26} {r['mode']:<10} {r['result']:<5} {r['turns'] or '-':>3} turns  {r['status']}"
+                   + (" (hand revealed at the start)" if r.get("revealed") else "")
                    + (f": {r['why']}" if r["why"] else "") + mark)
     w = window(counted)
     out.append(f"  counted {len(counted)} hand(s); last {w['hands']} of the {WINDOW} needed: {w['clean']} clean, {w['silent']} silent error(s)"

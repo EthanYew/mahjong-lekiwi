@@ -3,6 +3,7 @@ runs out. Built on the crude run's turn (mahjong/crude_run.py), with every tile 
 
     python scripts/play_face_down.py                         # even-hand13-fwd, the wall at L2 (wall-stations-fwd); you check the hand and every draw
     python scripts/play_face_down.py --unattended            # the reader's name is taken: you only lay the hand and feed the wall
+    python scripts/play_face_down.py --unattended --reveal   # the quick start: lay the 13 FACE UP, check the names once, turn them over
     python scripts/play_face_down.py --resume                # carry on the latest hand from its last finished turn
     python scripts/play_face_down.py --end-check             # the end check the latest hand never got (a stop there), no hardware
     python scripts/play_face_down.py --report                # the latest hand's reads against your review of its photos
@@ -12,6 +13,8 @@ runs out. Built on the crude run's turn (mahjong/crude_run.py), with every tile 
 1. A RealSense window outlines the 13 slots (green), the wall's station (blue, --station) and the drop zone (orange, kept
    clear). Lay any 13 tiles GREEN side up on the outlines, and the wall: --wall-stacks stacks of 2 from the station outward.
 2. The arm picks up each slot's tile, holds it up to the base camera at the reading pose (base_cam_collect.READ_POSES), and puts it back on its slot.
+   --reveal instead: lay the 13 FACE UP. The overhead camera names them all at once, you check the names against the table (step 3,
+   --unattended too), then turn them over where they lie, and a scan checks every slot shows a back. The arm picks none of them up.
 3. You check the 13 names in one window (Enter, or the wrong ones as S3=5C S9=EW). A hand with five of a tile isn't taken.
 4. Each turn: you push the wall's next stack onto the station when asked (every other turn; e there = the wall's empty, end
    the hand). The arm draws the top tile, then the bottom one, shows it, and you confirm its name with the tile still in the
@@ -45,8 +48,8 @@ import cv2
 
 from mahjong import (base_cam, base_cam_collect, config, crude_run, desk_video, hardware, face_down_play, face_down_rig, game, hand_view,
                      interventions, lay, layout, markers, play_log, privacy, takeover, wall_test)
-from mahjong.identity import parse_fixes
-from mahjong.perception import drain_stdin
+from mahjong.identity import Votes, parse_fixes
+from mahjong.perception import drain_stdin, sees_backs
 from mahjong.scripted_pick import ScriptedPick
 from mahjong.session import Session, is_sim, read_events
 
@@ -62,6 +65,9 @@ def parse_args(argv=None):
     p.add_argument("--wall-stacks", type=int, default=4, help="stacks of 2 to lay the wall with at the start (default %(default)s)")
     p.add_argument("--top-back-mm", type=float, default=0.0, help="a top tile's hover starts this much nearer the robot (default %(default)s)")
     p.add_argument("--unattended", action="store_true", help="take the reader's names: no name is asked, only the wall's feed and steps the arm couldn't do")
+    p.add_argument("--reveal", action="store_true",
+                   help="lay the starting hand FACE UP: the overhead camera names all 13 at once, you check them and turn them over, and the "
+                        "arm doesn't pick each one up to read it (works with --unattended)")
     p.add_argument("--reshow-below", type=float, default=face_down_play.RESHOW_BELOW,
                    help="--unattended: a read under this confidence gets a second hold at the poses (default %(default)s)")
     p.add_argument("--resume", nargs="?", const="latest", default=None, metavar="SESSION",
@@ -86,6 +92,8 @@ def parse_args(argv=None):
     args = p.parse_args(argv)
     if args.on_my_word is not None and (args.end_check is None or not args.on_my_word.strip()):
         p.error("--on-my-word goes with --end-check and says why")
+    if args.reveal and any(a is not None for a in (args.resume, args.end_check, args.report)):
+        p.error("--reveal starts a new hand: not with --resume, --end-check or --report")
     if args.policy == ScriptedPick.id:
         fwd = markers.PLAY_LAYOUT + markers.MOVED_SUFFIX, wall_test.MOVED_LAYOUT
         if (args.layout, args.wall_layout) != fwd:
@@ -335,8 +343,12 @@ class Player(crude_run.Run):
 
     def lay_hand(self):
         """The window that shows where the 13 tiles, the wall and the clear zone go. False if they quit."""
+        lines = face_down_play.reveal_lines if self.args.reveal else face_down_play.lay_lines
+        return self.show_outlines(lines(self.station["id"], self.args.wall_stacks, self.slots))
+
+    def show_outlines(self, lines):
+        """`lines` over the live mat with every outline, until a person has done what they say. False if they quit."""
         spots = [self.spot_of[s] for s in self.slots]
-        lines = face_down_play.lay_lines(self.station["id"], self.args.wall_stacks, self.slots)
         drain_stdin()
         if self.rig.realsense is None or self.args.no_view:
             return self.ask("\n".join(lines) + "\nEnter when done (q = quit): ").strip().lower() != "q"
@@ -407,7 +419,9 @@ class Player(crude_run.Run):
                 self.rig.session.intervention("fd_conflict", turn=0, name=None, over=extra)
             fixed = {}
         else:
-            fixed = self.confirm_hand(seen)
+            photos = {slot: face_down_play.tile_photo(frames, poses, self.boxes) for slot, (frames, poses, _) in seen.items()}
+            guesses = {slot: guess for slot, (_, _, guess) in seen.items()}
+            fixed = self.confirm_hand(guesses, lambda: face_down_play.hand_sheet(self.slots, photos, self.hand, guesses), "the photos")
             if fixed is None:
                 return False
         for slot in self.slots:
@@ -417,19 +431,122 @@ class Player(crude_run.Run):
         self.rig.session.event("fd_hand_confirmed", hand=dict(self.hand), fixed=fixed, by="reader" if self.unattended else "person")
         return True
 
-    def confirm_hand(self, seen):
-        """A person's check of all 13 before the first draw, on one sheet of photos. {slot: name} fixed, or None if they quit."""
-        photos = {slot: face_down_play.tile_photo(frames, poses, self.boxes) for slot, (frames, poses, _) in seen.items()}
+    # --- the hand revealed at the start (--reveal) ---
+
+    def scan_slots(self):
+        """What the overhead camera sees on each slot, with the arm out of its way."""
+        self.rig.arm.rest()
+        table = face_down_rig.table_of(self.rig)
+        tiles = table.detect_tiles()
+        return face_down_play.at_slots([self.spot_of[s] for s in self.slots], tiles, table.faint)
+
+    def keep_frame(self, name):
+        """The overhead picture in the session's folder: what the hand's names, or its turning over, went by."""
+        frame = face_down_rig.table_of(self.rig).snapshot()
+        cv2.imwrite(str(self.rig.session.dir / name), frame)
+        return frame
+
+    def scan_revealed(self):
+        """The 13 lying face up, by the votes of a few scans. Asked about until every slot has a face showing: (seen, votes), or None if they quit."""
+        while True:
+            votes, seen = Votes(), dict.fromkeys(self.slots)
+            for _ in range(face_down_play.REVEAL_SCANS):
+                for slot, tile in self.scan_slots().items():
+                    if tile is not None and not tile.get("faint"):
+                        seen[slot] = tile
+                        votes.add(slot, tile)
+                    else:
+                        seen[slot] = seen[slot] or tile
+            wrong = face_down_play.not_revealed(seen)
+            self.rig.session.event("fd_reveal_scan", wrong=wrong, votes={s: dict(votes.totals[s]) for s in self.slots if s in votes.totals})
+            if not wrong:
+                return seen, votes
+            drain_stdin()
+            if self.ask(f"Not ready to read: {face_down_play.problem_text(wrong)}. Lay each FACE UP on its outline, then Enter to look again "
+                        "(q = quit): ").strip().lower() == "q":
+                return None
+
+    def reveal(self):
+        """The whole hand named at once from above while it lies face up, checked by a person, then turned over by them. A person is
+        there for it either way, so --unattended has the check too: no name in the starting hand is only the camera's. False if they quit."""
+        self.turn_no = 0
+        table = face_down_rig.table_of(self.rig)
+        spots = [self.spot_of[s] for s in self.slots]
+        backs = sees_backs(table)       # loads the detector now, not once the tiles are down
+        if self.args.sim:
+            face_down_play.sim_reveal(self.rig.mat, spots)
+        if not self.lay_hand():
+            return False
+        print("\nReading the hand from above...")
+        got = self.scan_revealed()
+        if got is None:
+            return False
+        seen, votes = got
+        frame = self.keep_frame("reveal.jpg")
+        guesses = {slot: face_down_play.reveal_guess(votes, slot) for slot in self.slots}
+        self.hand.update({slot: guess["name"] for slot, guess in guesses.items() if guess is not None})
+        self.rig.session.event("fd_reveal_read", guesses=guesses)
+
+        def picture():
+            return face_down_play.reveal_frame(frame, spots, seen, self.hand, votes, table.intrinsics, table.T_cam_to_base)
+        for slot in self.slots:
+            if guesses[slot] is None:
+                if self.window is not None:
+                    self.window.show(picture())
+                name = self.ask_name(f"The camera can't name the tile on {slot}")
+                if name is None:
+                    return False
+                self.hand[slot] = name
+                self.correct(slot, None, name, "reveal")
+        fixed = self.confirm_hand(guesses, picture, "the table")
+        if fixed is None:
+            return False
+        self.rig.session.event("fd_hand_confirmed", hand={s: self.hand[s] for s in self.slots}, fixed=fixed, by="person", revealed=True)
+        if not self.turned_over(backs):
+            return False
+        if self.unattended and self.window is not None:     # nothing more to show in it
+            self.window.close()
+            self.window = None
+        return True
+
+    def turned_over(self, backs):
+        """A person turns the 13 over where they lie, and a scan checks every slot shows a back before the arm goes near. False if they quit."""
+        if not self.show_outlines(face_down_play.flip_lines(self.slots)):
+            return False
+        if self.args.sim:
+            face_down_play.sim_flip(self.rig.mat, [self.spot_of[s] for s in self.slots])
+        while True:
+            wrong = dict.fromkeys(self.slots)
+            for _ in range(face_down_play.REVEAL_SCANS):        # a back one scan leaves out isn't asked about
+                still = face_down_play.not_flipped(self.scan_slots(), backs)
+                wrong = {slot: still[slot] for slot in wrong if slot in still}
+                if not wrong:
+                    break
+            self.rig.session.event("fd_reveal_flipped", wrong=wrong, sees_backs=backs)
+            self.keep_frame("flipped.jpg")
+            if not wrong:
+                return True
+            drain_stdin()
+            answer = self.ask(f"Not all turned over: {face_down_play.problem_text(wrong)}. Put it right, then Enter to look again "
+                              "(g = go on as it is, q = quit): ").strip().lower()
+            if answer == "q":
+                return False
+            if answer == "g":
+                self.broke("reveal", f"gone on with {face_down_play.problem_text(wrong)}")
+                return True
+
+    def confirm_hand(self, guesses, picture, against):
+        """A person's check of all 13 `against` the photos or the table before the first draw, with `picture()` in the window.
+        guesses: {slot: the read, or None}. {slot: name} fixed, or None if they quit."""
         ids = {s.upper(): s for s in self.slots}
         fixed = {}
         while True:
-            guesses = {slot: seen[slot][2] for slot in self.slots}
             if self.window is not None:
-                self.window.show(face_down_play.hand_sheet(self.slots, photos, self.hand, guesses))
+                self.window.show(picture())
             print("\nThe robot's hand: " + "  ".join(
                 f"{s}={self.hand[s]}" + (f"({guesses[s]['confidence']:.0%})" if guesses[s] and guesses[s]["name"] == self.hand[s] else "") for s in self.slots))
             drain_stdin()
-            answer = self.ask("Check it against the photos. Enter if every name is right, or the wrong ones as SLOT=NAME (S3=5C S9=EW), q = quit: ").strip()
+            answer = self.ask(f"Check it against {against}. Enter if every name is right, or the wrong ones as SLOT=NAME (S3=5C S9=EW), q = quit: ").strip()
             if answer.lower() == "q":
                 return None
             fixes = parse_fixes(answer, ids) if answer else {}
@@ -539,11 +656,15 @@ class Player(crude_run.Run):
     def play(self, resumed=None):
         """The whole hand. Returns how it ended: "win", "end" (the wall's empty), or "quit"."""
         if resumed is None:
-            if not self.lay_hand():
-                return "quit"
-            seen = self.register()
-            if seen is None or not self.name_the_hand(seen):
-                return "quit"
+            if self.args.reveal:
+                if not self.reveal():
+                    return "quit"
+            else:
+                if not self.lay_hand():
+                    return "quit"
+                seen = self.register()
+                if seen is None or not self.name_the_hand(seen):
+                    return "quit"
             self.checkpoint()
             start = 1
         else:
@@ -706,6 +827,7 @@ def main(argv=None, ask=input):
     resumed = load_checkpoint(args.resume, args.sim) if args.resume else None
     if resumed:
         check_same_table(resumed[0], args)
+    revealed = args.reveal or bool(resumed and next((e.get("reveal") for e in read_events(resumed[0]) if e["type"] == "session_start"), False))
     station = stations[args.station]
     print(f"Reader: {base_cam.READER.name}, knows {len(reader.classes)} names" if reader else f"No reader ({base_cam.READER}): you'll name every tile")
     rig = face_down_rig.Rig(args, [station, zone, *spots], poses, sim_empty=[zone])   # the sim's zone starts clear, as the real one does
@@ -713,7 +835,7 @@ def main(argv=None, ask=input):
     player, window, result, desk = None, None, "quit", None
     try:
         conditions = base_cam.ask_lighting(ask)
-        rig.open_session(face_down_play.PLAY_KIND, station=args.station, wall_layout=args.wall_layout, unattended=args.unattended, zone_xy=zone["xy"],
+        rig.open_session(face_down_play.PLAY_KIND, station=args.station, wall_layout=args.wall_layout, unattended=args.unattended, reveal=revealed, zone_xy=zone["xy"],
                          reader=base_cam.READER.name if reader else None, wall_stacks=args.wall_stacks,
                          resumed_from=resumed[0].name if resumed else None)
         rig.session.conditions = conditions
@@ -721,11 +843,11 @@ def main(argv=None, ask=input):
         rig.session.event("zone_test", **check_zone(zone, spots, args.layout))
         if args.record_desk:
             desk = desk_video.start(rig.session, rig.desk_camera)
-        if not (args.sim or args.no_view or args.unattended):
+        if not (args.sim or args.no_view or args.unattended and not args.reveal):
             window = hand_view.Window()
         rig.arm.rest()
         player = Player(rig, args, ask, slots, station, zone, reader, boxes, window)
-        print("\n" + face_down_play.FLOW + "\n")
+        print("\n" + (face_down_play.REVEAL_FLOW if args.reveal else face_down_play.FLOW) + "\n")
         result = player.play(resumed)
     except KeyboardInterrupt:
         print("Interrupted.")

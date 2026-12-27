@@ -106,6 +106,11 @@ def test_the_target_needs_ten_hands_with_eight_clean_and_no_silent_error():
     assert not mixed["met"] and len(mixed["setups"]) == 2, "ten clean hands on two setups don't meet it"
 
 
+def test_a_hand_revealed_at_the_start_is_its_own_setup():
+    start = {"policy": "p", "layout": "l", "station": "L2"}
+    assert hand_tally.setup_of({**start, "reveal": False}) == hand_tally.setup_of(start) != hand_tally.setup_of({**start, "reveal": True})
+
+
 def test_the_tally_reads_session_folders_and_leaves_out_sim_and_voided_ones(tmp_path, monkeypatch):
     def session(name, sim=False, grade="clean"):
         folder = tmp_path / f"{name}_play_fd"
