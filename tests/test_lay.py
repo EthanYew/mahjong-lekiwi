@@ -83,11 +83,25 @@ def test_wall_test_asks_a_person_about_a_stack_too_far_off(monkeypatch):
     import wall_test as script
     far = {"xy": list(STATION["xy"]), "across_m": 0.013, "far": True, "read": {}}
     near = {**far, "across_m": 0.001, "far": False}
-    seen, events = iter([far, near, far, far]), []
+    unread = {**near, "across_m": None, "read": {"why": "no tile back's green there"}}
+    seen, events = iter([far, near, far, far, unread, near, unread]), []
     monkeypatch.setattr(lay, "wall", lambda *_: next(seen))
     monkeypatch.setattr(lay, "pictures", lambda _: [])
     camera = SimpleNamespace(intrinsics=K, T_cam_to_base=T)
-    rig = SimpleNamespace(realsense=camera, session=SimpleNamespace(event=lambda *a, **k: events.append(k)))
+    rig = SimpleNamespace(args=SimpleNamespace(sim=False), realsense=camera, session=SimpleNamespace(event=lambda *a, **k: events.append(k)))
     assert script.look(rig, STATION, "top", lambda _: "") == near           # straightened, looked at again
     assert script.look(rig, STATION, "top", lambda _: "g") == far
     assert script.look(rig, STATION, "top", lambda _: "q") is None and len(events) == 4
+    assert script.look(rig, STATION, "top", lambda _: "") == near and script.look(rig, STATION, "top", lambda _: "g") == unread
+
+
+@pytest.mark.parametrize("colour", [GREEN, WHITE])
+@pytest.mark.parametrize("turn", [34, 40, 45, 55])
+def test_a_tile_turned_past_the_search_is_unread_not_turned_that_far(colour, turn):
+    got = lay.flat([put(mat(), SPOT["xy"], 3.0 + turn, colour=colour)], SPOT["xy"], 3.0, colour == GREEN, K, T)
+    assert got["turned_deg"] == 0 and "why" in got["read"]
+
+
+def test_a_mostly_hidden_tile_isnt_turned_to(monkeypatch):
+    monkeypatch.setattr(lay, "measure", lambda *a, **k: {"xy": SPOT["xy"], "yaw_deg": 27.0, "score": 0.9, "seen": 0.46})
+    assert lay.flat([], SPOT["xy"], 3.0, True, K, T)["turned_deg"] == 0

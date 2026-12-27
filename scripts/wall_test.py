@@ -104,14 +104,19 @@ def ask_outcome(ask, held, close_mm, photo, taken_s=None):
 
 
 def look(rig, station, layer, ask):
-    """Where the overhead camera has the stack (lay.wall), a person asked to straighten one that's strayed too far; None: quit."""
+    """Where the overhead camera has the stack (lay.wall), a person asked about one that's strayed too far or can't be read; None: quit."""
     table = table_of(rig)
     while True:
         seen = lay.wall(lay.pictures(table), station, layer, table.intrinsics, table.T_cam_to_base)
         rig.session.event("wall_look", station=station["id"], layer=layer, **seen)
-        if seen["across_m"] is None:
-            print(f"  The camera can't read where the stack stands ({seen['read']['why']}): going to {station['id']} itself.")
-            return seen
+        if seen["across_m"] is None:        # unclear, or so far off that there's no tile where it looks
+            if rig.args.sim:                # the drawn tiles have no green backs
+                return seen
+            answer = ask(f"The camera can't read where the stack stands ({seen['read']['why']}). Check it's on {station['id']}, then Enter to look again "
+                         "(g = go to the station anyway, q = quit): ").strip().lower()
+            if answer in ("q", "g"):
+                return seen if answer == "g" else None
+            continue
         side = "left" if seen["across_m"] > 0 else "right"
         mm = abs(seen["across_m"]) * 1000
         if not seen["far"]:
@@ -133,12 +138,12 @@ def attempt(rig, rng, station, case, ask, ctx, layer=None, **extra):
     back_m = ctx["back_m"] + (ctx["top_back_m"] if layer == "top" else 0.0)
     raise_m += ctx["top_raise_m"] if layer == "top" else 0.0
     while True:
-        before = table.snapshot()       # taken again after a void: the station was laid again
         seen = None
         if rig.policy.id == ScriptedPick.id and rig.args.look:
             seen = look(rig, station, layer, ask)
             if seen is None:
                 return "quit"
+        before = table.snapshot()       # after a person straightened the wall; taken again after a void: the station was laid again
         stack = {"stack": {"level_m": wall_test.LEVEL_M[layer], "beside_m": config.TILE_THICKNESS_M if layer == "bottom" else 0.0}, "aim_xy": seen and seen["xy"]} if rig.policy.id == ScriptedPick.id else {}
         pick = rig.pick(f"{station['id']}_{case}_{layer}", station, raise_m=raise_m, back_m=back_m, **stack)
         if pick.get("unreachable"):

@@ -1773,7 +1773,7 @@ python scripts/wall_test.py --sim --cases flat --trials 2  # simulated arm and c
 ```
 
 With `--policy scripted_pick` the overhead camera looks where the stack stands before each draw, and prints it. Up to 4 mm to the side of `L2` it goes to `L2` as before, from 4 to 8 mm it aims at the stack, and over 8 mm
-it asks you to straighten the wall (Enter looks again, `g` goes anyway, `q` quits). It reads sideways only, and can't tell whether the top tile is already gone. `--no-look` turns it off.
+or when it can't read the stack, it asks you to check the wall (Enter looks again, `g` goes anyway, `q` quits). It reads sideways only, and can't tell whether the top tile is already gone. `--no-look` turns it off.
 
 `--cases`: `control` (face up), `flat`, `strip` (a tile touching its far end), `top` (the hover one tile higher, the next stack behind), `bottom` (the next stack behind), or `cycle` alone at one station, where
 `--trials` counts draws. Each attempt: a RealSense frame with the arm at rest, the policy, one base-camera photo if the jaws read held, the tile into the discard container, another RealSense frame, then one key from you, worst first:

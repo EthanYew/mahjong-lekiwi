@@ -156,6 +156,7 @@ def _colour(pic, corners, span):
 
 FRAMES = 5                              # pictures averaged for one reading
 TURN_ACTS_DEG = {True: 7.0, False: 8.0}         # face down, face up: a turn under this is within what a reading is out by, and costs the pick nothing
+TURN_SEEN = 0.7                         # of the outline has to show for its turn to be believed
 FLAT_AGREES_M = 0.008                   # a reading further than this from where the scan saw the tile is of something else
 FACE_REACH_M = 0.005                    # a white face on white stripes: looked for only right where the detector's box is
 WALL_ACTS_M, WALL_MOST_M = 0.004, 0.008         # across the wall: a stray under the first is left alone; over the second (10 mm to the left is out of reach) a person straightens it
@@ -167,6 +168,10 @@ def flat(frames, tile_xy, yaw_deg, back, intrinsics, T_cam_to_base):
     read = measure(frames, tile_xy, yaw_deg, intrinsics, T_cam_to_base, back=back, reach_m=REACH_M if back else FACE_REACH_M)
     if "xy" in read and math.dist(read["xy"], tile_xy) > FLAT_AGREES_M:
         read = {"why": "the outline found is of something beside it"}
+    elif "xy" in read and read["seen"] < TURN_SEEN:
+        read = {"why": "too much of it is hidden"}
+    elif "xy" in read and abs(layout.wrap_yaw(read["yaw_deg"] - yaw_deg)) > TURN_DEG - 1:        # the edge of the search: it may be turned any amount more
+        read = {"why": f"it's turned {TURN_DEG:.0f} degrees or more"}
     turned = layout.wrap_yaw(read["yaw_deg"] - yaw_deg) if "xy" in read else 0.0
     turned = turned if abs(turned) >= TURN_ACTS_DEG[back] else 0.0
     return {"yaw_deg": yaw_deg + turned, "turned_deg": turned, "read": read}
@@ -174,7 +179,7 @@ def flat(frames, tile_xy, yaw_deg, back, intrinsics, T_cam_to_base):
 
 def wall(frames, station, layer, intrinsics, T_cam_to_base):
     """Where the wall's nearest stack stands against its station: {"xy": what to aim at, "across_m": how far it strays across the wall (None: not read),
-    "far": too far to go for, "read": measure's}. Across only: the parked arm hides the near end and the next stack the far one, so along the wall and the
+    "far": too far to go for (a stack over about 20 mm off isn't read at all), "read": measure's}. Across only: the parked arm hides the near end and the next stack the far one, so along the wall and the
     turn are guesses. It can't tell a top tile from the one under it: which there is, the draw says."""
     top, x_y, yaw = layer == "top", station["xy"], station.get("yaw_deg") or 0.0
     read = measure(frames, x_y, yaw, intrinsics, T_cam_to_base, up_m=config.TILE_THICKNESS_M if top else 0.0, sides=(1, 0.6, 1, 0.6 if top else 0), most_turn_deg=5.0,

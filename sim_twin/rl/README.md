@@ -810,7 +810,7 @@ arm is told by its thickness. On saved scans, five pictures averaged:
 
 | | |
 |---|---|
-| Face-down tiles read (benches and scripted runs, 12-24 to 12-27; the same scans it was tuned on) | 1,184 of 1,187 |
+| Face-down tiles read (benches and scripted runs, 12-24 to 12-27; the same scans it was tuned on) | 1,184 of 1,187; 1,110 with enough showing (70% of the outline) to trust the turn, the rest go by the layout |
 | Just-emptied spots read as a tile | 0 of 56 |
 | A real tile pasted back at a known place and turn (391 read of 392) | out by a median 0.2-0.4 mm along, 0.3-0.9 across and 1-2 degrees; 9 in 10 within 4 degrees |
 | Face up, the same (98) | 0.4 mm and 1.5 degrees; 9 in 10 within 4.7. It needs the detector's box: white stripes look like a tile |
@@ -828,8 +828,8 @@ Told the turn, 2.5 degrees out (one standard deviation), 224 picks each, joints 
 | 15 | 93.3% | 98.7% | 90.6% |
 | 30 | 84.8% | 96.9% | 87.5% |
 
-(By the layout none is clean from 15: the jaws square the tile up before they close.) So a reading under 7 degrees (8 face up) is left alone. From the arm's real starts every aim up to 8 mm either side of L2
-is in reach and 10 mm to the left isn't, so over 8 mm a person straightens the wall.
+(By the layout none is clean from 15: the jaws square the tile up before they close.) So a reading under 7 degrees (8 face up) is left alone. A tile turned past about 31 degrees counts as unread: it's the edge of the search. From the arm's real starts every aim up to 8 mm either side of L2
+is in reach and 10 mm to the left isn't, so over 8 mm a person straightens the wall. A stack over about 20 mm off can't be read at all, so an unread one is for a person too.
 
 ## The student's camera
 
