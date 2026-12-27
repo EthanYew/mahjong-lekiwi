@@ -238,7 +238,9 @@ def test_a_back_no_scan_sees_is_picked_from_beside_its_spot_until_a_person_moves
         b.return_tile()
         aimed = b.choose_saved(ROW[0])["xy"]
         assert aimed == b.homes.get("A") and aimed != ROW[0]["xy"]
-        b.scan("after_reset", confirmed=["tile_reset"])
+        b.squared([0.20, -0.20])                # tiles somewhere else on the mat: this one is still where it was left
+        assert b.choose_saved(ROW[0])["xy"] == aimed
+        b.squared(ROW[1]["xy"])
         assert b.choose_saved(ROW[0])["xy"] == ROW[0]["xy"]
     finally:
         b.close()

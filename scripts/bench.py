@@ -282,7 +282,7 @@ class Bench:
         self.held = None
         self.chosen_scan = None     # the scan the tile being picked up was chosen from
         self.homes = Homes()        # where each tile belongs, and where the last return put it (place_for)
-        self.left_beside = {}       # {spot id: xy}: a back no scan sees, set down beside its spot (place_for). Until a person moves tiles, which squares them
+        self.left_beside = {}       # {spot id: xy}: a back no scan sees, set down beside its spot (place_for). Until a person squares it (squared)
         self.policy = self.policies[0]      # the one single commands use; trials take turns
         for policy in self.policies:
             print(f"Policy: {policy.id}, hover {self.hover_of(policy)}")
@@ -361,8 +361,8 @@ class Bench:
         tiles, scan = detector.log_scan(self.realsense, self.session, self.scan_n, label, **fields)
         hand, self.hands_on = self.hands_on, None
         keyed = label in interventions.ATTEMPT_SCANS and self.pressed(interventions.BY_HAND)
-        if confirmed is not None or hand is not None or keyed:
-            self.left_beside.clear()
+        if keyed and fields.get("target_xy"):
+            self.squared(fields["target_xy"])
         proposal, seen = self.mat.propose(scan), []
         if confirmed is None and hand is None and not keyed:
             proposal, seen = self.look_again(scan, proposal, look and not self.held)
@@ -1020,6 +1020,12 @@ class Bench:
             answers["mark_kind"], answers["mark_note"] = interventions.ask_mark(f"{what}, marked at {when}")
         return {k: v for k, v in answers.items() if v}
 
+    def squared(self, xy):
+        """A person put the tiles round xy back on their spots: none there is `left_beside` its own any more."""
+        for spot in self.spots or []:
+            if math.dist(spot["xy"], xy) <= return_place.NEAR_M:
+                self.left_beside.pop(spot["id"], None)
+
     def ask_room(self, prompt):
         """A question asked with a tile in the jaws, before it's set down (play shows it on its window)."""
         drain_stdin()
@@ -1057,6 +1063,7 @@ class Bench:
             answer = self.ask_room(f"  {what}. {return_place.STRAIGHTEN}")
             if answer.strip().lower() == "g":
                 break
+            self.squared(spot["xy"])
             self.scan("after_reset", confirmed=["tile_reset"], attempt_dir=held["attempt_dir"])
         return_place.say(place, spot["id"])
         return place["xy"], return_place.fields(place, spot)
