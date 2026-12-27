@@ -275,7 +275,7 @@ def main(argv=None):
         print(f"Return correction: {returns.summary()}")
     listener, events = init_keyboard_listener()
     saved, dt = 0, 1.0 / config.FPS
-    beside = []                # the tiles round the layout spot being recorded, for where its tile goes back (return_place)
+    put_back = None            # where the tile on the layout spot being recorded goes back (return_place.choose)
     rng, offset = random.Random(args.jitter_seed), None     # offset: the next saved episode's, kept until it's saved
     retry = None               # (tile, placement) to hover over again after a discard, skipping rest
     try:
@@ -336,11 +336,16 @@ def main(argv=None):
                                  "spot_yaw_deg": spot.get("yaw_deg", 0.0), "placement_status": placed["status"],
                                  "placed_xy": found["xy"] if found else None,
                                  "placed_yaw_deg": found["yaw_deg"] if found else None}
-                    if returns:
+                    if returns:         # where it goes back, settled while the arm is out of the picture (return_place)
                         beside = return_place.near([t for t in tiles if t is not tile], spot, spots)
                         if beside:
                             beside = return_place.read_turns(beside, lay.pictures(realsense), realsense.intrinsics, realsense.T_cam_to_base,
                                                              back_unseen=False)
+                        put_back = return_place.choose(spot["xy"], placement["spot_yaw_deg"], [(n["xy"], n["yaw_deg"]) for n in beside],
+                                                       [(s["xy"], s.get("yaw_deg") or 0.0) for s in spots if s["id"] != spot["id"]])
+                        if put_back["blocked"]:
+                            print(f"The tiles round {spot['id']} leave no room to set it back down: straighten them, then place it again.")
+                            continue
                 else:
                     tiles = realsense.detect_tiles()
                     tile = choose_tile(tiles)
@@ -351,12 +356,8 @@ def main(argv=None):
                     continue
             x, y = tile["xy"]
             home = homes(tile, {"id": placement["spot"], "xy": placement["spot_xy"]} if placement.get("spot_xy") else None)
-            if beside and placement.get("spot_xy") and not args.face_down:
-                place = return_place.choose(home, placement["spot_yaw_deg"], [(n["xy"], n["yaw_deg"]) for n in beside],
-                                            [(s["xy"], s.get("yaw_deg") or 0.0) for s in spots if s["id"] != placement["spot"]], picked_xy=[x, y])
-                home = place["xy"]
-                if place["blocked"]:
-                    print("  Its neighbours leave no room to set it back down: straighten them before you save or discard")
+            if put_back and "placed_xy" in placement and not args.face_down:
+                home = put_back["xy"]
             hx, hy = correction.apply(x, y) if correction else (x, y)
             hx -= placement.get("hover_back_m", 0.0)            # a wall's top tile
             raise_m = placement.get("hover_raise_m", 0.0)

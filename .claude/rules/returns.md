@@ -30,7 +30,7 @@ Setting a held tile back down. Evidence in `docs/invariant_notes.md`.
 - **On a layout, home is the spot, not where the tile was first seen, less what drifted neighbours take.** First-seen homes kept a
   tile laid off its spot there all session (S6 15mm, S7 21mm, `20261227_213628_scripted`). `return_place.choose` takes the nearest
   place to the spot with `BUFFER_M` (5mm) round the tile and the opening jaws, at most 15mm off (further, the next scan's 25mm search
-  misses it). The jaws need more room on the moving side (-y, 32mm from the tile's middle) than the fixed (+y, 22mm): even-hand
+  misses it) and where the arm reaches without `Arm.place` moving it in (that shift doesn't look at neighbours). The jaws need more room on the moving side (-y, 32mm from the tile's middle) than the fixed (+y, 22mm): even-hand
   layouts leave it 6mm, so a bigger buffer would shift tiles that lie right. A spot the scan saw nothing at counts as taken: it
   misses backs by the parked arm. Unconfirmed on the arm; the jaws' reach is off the meshes.
 - **A return back to the same place needs the model to know where it is, and a landing past 30mm is no sample.** Grasp minus

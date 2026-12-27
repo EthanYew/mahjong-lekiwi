@@ -22,7 +22,7 @@ def test_on_a_mat_laid_right_every_tile_goes_back_on_its_spot(name):
     spots = layout.load(name)["spots"]
     for s in spots:
         others = [(o["xy"], o["yaw_deg"]) for o in spots if o is not s]
-        got = return_place.choose(s["xy"], s["yaw_deg"], others, others, picked_xy=[s["xy"][0] + 0.02, s["xy"][1]])
+        got = return_place.choose(s["xy"], s["yaw_deg"], others, others)
         assert got["off_spot_m"] == 0 and got["xy"] == pytest.approx(s["xy"]) and not got["blocked"]
 
 
@@ -58,6 +58,14 @@ def test_with_neighbours_closed_in_from_both_sides_its_blocked():
     x, y = S7["xy"]
     got = return_place.choose(S7["xy"], S7["yaw_deg"], [((x, y + 0.025), 0.0), ((x, y - 0.030), 0.0)], OTHERS)
     assert got["blocked"] and got["clear_m"] < 0
+
+
+def test_a_place_the_arm_cant_reach_is_passed_over():
+    others = drifted("S9", 0, 0.008)
+    free = return_place.choose(S7["xy"], S7["yaw_deg"], others, OTHERS)
+    got = return_place.choose(S7["xy"], S7["yaw_deg"], others, OTHERS, reachable=lambda xy: xy[0] > S7["xy"][0] + 0.004)
+    assert got["xy"][0] > S7["xy"][0] + 0.004 >= free["xy"][0] and got["clear_m"] >= return_place.BUFFER_M - 1e-6
+    assert return_place.choose(S7["xy"], S7["yaw_deg"], others, OTHERS, reachable=lambda xy: False)["xy"] == free["xy"]
 
 
 def test_a_spot_the_scan_missed_counts_as_taken_and_a_vacated_one_doesnt():
@@ -136,7 +144,8 @@ def test_with_no_room_a_person_makes_some_before_the_tile_comes_down(tmp_path, m
 
 def test_with_no_room_and_no_one_here_it_goes_where_theres_most(tmp_path, monkeypatch):
     b = row_bench(tmp_path, monkeypatch, b=(0, 0.007), argv=["--unattended"])
-    held = {"tile_name": "8D", "detection_xy": ROW[0]["xy"], "home_xy": ROW[0]["xy"], "spot": "A", "attempt_dir": "x", "heading_deg": 5.0}
+    held = {"tile_name": "8D", "detection_xy": ROW[0]["xy"], "home_xy": ROW[0]["xy"], "spot": "A", "attempt_dir": "x", "heading_deg": 5.0,
+            "grasp_xy": ROW[0]["xy"], "approach_offset_m": 0.045}
     try:
         b.realsense.tiles = [{"tile_name": "5C", "xy": [0.20, 0.048]}, {"tile_name": "3B", "xy": [0.20, -0.015]}]
         b.scan("choose")
@@ -147,16 +156,57 @@ def test_with_no_room_and_no_one_here_it_goes_where_theres_most(tmp_path, monkey
     assert why["blocked"] and math.dist(xy, ROW[0]["xy"]) <= return_place.SHIFT_MOST_M + 1e-9
 
 
-def test_going_straight_from_the_pickup_the_old_scan_still_shows_whats_gone(tmp_path, monkeypatch):
-    """Play carries a tile from the zone to a slot whose own tile it just discarded: neither is in the way."""
+def carried_to_a(b, tiles):
+    """place_for a tile just picked up at a zone, with no scan since: the last one shows it there, and `tiles`."""
+    zone = [0.20, 0.15]
+    b.realsense.tiles = [{"tile_name": "7D", "xy": zone}, *tiles]
+    b.scan("choose")
+    b.chosen_scan = b.scan_n
+    b.realsense.tiles = tiles
+    return b.place_for({"tile_name": "7D", "detection_xy": zone, "home_xy": ROW[0]["xy"], "spot": "A", "attempt_dir": "x", "heading_deg": 5.0,
+                        "grasp_xy": zone, "approach_offset_m": 0.045})
+
+
+def test_a_tile_carried_to_an_empty_spot_goes_on_it_and_one_left_there_is_asked_about(tmp_path, monkeypatch):
     b = row_bench(tmp_path, monkeypatch)
+    monkeypatch.setattr(builtins, "input", lambda *_: pytest.fail("the spot is empty"))
+    neighbour, left, asked = {"tile_name": "3B", "xy": ROW[1]["xy"]}, {"tile_name": "8D", "xy": ROW[0]["xy"]}, []
+
+    def person(prompt):
+        asked.append(prompt)
+        b.realsense.tiles.remove(left)
+        return ""
     try:
-        zone = [0.20, 0.15]
-        b.realsense.tiles.append({"tile_name": "7D", "xy": zone})
-        b.scan("choose")
-        b.unseen = {"xy": zone, "attempt_dir": "x"}
-        xy, why = b.place_for({"tile_name": "7D", "detection_xy": zone, "home_xy": ROW[0]["xy"], "spot": "A", "attempt_dir": "x", "heading_deg": 5.0})
+        xy, why = carried_to_a(b, [neighbour])
+        assert xy == pytest.approx(ROW[0]["xy"]) and not why["blocked"] and len(why["neighbours"]) == 1
+        monkeypatch.setattr(builtins, "input", person)
+        scans = b.scan_n
+        xy, why = carried_to_a(b, [neighbour, left])        # its discard failed, and no one took it away
     finally:
-        b.unseen = None
         b.close()
-    assert xy == pytest.approx(ROW[0]["xy"]) and not why["blocked"] and len(why["neighbours"]) == 1
+    assert len(asked) == 1 and xy == pytest.approx(ROW[0]["xy"]) and not why["blocked"]
+    labels = [e["label"] for e in read_events(b.session.dir) if e["type"] == "detections"][scans:]
+    assert labels == ["choose", "after_pickup", "after_reset"]      # the mat as the pickup left it, before anyone touched it
+
+
+def test_a_voided_hold_isnt_in_its_own_way(tmp_path, monkeypatch):
+    """The arm stopped answering in the pickup, so the tile goes back with no scan since it was chosen."""
+    b = row_bench(tmp_path, monkeypatch)
+    run, calls = b.policy.run, []
+
+    def lost_once(*args, **kwargs):
+        calls.append(1)
+        out = run(*args, **kwargs)
+        b.arm.recoveries += len(calls) == 1
+        return out
+    b.policy.run = lost_once
+    monkeypatch.setattr(builtins, "input", lambda prompt="": pytest.fail(prompt) if "No room" in prompt else "")
+    got, _ = returns(b)
+    assert len(got) == 2 and all(r["off_spot_m"] == 0 for r in got)
+
+
+def test_a_place_is_only_remembered_once_the_tile_is_down(tmp_path, monkeypatch):
+    b = row_bench(tmp_path, monkeypatch, b=(0, 0.007))
+    monkeypatch.setattr(b.arm, "place", lambda *args, **kwargs: None)
+    got, _ = returns(b)
+    assert not got and b.held and b.homes.get("A") is None

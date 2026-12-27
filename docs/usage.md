@@ -883,7 +883,7 @@ straight back to the same hover (same tile, same jitter offset, no trip to rest)
 asks for a tile. Enter means no after "knocked a tile" or "hover was wrong".
 
 A tile still in the jaws when an episode ends (saved, discarded or Esc) is set back down at its home (with `--layout`
-its spot, or beside it if neighbours have drifted; else where it was first seen this session, as the bench does: aimed with the return model, so tiles don't walk across
+its spot, or beside it if neighbours have drifted, and if they leave no room you're asked to straighten them before the hover; else where it was first seen this session, as the bench does: aimed with the return model, so tiles don't walk across
 the mat episode after episode), then the arm rests — no putting it back by hand. A RealSense scan then logs
 where it landed (a sample for `data/return_corrections.jsonl`); past 25mm from home, or out of the hover's
 reach, you're asked to put it back. It's a little off from where it was detected, so a discard doesn't offer

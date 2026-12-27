@@ -22,6 +22,7 @@ JAWS = ((0.0, sum(JAWS_ACROSS_M) / 2), (0.010, (JAWS_ACROSS_M[1] - JAWS_ACROSS_M
 BUFFER_M = 0.005                # a return lands 4 mm off its aim (median); the even-hand layouts leave the moving jaw 6 mm
 SHIFT_MOST_M = 0.015            # from the spot: further, and with a landing's own error the next scan wouldn't take it for this spot's tile (25 mm)
 STEP_M = 0.001
+REACH_STEP_M = 0.003            # how finely the edge of the arm's reach is looked for
 NEAR_M = 0.09                   # tiles further than this from the spot can't be in the way
 
 
@@ -48,24 +49,30 @@ def clearance(places, yaw_deg, neighbours):
     return np.min([_gap(places, yaw_deg, box, xy, yaw) for box in (TILE, JAWS) for xy, yaw in neighbours], axis=0)
 
 
-def choose(spot_xy, yaw_deg, neighbours, spots=(), picked_xy=None):
-    """Where to set down a tile that belongs at spot_xy: {"xy", "clear_m", "off_spot_m", "blocked"}. The nearest place to the spot with
-    BUFFER_M round it, or what the layout itself leaves there if that's less (spots: its other spots' [(xy, yaw_deg)]), so tiles that all lie
-    where they should never move one. With no such place in SHIFT_MOST_M, the roomiest, picked_xy (where the jaws just took it from)
-    included; blocked if even there it would touch a neighbour."""
+def choose(spot_xy, yaw_deg, neighbours, spots=(), reachable=None):
+    """Where to set down a tile that belongs at spot_xy: {"xy", "clear_m", "off_spot_m", "blocked", "crowded"}. The nearest place to the
+    spot with BUFFER_M round it, or what the layout itself leaves there if that's less (spots: its other spots' [(xy, yaw_deg)]), so tiles
+    that all lie where they should never move one. With no such place in SHIFT_MOST_M, the roomiest; blocked if even there it would
+    touch a neighbour. crowded: it's the neighbours that keep it off the spot. reachable(xy): whether the arm can set it down there;
+    if it can nowhere, the choice is as if it could, and the arm says so."""
     spot = np.asarray(spot_xy, float)
     want = min(BUFFER_M, float(clearance(spot, yaw_deg, list(spots))[0]))
     steps = np.arange(-round(SHIFT_MOST_M / STEP_M), round(SHIFT_MOST_M / STEP_M) + 1) * STEP_M
     grid = np.array([(dx, dy) for dx in steps for dy in steps if math.hypot(dx, dy) <= SHIFT_MOST_M + 1e-9])
     grid = spot + grid[np.argsort(np.hypot(*grid.T), kind="stable")]           # nearest first, the spot itself first of all
     room = clearance(grid, yaw_deg, neighbours)
-    good = np.flatnonzero(room >= want - 1e-6)
-    if not len(good) and picked_xy is not None:
-        grid = np.vstack([grid, picked_xy])
-        room = np.append(room, clearance(picked_xy, yaw_deg, neighbours))
-    i = int(good[0]) if len(good) else int(np.argmax(room))
-    return {"xy": [float(v) for v in grid[i]], "clear_m": float(room[i]), "off_spot_m": float(math.dist(grid[i], spot)),
-            "blocked": bool(room[i] < min(0.0, want) - 1e-6)}
+    good = room >= want - 1e-6
+    order = [*np.flatnonzero(good), *(i for i in np.argsort(-room, kind="stable") if not good[i])]
+    best, out = int(order[0]), []
+    for i in order if reachable else ():
+        if any(math.dist(grid[i], o) < REACH_STEP_M for o in out):      # beside one it can't: not worth solving again
+            continue
+        if reachable([float(v) for v in grid[i]]):
+            best = int(i)
+            break
+        out.append(grid[i])
+    return {"xy": [float(v) for v in grid[best]], "clear_m": float(room[best]), "off_spot_m": float(math.dist(grid[best], spot)),
+            "blocked": bool(room[best] < min(0.0, want) - 1e-6), "crowded": not bool(good[0])}
 
 
 def near(tiles, spot, spots, last_places=None, vacated=()):
