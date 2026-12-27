@@ -242,8 +242,9 @@ def test_run_scripted_turns_the_jaws_with_a_turned_tile(tmp_path, monkeypatch):
     monkeypatch.setattr(lay, "flat", lambda frames, xy, yaw, back, *_: {"yaw_deg": yaw + 12, "turned_deg": 12.0, "read": {}})
     aimed, aim = [], sp.ScriptedPick.aim
     monkeypatch.setattr(sp.ScriptedPick, "aim", lambda self, xy, yaw, **k: (aimed.append(yaw), aim(self, xy, yaw, **k))[1])
-    run_scripted.main(["--sim", "--trials", "1", "--tile", "8D"])
-    run_scripted.main(["--sim", "--trials", "1", "--tile", "8D", "--no-look"])
+    for name, extra in (("looks", []), ("doesnt", ["--no-look"])):          # a folder each: a session is named by the second
+        monkeypatch.setattr(config, "SESSIONS", tmp_path / name)
+        run_scripted.main(["--sim", "--trials", "1", "--tile", "8D", *extra])
     assert aimed == [12.0, 0.0]
 
 

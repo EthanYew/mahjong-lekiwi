@@ -172,8 +172,11 @@ def flat(frames, tile_xy, yaw_deg, back, intrinsics, T_cam_to_base):
 
     def off(r):
         return abs(layout.wrap_yaw(r["yaw_deg"] - yaw_deg))
-    why, near = read.get("why", "the outline found is of something beside it"), read.get("score", 0.0)       # near: one too poor to read still counts against crosswise
+    why, near = read.get("why", "the outline found is of something beside it"), read.get("score", 0.0)       # near: one too poor to read, or half hidden, still counts against crosswise
+    beside = "xy" in read and math.dist(read["xy"], tile_xy) > FLAT_AGREES_M
     read, other = (r if "xy" in r and math.dist(r["xy"], tile_xy) <= FLAT_AGREES_M else None for r in (read, other))
+    if beside:              # but not another tile's
+        near = 0.0
     hidden = [r is not None and r["seen"] < TURN_SEEN for r in (read, other)]
     if hidden[1]:           # an outline half under the arm is scored on what shows, so it never overrules
         other = None

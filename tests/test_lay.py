@@ -121,6 +121,8 @@ def fit(turn, score, seen=1.0):
     ({"why": "-"}, fit(85, 0.7), 0, True),
     ({"why": "-", "score": 0.58}, fit(85, 0.65), 0, False),         # just too poor to read: crosswise still has to win clearly
     ({"why": "-", "score": 0.4}, fit(85, 0.65), 0, True),
+    ({**fit(2, 0.7), "xy": [SPOT["xy"][0] + 0.012, SPOT["xy"][1]]}, fit(85, 0.75), 0, True),         # the near one is of a neighbour
+    (fit(-6, 0.68, seen=0.66), fit(85, 0.785), 0, False),           # a straight back half under the arm (S9, 20261226_191317_bench)
     ({"why": "-"}, fit(85, 0.7, seen=0.5), 0, False),
     ({"why": "-"}, {"why": "-"}, 0, False)])
 def test_which_of_the_two_fits_is_believed(monkeypatch, near, crosswise, turned, past):
