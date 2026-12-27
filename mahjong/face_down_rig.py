@@ -91,10 +91,11 @@ class Rig:
 
     # --- one hold ---
 
-    def pick(self, name, spot, raise_m=0.0, back_m=0.0, stack=None):
+    def pick(self, name, spot, raise_m=0.0, back_m=0.0, stack=None, aim_xy=None):
         """Hover over the spot (the layout's xy stands for a detection: the detector can't see a back) and run the policy.
         raise_m: a hover this much higher, for a tile on top of another; back_m: this much nearer the robot along x (wall_test.py).
-        stack: for the scripted pick, how high the tile lies and what stands beside it (scripted_pick.Picker's level_m and beside_m).
+        stack: for the scripted pick, how high the tile lies and what stands beside it (scripted_pick.Picker's level_m and beside_m);
+        aim_xy: where the camera has it, if not on the spot (lay.wall).
         Returns {"hover", "run", "attempt", "holding", ...} or {"unreachable": True}. The arm is left holding at rest, or with
         `direct` lifted clear over the spot (a miss, an abort or a takeover still rests: a person is asked next)."""
         x, y = spot["xy"]
@@ -114,7 +115,7 @@ class Rig:
                 return {"unreachable": True, "attempt": attempt}
             self.abort.clear()
             if stack is not None:
-                self.policy.aim(spot["xy"], spot.get("yaw_deg") or 0.0, **stack)
+                self.policy.aim(aim_xy or spot["xy"], spot.get("yaw_deg") or 0.0, **stack)
                 if self.args.sim:
                     self.arm.robot.level_m = stack["level_m"]
             run = self.policy.run(self.arm, self.wrist, attempt, abort=self.abort,

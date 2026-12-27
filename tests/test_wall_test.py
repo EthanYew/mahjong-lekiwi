@@ -330,6 +330,19 @@ def test_the_scripted_pick_draws_from_the_wall_on_the_simulated_arm(monkeypatch,
     assert (row["policy"], row["held"], row["outcome"], row["layer"]) == ("scripted_pick", True, wall_test.CLEAN, layer)
 
 
+def test_the_scripted_pick_aims_at_a_strayed_wall(monkeypatch, tmp_path):
+    from mahjong import lay
+    from mahjong.scripted_pick import ScriptedPick
+    script = script_in(monkeypatch, tmp_path)
+    there = [0.0899, 0.2055]
+    monkeypatch.setattr(lay, "wall", lambda *_: {"xy": there, "across_m": 0.005, "far": False, "read": {}})
+    aimed, aim = [], ScriptedPick.aim
+    monkeypatch.setattr(ScriptedPick, "aim", lambda self, xy, *a, **k: (aimed.append(list(xy)), aim(self, xy, *a, **k))[1])
+    folder = run(script, ["--policy", "scripted_pick", "--cases", "top", "--trials", "1"], [*LIGHT, "n", "", "c"])
+    row, = attempts_of(folder)
+    assert aimed == [there] and row["aim_xy"] == there and row["camera_across_m"] == 0.005
+
+
 @pytest.mark.parametrize("argv", [["--layout", "wall-stations", "--stations", "F"], ["--dagger-dataset", "Yewy/d"], ["--hover-back-mm", "5"],
                                   ["--cases", "top", "--top-raise-mm", "5"]])
 def test_the_scripted_pick_takes_no_hover_shift_corrections_or_other_layout(monkeypatch, tmp_path, argv):

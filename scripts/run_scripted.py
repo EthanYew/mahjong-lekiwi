@@ -18,7 +18,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import bench  # noqa: E402
 
-from mahjong import markers  # noqa: E402
+from mahjong import lay, markers  # noqa: E402
+from mahjong.perception import is_back  # noqa: E402
 from mahjong.scripted_pick import ScriptedPick  # noqa: E402
 
 LAYOUT = markers.ZONE_TEST_LAYOUT + markers.MOVED_SUFFIX        # where the arm is now
@@ -40,15 +41,27 @@ class ScriptedBench(bench.Bench):
     sim_policies = load_policies
 
     def hover_over(self, tile, perturb=(0.0, 0.0), spot=None):
+        yaw = (self.spot_under(tile, spot) or {}).get("yaw_deg") or 0.0
+        if self.args.look:          # before the arm goes over it
+            back = bool(getattr(self.args, "face_down", False)) or is_back(tile)
+            seen = lay.flat(lay.pictures(self.realsense), tile["xy"], yaw, back, self.realsense.intrinsics, self.realsense.T_cam_to_base)
+            self.session.event("lay_check", spot=(spot or {}).get("id"), tile=tile["tile_name"], layout_yaw_deg=yaw, **seen)
+            if seen["turned_deg"]:
+                print(f"  The tile lies turned {seen['turned_deg']:+.0f} degrees from the layout: the jaws turn with it.")
+            elif "why" in seen["read"]:
+                print(f"  The camera can't read how the tile lies ({seen['read']['why']}): going by the layout.")
+            yaw = seen["yaw_deg"]
         hover = super().hover_over(tile, perturb, spot)
         if hover is not None:
-            self.policy.aim(tile["xy"], (self.spot_under(tile, spot) or {}).get("yaw_deg") or 0.0)
+            self.policy.aim(tile["xy"], yaw)
         return hover
 
 
 def parse_args(argv=None):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     bench.add_arguments(p)
+    p.add_argument("--no-look", dest="look", action="store_false",
+                   help="don't read from the overhead camera how each tile is turned: go by the layout's angle")
     p.set_defaults(policy=ScriptedPick.id)
     args = bench.check_args(p, p.parse_args(argv))
     if args.policy != ScriptedPick.id:

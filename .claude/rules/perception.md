@@ -95,6 +95,8 @@ Cameras, the detector and telling what's on the mat. Evidence in `docs/invariant
   stripe passed as tiles. Where it matters, use what a tile looks like: the detector's box on the RealSense
   (`layout.find_tile`, which can't read yaw there, so green is position only) and the reference's picture of the tile in
   the wrist view (`setup_check.match_tile`, so a spot needs the same tile each time). Evidence: `docs/invariant_notes.md`.
+  `lay.py` does read a turn there, by fitting the tile's known outline, but only within 5 mm of the detector's box: without it, bare stripes
+  passed as tiles at 14 of 14 empty spots (2026-12-27). The arm's teal is the blue stripe's too: tell it by thickness, not colour.
 - **The tile detector's exam is never trained on either**: whole capture sessions listed in
   `data/detector_exam.json`, labelled in a Roboflow project of their own (`mine_frames.py` and
   `train_detector.py` keep them out). New weights replace `assets/tile_detector.pt` only if they beat it

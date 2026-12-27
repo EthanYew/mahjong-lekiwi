@@ -153,6 +153,8 @@ def main():
     parser.add_argument("--map-mm", type=float, help="--wall top: the jaws are this much higher over the mat than the script thinks, in every pick, "
                         "and the mat isn't drawn (default: each pick's mat is drawn, up to 4 mm out there)")
     parser.add_argument("--turn-deg", type=float, default=0.0)
+    parser.add_argument("--told", type=float, metavar="DEG", help="the script is told how each tile is turned, as the overhead camera reads it (mahjong/lay.py): "
+                        "this far out, one standard deviation (default: it isn't told, and goes by the layout)")
     parser.add_argument("--off-along-mm", type=float, default=0.0)
     parser.add_argument("--off-across-mm", type=float, default=0.0)
     parser.add_argument("--trace", type=Path, help="every step of every copy: the commands, readings, true height and force on the mat (npz)")
@@ -221,10 +223,11 @@ def main():
         deg = json.loads(spec.REAL_HOVERS.read_text())["yaw_deg"] if not args.wall else station()[1]
         a = np.radians(deg)
         seen += np.outer(ways[1] * args.off_along_mm / 1000, [np.cos(a), np.sin(a)]) + np.outer(ways[2] * args.off_across_mm / 1000, [-np.sin(a), np.cos(a)])
+        degs = np.full(n, deg) if args.told is None else deg + ways[0] * args.turn_deg + np.random.default_rng(args.seed + 1).normal(0, args.told, n)
         close_up = level * 0.2 + 0.009 if args.fault == "high" else None if args.close_mm is None else args.close_mm / 1000
         command = read + rng.uniform(*HANG, (n, 6))
         with ProcessPoolExecutor(10, mp_context=get_context("spawn")) as pool:
-            pickers = list(pool.map(plan, [(seen[k], deg, read[k], command[k], close_up, args.aside_mm / 1000, args.narrow, level + (args.map_mm or 0.0) / 1000, beside) for k in range(n)], chunksize=8))
+            pickers = list(pool.map(plan, [(seen[k], degs[k], read[k], command[k], close_up, args.aside_mm / 1000, args.narrow, level + (args.map_mm or 0.0) / 1000, beside) for k in range(n)], chunksize=8))
         term.sent6[:] = torch.tensor(command, dtype=torch.float32, device=dev)[:, None]
         sent, sending, trace = [], [None], []
         term.process_actions = lambda _: term.send(sending[0])
@@ -266,7 +269,7 @@ def main():
                 break
             read = mdp.readings(env).cpu().numpy().astype(float)
     rows = [r for r in rows if r]
-    report = {**summarize(rows), "seed": args.seed, "scan_mm": args.scan_mm, "close_mm": args.close_mm, "fault": args.fault, "wall": args.wall, "map_mm": args.map_mm, "turn_deg": args.turn_deg, "off_mm": [args.off_along_mm, args.off_across_mm], "hovers": spec.HOVERS, "stick": spec.STICK or None,
+    report = {**summarize(rows), "seed": args.seed, "scan_mm": args.scan_mm, "close_mm": args.close_mm, "fault": args.fault, "wall": args.wall, "map_mm": args.map_mm, "turn_deg": args.turn_deg, "told_deg": args.told, "off_mm": [args.off_along_mm, args.off_across_mm], "hovers": spec.HOVERS, "stick": spec.STICK or None,
               "high_stop_pct": round(100 * float(np.mean([any(s > 0.005 for s in r["stops_m"]) for r in rows])), 1),      # by the readings, 5 mm up or more
               "gave_up_pct": round(100 * float(np.mean([r["phase"] == "gave up" for r in rows])), 1),
               "missed_mm": [round(1000 * float(v), 1) for v in np.nanpercentile([r["missed_m"] for r in rows], (50, 95, 100))],

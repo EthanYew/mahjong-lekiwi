@@ -1,0 +1,93 @@
+"""How a tile lies, read off the overhead picture (mahjong/lay.py): drawn tiles at known places, and what the scripts do with a reading."""
+import math
+
+import cv2
+import numpy as np
+import pytest
+
+from mahjong import config, lay, layout
+
+K = {"fx": 617.7, "fy": 617.9, "ppx": 428.3, "ppy": 242.6}
+T = np.load(config.T_CAM_TO_BASE)
+GREEN, WHITE, OLIVE, BLUE, PALE = (75, 140, 125), (240, 238, 235), (40, 150, 165), (170, 130, 10), (200, 205, 210)      # BGR, off a real scan
+SPOT = {"id": "S8", "xy": [0.10, 0.0], "yaw_deg": 3.0}
+STATION = {"id": "L2", "xy": [0.0899, 0.2005], "yaw_deg": 2.7}
+
+
+def mat():
+    """The striped mat, stripes a tile's width or less."""
+    image = np.zeros((480, 848, 3), np.uint8)
+    for i, u in enumerate(range(0, 848, 14)):
+        image[:, u:u + 14] = (OLIVE, PALE, BLUE, PALE)[i % 4]
+    return image
+
+
+def put(image, xy, yaw, up_m=0.0, colour=GREEN, k=8):
+    """A tile's top painted at a known place, edges softened as a camera's are."""
+    big = cv2.resize(image, None, fx=k, fy=k, interpolation=cv2.INTER_NEAREST)
+    corners = lay._outlines([(*xy, yaw)], up_m, K, T)[0]
+    cv2.fillConvexPoly(big, np.round((corners + 0.5) * k).astype(np.int32), colour)
+    return cv2.GaussianBlur(cv2.resize(big, image.shape[1::-1], interpolation=cv2.INTER_AREA), (3, 3), 0.7)
+
+
+def test_the_outlines_are_layouts_tile_corners():
+    expected = layout.table_to_pixel(layout.tile_corners(0.1, 0.05, 20.0), K, T)
+    assert np.allclose(lay._outlines([(0.1, 0.05, 20.0)], 0.0, K, T)[0], expected)
+
+
+@pytest.mark.parametrize("dx, dy, turn", [(0, 0, 0), (0.006, -0.005, 12), (-0.004, 0.007, -25)])
+def test_a_back_is_read_where_it_lies_and_how_its_turned(dx, dy, turn):
+    xy = [SPOT["xy"][0] + dx, SPOT["xy"][1] + dy]
+    read = lay.measure(put(mat(), xy, 3.0 + turn), SPOT["xy"], 3.0, K, T)
+    assert math.dist(read["xy"], xy) < 0.002 and abs(read["yaw_deg"] - 3.0 - turn) < 4
+
+
+def test_an_empty_spot_reads_as_nothing():
+    assert "why" in lay.measure(mat(), SPOT["xy"], 3.0, K, T)
+
+
+def test_a_turn_is_acted_on_only_past_what_a_reading_is_out_by():
+    for turn, acted in ((2.0, False), (15.0, True)):
+        got = lay.flat([put(mat(), SPOT["xy"], 3.0 + turn)] * 2, SPOT["xy"], 3.0, True, K, T)
+        assert (got["turned_deg"] != 0) == acted and abs(got["yaw_deg"] - (3.0 + turn if acted else 3.0)) < 4
+    assert lay.flat([mat()], SPOT["xy"], 3.0, True, K, T)["yaw_deg"] == 3.0          # unread: the layout's
+
+
+def test_a_turned_face_is_read_right_by_its_detection():
+    got = lay.flat([put(mat(), SPOT["xy"], 23.0, colour=WHITE)], SPOT["xy"], 3.0, False, K, T)
+    assert abs(got["yaw_deg"] - 23.0) < 5
+
+
+@pytest.mark.parametrize("layer", ["top", "bottom"])
+@pytest.mark.parametrize("stray_mm, moved, far", [(1, False, False), (-7, True, False), (13, False, True)])
+def test_a_strayed_stack_is_aimed_at_and_a_far_one_is_for_a_person(layer, stray_mm, moved, far):
+    a = math.radians(STATION["yaw_deg"])
+    side = np.array([-math.sin(a), math.cos(a)])
+    image = put(mat(), np.array(STATION["xy"]) + stray_mm / 1000 * side, STATION["yaw_deg"], config.TILE_THICKNESS_M if layer == "top" else 0.0)
+    got = lay.wall([image], STATION, layer, K, T)
+    assert abs(got["across_m"] * 1000 - stray_mm) < 2 and got["far"] == far
+    assert abs(float(side @ (np.array(got["xy"]) - STATION["xy"])) * 1000 - (stray_mm if moved else 0)) < 2
+
+
+def test_the_arms_ring_hides_what_it_covers_and_a_stripe_doesnt():
+    image = mat()
+    cv2.rectangle(image, (400, 300), (440, 340), (180, 180, 30), 9)
+    hidden = lay.arm_mask(image)
+    assert hidden[320, 420] == 1 and hidden[:280].max() == 0
+
+
+def test_wall_test_asks_a_person_about_a_stack_too_far_off(monkeypatch):
+    import sys
+    from types import SimpleNamespace
+    sys.path.insert(0, str(config.REPO / "scripts"))
+    import wall_test as script
+    far = {"xy": list(STATION["xy"]), "across_m": 0.013, "far": True, "read": {}}
+    near = {**far, "across_m": 0.001, "far": False}
+    seen, events = iter([far, near, far, far]), []
+    monkeypatch.setattr(lay, "wall", lambda *_: next(seen))
+    monkeypatch.setattr(lay, "pictures", lambda _: [])
+    camera = SimpleNamespace(intrinsics=K, T_cam_to_base=T)
+    rig = SimpleNamespace(realsense=camera, session=SimpleNamespace(event=lambda *a, **k: events.append(k)))
+    assert script.look(rig, STATION, "top", lambda _: "") == near           # straightened, looked at again
+    assert script.look(rig, STATION, "top", lambda _: "g") == far
+    assert script.look(rig, STATION, "top", lambda _: "q") is None and len(events) == 4

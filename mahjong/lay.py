@@ -1,0 +1,192 @@
+"""How a tile lies, from the overhead picture: its place and its turn, before the arm goes for it (scripted_pick.py is told both).
+
+A tile is about 20 x 27 px there, too small to trace. So its outline is laid on the picture instead: the known size (config.TILE_FACE_M) at a
+place, a turn and a height, projected through the camera, moved about until it fits best. A fit is good where
+- the picture changes sharply all along the outline's sides, and
+- what's inside is one colour, the back's green (or a face's white), and just outside isn't.
+Sides the parked arm covers don't count either way. It answers only if enough of the outline shows and the fit is clear: a tile it can't
+read is None, never a guess.
+
+The height matters: a tile on another looks 4-8 mm further from the middle of the picture than one on the mat under it.
+"""
+import math
+
+import cv2
+import numpy as np
+
+from . import config, layout
+
+REACH_M, TURN_DEG = 0.016, 32.0         # how far from where it should be it's looked for
+STEP_PX = 1.0                           # the outline is sampled this often
+BAND_PX = 1.5                           # the change across a side is taken this far to each side of it
+ARM_HSV = ((82, 100, 80), (104, 255, 255))      # the arm's teal, which is the mat's blue stripe's too: only a patch at least
+ARM_THICK_PX = 21                               # this thick is the arm (a stripe is about 15 px), and hides what's under it
+ARM_HOLE_PX = 900
+EDGE_FULL, WALL_EDGE_FULL = 30.0, 22.0         # a change of this much (grey levels, the largest channel) counts in full; the wall stands in shade
+MIN_SEEN = 0.45                         # of the outline, off the arm
+MIN_SCORE = 0.6
+
+
+def _outlines(poses, up_m, intrinsics, T):
+    """The corners in the picture (n x 4 x 2, layout.tile_corners' order) of a tile's top at each pose (n x 3: x, y, yaw_deg)."""
+    poses = np.atleast_2d(np.asarray(poses, float))
+    a, (length, width) = np.radians(poses[:, 2:3]), config.TILE_FACE_M
+    dx, dy = np.array([1, -1, -1, 1]) * length / 2, np.array([1, 1, -1, -1]) * width / 2
+    x, y = poses[:, :1] + np.cos(a) * dx - np.sin(a) * dy, poses[:, 1:2] + np.sin(a) * dx + np.cos(a) * dy
+    points = np.stack([x, y, layout.face_z(x, y) + up_m], -1)
+    return layout.table_to_pixel(points.reshape(-1, 3), intrinsics, T).reshape(len(poses), 4, 2)
+
+
+def arm_mask(image_bgr):
+    """1 where the parked arm covers the picture, else 0."""
+    teal = cv2.inRange(cv2.cvtColor(image_bgr, cv2.COLOR_BGR2HSV), *(np.array(v, np.uint8) for v in ARM_HSV))
+    teal = cv2.morphologyEx(teal, cv2.MORPH_CLOSE, np.ones((5, 5), np.uint8))
+    outlines, inside = cv2.findContours(teal, cv2.RETR_CCOMP, cv2.CHAIN_APPROX_SIMPLE)
+    for k, outline in enumerate(outlines):          # the wrist's bracket is a thin ring: its hole is the arm too
+        if inside[0][k][3] >= 0 and cv2.contourArea(outline) <= ARM_HOLE_PX:
+            cv2.drawContours(teal, outlines, k, 255, -1)
+    return cv2.dilate(cv2.morphologyEx(teal, cv2.MORPH_OPEN, np.ones((ARM_THICK_PX, ARM_THICK_PX), np.uint8)), np.ones((9, 9), np.uint8)).astype(np.float32) / 255
+
+
+class _Picture:
+    """What the fits read off one crop: colour, and where the arm is."""
+
+    def __init__(self, image_bgr, centre_px, half=60):
+        h, w = image_bgr.shape[:2]
+        self.u0, self.v0 = max(int(centre_px[0]) - half, 0), max(int(centre_px[1]) - half, 0)
+        crop = image_bgr[self.v0:min(self.v0 + 2 * half, h), self.u0:min(self.u0 + 2 * half, w)]
+        self.crop = cv2.GaussianBlur(crop, (3, 3), 0.7).astype(np.float32)
+        self.arm = arm_mask(image_bgr)[self.v0:self.v0 + crop.shape[0], self.u0:self.u0 + crop.shape[1]]
+        self.lab = cv2.cvtColor(crop, cv2.COLOR_BGR2LAB).astype(np.float32)
+
+    def at(self, what, points):
+        """`what` at points (n x m x 2, n of any size)."""
+        p = (points - [self.u0, self.v0]).astype(np.float32)
+        return np.concatenate([cv2.remap(what, p[i:i + 30000, :, 0], p[i:i + 30000, :, 1], cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+                               for i in range(0, len(p), 30000)])
+
+
+def _score(pic, poses, up_m, intrinsics, T, ref, sides, edge_full):
+    """(score, share seen) of each pose (n x 3: x, y, yaw_deg)."""
+    corners = _outlines(poses, up_m, intrinsics, T)         # going round
+    ends = np.roll(corners, -1, axis=1)
+    centre = corners.mean(axis=1)
+    total, weight, seen, n_side = np.zeros(len(poses)), np.zeros(len(poses)), np.zeros(len(poses)), 0
+    # sides in tile_corners' order: +y long, near end (-x), -y long, far end (+x)
+    for k in range(4):
+        a, b = corners[:, k], ends[:, k]
+        t = np.linspace(0.12, 0.88, max(int(np.linalg.norm(b[0] - a[0]) / STEP_PX), 6))
+        line = a[:, None] + t[None, :, None] * (b - a)[:, None]
+        normal = np.stack([(b - a)[:, 1], -(b - a)[:, 0]], -1)
+        normal /= np.linalg.norm(normal, axis=1, keepdims=True)
+        normal *= np.sign(((a + b) / 2 - centre)[:, 0] * normal[:, 0] + ((a + b) / 2 - centre)[:, 1] * normal[:, 1])[:, None]     # outward
+        inn, out = (pic.at(pic.crop, line + s * BAND_PX * normal[:, None]) for s in (-1, 1))
+        lab_in = pic.at(pic.lab, line - 2.5 * normal[:, None])
+        clear = pic.at(pic.arm, line + BAND_PX * normal[:, None]) < 0.3
+        clear &= pic.at(pic.arm, line) < 0.3
+        step = np.clip(np.abs(inn - out).max(-1) / edge_full, 0, 1)
+        shade = np.clip(ref[0] / np.maximum(lab_in[..., :1], 20), 0.6, 2.2)        # a colour in shadow is that much nearer grey
+        own = np.exp(-((((lab_in[..., 1:] - 128) * shade - (ref[1:] - 128)) ** 2).sum(-1) + (0.25 * (lab_in[..., 0] - ref[0])) ** 2) / (2 * 9.0 ** 2))
+        w = sides[k] * np.linalg.norm(b - a, axis=1)[:, None] / len(t)
+        total += (step * own * clear * w).sum(1)
+        weight += (clear * w).sum(1)
+        seen += clear.mean(1) * (sides[k] > 0)
+        n_side += sides[k] > 0
+    return total / np.maximum(weight, 1e-6), seen / n_side
+
+
+def measure(image_bgr, xy, yaw_deg, intrinsics, T_cam_to_base, up_m=0.0, back=True, sides=(1, 1, 1, 1), reach_m=REACH_M, most_turn_deg=TURN_DEG,
+            edge_full=EDGE_FULL):
+    """The tile that should lie at xy turned yaw_deg, its top up_m higher than a tile's on the mat: {"xy", "yaw_deg", "score", "seen"} as it does lie,
+    or {"why"} if the picture doesn't say. sides: how much each counts (its +y long side, near end, -y long side, far end)."""
+    frames = image_bgr if isinstance(image_bgr, list) else [image_bgr]
+    image = np.mean(np.array(frames, np.float32), axis=0).astype(np.uint8) if len(frames) > 1 else frames[0]
+    corners = _outlines([(*xy, yaw_deg)], up_m, intrinsics, T_cam_to_base)[0]
+    pic = _Picture(image, corners.mean(axis=0))
+    ref = _colour(pic, corners, BACK_LAB if back else FACE_LAB)
+    if ref is None:
+        return {"why": "no tile back's green there" if back else "no white face there"}
+    xs, ys = (np.arange(-reach_m, reach_m + 1e-9, 0.002) for _ in range(2))
+    turns = np.linspace(-most_turn_deg, most_turn_deg, 2 * math.ceil(most_turn_deg / 4) + 1)
+    grid = np.array([(xy[0] + dx, xy[1] + dy, yaw_deg + d) for dx in xs for dy in ys for d in turns if math.hypot(dx, dy) <= reach_m])
+    score, seen = _score(pic, grid, up_m, intrinsics, T_cam_to_base, ref, sides, edge_full)
+    score = np.where(seen >= MIN_SEEN, score, 0)
+    top = []
+    for i in np.argsort(-score)[:60]:                      # a few separate starts, each refined
+        if all(math.hypot(*(grid[i, :2] - g[:2])) > 0.004 or abs(grid[i, 2] - g[2]) > 6 for g in top):
+            top.append(grid[i])
+        if len(top) == 4:
+            break
+    best = None
+    for start in top:
+        at, size = start, np.array([0.001, 0.001, 2.0])
+        for _ in range(6):
+            near = at + np.array([(i, j, k) for i in (-1, 0, 1) for j in (-1, 0, 1) for k in (-1, 0, 1)]) * size
+            near[:, 2] = np.clip(near[:, 2], yaw_deg - most_turn_deg, yaw_deg + most_turn_deg)
+            s, seen = _score(pic, near, up_m, intrinsics, T_cam_to_base, ref, sides, edge_full)
+            i = int(np.argmax(np.where(seen >= MIN_SEEN, s, 0)))
+            if i == 13:
+                size = size / 2
+            at = near[i]
+            got = (float(s[i]), at, float(seen[i]))
+        if best is None or got[0] > best[0]:
+            best = got
+    if best is None or best[0] < MIN_SCORE:
+        return {"why": "no clear outline there" + (f" (best {best[0]:.2f})" if best else "")}
+    return {"xy": [float(best[1][0]), float(best[1][1])], "yaw_deg": float(layout.wrap_yaw(best[1][2])), "score": round(best[0], 3), "seen": round(best[2], 2)}
+
+
+BACK_LAB = ((40, 98, 131), (195, 121, 168))       # OpenCV Lab, any light: the backs read a 111-115; the olive stripe, about as yellow, 128
+
+
+FACE_LAB = ((140, 116, 108), (255, 136, 140))
+
+
+def _colour(pic, corners, span):
+    """The tile's colour in this light: the median of the pixels within `span` where it should be; None if there are too few."""
+    mask = np.zeros(pic.lab.shape[:2], np.uint8)
+    middle = corners.mean(axis=0)
+    cv2.fillConvexPoly(mask, np.round(middle + 1.2 * (corners - middle) - [pic.u0, pic.v0]).astype(np.int32), 1)
+    inside = pic.lab[(mask > 0) & (pic.arm < 0.3)]
+    own = inside[((inside >= span[0]) & (inside <= span[1])).all(1)]
+    return np.median(own, axis=0) if len(own) >= 0.25 * mask.sum() else None
+
+
+# --- what the pick does with it ---
+
+FRAMES = 5                              # pictures averaged for one reading
+TURN_ACTS_DEG = {True: 7.0, False: 8.0}         # face down, face up: a turn under this is within what a reading is out by, and costs the pick nothing
+FLAT_AGREES_M = 0.008                   # a reading further than this from where the scan saw the tile is of something else
+FACE_REACH_M = 0.005                    # a white face on white stripes: looked for only right where the detector's box is
+WALL_ACTS_M, WALL_MOST_M = 0.004, 0.008         # across the wall: a stray under the first is left alone; over the second (10 mm to the left is out of reach) a person straightens it
+
+
+def flat(frames, tile_xy, yaw_deg, back, intrinsics, T_cam_to_base):
+    """How a tile lies flat on the mat where the scan saw it (tile_xy), the layout having it at yaw_deg: {"yaw_deg": what to aim by, "turned_deg": how far that
+    is off the layout's, "read": measure's}. Only its turn is used: where it is comes from the scan, which the arm's map was fitted to."""
+    read = measure(frames, tile_xy, yaw_deg, intrinsics, T_cam_to_base, back=back, reach_m=REACH_M if back else FACE_REACH_M)
+    if "xy" in read and math.dist(read["xy"], tile_xy) > FLAT_AGREES_M:
+        read = {"why": "the outline found is of something beside it"}
+    turned = layout.wrap_yaw(read["yaw_deg"] - yaw_deg) if "xy" in read else 0.0
+    turned = turned if abs(turned) >= TURN_ACTS_DEG[back] else 0.0
+    return {"yaw_deg": yaw_deg + turned, "turned_deg": turned, "read": read}
+
+
+def wall(frames, station, layer, intrinsics, T_cam_to_base):
+    """Where the wall's nearest stack stands against its station: {"xy": what to aim at, "across_m": how far it strays across the wall (None: not read),
+    "far": too far to go for, "read": measure's}. Across only: the parked arm hides the near end and the next stack the far one, so along the wall and the
+    turn are guesses. It can't tell a top tile from the one under it: which there is, the draw says."""
+    top, x_y, yaw = layer == "top", station["xy"], station.get("yaw_deg") or 0.0
+    read = measure(frames, x_y, yaw, intrinsics, T_cam_to_base, up_m=config.TILE_THICKNESS_M if top else 0.0, sides=(1, 0.6, 1, 0.6 if top else 0), most_turn_deg=5.0,
+                   edge_full=WALL_EDGE_FULL)
+    if "xy" not in read:
+        return {"xy": list(x_y), "across_m": None, "far": False, "read": read}
+    a = math.radians(yaw)
+    side = np.array([-math.sin(a), math.cos(a)])
+    across = float(side @ (np.array(read["xy"]) - x_y))
+    moved = across if WALL_ACTS_M <= abs(across) <= WALL_MOST_M else 0.0
+    return {"xy": [float(v) for v in np.array(x_y) + moved * side], "across_m": across, "far": abs(across) > WALL_MOST_M, "read": read}
+
+
+def pictures(camera):
+    return [camera.snapshot() for _ in range(FRAMES)]

@@ -230,6 +230,21 @@ def test_run_scripted_picks_up_on_the_simulated_arm(tmp_path, monkeypatch):
     folder, = tmp_path.glob("*_scripted")
     attempt = next(e for e in map(json.loads, (folder / "events.jsonl").read_text().splitlines()) if e["type"] == "attempt")
     assert attempt["success"] and attempt["stop_reason"] == "done" and attempt["policy"] == "scripted_pick"
+    look = next(e for e in map(json.loads, (folder / "events.jsonl").read_text().splitlines()) if e["type"] == "lay_check")
+    assert look["yaw_deg"] == look["layout_yaw_deg"] + look["turned_deg"]
+
+
+def test_run_scripted_turns_the_jaws_with_a_turned_tile(tmp_path, monkeypatch):
+    import run_scripted
+    from mahjong import lay
+    monkeypatch.setattr(config, "SESSIONS", tmp_path)
+    monkeypatch.setattr("builtins.input", lambda *_: "")
+    monkeypatch.setattr(lay, "flat", lambda frames, xy, yaw, back, *_: {"yaw_deg": yaw + 12, "turned_deg": 12.0, "read": {}})
+    aimed, aim = [], sp.ScriptedPick.aim
+    monkeypatch.setattr(sp.ScriptedPick, "aim", lambda self, xy, yaw, **k: (aimed.append(yaw), aim(self, xy, yaw, **k))[1])
+    run_scripted.main(["--sim", "--trials", "1", "--tile", "8D"])
+    run_scripted.main(["--sim", "--trials", "1", "--tile", "8D", "--no-look"])
+    assert aimed == [12.0, 0.0]
 
 
 def test_run_scripted_wants_the_forward_layout_on_the_arm():
