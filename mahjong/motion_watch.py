@@ -43,9 +43,11 @@ def _overlaps(centre_xy, tile_xy):
     return abs(centre_xy[0] - tile_xy[0]) < length - OVERLAP_SLACK_M and abs(centre_xy[1] - tile_xy[1]) < width - OVERLAP_SLACK_M
 
 
-def check(previous, command, holding=False, tiles=(), target=None):
+def check(previous, command, holding=False, tiles=(), target=None, jaws=None):
     """[(kind, detail)] for one command, [] if it's fine. previous: the command before (None for the first one); tiles: the
     [x, y] of every tile on the mat; target: the tile a descent is going for (the nearest to the tool point), which the jaws may reach.
+    jaws: the pose the tiles are checked against, if not the command: the scripted pick commands ~10mm past where the jaws end up, to take
+    out the sag, and at S11 and S12 that alone is 2mm over the next tile.
     Open jaws are checked at the fixed jaw's tip (the lowest point); a held tile hangs under the tool point, between the jaws."""
     out = []
     for joint, (lo, hi) in LIMITS_DEG.items():
@@ -64,7 +66,9 @@ def check(previous, command, holding=False, tiles=(), target=None):
     floor = config.table_z(tip[0], tip[1])
     if tip[2] < floor - TABLE_MARGIN_M:
         out.append(("below_table", f"jaw tips {1000 * (floor - tip[2]):.1f}mm under the table at ({tip[0]:.3f}, {tip[1]:+.3f})"))
-    tool = kinematics.tool_point(command)
+    if jaws is not None:
+        tip = kinematics.pincer_tip(jaws)
+    tool = kinematics.tool_point(command if jaws is None else jaws)
     for xy in tiles:
         if target is not None and math.dist(xy, target) < 1e-6:
             continue

@@ -503,12 +503,15 @@ def spots_from_tiles(tiles, image_bgr, intrinsics, T_cam_to_base, prefix="S", bo
     return spots
 
 
-def render(tiles, intrinsics, T_cam_to_base, shape=(480, 848), size=None):
-    """A synthetic RealSense frame: dark mat, a white tile face per (x, y, yaw_deg) — for tests and --sim."""
+def render(tiles, intrinsics, T_cam_to_base, shape=(480, 848), size=None, backs=None):
+    """A synthetic RealSense frame: dark mat, a white tile face per (x, y, yaw_deg), or its green back where `backs`
+    gives how high over the mat it lies (None: a face) — for tests and --sim."""
     image = np.full((*shape, 3), (40, 50, 35), np.uint8)
-    for x, y, yaw in tiles:
-        corners = table_to_pixel(tile_corners(x, y, yaw, size), intrinsics, T_cam_to_base)
-        cv2.fillPoly(image, [np.round(corners).astype(np.int32)], (225, 235, 240))
+    for (x, y, yaw), back in zip(tiles, backs or [None] * len(tiles), strict=True):
+        corners = table_to_pixel(tile_corners(x, y, yaw, size) + np.array([0.0, 0.0, back or 0.0]), intrinsics, T_cam_to_base)
+        cv2.fillPoly(image, [np.round(corners).astype(np.int32)], (225, 235, 240) if back is None else (75, 140, 125))
+        if back is not None:
+            continue
         u, v = corners.mean(axis=0)
         cv2.circle(image, (int(u), int(v)), 3, (40, 40, 200), -1)          # a printed symbol
     return image

@@ -42,7 +42,7 @@ def unfinished_turn(events, done):
     if not any(e["type"] == "fd_turn_start" and e.get("turn") == turn for e in events):
         return None
     of_turn = [e for e in events if e.get("turn") == turn]
-    if not any(e["type"] in ("crude_pick", "crude_break") for e in of_turn):
+    if not any(e["type"] in ("crude_pick", "crude_break", "fd_wall_look") for e in of_turn):     # the look at the wall comes after its feed
         return None
     choice = next((play_log.choice(e) for e in reversed(of_turn) if e["type"] in play_log.CHOICES), None)
     drawn = any((e["type"] == "crude_pick" and e.get("step") == "draw" and e.get("held")) or e["type"] == "crude_read"

@@ -38,6 +38,8 @@ class SimRobot:
         self.on_release = on_release
         self.level_m = 0.0          # how far over the mat the tile to take lies (on another: face_down_rig.Rig.pick sets it)
         self.grasps = False         # jaws shut low over a tile of `mat` take it (SimPolicy sets holding itself)
+        self.leads = False          # its commands run ahead of the jaws to take out the sag (the scripted pick): _watch goes by the jaws
+        self.gripped_off = np.zeros(2)      # how far past the tile the command was as the jaws took it, with `leads`: it's that far short at the release
         self._measured_offset = None
         self.sent = []          # every command sent, in order
         self.clearances = []    # measured pincer-tip clearance (mm above the grasp point) after each
@@ -86,7 +88,7 @@ class SimRobot:
         if self.holding and self.command["gripper"] > GRIP_ON_TILE + 5:
             self.holding = False
             if self.on_release:
-                self.on_release([float(v) for v in kinematics.tool_point(self.command)[:2]],
+                self.on_release([float(v) for v in kinematics.tool_point(self.command)[:2] - self.gripped_off],
                                 self.measured_clearance_mm() / 1000)
         if self.grasps and not self.holding and self.mat is not None \
                 and previous_command["gripper"] >= GRIP_ON_TILE > self.command["gripper"]:
@@ -102,18 +104,21 @@ class SimRobot:
         # where the jaws are, not where they were told to go: a command that allows for the sag is ~20mm past the tile
         tile = self.mat.nearest(*kinematics.tool_point(self._read("Present_Position"))[:2], within_m=GRASP_CLOSE_M)
         if tile is not None and self.measured_clearance_mm() / 1000 - self.level_m < config.TILE_THICKNESS_M - config.GRASP_POINT_ABOVE_TABLE_M:
+            if self.leads:
+                self.gripped_off = kinematics.tool_point(self.command)[:2] - self.mat.in_arm_frame(tile["xy"])
             self.mat.grasp(tile)
             self.holding = True
 
     def _watch(self, previous):
         tiles, target = [], None
+        jaws = self._read("Present_Position") if self.leads else None
         if self.mat is not None:
             tiles = [self.mat.in_arm_frame(t["xy"]) for t in self.mat.tiles]
             if not self.holding and tiles:      # open jaws: the tile nearest the tool point is the one they may reach
-                tool = kinematics.tool_point(self.command)
+                tool = kinematics.tool_point(jaws or self.command)
                 near = min(tiles, key=lambda xy: math.dist(xy, tool[:2]))
                 target = near if math.dist(near, tool[:2]) <= GRASP_REACH_M else None
-        for kind, detail in motion_watch.check(previous, self.command, self.holding, tiles, target):
+        for kind, detail in motion_watch.check(previous, self.command, self.holding, tiles, target, jaws):
             self.violations.append((kind, detail, len(self.sent) - 1))
 
     def get_observation(self):
@@ -223,7 +228,7 @@ class SimPerception:
 
     def snapshot(self):
         from .layout import render
-        image = render([(*t["xy"], t.get("yaw_deg", 0.0)) for t in self.tiles], self.intrinsics, self.T_render)
+        image = render([(*t["xy"], t.get("yaw_deg", 0.0)) for t in self.tiles], self.intrinsics, self.T_render, backs=[t.get("back_up_m") for t in self.tiles])
         return draw_robot(image, self.intrinsics, self.T_render)
 
     def depth_snapshot(self):

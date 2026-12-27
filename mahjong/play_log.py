@@ -35,8 +35,8 @@ def pickup_fields(*, policy, attempt_dir, tile, hover, offset_m, holding, comman
 
 
 def in_order(slots, hand):
-    """The hand as a list in slot order, from {slot: name} or a list already."""
-    return [hand[s] for s in slots] if isinstance(hand, dict) else list(hand)
+    """The hand as a list in slot order, from {slot: name} or a list already. None for a slot not read yet (a quit while the arm reads the hand)."""
+    return [hand.get(s) for s in slots] if isinstance(hand, dict) else list(hand)
 
 
 def discard_chosen(session, turn, drawn, best, slot, read=None, **extra):

@@ -332,7 +332,7 @@ def test_the_scripted_pick_draws_from_the_wall_on_the_simulated_arm(monkeypatch,
 
 def test_the_scripted_pick_doesnt_look_for_a_back_on_a_face_up_tile(monkeypatch, tmp_path):
     script = script_in(monkeypatch, tmp_path)
-    monkeypatch.setattr(script, "look", lambda *_: pytest.fail("looked"))
+    monkeypatch.setattr(script.face_down_rig, "look_at_wall", lambda *_: pytest.fail("looked"))
     folder = run(script, ["--policy", "scripted_pick", "--cases", "control", "--trials", "1"], [*LIGHT, "n", "", "c"])
     assert attempts_of(folder)[0]["aim_xy"] is None
 
@@ -363,7 +363,7 @@ def test_only_the_wall_test_draws_with_the_script(monkeypatch, tmp_path):
     script = script_in(monkeypatch, tmp_path)
     args = script.parse_args(["--sim", "--policy", "scripted_pick"])
     args.script_ok = False
-    with pytest.raises(SystemExit, match="wall_test.py only"):
+    with pytest.raises(SystemExit, match="play_face_down.py only"):
         face_down_rig.Rig(args, [{"id": "L2", "xy": [0.09, 0.2]}], ["base_view_1"])
 
 

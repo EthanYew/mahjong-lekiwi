@@ -9,7 +9,7 @@ as a DAgger episode (mahjong/takeover.py).
 """
 import cv2
 
-from . import base_cam_collect, camera_poses, config, hardware, layout, takeover, wall_test
+from . import base_cam_collect, camera_poses, config, hardware, lay, layout, takeover, wall_test
 from .camera import grab_frames
 from .hover_correction import HoverCorrection
 from .return_correction import ReturnCorrection
@@ -25,10 +25,10 @@ class Rig:
         self.args, self.spots, self.pose_list = args, spots, pose_list
         self.realsense = None           # opened only to show where to lay tiles (not --sim, --no-view or --empty)
         from mahjong.scripted_pick import ScriptedPick
-        scripted = args.policy == ScriptedPick.id
+        self.scripted = scripted = args.policy == ScriptedPick.id
         if scripted and not getattr(args, "script_ok", False):
-            raise SystemExit(f"{ScriptedPick.id} draws from a wall in scripts/wall_test.py only: it has to be told what lies under and around the tile")
-        self.desk_camera = None         # the RealSense a desk video records (--record-desk): opened for it if not for the above
+            raise SystemExit(f"{ScriptedPick.id} runs in scripts/wall_test.py and scripts/play_face_down.py only: it has to be told what lies under and around the tile")
+        self.desk_camera = None         # the RealSense, whatever it was opened for: the above, a desk video (--record-desk) or the scripted pick's look
         if args.sim:
             from mahjong import sim
             tiles = [("5C", *s["xy"]) for s in spots if s not in sim_empty]
@@ -38,7 +38,7 @@ class Rig:
             self.base = sim.SimBaseCamera()
             self.policy = ScriptedPick(sim=True) if scripted else sim.SimPolicy(mat=self.mat, policy_id=args.policy or "sim")
             if scripted:                # it moves the sim arm itself: the jaws have to take hold of a tile
-                self.arm.robot.grasps = True
+                self.arm.robot.grasps = self.arm.robot.leads = True
             self.takeover = takeover.make(getattr(args, "dagger_dataset", None), None)     # nothing to hand over in the sim
         else:
             from mahjong.policy import Policy
@@ -46,7 +46,7 @@ class Rig:
             layout.check_turnable(self.policy.hover, spots)
             guided = not (args.no_view or args.empty)
             repo = getattr(args, "dagger_dataset", None)
-            desk = getattr(args, "record_desk", False)
+            desk = getattr(args, "record_desk", False) or scripted and getattr(args, "look", False)
             devices = hardware.connect(["arm", "wrist_camera", "base_camera"] + (["realsense"] if guided or desk else [])
                                        + takeover.devices(repo), gamepad_kwargs=takeover.gamepad_kwargs())
             self.arm, self.wrist, self.base = devices["arm"], devices["wrist_camera"], devices["base_camera"]
@@ -91,11 +91,11 @@ class Rig:
 
     # --- one hold ---
 
-    def pick(self, name, spot, raise_m=0.0, back_m=0.0, stack=None, aim_xy=None):
+    def pick(self, name, spot, raise_m=0.0, back_m=0.0, stack=None, aim_xy=None, yaw_deg=None):
         """Hover over the spot (the layout's xy stands for a detection: the detector can't see a back) and run the policy.
         raise_m: a hover this much higher, for a tile on top of another; back_m: this much nearer the robot along x (wall_test.py).
         stack: for the scripted pick, how high the tile lies and what stands beside it (scripted_pick.Picker's level_m and beside_m);
-        aim_xy: where the camera has it, if not on the spot (lay.wall).
+        aim_xy, yaw_deg: where the camera has it and how it's turned there, if not as the spot has it (lay.wall, lay.flat).
         Returns {"hover", "run", "attempt", "holding", ...} or {"unreachable": True}. The arm is left holding at rest, or with
         `direct` lifted clear over the spot (a miss, an abort or a takeover still rests: a person is asked next)."""
         x, y = spot["xy"]
@@ -115,7 +115,7 @@ class Rig:
                 return {"unreachable": True, "attempt": attempt}
             self.abort.clear()
             if stack is not None:
-                self.policy.aim(aim_xy or spot["xy"], spot.get("yaw_deg") or 0.0, **stack)
+                self.policy.aim(aim_xy or spot["xy"], (spot.get("yaw_deg") or 0.0) if yaw_deg is None else yaw_deg, **stack)
                 if self.args.sim:
                     self.arm.robot.level_m = stack["level_m"]
             run = self.policy.run(self.arm, self.wrist, attempt, abort=self.abort,
@@ -141,7 +141,8 @@ class Rig:
         if arm_lost and run["stop_reason"] != "camera":
             run = {**run, "stop_reason": "arm"}
         return {"hover": hover, "run": run, "attempt": attempt, "holding": holding, "squeezed_from": squeezed,
-                "gripper_command": command, "gripper_measured": measured, "offset_m": h["offset_m"], "arm_lost": arm_lost}
+                "gripper_command": command, "gripper_measured": measured, "offset_m": h["offset_m"], "arm_lost": arm_lost,
+                "picked_xy": [float(v) for v in aim_xy or spot["xy"]]}
 
     def show(self, rng, still_held=None):
         """Visit every pose with the tile in the jaws; returns (frames, which pose each is from, "" or why it stopped).
@@ -176,16 +177,17 @@ class Rig:
 
     def set_down(self, pick, picked_from, to=None, layer="flat"):
         """Set the held tile on spot `to` (default: back on `picked_from`), aimed as a return is: `to` is its home and
-        `picked_from`'s saved position stands for its detection. A `layer` "top" pick's raise is taken off, so it's let go at
-        the mat and not a tile's height above it. Returns (Arm.place's result, None if out of reach; the (x, y) asked)."""
+        where it was picked (the camera's reading, else `picked_from`'s saved position) stands for its detection. A `layer` "top"
+        pick's raise is taken off, so it's let go at the mat and not a tile's height above it. The scripted pick turns the jaws to
+        the tile, so the jaws turn to `to`'s lay here too, or it would lie as it was picked. Returns (Arm.place's result, None if out of reach; the (x, y) asked)."""
         to = to or picked_from
         grasp = pick["run"]["grasp_xy"] or pick["hover"]["hover_xy"]
-        x, y = self.returns.target([float(v) for v in to["xy"]], [float(v) for v in picked_from["xy"]], grasp)
+        x, y = self.returns.target([float(v) for v in to["xy"]], pick.get("picked_xy") or [float(v) for v in picked_from["xy"]], grasp)
         if not self.direct:
             self.arm.rest()
         placed = self.arm.place(x, y, pick["hover"]["offset_m"] - wall_test.HOVER_RAISE_M[layer],
                                 grasp_clearance_m=wall_test.above_own_level_m(pick["run"].get("grasp_clearance_m"), layer),
-                                direct=self.direct, rest_after=not self.direct)
+                                direct=self.direct, rest_after=not self.direct, heading_deg=layout.jaw_heading(to) if self.scripted else 0.0)
         return placed, (x, y)
 
 
@@ -249,3 +251,36 @@ def prompt(rig, station, step, ask, keys=""):
                    overlay=lambda frame: draw_picture(frame, step["picture"]), keys=keys)
     close_windows()
     return answer
+
+
+def table_of(rig):
+    """The camera over the mat."""
+    return rig.realsense if rig.realsense is not None else rig.desk_camera
+
+
+def look_at_wall(rig, station, layer, ask):
+    """Where the overhead camera has the stack (lay.wall), a person asked about one that's strayed too far or can't be read; None: quit."""
+    table = table_of(rig)
+    while True:
+        seen = lay.wall(lay.pictures(table), station, layer, table.intrinsics, table.T_cam_to_base)
+        rig.session.event("wall_look", station=station["id"], layer=layer, **seen)
+        if seen["across_m"] is None:        # unclear, or so far off that there's no tile where it looks
+            if rig.args.sim:                # the drawn tiles have no green backs
+                return seen
+            answer = ask(f"The camera can't read where the stack stands ({seen['read']['why']}). Check it's on {station['id']}, then Enter to look again "
+                         "(g = go to the station anyway, q = quit): ").strip().lower()
+            if answer in ("q", "g"):
+                return seen if answer == "g" else None
+            continue
+        side = "left" if seen["across_m"] > 0 else "right"
+        mm = abs(seen["across_m"]) * 1000
+        if not seen["far"]:
+            print(f"  The stack stands {mm:.0f} mm to the {side} of {station['id']}" + (": aiming there." if seen["xy"] != list(station["xy"]) else ", near enough."))
+            return seen
+        answer = ask(f"The stack stands about {mm:.0f} mm to the {side} of {station['id']} (from the robot), too far to go for. Move the wall about {mm:.0f} mm "
+                     f"to the {'right' if side == 'left' else 'left'}, then Enter to look again "
+                     "(g = go to the station anyway, q = quit): ").strip().lower()
+        if answer == "q":
+            return None
+        if answer == "g":
+            return seen
