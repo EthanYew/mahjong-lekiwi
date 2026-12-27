@@ -221,7 +221,7 @@ def main():
         deg = json.loads(spec.REAL_HOVERS.read_text())["yaw_deg"] if not args.wall else station()[1]
         a = np.radians(deg)
         seen += np.outer(ways[1] * args.off_along_mm / 1000, [np.cos(a), np.sin(a)]) + np.outer(ways[2] * args.off_across_mm / 1000, [-np.sin(a), np.cos(a)])
-        close_up = level * 0.2 + 0.009 if args.fault == "high" else args.close_mm and args.close_mm / 1000
+        close_up = level * 0.2 + 0.009 if args.fault == "high" else None if args.close_mm is None else args.close_mm / 1000
         command = read + rng.uniform(*HANG, (n, 6))
         with ProcessPoolExecutor(10, mp_context=get_context("spawn")) as pool:
             pickers = list(pool.map(plan, [(seen[k], deg, read[k], command[k], close_up, args.aside_mm / 1000, args.narrow, level + (args.map_mm or 0.0) / 1000, beside) for k in range(n)], chunksize=8))

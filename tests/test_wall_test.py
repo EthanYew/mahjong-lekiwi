@@ -187,6 +187,12 @@ def test_a_shifted_hover_is_never_pooled_with_the_unshifted_tries():
     assert groups[0]["clean"] == 0 and groups[10]["clean"] == 1 and groups[0]["tries"] == groups[10]["tries"] == 1
 
 
+def test_two_policies_draws_are_never_pooled():
+    row = {"station": "L2", "case": "top", "layer": "top", "outcome": wall_test.CLEAN, "held": True, "above_own_level_m": 0.003}
+    groups = {g["policy"]: g["tries"] for g in wall_test.summarize([{**row, "policy": "scripted_pick"}, {**row, "policy": "v20"}, {**row, "policy": "v20"}])}
+    assert groups == {"scripted_pick": 1, "v20": 2}
+
+
 @pytest.mark.parametrize("argv", [["--hover-back-mm", "25"], ["--hover-back-mm", "-25"], ["--hover-back-mm", "5", "--push-check"], ["--hover-back-mm", "5", "--hover-check"]])
 def test_a_hover_shift_out_of_range_or_on_a_check_fails_before_any_hardware(monkeypatch, tmp_path, argv):
     script = script_in(monkeypatch, tmp_path)

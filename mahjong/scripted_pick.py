@@ -33,16 +33,16 @@ ARM_ASIDE_M = 0.0               # the same on the arm, whose tiles are known by 
                                 # picks went down 2 mm toward the moving jaw of the scanned tile (p10-90: 4 to -1), 8 misses 4 mm (7 to 1)
 TOP_UP_M = 0.0045               # where it closes on a tile lying on another
 TOP_FEEL_MM_S, TOP_LAG_S = 20.0, 0.05       # no mat to feel for: it keeps its pace, as a joint that slows down catches, and stops this much time ahead
-TOP_LOW_M = 0.0035              # this far under that, by the readings, it comes back up first: a joint that caught lets go and drops the jaws a few mm more,
-RAISE_MOST_M = 0.012            # which the mat stops and a stack doesn't. At most this much more command
-LOW_MOST_M = 0.0                # a tile on another: lower than this under its grasp point the jaws are beside the one under it too, and take both (v18 did
+TOP_LOW_M = 0.003               # this far under that, by the readings, it comes back up first: a joint that caught lets go and drops the jaws a few mm more,
+RAISE_MOST_M = 0.012            # which the mat stops and a stack doesn't. At most this much more command in a pick
+LOW_MOST_M = 0.0015             # a tile on another: lower than this under its grasp point the jaws are beside the one under it too, and take both (v18 did
                                 # at 7-10 mm under, v20 never at 0-5 over: the L2 draws of 2026-12-25 and 12-26)
 LIFT_M = 0.085                  # over the mat, whatever the tile lay on. The bench wants 60 mm (policy.LIFTED_M) by its own measure, which reads up to 10 mm less than this one
 ALIGN_MM_S, DOWN_MM_S, LIFT_MM_S = 30.0, 28.0, 60.0
 ALIGN_DEG_S = 15.0
 SETTLE_STEPS, SETTLES = 8, 7    # wait this long at each correction, at most this many
 OFF_MOST_M = 0.005              # still further off the line down than this after them: it doesn't go down
-NEAR_UP_M = 0.001
+NEAR_UP_M, TOP_NEAR_UP_M = 0.001, 0.002     # so far over where it closes it still does; on a tile lying on another it stops a little ahead
 OVER_NEAR_M, OVER_NEAR_UP_M = 0.003, 0.004   # over the tile: its height there matters little, and joints that catch shake it off again if it fusses
 FEEL_FROM_M, FEEL_MM_S, FEEL_PAST_M = 0.006, 10.0, 0.010    # slow from this far over the close, by the command; at most this far under it: 7 mm
                                                             # under the mat, about the deepest command of the 37 good picks (6.6)
@@ -114,7 +114,7 @@ class Picker:
 
     def __init__(self, tile_xy, tile_deg, close_up_m=None, aside_m=ASIDE_M, narrow=NARROW, level_m=0.0, beside_m=0.0):
         """level_m: how far over the mat the tile lies (on another: its thickness); beside_m: how far the tiles around it stand over its own top."""
-        self.tile, self.deg, self.close_up = np.array(tile_xy, dtype=float), float(tile_deg), close_up_m or (TOP_UP_M if level_m else CLOSE_UP_M)
+        self.tile, self.deg, self.close_up = np.array(tile_xy, dtype=float), float(tile_deg), (TOP_UP_M if level_m else CLOSE_UP_M) if close_up_m is None else close_up_m
         self.aside, self.narrow, self.level, self.beside = aside_m, narrow, level_m, beside_m
         self.phase, self.why = "new", None
 
@@ -209,7 +209,7 @@ class Picker:
         self.stops += [up] if stalled else []
         self.stopped_at = self._asked_up()
         # on something high the command has run on well under it: most of that comes off too
-        self.ease = max(EASE_STALLED_M, up - 0.004 - self.stopped_at) if stalled else EASE_M
+        self.ease = max(EASE_STALLED_M, up - 0.004 - self.stopped_at) if stalled else 0.0 if self.level else EASE_M
 
     def _settle(self, phase, up):
         self.phase, self.k, self.tries, self.settle_up = phase, 0, 0, up
@@ -265,7 +265,7 @@ class Picker:
                 elif off > OFF_MOST_M:
                     self._lift(reading, f"still {1000 * off:.0f} mm off the tile after lining up: not going down")
                 else:
-                    self.asked, self.stops, self.feels, self.raises, self.push, self.lowest = [], [], 1, 0, np.zeros(5), None
+                    self.asked, self.stops, self.feels, self.raises, self.raise_to, self.push, self.lowest = [], [], 1, 0, None, np.zeros(5), None
                     self.falling = True
                     self._go("down", self.down, 1000 * (self.over_m - self.close_up) / DOWN_MM_S)
                     self.k = -int(LEAD_S * config.FPS)
@@ -291,10 +291,11 @@ class Picker:
                 twice = len(self.stops) > 1 and abs(self.stops[-1] - self.stops[-2]) < MAT_AGREE_M
                 mat = twice and self.stops[-1] < MAT_MOST_M and not self.level
                 if self.level and up < self.close_up - TOP_LOW_M and self.raises < FEELS:
-                    self.phase, self.raises, self.raised_from = "raise", self.raises + 1, self.at_m
+                    self.phase, self.raises = "raise", self.raises + 1
+                    self.raise_to = self.raise_to or self.at_m + RAISE_MOST_M
                 elif self.level and up < LOW_MOST_M:
                     self._lift(reading, f"{-1000 * up:.1f} mm too low: it would take the tile underneath as well")
-                elif up <= max(CLOSE_MOST_M, self.close_up + NEAR_UP_M) or mat:
+                elif up <= max(CLOSE_MOST_M, self.close_up + (TOP_NEAR_UP_M if self.level else NEAR_UP_M)) or mat:
                     self.phase, self.k = "close", 0
                 elif self.feels < FEELS and not twice:
                     self.phase, self.feels = "feel", self.feels + 1
@@ -304,7 +305,7 @@ class Picker:
                 else:
                     self._lift(reading, f"stopped {1000 * up:.1f} mm up: too high to close")
         elif self.phase == "raise":
-            if self._height(reading) >= self.close_up - TOP_LOW_M / 2 or self.at_m - self.raised_from > RAISE_MOST_M:
+            if self._height(reading) >= self.close_up - TOP_LOW_M / 2 or self.at_m >= self.raise_to:
                 self.phase, self.k, self.ease = "ease", 0, 0.0
             else:
                 self.at_m += FEEL_MM_S / 1000 / config.FPS

@@ -166,7 +166,7 @@ def closed_at(sent, reads):
 def test_a_top_tile_is_closed_on_a_tile_higher_and_not_low_enough_to_take_the_one_under_it():
     p, sent, reads = stacked(level_m=H)
     assert p.phase == "hold" and closed_at(sent, reads) - H == pytest.approx(sp.TOP_UP_M, abs=0.0015)
-    assert min(rh.jaws(rh.true_joints(r))[1] for r in reads) - H > sp.LOW_MOST_M
+    assert min(rh.jaws(rh.true_joints(r))[1] for r in reads) - H > sp.LOW_MOST_M and p.feels == 1 and not p.raises      # one way down, no second try
     flat = stacked()[2]
     assert rh.jaws(rh.true_joints(reads[-1]))[1] == pytest.approx(rh.jaws(rh.true_joints(flat[-1]))[1], abs=0.002)        # as high over the mat as any other
 
@@ -187,13 +187,20 @@ def test_too_low_over_a_stack_and_unable_to_rise_it_never_closes():
     start = sp.path_to(np.array([0, 0, 0, 0, 0, 26.8]), tile, 0.046 + H, deg)
     p, read = sp.Picker(tile, deg, level_m=H), start
     p.start(start, start + GAP)
+    asked = []
     low = sp.path_to(start, tile, H - 0.004, deg)
     for _ in range(500):
         c = p.step(read)
         read = np.append(low[:5], c[5]) if p.phase in ("feel", "ease", "raise") else c - GAP
+        asked += [p.at_m] if p.phase == "raise" else []
         if p.ended:
             break
+    assert max(asked) - min(asked) < sp.RAISE_MOST_M + 0.001            # over all its tries
     assert p.ended and "too low" in p.why and c[5] > config.GRIP_CLOSED_BELOW
+
+
+def test_a_close_height_of_zero_is_not_the_default():
+    assert sp.Picker([0.1, 0.1], 0.0, close_up_m=0.0, level_m=H).close_up == 0.0 and sp.Picker([0.1, 0.1], 0.0, level_m=H).close_up == sp.TOP_UP_M
 
 
 def test_the_simulated_wall_stands_two_high_with_the_target_first():

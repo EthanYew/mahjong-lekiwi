@@ -773,17 +773,18 @@ Isaac held 98% with the code the arm got 24 of 28 with, so it doesn't show how o
 The fixed script picked 40 of 40 face down and 14 of 14 face up on the arm (ROADMAP.md). For a wall it's told how high the tile lies (`level_m`) and what stands beside it (`beside_m`).
 
 **What the arm's own draws at L2 say** (22, v13-v20, 2026-12-25/26; the jaws' height over the target's grasp point, by the readings): v20's clean top tiles closed at 0.2-5.1 mm, v18's
-closes that lifted two tiles 7-10 mm under. In the simulator the tile underneath moves when the jaws close truly under about 1.5 mm (53 of 60) and hardly ever over it
-(4 of 52). So a top tile is closed on at 4.5 mm, not 3. The jaws don't slow down for it: there's no mat to feel for, and a joint that slows down catches, then drops them up to 4 mm more. Coming back up is coarse
-(about 5 mm at a time), so that's only for a close that would take both.
+closes that lifted two tiles 7-10 mm under. In the simulator the tile underneath moves when the jaws close truly under about 1.5 mm (56 of 63) and seldom over it
+(6 of 48). So a top tile is closed on at 4.5 mm, not 3. The jaws don't slow down for it: there's no mat to feel for, and a joint that slows down catches, then drops them up to 4 mm more. Coming back up is coarse
+(about 5 mm at a time), so that's only under 1.5 mm, and still under it, it doesn't close.
 
 | Draw, sticking joints | Held | Clean | n |
 |---|---|---|---|
-| Top, jaws 1 mm higher than the script thinks | 98.5% | 64.9% (111 closed over 5 mm) | 336 |
-| Top, height as it thinks | 97.3% | 94.0% | 336 |
-| Top, jaws 2 mm lower than it thinks | 58.9% | 58.9% (46 took or moved the tile underneath) | 112 |
-| Top, jaws 2 mm higher | 99.1% | 33.0% (73 closed over 5 mm) | 112 |
-| Bottom, the next stack touching, the mat drawn as in every evaluation | 98.8% | 89.3% | 336 |
+| Top, jaws 1 mm higher than the script thinks | 96.4% | 66.1% (67 closed over 5 mm) | 224 |
+| Top, height as it thinks | 97.8% | 93.8% | 224 |
+| Top, jaws 2 mm lower than it thinks | 52.7% | 52.7% (52 took or moved the tile underneath) | 112 |
+| Top, the mat drawn for every pick (jaws up to 4 mm either way) | 88.8% | 69.2% | 224 |
+| Top, jaws 2 mm higher | 95.5% | 30.4% (72 closed over 5 mm) | 112 |
+| Bottom, the next stack touching, the mat drawn as in every evaluation | 98.2% | 91.1% | 224 |
 
 The height is what a top tile depends on. v20's clean closes at 0.2 mm say the arm's jaws are about 1 mm or more higher than the script reads there, the safe side; five draws, so watch the first ones.
 Faults (closing early, high, low): none of 168 clean. Aimed 5 mm to the side, 18 of 112 top draws were out of reach: L2 is near the arm's limit.
