@@ -278,6 +278,26 @@ def test_run_scripted_goes_where_the_check_has_a_tile_the_scan_missed(tmp_path, 
     assert [t["xy"] for t in tiles] == over         # what the return and the log go by
 
 
+def test_run_scripted_looks_for_a_returned_back_the_scan_missed(monkeypatch):
+    import bench
+    import run_scripted
+    from types import SimpleNamespace
+    from mahjong import lay
+    home, got, looked = [0.102, 0.053], [], []
+    monkeypatch.setattr(lay, "pictures", lambda _: [])
+    monkeypatch.setattr(lay, "flat", lambda frames, xy, yaw, back, k, t, saved: looked.append((xy, yaw, saved)) or {"yaw_deg": yaw, "turned_deg": 0.0, "xy": [0.105, 0.05], "read": {}})
+    monkeypatch.setattr(bench.Bench, "check_landing", lambda self, held, placed, tiles, n: got.append(tiles))
+    rig = object.__new__(run_scripted.ScriptedBench)
+    rig.args, rig.spots = SimpleNamespace(look=True), [{"id": "S6", "xy": [0.0996, 0.0378], "yaw_deg": 2.7}]
+    rig.realsense, rig.session = SimpleNamespace(intrinsics=None, T_cam_to_base=None), SimpleNamespace(event=lambda *a, **k: None)
+    beside, there = {"tile_name": "7C", "xy": (0.099, 0.097)}, {"tile_name": "back", "xy": (0.10, 0.05)}
+    rig.check_landing({"home_xy": home, "tile_name": "back", "spot": "S6"}, {}, [beside], 1)
+    assert looked == [(home, 2.7, True)] and got[0][0] == beside and got[0][1]["tile_name"] == "back" and got[0][1]["xy"] == (0.105, 0.05)
+    rig.check_landing({"home_xy": home, "tile_name": "back", "spot": "S6"}, {}, [beside, there], 1)
+    rig.check_landing({"home_xy": home, "tile_name": "8D", "spot": "S6"}, {}, [beside], 1)
+    assert len(looked) == 1 and got[1:] == [[beside, there], [beside]]
+
+
 def test_run_scripted_leaves_a_tile_turned_too_far(tmp_path, monkeypatch):
     import run_scripted
     from mahjong import lay

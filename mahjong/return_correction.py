@@ -79,8 +79,11 @@ def return_record(detection_xy, grasp_xy, target_xy, landed_xy, **provenance):
 
 def landed_tile(tiles, tile_name, home_xy):
     """The returned tile in a scan: the detection named `tile_name` nearest its home (any name if none is),
-    within LANDED_WITHIN_M; None if there's none."""
+    within LANDED_WITHIN_M; None if there's none. A back is only ever a back: with S6's not seen, the 7C beside it
+    was taken for it, 44 mm off, and a person asked to put it back (20261227_213628_scripted)."""
     from .layout import nearest_tile
+    if tile_name == config.BACK:
+        tiles = [t for t in tiles if t["tile_name"] == config.BACK]
     return nearest_tile(tiles, home_xy, LANDED_WITHIN_M, tile_name)
 
 

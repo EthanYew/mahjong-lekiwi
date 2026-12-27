@@ -69,6 +69,13 @@ def test_landed_tile_prefers_the_same_name_nearest_home():
     assert landed_tile(tiles, "8D", [0.2, 0.2]) is None
 
 
+def test_a_backs_landing_is_never_a_face():
+    # 20261227_213628_scripted: S6's back not seen, and the 7C beside it taken for it
+    tiles = [{"tile_name": "7C", "xy": (0.099, 0.097)}, {"tile_name": "back", "xy": (0.102, 0.090)}]
+    assert landed_tile(tiles[:1], "back", [0.102, 0.053]) is None
+    assert landed_tile(tiles, "back", [0.102, 0.053])["tile_name"] == "back"
+
+
 def test_a_misread_landing_isnt_lost_to_another_copy_of_the_name_across_the_mat():
     # 20261104_195901_bench: a 2C carried to S1 read 3C 3mm from home, and a real 2C 104mm away took the name match
     tiles = [{"tile_name": "3C", "xy": (0.189, 0.139)}, {"tile_name": "2C", "xy": (0.187, 0.037)},

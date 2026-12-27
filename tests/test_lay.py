@@ -132,6 +132,20 @@ def test_a_tile_turned_past_the_search_is_unread_not_turned_that_far(colour, tur
     assert got["turned_deg"] == 0 and got["read"]["past"]
 
 
+ARM = (200, 185, 10)
+
+
+@pytest.mark.parametrize("gap_px, seen", [(3, True), (-10, False)])
+def test_an_arm_beside_a_back_hides_nothing_and_one_over_it_does(gap_px, seen):
+    """S6, 20261227_213628_scripted: the blue stripe joined a fully visible tile to the arm, and it read as mostly hidden."""
+    image = put(mat(), SPOT["xy"], 23.0)
+    bottom = int(lay._outlines([(*SPOT["xy"], 23.0)], 0.0, K, T)[0][:, 1].max())
+    u = int(lay._outlines([(*SPOT["xy"], 23.0)], 0.0, K, T)[0][:, 0].mean())
+    image[bottom + gap_px:bottom + gap_px + 45, u - 45:u + 45] = ARM
+    got = lay.flat([image], SPOT["xy"], 3.0, True, K, T)
+    assert (abs(got["turned_deg"] - 20) < 4 and got["read"]["seen"] > 0.9) if seen else (got["turned_deg"] == 0 and "hidden" in got["read"]["why"])
+
+
 def test_a_mostly_hidden_tile_isnt_turned_to(monkeypatch):
     monkeypatch.setattr(lay, "measure", lambda *a, **k: {"xy": SPOT["xy"], "yaw_deg": 27.0, "score": 0.9, "seen": 0.46})
     assert lay.flat([], SPOT["xy"], 3.0, True, K, T)["turned_deg"] == 0
