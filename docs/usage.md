@@ -1738,12 +1738,12 @@ python scripts/play_face_down.py --sim                    # simulated arm and ca
 3. A window shows the names on the mat, the doubtful ones picked out. Enter in the terminal if all 13 are right, or the wrong ones as
    `S3=5C S9=EW`. This is asked with `--unattended` too, since you're there to turn the tiles over anyway.
 4. Turn the 13 over where they lie, one at a time (two swapped would be a wrong hand), and press Space/Enter in the window. A scan
-   checks that every slot shows a back before the arm moves; if one doesn't, put it right and press Enter, or `g` to go on as it is.
+   checks that every slot shows a back within 12 mm of its place before the arm moves; if one doesn't, put it right and press Enter, or `g` to go on as it is.
 
 Then the turns start. The wall is still yours to feed every other turn, a step the arm couldn't do is still asked about, and the end check
 stays. A name you correct counts as a question in the grade, as in the usual hand check. No photos of the starting 13 are saved, so there is less to
-review and the reader learns only from the draws. The tally lists such a hand as "hand revealed at the start" and as its own setup:
-it isn't pooled with hands the arm read itself. The pictures are in the session folder (`reveal.jpg`, `flipped.jpg`). Not with
+review and the reader learns only from the draws. The tally lists such a hand as "hand revealed at the start" and counts it in a series of
+its own, apart from the hands the arm read itself. The pictures are in the session folder (`reveal.jpg`, `flipped.jpg`). Not with
 `--resume`, which needs no hand laid. Its first run on the arm is still to come.
 
 **`--policy scripted_pick`** picks with the [script](#the-scripted-pick-on-the-arm-scriptsrun_scriptedpy) instead of a policy, on the default layouts only. It can't see, so the

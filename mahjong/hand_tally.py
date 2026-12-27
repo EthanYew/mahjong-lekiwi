@@ -163,22 +163,32 @@ def tally(sessions_dir=None, review=None):
 
 
 def lines(rows):
-    """The tally as text for status.py."""
-    counted, behind = series(rows)
+    """The tally as text for status.py. Hands revealed at the start are counted in a series of their own: a quick test hand neither
+    fills nor breaks the other hands' ten, and a silent error in either is the gate's."""
     out = [f"Face-down hands (target {TARGET} of {WINDOW} consecutive clean, 0 silent errors; unattended count once reviewed; mahjong/hand_tally.py)"]
     if not rows:
         return out + ["  no face-down hand played yet"]
-    for i, r in enumerate(rows):
+    whole, revealed = ([r for r in rows if bool(r.get("revealed")) == kind] for kind in (False, True))
+    blocked = [id(r) for group in (whole, revealed) for r in series(group)[1]]
+    for r in rows:
         mark = "  (not consecutive yet: behind a hand waiting for review)" \
-            if i >= len(rows) - len(behind) and r["status"] not in (WAITING, VOIDED) else ""
+            if id(r) in blocked and r["status"] not in (WAITING, VOIDED) else ""
         out.append(f"  {r['name']:<26} {r['mode']:<10} {r['result']:<5} {r['turns'] or '-':>3} turns  {r['status']}"
                    + (" (hand revealed at the start)" if r.get("revealed") else "")
                    + (f": {r['why']}" if r["why"] else "") + mark)
-    w = window(counted)
-    out.append(f"  counted {len(counted)} hand(s); last {w['hands']} of the {WINDOW} needed: {w['clean']} clean, {w['silent']} silent error(s)"
-               + (" -> TARGET MET" if w["met"] else f" -> not met (needs {WINDOW} hands with {TARGET}+ clean)"))
-    if any(r["status"] == SILENT for r in counted):
+    out += _count_lines("  ", whole)
+    if revealed:
+        out += _count_lines("  hands revealed at the start, apart from the rest: ", revealed)
+    if any(r["status"] == SILENT for group in (whole, revealed) for r in series(group)[0]):
         out.append("  GATE: a silent error is in the record: it stops play until its cause is dealt with (.claude/rules/play.md)")
+    return out
+
+
+def _count_lines(start, rows):
+    counted, _ = series(rows)
+    w = window(counted)
+    out = [f"{start}counted {len(counted)} hand(s); last {w['hands']} of the {WINDOW} needed: {w['clean']} clean, {w['silent']} silent error(s)"
+           + (" -> TARGET MET" if w["met"] else f" -> not met (needs {WINDOW} hands with {TARGET}+ clean)")]
     if len(w["setups"]) > 1:
         out.append("  WARNING: the window mixes setups, so the target can't be met on it (the plan never pools them): " + " | ".join(w["setups"]))
     return out

@@ -111,6 +111,16 @@ def test_a_hand_revealed_at_the_start_is_its_own_setup():
     assert hand_tally.setup_of({**start, "reveal": False}) == hand_tally.setup_of(start) != hand_tally.setup_of({**start, "reveal": True})
 
 
+def test_a_revealed_hand_neither_fills_nor_blocks_the_other_hands_ten():
+    row = lambda i, status="clean", revealed=False: {"name": f"h{i}", "mode": "unattended", "result": "end", "turns": 9, "status": status,
+                                                     "why": "", "setup": "a, hand revealed" if revealed else "a", "revealed": revealed}
+    quick = row(5, "waiting for review", revealed=True)
+    text = "\n".join(hand_tally.lines([*map(row, range(5)), quick, *map(row, range(6, 11))]))
+    assert "\n  counted 10 hand(s)" in text and "TARGET MET" in text and "behind a hand" not in text and "WARNING" not in text
+    assert "apart from the rest: counted 0 hand(s)" in text
+    assert "GATE" in "\n".join(hand_tally.lines([row(1), row(2, "silent error", revealed=True)]))
+
+
 def test_the_tally_reads_session_folders_and_leaves_out_sim_and_voided_ones(tmp_path, monkeypatch):
     def session(name, sim=False, grade="clean"):
         folder = tmp_path / f"{name}_play_fd"

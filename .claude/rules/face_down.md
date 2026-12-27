@@ -35,7 +35,7 @@ Face-down tiles: drawing from the wall station, the base camera's reader, the cr
 - **`--reveal`: the starting 13 are named from above, face up, and a person checks them even with `--unattended`** (2026-12-27, the owner's ask: less time a test
   hand). They're there to turn the tiles over, so the check costs one Enter and no starting name is only the detector's, which misreads some tiles
   steadily (`identity.ALWAYS_ASK_READS`). Then every slot has to show a back in a scan (`not_flipped`) before the arm goes near. Nothing sees two tiles
-  swapped while they're turned: only the end check does. It's its own setup in the tally (`hand_tally.setup_of`), as the robot didn't pick, read or
+  swapped while they're turned: only the end check does. It's counted apart in the tally (`hand_tally.lines`), as the robot didn't pick, read or
   set back those 13. Unconfirmed on the arm.
 - **A tile is shown only at `base_cam_collect.READ_POSES`, not every saved `base_view_*`.** Moving the arm ~110mm forward (2026-12-10)
   left poses 1-4 unfit to read from; `base_view_5` was taught there (2026-12-27). A pose with no tile box can't be read: a box is

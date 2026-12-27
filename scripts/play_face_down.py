@@ -516,12 +516,8 @@ class Player(crude_run.Run):
         if self.args.sim:
             face_down_play.sim_flip(self.rig.mat, [self.spot_of[s] for s in self.slots])
         while True:
-            wrong = dict.fromkeys(self.slots)
-            for _ in range(face_down_play.REVEAL_SCANS):        # a back one scan leaves out isn't asked about
-                still = face_down_play.not_flipped(self.scan_slots(), backs)
-                wrong = {slot: still[slot] for slot in wrong if slot in still}
-                if not wrong:
-                    break
+            scans = [self.scan_slots() for _ in range(face_down_play.REVEAL_SCANS)]
+            wrong = face_down_play.not_flipped(scans, [self.spot_of[s] for s in self.slots], backs)
             self.rig.session.event("fd_reveal_flipped", wrong=wrong, sees_backs=backs)
             self.keep_frame("flipped.jpg")
             if not wrong:

@@ -874,7 +874,7 @@ def test_the_arm_waits_until_every_tile_is_turned_over(monkeypatch, tmp_path, an
     def one_left(mat):
         on(mat, "S5")["tile_name"] = "5C"
     script = revealed_hand(monkeypatch, tmp_path, flipped=one_left)
-    folder, prompts = run(script, ["--reveal", "--unattended"], [*LIGHT, "", "", "", "", answer, "e", ""])      # looked at twice
+    folder, prompts = run(script, ["--reveal", "--unattended"], [*LIGHT, "", "", "", "", answer, "e", ""])      # asked twice
     assert all("S5 still face up (5C)" in p for p in prompts[6:8])
     assert len(events_of(folder, "fd_turn_start")) == (turns + 1 if turns else 0)
     if answer == "q":
@@ -887,10 +887,15 @@ def test_a_back_one_scan_misses_isnt_asked_about(monkeypatch, tmp_path):
     assert len(prompts) == 8 and not any("Not all turned over" in p for p in prompts)
 
 
-def test_weights_with_no_back_class_only_say_a_face_still_shows():
-    seen = {"S1": None, "S2": {"tile_name": "5C"}, "S3": {"tile_name": config.BACK}, "S4": {"tile_name": "5C", "faint": True}}
-    assert list(face_down_play.not_flipped(seen, sees_backs=False)) == ["S2"]
-    assert list(face_down_play.not_flipped(seen, sees_backs=True)) == ["S1", "S2", "S4"]
+def test_what_keeps_the_arm_from_a_hand_just_turned_over():
+    spots = [{"id": f"S{i}", "xy": [0.1, 0.1 * i]} for i in range(1, 7)]
+    back = lambda i, off=0.0: {"tile_name": config.BACK, "xy": (0.1 + off, 0.1 * i)}
+    face = lambda i: {"tile_name": "5C", "xy": (0.1, 0.1 * i)}
+    first = {"S1": None, "S2": face(2), "S3": back(3), "S4": {**face(4), "faint": True}, "S5": back(5, off=0.02), "S6": back(6, off=0.008)}
+    later = {**first, "S2": back(2), "S3": None}        # S2's face read once is enough; S3's back missed once isn't held against it
+    wrong = face_down_play.not_flipped([first, later], spots, sees_backs=True)
+    assert wrong == {"S1": "no back seen", "S2": "still face up (5C)", "S4": "no back seen", "S5": "20 mm off its outline"}
+    assert list(face_down_play.not_flipped([first, {**first, "S2": None}], spots, sees_backs=False)) == ["S2", "S5"]
 
 
 def test_the_revealed_hand_s_window_picks_out_the_doubtful_names():

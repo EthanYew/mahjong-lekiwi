@@ -10,6 +10,8 @@ and nothing trains on them until a person has reviewed them (base_cam.not_yet_re
 With --reveal the hand isn't read by the arm: a person lays the 13 face up, the overhead camera names them all at once, the person
 checks the names and turns the tiles over in place (reveal_lines, at_slots, not_revealed, not_flipped, reveal_frame).
 """
+import math
+
 import cv2
 import numpy as np
 
@@ -19,6 +21,8 @@ from .session import read_events
 PLAY_KIND = base_cam_collect.PLAY_KIND
 RESHOW_BELOW = 0.6      # unattended: a read under this gets a second hold at the poses. From 6 reads on 2026-11-17: wrong at 0.41 and 0.61, right at 0.85-0.95
 REVEAL_SCANS = 3        # --reveal: scans of the 13 lying face up, each config.DETECTION_FRAMES frames, voted together (play.py's REGISTER_SCANS)
+OFF_OUTLINE_M = 0.012   # --reveal: a tile turned over further than this from its place is put back first. A judgment: a policy goes to the
+                        # saved place, not the tile, and the scripted pick starts to miss between 6 and 16mm
 SIM_HAND = ["1C", "2C", "3C", "5C", "5C", "7C", "7C", "9C", "9C", "1B", "1B", "2C", "3C"]      # what --sim --reveal finds laid
 END_KEY = "e"           # in the wall's window: the wall's empty, end the hand (a draw)
 STATION_COLOUR, ZONE_COLOUR = (255, 170, 0), (0, 165, 255)
@@ -105,15 +109,22 @@ def not_revealed(seen):
             if tile is None or perception.is_back(tile)}
 
 
-def not_flipped(seen, sees_backs):
-    """{slot: what's wrong} before the arm goes for a hand just turned over: every slot has to show a back. Weights without the
+def not_flipped(scans, spots, sees_backs):
+    """{slot: what's wrong} before the arm goes for a hand just turned over: every slot has to show a back, near its place. scans:
+    at_slots' dicts, one or more. A back that one scan leaves out is forgiven; a face that any of them reads isn't. Weights without the
     back class (perception.sees_backs) can only say a face still shows."""
     wrong = {}
-    for slot, tile in seen.items():
-        if tile is not None and perception.is_back(tile):
-            continue
-        if tile is not None and not tile.get("faint"):
-            wrong[slot] = f"still face up ({tile['tile_name']})"
+    for spot in spots:
+        slot = spot["id"]
+        tiles = [scan[slot] for scan in scans if scan[slot] is not None]
+        backs = [t for t in tiles if perception.is_back(t)]
+        faces = [t for t in tiles if not perception.is_back(t) and not t.get("faint")]
+        if faces:
+            wrong[slot] = f"still face up ({faces[-1]['tile_name']})"
+        elif backs:
+            off = math.dist(np.median([t["xy"] for t in backs], axis=0), spot["xy"])
+            if off > OFF_OUTLINE_M:
+                wrong[slot] = f"{off * 1000:.0f} mm off its outline"
         elif sees_backs:
             wrong[slot] = "no back seen"
     return wrong
