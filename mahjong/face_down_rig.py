@@ -165,7 +165,7 @@ class Rig:
         aim_xy: where the camera has it, if not on the spot (lay.wall).
         Returns {"hover", "run", "attempt", "holding", ...} or {"unreachable": True}. The arm is left holding at rest, or with
         `direct` lifted clear over the spot (a miss, an abort or a takeover still rests: a person is asked next)."""
-        if self.direct and self.arm.is_at_rest():       # the arm's out of the picture now, and won't be at the set-down
+        if (self.direct or self.beside) and self.arm.is_at_rest():       # the arm's out of the picture now, and won't be at the set-down
             self.look()
         x, y = at = [float(v) for v in self.beside.get(spot["id"], spot["xy"])]
         hx, hy = self.correction.apply(x, y)

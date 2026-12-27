@@ -2,6 +2,7 @@
 discard or keep. Its job is a list of where it breaks, so nothing here tries to be robust: a step that fails is written down and a person does it.
 scripts/crude_run.py runs this on the arm.
 """
+import math
 import time
 
 import cv2
@@ -234,7 +235,9 @@ class Run:
             tries, camera_reruns = tries + 1, camera.RERUNS      # the next try gets its own rerun
             self.broke(step, f"missed at {spot['id']} (stop: {pick['run']['stop_reason']})")
             drain_stdin()
-            if tries < 2 and self.ask("Check the tile is where it should be. Enter = try again, h = do this one by hand: ").strip().lower() == "h":
+            beside = self.rig.beside.get(spot["id"])
+            where = f"{math.dist(beside, spot['xy']) * 1000:.0f}mm off {spot['id']}, where the arm left it (don't square it)" if beside else "where it should be"
+            if tries < 2 and self.ask(f"Check the tile is {where}. Enter = try again, h = do this one by hand: ").strip().lower() == "h":
                 return None
         return None
 

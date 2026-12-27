@@ -172,3 +172,17 @@ def test_record_lets_go_at_rest_when_the_only_room_is_out_of_reach(monkeypatch):
     session = types.SimpleNamespace(event=lambda kind, **f: logged.append((kind, f["reason"])))
     assert record.return_tile(arm, [], {"hover_xy": [0.15, -0.1], "offset_m": 0.05}, held, None, None, session, None, None, "teleop") is False
     assert logged == [("return_skipped", "no_room")]
+
+
+def test_a_miss_says_the_tile_was_left_beside_its_spot(monkeypatch):
+    from mahjong import crude_run
+    run, asked = crude_run.Run.__new__(crude_run.Run), []
+    run.turn_no, run.broke, run.args = 1, lambda *a, **k: None, types.SimpleNamespace(layout="x")
+    run.ask = lambda q: asked.append(q) or "h"
+    missed = {"holding": False, "picked_xy": [0, 0], "gripper_command": 0.0, "gripper_measured": 0.5, "attempt": types.SimpleNamespace(name="a"),
+              "run": {"stop_reason": "done"}, "hover": {"hover_xy": [0, 0], "clearance_m": 0.03}, "offset_m": 0.05}
+    run.rig = types.SimpleNamespace(pick=lambda *a, **k: missed, beside={"S9": [SPOT["S9"]["xy"][0], SPOT["S9"]["xy"][1] + 0.012]},
+                                    session=types.SimpleNamespace(event=lambda *a, **k: None),
+                                    policy=types.SimpleNamespace(id="p"), correction=types.SimpleNamespace(name="none"))
+    monkeypatch.setattr(crude_run, "drain_stdin", lambda: None)
+    assert run.pick("pick_from_hand", SPOT["S9"], "x") is None and "12mm off S9" in asked[0]

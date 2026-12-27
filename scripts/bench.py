@@ -282,6 +282,7 @@ class Bench:
         self.held = None
         self.chosen_scan = None     # the scan the tile being picked up was chosen from
         self.homes = Homes()        # where each tile belongs, and where the last return put it (place_for)
+        self.left_beside = {}       # {spot id: xy}: a back no scan sees, set down beside its spot (place_for). Until a person moves tiles, which squares them
         self.policy = self.policies[0]      # the one single commands use; trials take turns
         for policy in self.policies:
             print(f"Policy: {policy.id}, hover {self.hover_of(policy)}")
@@ -360,6 +361,8 @@ class Bench:
         tiles, scan = detector.log_scan(self.realsense, self.session, self.scan_n, label, **fields)
         hand, self.hands_on = self.hands_on, None
         keyed = label in interventions.ATTEMPT_SCANS and self.pressed(interventions.BY_HAND)
+        if confirmed is not None or hand is not None or keyed:
+            self.left_beside.clear()
         proposal, seen = self.mat.propose(scan), []
         if confirmed is None and hand is None and not keyed:
             proposal, seen = self.look_again(scan, proposal, look and not self.held)
@@ -721,7 +724,7 @@ class Bench:
         if spot is None:
             self.session.event("attempt_skipped", reason="cancelled", tile=layout.FACE_DOWN)
             return None
-        return layout.saved_target({**spot, "xy": self.homes.get(spot["id"]) or spot["xy"]})      # a return may have left it beside its spot (place_for)
+        return layout.saved_target({**spot, "xy": self.left_beside.get(spot["id"], spot["xy"])})
 
     def ask_spot(self):
         """--face-down at the menu: which layout spot to pick from (a face-down tile can't be chosen from a scan). None: cancel."""
@@ -1083,6 +1086,9 @@ class Bench:
                            return_correction=self.returns.name, attempt_dir=held["attempt_dir"], **why_there, **placed)
         if why_there:
             self.homes.put(why_there["spot"] if held["spot"] else held["tile_name"], home)
+            self.left_beside.pop(why_there["spot"], None)
+            if held.get("saved_position") and why_there["off_spot_m"]:
+                self.left_beside[why_there["spot"]] = home
         # the returned tile, where the camera saw it (the arm's target is in its own frame, ~40mm from that);
         # a change near its home is the return itself, not a knock
         self.held = None
@@ -1123,6 +1129,7 @@ class Bench:
             return print("No discard pose yet — use teach-discard first.")
         held = self.held or {}
         still_held = self.arm.discard(pose, direct=self.direct)
+        self.left_beside.pop(held.get("spot"), None)
         self.session.event("discard", tile=held.get("tile_name"), attempt_dir=held.get("attempt_dir"), held_on_arrival=still_held)
         if held and ask:
             drain_stdin()

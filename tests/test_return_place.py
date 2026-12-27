@@ -228,3 +228,17 @@ def test_a_place_is_only_remembered_once_the_tile_is_down(tmp_path, monkeypatch)
     monkeypatch.setattr(b.arm, "place", lambda *args, **kwargs: None)
     got, _ = returns(b)
     assert not got and b.held and b.homes.get("A") is None
+
+
+def test_a_back_no_scan_sees_is_picked_from_beside_its_spot_until_a_person_moves_tiles(tmp_path, monkeypatch):
+    b = row_bench(tmp_path, monkeypatch, b=(0, 0.007))
+    try:
+        b.args.face_down, b.sees_backs = True, False
+        assert b.pickup(ask=False, spot=ROW[0]) and b.held["saved_position"]
+        b.return_tile()
+        aimed = b.choose_saved(ROW[0])["xy"]
+        assert aimed == b.homes.get("A") and aimed != ROW[0]["xy"]
+        b.scan("after_reset", confirmed=["tile_reset"])
+        assert b.choose_saved(ROW[0])["xy"] == ROW[0]["xy"]
+    finally:
+        b.close()

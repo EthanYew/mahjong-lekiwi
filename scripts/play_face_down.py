@@ -379,6 +379,7 @@ class Player(crude_run.Run):
         if c is not None:
             if c["slot"]:
                 self.hand[c["slot"]] = c["drawn"]
+                self.rig.laid(c["slot"])
             self.discards.append(c["discard"])
         return True
 
@@ -452,7 +453,8 @@ class Player(crude_run.Run):
         else:
             folder, state = resumed
             self.hand, self.discards = dict(state["hand"]), list(state["discards"])
-            self.rig.beside.update(state.get("beside", {}))
+            for known in (self.rig.beside, self.rig.where):
+                known.update(state.get("beside", {}))
             start = state["turn"] + 1
             self.rig.session.event("fd_resumed", from_session=folder.name, turn=state["turn"], hand=self.hand)
             left = face_down_play.unfinished_turn(read_events(folder), state["turn"])
