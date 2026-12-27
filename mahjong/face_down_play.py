@@ -6,21 +6,32 @@ The hand is read by the arm, not typed in. Each slot's tile is picked, shown to 
 back, and named by the reader. A person checks all 13 before the first draw, and every drawn tile, unless --unattended.
 Unattended, the reader's name is taken. Its photos are saved for training either way, filed under the name the hand used,
 and nothing trains on them until a person has reviewed them (base_cam.not_yet_reviewed).
+
+With --reveal the hand isn't read by the arm: a person lays the 13 face up, the overhead camera names them all at once, the person
+checks the names and turns the tiles over in place (reveal_lines, at_slots, not_revealed, not_flipped, reveal_frame).
 """
+import math
+
 import cv2
 import numpy as np
 
-from . import base_cam, base_cam_collect, game, layout, photo_review, play_log, wall_test
+from . import base_cam, base_cam_collect, config, game, hand_view, layout, perception, photo_review, play_log, wall_test
 from .session import read_events
 
 PLAY_KIND = base_cam_collect.PLAY_KIND
 RESHOW_BELOW = 0.6      # unattended: a read under this gets a second hold at the poses. From 6 reads on 2026-11-17: wrong at 0.41 and 0.61, right at 0.85-0.95
+REVEAL_SCANS = 3        # --reveal: scans of the 13 lying face up, each config.DETECTION_FRAMES frames, voted together (play.py's REGISTER_SCANS)
+OFF_OUTLINE_M = 0.012   # --reveal: a tile turned over further than this from its place is put back first. A judgment: a policy goes to the
+                        # saved place, not the tile, and the scripted pick starts to miss between 6 and 16mm
+SIM_HAND = ["1C", "2C", "3C", "5C", "5C", "7C", "7C", "9C", "9C", "1B", "1B", "2C", "3C"]      # what --sim --reveal finds laid
 END_KEY = "e"           # in the wall's window: the wall's empty, end the hand (a draw)
 STATION_COLOUR, ZONE_COLOUR = (255, 170, 0), (0, 165, 255)
 FLOW = ("The hand: you lay 13 tiles green side up and the wall, the arm picks each tile up, shows it to the base camera and puts it back.\n"
         "Then each turn it draws from the wall and shows the tile, then throws it in the container or sets it on the drop zone\n"
         "to take a hand tile's place. You feed the wall\n"
         "when asked (e in the window: the wall's empty, end the hand). A line starting 'Noted' goes on the end-of-hand list.")
+REVEAL_FLOW = ("The hand: you lay 13 tiles FACE UP and the wall, the overhead camera names all 13, you check the names and turn the\n"
+               "tiles over where they lie. The arm doesn't pick any of them up to read it.\n" + FLOW.split("\n", 1)[1])
 
 
 def turn_plan(start=1):
@@ -68,6 +79,95 @@ def lay_lines(station_id, stacks, slots):
     return [f"Lay {len(slots)} tiles GREEN side up, one on each green outline ({slots[0]}-{slots[-1]})",
             f"The wall: {stacks} stacks of 2 from WALL ({station_id}, blue), running away from the robot",
             "Keep the drop zone (orange) clear"]
+
+
+# --- the hand revealed at the start (--reveal) ---
+
+def reveal_lines(station_id, stacks, slots):
+    return [f"Lay {len(slots)} tiles FACE UP, one on each green outline ({slots[0]}-{slots[-1]})", *lay_lines(station_id, stacks, slots)[1:]]
+
+
+def flip_lines(slots):
+    return [f"Turn all {len(slots)} over where they lie, GREEN side up, back on their outlines",
+            "One at a time: two swapped here would be a wrong hand"]
+
+
+def at_slots(spots, tiles, faint=()):
+    """{slot: the tile a scan saw there, or None}. One too unsure to name (perception.faint_tiles) is still a tile: "faint" is set."""
+    seen = {}
+    for spot in spots:
+        tile = layout.nearest_tile(tiles, spot["xy"])
+        if tile is None and (tile := layout.nearest_tile(faint, spot["xy"])) is not None:
+            tile = {**tile, "faint": True}
+        seen[spot["id"]] = tile
+    return seen
+
+
+def not_revealed(seen):
+    """{slot: what's wrong} before the hand can be named: an empty slot, or a tile lying green side up."""
+    return {slot: "no tile seen" if tile is None else "green side up" for slot, tile in seen.items()
+            if tile is None or perception.is_back(tile)}
+
+
+def not_flipped(scans, spots, sees_backs):
+    """{slot: what's wrong} before the arm goes for a hand just turned over: every slot has to show a back, near its place. scans:
+    at_slots' dicts, one or more. A back that one scan leaves out is forgiven; a face that any of them reads isn't. Weights without the
+    back class (perception.sees_backs) can only say a face still shows."""
+    wrong = {}
+    for spot in spots:
+        slot = spot["id"]
+        tiles = [scan[slot] for scan in scans if scan[slot] is not None]
+        backs = [t for t in tiles if perception.is_back(t)]
+        faces = [t for t in tiles if not perception.is_back(t) and not t.get("faint")]
+        if faces:
+            wrong[slot] = f"still face up ({faces[-1]['tile_name']})"
+        elif backs:
+            off = math.dist(np.median([t["xy"] for t in backs], axis=0), spot["xy"])
+            if off > OFF_OUTLINE_M:
+                wrong[slot] = f"{off * 1000:.0f} mm off its outline"
+        elif sees_backs:
+            wrong[slot] = "no back seen"
+    return wrong
+
+
+def problem_text(wrong):
+    return ", ".join(f"{slot} {what}" for slot, what in wrong.items())
+
+
+def reveal_guess(votes, slot):
+    """The scans' name for a slot, as base_cam.read_held gives one: {name, confidence (its mean over the scans), votes}. None
+    without a name the game can play."""
+    name, _, _ = votes.leader(slot)
+    if name is None or not game.is_playable(name):
+        return None
+    reads = votes.confidences[slot].get(name)
+    return {"name": name, "confidence": round(sum(reads) / len(reads), 4) if reads else 0.0, "votes": dict(votes.totals[slot])}
+
+
+def reveal_frame(image, spots, seen, hand, votes, intrinsics, T_cam_to_base):
+    """The mat with each tile's name on it, as play.py's hand check shows it: the doubtful ones picked out, with why."""
+    tiles = []
+    for spot in spots:
+        slot, tile = spot["id"], seen[spot["id"]] or {}
+        name = hand.get(slot)
+        why, could_be = votes.worth_a_look(slot, name) if name else (["the camera can't name it"], [])
+        tiles.append({"id": slot, "xy": tile.get("xy", spot["xy"]), "name": name,
+                      "box": (*tile["pixel"], *tile["box_px"]) if "pixel" in tile and "box_px" in tile else None,
+                      **({"why": "; ".join(why), "could_be": could_be} if why else {})})
+    return hand_view.compose(image, tiles, "Check every name against its tile", intrinsics, T_cam_to_base)
+
+
+def sim_reveal(mat, spots):
+    """The sim's hand laid face up: a name on each slot's tile."""
+    for spot, name in zip(spots, SIM_HAND):
+        mat.nearest(*spot["xy"])["tile_name"] = name
+
+
+def sim_flip(mat, spots):
+    """The sim's hand turned over, on a detector that knows backs."""
+    for spot in spots:
+        mat.nearest(*spot["xy"])["tile_name"] = config.BACK
+    mat.names = [*(n for n in mat.names if n != config.BACK), config.BACK]
 
 
 def feed_step(station_id):
