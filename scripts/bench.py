@@ -282,7 +282,6 @@ class Bench:
         self.held = None
         self.chosen_scan = None     # the scan the tile being picked up was chosen from
         self.homes = Homes()        # where each tile belongs, and where the last return put it (place_for)
-        self.left_beside = {}       # {spot id: xy}: a back no scan sees, set down beside its spot (place_for). Until a person squares it (squared)
         self.policy = self.policies[0]      # the one single commands use; trials take turns
         for policy in self.policies:
             print(f"Policy: {policy.id}, hover {self.hover_of(policy)}")
@@ -361,8 +360,6 @@ class Bench:
         tiles, scan = detector.log_scan(self.realsense, self.session, self.scan_n, label, **fields)
         hand, self.hands_on = self.hands_on, None
         keyed = label in interventions.ATTEMPT_SCANS and self.pressed(interventions.BY_HAND)
-        if keyed and fields.get("target_xy"):
-            self.squared(fields["target_xy"])
         proposal, seen = self.mat.propose(scan), []
         if confirmed is None and hand is None and not keyed:
             proposal, seen = self.look_again(scan, proposal, look and not self.held)
@@ -724,7 +721,7 @@ class Bench:
         if spot is None:
             self.session.event("attempt_skipped", reason="cancelled", tile=layout.FACE_DOWN)
             return None
-        return layout.saved_target({**spot, "xy": self.left_beside.get(spot["id"], spot["xy"])})
+        return layout.saved_target(spot)
 
     def ask_spot(self):
         """--face-down at the menu: which layout spot to pick from (a face-down tile can't be chosen from a scan). None: cancel."""
@@ -1020,12 +1017,6 @@ class Bench:
             answers["mark_kind"], answers["mark_note"] = interventions.ask_mark(f"{what}, marked at {when}")
         return {k: v for k, v in answers.items() if v}
 
-    def squared(self, xy):
-        """A person put the tiles round xy back on their spots: none there is `left_beside` its own any more."""
-        for spot in self.spots or []:
-            if math.dist(spot["xy"], xy) <= return_place.NEAR_M:
-                self.left_beside.pop(spot["id"], None)
-
     def ask_room(self, prompt):
         """A question asked with a tile in the jaws, before it's set down (play shows it on its window)."""
         drain_stdin()
@@ -1036,6 +1027,8 @@ class Bench:
         the last scan has them and the overhead picture shows them turned. Off the layout: its home, as it is. With no room for it
         a person is asked to make some; with no one here it goes where there's most. Returns (xy, what the `return` event says of it)."""
         home, spots = held["home_xy"], self.turn_spots() or []
+        if held.get("saved_position"):      # a back these weights can't see is picked from its spot, so that's where it has to be
+            return home, {}
         spot = min(spots, key=lambda s: math.dist(s["xy"], home), default=None)
         if spot is None or math.dist(spot["xy"], home) > config.TILE_MERGE_RADIUS_M:
             return home, {}
@@ -1063,7 +1056,6 @@ class Bench:
             answer = self.ask_room(f"  {what}. {return_place.STRAIGHTEN}")
             if answer.strip().lower() == "g":
                 break
-            self.squared(spot["xy"])
             self.scan("after_reset", confirmed=["tile_reset"], attempt_dir=held["attempt_dir"])
         return_place.say(place, spot["id"])
         return place["xy"], return_place.fields(place, spot)
@@ -1093,9 +1085,6 @@ class Bench:
                            return_correction=self.returns.name, attempt_dir=held["attempt_dir"], **why_there, **placed)
         if why_there:
             self.homes.put(why_there["spot"] if held["spot"] else held["tile_name"], home)
-            self.left_beside.pop(why_there["spot"], None)
-            if held.get("saved_position") and why_there["off_spot_m"]:
-                self.left_beside[why_there["spot"]] = home
         # the returned tile, where the camera saw it (the arm's target is in its own frame, ~40mm from that);
         # a change near its home is the return itself, not a knock
         self.held = None
@@ -1136,7 +1125,6 @@ class Bench:
             return print("No discard pose yet — use teach-discard first.")
         held = self.held or {}
         still_held = self.arm.discard(pose, direct=self.direct)
-        self.left_beside.pop(held.get("spot"), None)
         self.session.event("discard", tile=held.get("tile_name"), attempt_dir=held.get("attempt_dir"), held_on_arrival=still_held)
         if held and ask:
             drain_stdin()
