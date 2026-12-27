@@ -119,6 +119,8 @@ def fit(turn, score, seen=1.0):
     (fit(20, 0.7), fit(85, 0.95, seen=0.5), 20, False),         # half hidden: it doesn't overrule
     (fit(20, 0.7, seen=0.5), {"why": "-"}, 0, False),
     ({"why": "-"}, fit(85, 0.7), 0, True),
+    ({"why": "-", "score": 0.58}, fit(85, 0.65), 0, False),         # just too poor to read: crosswise still has to win clearly
+    ({"why": "-", "score": 0.4}, fit(85, 0.65), 0, True),
     ({"why": "-"}, fit(85, 0.7, seen=0.5), 0, False),
     ({"why": "-"}, {"why": "-"}, 0, False)])
 def test_which_of_the_two_fits_is_believed(monkeypatch, near, crosswise, turned, past):

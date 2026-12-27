@@ -98,7 +98,7 @@ def _score(pic, poses, up_m, intrinsics, T, ref, sides, edge_full):
 def measure(image_bgr, xy, yaw_deg, intrinsics, T_cam_to_base, up_m=0.0, back=True, sides=(1, 1, 1, 1), reach_m=REACH_M, most_turn_deg=TURN_DEG,
             edge_full=EDGE_FULL):
     """The tile that should lie at xy turned yaw_deg, its top up_m higher than a tile's on the mat: {"xy", "yaw_deg", "score", "seen"} as it does lie,
-    or {"why"} if the picture doesn't say. sides: how much each counts (its +y long side, near end, -y long side, far end)."""
+    or {"why"} (with the "score" of the best fit, if any) if the picture doesn't say. sides: how much each counts (its +y long side, near end, -y long side, far end)."""
     frames = image_bgr if isinstance(image_bgr, list) else [image_bgr]
     image = np.mean(np.array(frames, np.float32), axis=0).astype(np.uint8) if len(frames) > 1 else frames[0]
     corners = _outlines([(*xy, yaw_deg)], up_m, intrinsics, T_cam_to_base)[0]
@@ -132,7 +132,7 @@ def measure(image_bgr, xy, yaw_deg, intrinsics, T_cam_to_base, up_m=0.0, back=Tr
         if best is None or got[0] > best[0]:
             best = got
     if best is None or best[0] < MIN_SCORE:
-        return {"why": "no clear outline there" + (f" (best {best[0]:.2f})" if best else "")}
+        return {"why": "no clear outline there", **({"score": round(best[0], 3)} if best else {})}
     return {"xy": [float(best[1][0]), float(best[1][1])], "yaw_deg": float(layout.wrap_yaw(best[1][2])), "score": round(best[0], 3), "seen": round(best[2], 2)}
 
 
@@ -172,12 +172,12 @@ def flat(frames, tile_xy, yaw_deg, back, intrinsics, T_cam_to_base):
 
     def off(r):
         return abs(layout.wrap_yaw(r["yaw_deg"] - yaw_deg))
-    why = read.get("why", "the outline found is of something beside it")
+    why, near = read.get("why", "the outline found is of something beside it"), read.get("score", 0.0)       # near: one too poor to read still counts against crosswise
     read, other = (r if "xy" in r and math.dist(r["xy"], tile_xy) <= FLAT_AGREES_M else None for r in (read, other))
     hidden = [r is not None and r["seen"] < TURN_SEEN for r in (read, other)]
     if hidden[1]:           # an outline half under the arm is scored on what shows, so it never overrules
         other = None
-    crosswise = other is not None and (read is None or other["score"] - read["score"] > CLEARLY)
+    crosswise = other is not None and other["score"] - near > CLEARLY
     close = other is not None and read is not None and not crosswise and other["score"] > read["score"]
     if crosswise:
         read = {"why": f"it's turned about {off(other):.0f} degrees", "past": True}
