@@ -801,6 +801,36 @@ Faults (closing early, high, low): none of 168 clean. Aimed 5 mm to the side, 18
 
 A turned tile is squared up by the jaws as they go down and close, so it moves before the close (none is clean from 15 degrees). A tile leaning on something isn't modelled or tested.
 
+**On the arm at L2, 2026-12-27:** 5 of 5 top, 5 of 5 bottom, then a cycle of 12 draws with 5 pushes, all clean. Closes 3.8-4.1 mm over a top tile's grasp point, 1.8-5.1 mm over a bottom one's.
+
+### Reading how a tile lies from overhead (2026-12-27, `mahjong/lay.py`, `sessions/20261227_152023_simrl_scan_lay`): not run on the arm
+
+A tile is about 20 x 27 px, so its known outline is fitted to the picture's edges, with the back's green (or the face's white) wanted just inside. The arm's teal is the mat's blue stripe's, so the
+arm is told by its thickness. On saved scans, five pictures averaged:
+
+| | |
+|---|---|
+| Face-down tiles read (benches and scripted runs, 12-24 to 12-27; the same scans it was tuned on) | 1,184 of 1,187; 1,110 with enough showing (70% of the outline) to trust the turn, the rest go by the layout |
+| Just-emptied spots read as a tile | 0 of 56 |
+| A real tile pasted back at a known place and turn (391 read of 392) | out by a median 0.2-0.4 mm along, 0.3-0.9 across and 1-2 degrees; 9 in 10 within 4 degrees |
+| Face up, the same (98) | 0.4 mm and 1.5 degrees; 9 in 10 within 4.7. It needs the detector's box: white stripes look like a tile |
+| Wall draws at L2 read (12-25 to 12-27) | 46 of 47 |
+
+On the wall only the stray sideways is used: the parked arm hides the near end and the next stack the far one. It can't tell a top tile from the one under it (both heights fit as well).
+In the cycle it has the stack 1-2 mm to the right for 8 draws, then 3 mm to the left for the last 4: about 5 mm sideways over the fourth push.
+**The placement guide draws L2's outline at the mat's height**, so a two-high stack lined up with it by its top stands 4.6 mm to the right (by the camera's geometry; hand-laid stacks read 2-6 mm right). Left as it is: v20's wall draws were laid by it.
+
+Told the turn, 2.5 degrees out (one standard deviation), 224 picks each, joints that stick:
+
+| Turned | Held, going by the layout | Held, told | Clean, told |
+|---|---|---|---|
+| 0 | 100% | 99.1% | 89.7% (92.4% by the layout) |
+| 15 | 93.3% | 98.7% | 90.6% |
+| 30 | 84.8% | 96.9% | 87.5% |
+
+(By the layout none is clean from 15: the jaws square the tile up before they close.) So a reading under 7 degrees (8 face up) is left alone. A tile turned past about 31 degrees, crosswise too, is left alone. Real tiles pasted back at every 10 degrees: at 40 and over, 461 of 462 were left alone and one, face up, went by the layout; up to 30, 1 of 294 (face up, 10 degrees) was read wrong. None of the 1,511 tiles in the saved scans, all lying about as laid, is left alone. White tiles on white stripes can fit crosswise as well or better (by up to 0.11 at a straight S7, `20261227_005524_bench`), so crosswise has to win by 0.12; closer than that, a tile that reads as laid goes by the layout (20 of 324 face up). From the arm's real starts every aim up to 8 mm either side of L2
+is in reach and 10 mm to the left isn't, so over 8 mm a person straightens the wall. A stack over about 20 mm off can't be read at all, so an unread one is for a person too.
+
 ## The student's camera
 
 The jaws fit's camera (`assets/wrist_camera.json`, `jaws_2026_12_10`) on the gripper link: placed against

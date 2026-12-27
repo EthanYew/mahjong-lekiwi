@@ -230,6 +230,34 @@ def test_run_scripted_picks_up_on_the_simulated_arm(tmp_path, monkeypatch):
     folder, = tmp_path.glob("*_scripted")
     attempt = next(e for e in map(json.loads, (folder / "events.jsonl").read_text().splitlines()) if e["type"] == "attempt")
     assert attempt["success"] and attempt["stop_reason"] == "done" and attempt["policy"] == "scripted_pick"
+    look = next(e for e in map(json.loads, (folder / "events.jsonl").read_text().splitlines()) if e["type"] == "lay_check")
+    assert look["yaw_deg"] == look["layout_yaw_deg"] + look["turned_deg"]
+
+
+def test_run_scripted_turns_the_jaws_with_a_turned_tile(tmp_path, monkeypatch):
+    import run_scripted
+    from mahjong import lay
+    monkeypatch.setattr(config, "SESSIONS", tmp_path)
+    monkeypatch.setattr("builtins.input", lambda *_: "")
+    monkeypatch.setattr(lay, "flat", lambda frames, xy, yaw, back, *_: {"yaw_deg": yaw + 12, "turned_deg": 12.0, "read": {}})
+    aimed, aim = [], sp.ScriptedPick.aim
+    monkeypatch.setattr(sp.ScriptedPick, "aim", lambda self, xy, yaw, **k: (aimed.append(yaw), aim(self, xy, yaw, **k))[1])
+    for name, extra in (("looks", []), ("doesnt", ["--no-look"])):          # a folder each: a session is named by the second
+        monkeypatch.setattr(config, "SESSIONS", tmp_path / name)
+        run_scripted.main(["--sim", "--trials", "1", "--tile", "8D", *extra])
+    assert aimed == [12.0, 0.0]
+
+
+def test_run_scripted_leaves_a_tile_turned_too_far(tmp_path, monkeypatch):
+    import run_scripted
+    from mahjong import lay
+    monkeypatch.setattr(config, "SESSIONS", tmp_path)
+    monkeypatch.setattr("builtins.input", lambda *_: "")
+    monkeypatch.setattr(lay, "flat", lambda frames, xy, yaw, back, *_: {"yaw_deg": yaw, "turned_deg": 0.0, "read": {"why": "it's turned", "past": True}})
+    run_scripted.main(["--sim", "--trials", "1", "--tile", "8D"])
+    folder, = tmp_path.glob("*_scripted")
+    events = [json.loads(x) for x in (folder / "events.jsonl").read_text().splitlines()]
+    assert any(e["type"] == "attempt_skipped" and e["reason"] == "turned_too_far" for e in events) and not any(e["type"] == "attempt" for e in events)
 
 
 def test_run_scripted_wants_the_forward_layout_on_the_arm():

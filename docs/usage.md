@@ -612,6 +612,9 @@ python scripts/run_scripted.py --layout even-hand14-fwd --face-down --trials 2  
 python scripts/run_scripted.py --layout even-hand14-fwd --face-down --spots S3,S13,S14 --trials 4            # the spots it missed on 2026-12-27
 ```
 
+Before the arm goes over a tile, the overhead camera reads how it's turned (`mahjong/lay.py`), and the jaws turn with it if it's 7 degrees or more off the
+layout's angle (8 face up); it prints when they do, and when it can't read the tile and goes by the layout. A tile turned about 31 degrees or more is left alone: straighten it. `--no-look` turns that off. Where the tile is still comes from the scan.
+
 The jaws never open again once they close. If they close on nothing, or it can't get low enough to close, it says so, lifts and the
 attempt ends. On the arm `--layout` has to be `even-hand14-fwd`: where the arm must go for a scanned tile was measured
 there, on 2026-12-21 to 26. If the arm or the mat has moved since, run `touch_test.py` first. Every other option but `--twin`, the menu and the keys are
@@ -1764,9 +1767,13 @@ python scripts/wall_test.py --cases control,flat --trials 5    # 3. face up agai
 python scripts/wall_test.py --cases strip --trials 10        # 4. tiles touching end to end (then top, then bottom)
 python scripts/wall_test.py --cases cycle --trials 12        # 7. the real thing: top, bottom, you feed, and so on
 python scripts/wall_test.py --policy scripted_pick --cases top --trials 5     # the scripted pick, no learning: a top tile, then --cases bottom
+python scripts/wall_test.py --policy scripted_pick --cases cycle --trials 12  # the same, top, bottom, you feed
 python scripts/wall_test.py --report                                      # every real session so far, scored
 python scripts/wall_test.py --sim --cases flat --trials 2  # simulated arm and cameras
 ```
+
+With `--policy scripted_pick` the overhead camera looks where a face-down stack or tile stands before each draw, and prints it. Up to 4 mm to the side of `L2` it goes to `L2` as before, from 4 to 8 mm it aims at the stack, and over 8 mm
+or when it can't read the stack, it asks you to check the wall (Enter looks again, `g` goes anyway, `q` quits). It reads sideways only, and can't tell whether the top tile is already gone. `--no-look` turns it off.
 
 `--cases`: `control` (face up), `flat`, `strip` (a tile touching its far end), `top` (the hover one tile higher, the next stack behind), `bottom` (the next stack behind), or `cycle` alone at one station, where
 `--trials` counts draws. Each attempt: a RealSense frame with the arm at rest, the policy, one base-camera photo if the jaws read held, the tile into the discard container, another RealSense frame, then one key from you, worst first:

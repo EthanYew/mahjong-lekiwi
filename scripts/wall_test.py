@@ -31,7 +31,7 @@ import cv2
 import numpy as np
 
 from mahjong import face_down_rig
-from mahjong import config, gamepad, base_cam, base_cam_collect, layout, privacy, takeover, wall_test, wrist_check
+from mahjong import config, gamepad, base_cam, base_cam_collect, lay, layout, privacy, takeover, wall_test, wrist_check
 from mahjong.camera import PROBLEMS as CAMERA_PROBLEMS
 from mahjong.face_down_rig import draw_picture, prompt  # noqa: F401  (draw_picture: shared with crude_run and play_face_down)
 from mahjong.perception import drain_stdin
@@ -61,6 +61,8 @@ def parse_args(argv=None):
     p.add_argument("--hover-check", action="store_true", help="no policy: hover over a face-up tile on each station and save the wrist view")
     p.add_argument("--report", action="store_true", help="score every real wall-test session so far; no hardware")
     p.add_argument("--policy", default=None, help="policy id (default: the registry's default), or scripted_pick: the pick with no learning, at wall-stations-fwd only")
+    p.add_argument("--no-look", dest="look", action="store_false",
+                   help="scripted_pick: don't look with the overhead camera where the stack stands before each draw: go to the station itself")
     p.add_argument("--sim", action="store_true", help="simulated arm, cameras and policy: no hardware")
     takeover.add_argument(p)
     p.set_defaults(script_ok=True, empty=False, no_view=False, hover_lower_mm=None, frames=1, settle_s=1.0, gap_s=0.25, jitter_deg=0.0)       # what base_cam_collect's Rig reads
@@ -101,6 +103,33 @@ def ask_outcome(ask, held, close_mm, photo, taken_s=None):
             return wall_test.OUTCOMES[answer]
 
 
+def look(rig, station, layer, ask):
+    """Where the overhead camera has the stack (lay.wall), a person asked about one that's strayed too far or can't be read; None: quit."""
+    table = table_of(rig)
+    while True:
+        seen = lay.wall(lay.pictures(table), station, layer, table.intrinsics, table.T_cam_to_base)
+        rig.session.event("wall_look", station=station["id"], layer=layer, **seen)
+        if seen["across_m"] is None:        # unclear, or so far off that there's no tile where it looks
+            if rig.args.sim:                # the drawn tiles have no green backs
+                return seen
+            answer = ask(f"The camera can't read where the stack stands ({seen['read']['why']}). Check it's on {station['id']}, then Enter to look again "
+                         "(g = go to the station anyway, q = quit): ").strip().lower()
+            if answer in ("q", "g"):
+                return seen if answer == "g" else None
+            continue
+        side = "left" if seen["across_m"] > 0 else "right"
+        mm = abs(seen["across_m"]) * 1000
+        if not seen["far"]:
+            print(f"  The stack stands {mm:.0f} mm to the {side} of {station['id']}" + (": aiming there." if seen["xy"] != list(station["xy"]) else ", near enough."))
+            return seen
+        answer = ask(f"The stack stands {mm:.0f} mm to the {side} of {station['id']}, too far to go for. Straighten the wall, then Enter to look again "
+                     "(g = go to the station anyway, q = quit): ").strip().lower()
+        if answer == "q":
+            return None
+        if answer == "g":
+            return seen
+
+
 def attempt(rig, rng, station, case, ask, ctx, layer=None, **extra):
     """One pick at the station. layer: a cycle's top or bottom. Returns "ok", "fix" (not clean), "stop" (out of reach) or "quit"."""
     session, table = rig.session, table_of(rig)
@@ -109,8 +138,13 @@ def attempt(rig, rng, station, case, ask, ctx, layer=None, **extra):
     back_m = ctx["back_m"] + (ctx["top_back_m"] if layer == "top" else 0.0)
     raise_m += ctx["top_raise_m"] if layer == "top" else 0.0
     while True:
-        before = table.snapshot()       # taken again after a void: the station was laid again
-        stack = {"stack": {"level_m": wall_test.LEVEL_M[layer], "beside_m": config.TILE_THICKNESS_M if layer == "bottom" else 0.0}} if rig.policy.id == ScriptedPick.id else {}
+        seen = None
+        if rig.policy.id == ScriptedPick.id and rig.args.look and settings["face"] == "down":         # it finds a tile by its back's green
+            seen = look(rig, station, layer, ask)
+            if seen is None:
+                return "quit"
+        before = table.snapshot()       # after a person straightened the wall; taken again after a void: the station was laid again
+        stack = {"stack": {"level_m": wall_test.LEVEL_M[layer], "beside_m": config.TILE_THICKNESS_M if layer == "bottom" else 0.0}, "aim_xy": seen and seen["xy"]} if rig.policy.id == ScriptedPick.id else {}
         pick = rig.pick(f"{station['id']}_{case}_{layer}", station, raise_m=raise_m, back_m=back_m, **stack)
         if pick.get("unreachable"):
             session.event("wall_unreachable", station=station["id"], case=case, layer=layer)
@@ -164,7 +198,7 @@ def attempt(rig, rng, station, case, ask, ctx, layer=None, **extra):
                   hover_tilt_deg=hover["tilt_deg"], attempt_dir=pick["attempt"].name, stop_reason=run["stop_reason"], duration_s=run["duration_s"], held=held,
                   gripper_command=pick["gripper_command"], gripper_measured=pick["gripper_measured"], grasp_clearance_m=run.get("grasp_clearance_m"),
                   above_own_level_m=close, base_photo=photo.name if photo else None, takeover_s=taken_s, show_problem=problem or None,
-                  white_tiles_near=ctx["whites"][station["id"]], outcome=outcome, **extra)
+                  white_tiles_near=ctx["whites"][station["id"]], camera_across_m=seen and seen["across_m"], aim_xy=seen and seen["xy"], outcome=outcome, **extra)
     if outcome is None:
         return "quit"
     return "ok" if outcome == wall_test.CLEAN else "fix"
