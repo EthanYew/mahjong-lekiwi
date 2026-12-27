@@ -234,10 +234,8 @@ class Run:
             tries, camera_reruns = tries + 1, camera.RERUNS      # the next try gets its own rerun
             self.broke(step, f"missed at {spot['id']} (stop: {pick['run']['stop_reason']})")
             drain_stdin()
-            if tries < 2:
-                if self.ask("Check the tile is where it should be. Enter = try again, h = do this one by hand: ").strip().lower() == "h":
-                    return None
-                self.rig.laid(spot["id"])
+            if tries < 2 and self.ask("Check the tile is where it should be. Enter = try again, h = do this one by hand: ").strip().lower() == "h":
+                return None
         return None
 
     def set_down(self, step, pick, picked_from, spot, layer="flat", ask=True):
@@ -246,7 +244,10 @@ class Run:
         def straighten(question):
             self.broke(step, f"no room at {spot['id']}: the tiles beside it have drifted", by_hand=True)
             drain_stdin()
-            return self.ask(question)
+            self.in_jaws = (pick, layer)        # a stop at the question: put_down_held sets it on the zone
+            answer = self.ask(question)
+            self.in_jaws = None
+            return answer
         placed, asked, where = self.rig.set_down(pick, picked_from, spot, layer, ask=straighten if ask else None)
         self.rig.session.event("crude_set_down", turn=self.turn_no, step=step, asked_xy=list(asked), reachable=placed is not None, **where)
         if placed is None:

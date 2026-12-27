@@ -195,10 +195,12 @@ def test_a_hand_carries_on_from_its_last_turn_with_resume(monkeypatch, tmp_path)
     first, _ = run(script, [], [*LIGHT, "", "", "", "q"])          # turn 1, then quit after it
     state = json.loads((first / "checkpoint.json").read_text())
     assert state["phase"] == "play" and state["turn"] == 1
+    (first / "checkpoint.json").write_text(json.dumps({**state, "beside": {"S9": [0.154, -0.056]}}))        # left beside its spot
     second, prompts = run(script, ["--resume"], [*LIGHT, "", "end", ""])
     assert not any("GREEN side up" in p for p in prompts)            # the tiles are where they were: nothing laid, nothing read
     (resumed,) = events_of(second, "fd_resumed")
     assert resumed["from_session"] == first.name and resumed["hand"] == state["hand"]
+    assert "S9" in json.loads((second / "checkpoint.json").read_text())["beside"]
     assert [c["turn"] for c in events_of(second, "discard_chosen")] == [2]
     assert not events_of(second, "fd_register_read")
     with pytest.raises(SystemExit, match="is over"):

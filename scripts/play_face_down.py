@@ -355,7 +355,8 @@ class Player(crude_run.Run):
 
     def checkpoint(self, phase="play"):
         self.phase = phase
-        state = {"phase": phase, "hand": self.hand, "discards": self.discards, "turn": self.turn_no, "unattended": self.unattended}
+        state = {"phase": phase, "hand": self.hand, "discards": self.discards, "turn": self.turn_no, "unattended": self.unattended,
+                 "beside": self.rig.beside}        # tiles set down beside their spots: a resume picks them from there
         path = self.rig.session.dir / "checkpoint.json"
         path.with_suffix(".tmp").write_text(json.dumps(state, indent=2) + "\n")
         path.with_suffix(".tmp").replace(path)
@@ -451,6 +452,7 @@ class Player(crude_run.Run):
         else:
             folder, state = resumed
             self.hand, self.discards = dict(state["hand"]), list(state["discards"])
+            self.rig.beside.update(state.get("beside", {}))
             start = state["turn"] + 1
             self.rig.session.event("fd_resumed", from_session=folder.name, turn=state["turn"], hand=self.hand)
             left = face_down_play.unfinished_turn(read_events(folder), state["turn"])

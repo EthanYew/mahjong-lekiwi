@@ -120,12 +120,26 @@ def read_turns(neighbours, frames, intrinsics, T_cam_to_base, back_unseen=True):
 
 def settle(spot, spots, tiles, camera=None, yaw_deg=None, last_places=None, vacated=(), back_unseen=True, reachable=None):
     """choose() for a tile going on `spot`, off a scan's `tiles`, with the "neighbours" it was chosen by. camera: read how they lie off its
-    picture too (read_turns), so only with the arm at rest, out of it. yaw_deg: the tile's turn, if not the spot's. The rest: near(), choose()."""
+    picture too (read_turns), so only with the arm at rest, out of it. The rest: near(), choose_beside()."""
     neighbours = near(tiles, spot, spots, last_places, vacated)
     if neighbours and camera is not None:
         from . import lay
-        neighbours = read_turns(neighbours, lay.pictures(camera), camera.intrinsics, camera.T_cam_to_base, back_unseen=back_unseen)
-    place = choose(spot["xy"], (spot.get("yaw_deg") or 0.0) if yaw_deg is None else yaw_deg, [(n["xy"], n["yaw_deg"]) for n in neighbours],
+        try:
+            pictures = lay.pictures(camera)
+        except RuntimeError as exc:         # frames that didn't come: not worth stopping with a tile in the jaws
+            print(f"  The RealSense gave no picture ({exc}): taking the tiles to lie as the layout has them.")
+        else:
+            neighbours = read_turns(neighbours, pictures, camera.intrinsics, camera.T_cam_to_base, back_unseen=back_unseen)
+    return choose_beside(spot, spots, neighbours, yaw_deg, reachable)
+
+
+def choose_beside(spot, spots, neighbours, yaw_deg=None, reachable=None):
+    """choose() for a tile going on `spot` among `neighbours` (near's). yaw_deg: the tile's turn as it's let go, if not what
+    layout.jaw_heading gives the spot (the arm's own square for one turned too far to follow)."""
+    if yaw_deg is None:
+        from . import layout
+        yaw_deg = layout.jaw_heading(spot) - config.JAW_OFFSET_DEG
+    place = choose(spot["xy"], yaw_deg, [(n["xy"], n["yaw_deg"]) for n in neighbours],
                    [(s["xy"], s.get("yaw_deg") or 0.0) for s in spots if s["id"] != spot["id"]], reachable=reachable)
     return {**place, "neighbours": neighbours}
 

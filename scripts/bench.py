@@ -721,7 +721,7 @@ class Bench:
         if spot is None:
             self.session.event("attempt_skipped", reason="cancelled", tile=layout.FACE_DOWN)
             return None
-        return layout.saved_target(spot)
+        return layout.saved_target({**spot, "xy": self.homes.get(spot["id"]) or spot["xy"]})      # a return may have left it beside its spot (place_for)
 
     def ask_spot(self):
         """--face-down at the menu: which layout spot to pick from (a face-down tile can't be chosen from a scan). None: cancel."""

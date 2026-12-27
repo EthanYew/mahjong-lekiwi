@@ -98,7 +98,8 @@ class Rig:
 
     def look(self):
         """Scan the mat for the tiles a set-down has to clear. Nothing without a RealSense: then they're where they were last put. With
-        a tile held up to the base camera the arm hides up to 9 of the 13 (20261126_204627_play_fd), so each spot keeps its last sighting."""
+        a tile held up to the base camera the arm hides up to 9 of the 13 (20261126_204627_play_fd), so each spot keeps its last sighting from
+        rest: one the arm half hides reads up to 10mm off."""
         self.tiles = []
         if self.desk_camera is None:
             return
@@ -107,10 +108,14 @@ class Rig:
         except RuntimeError as exc:         # frames that didn't come: not worth stopping with a tile in the jaws
             print(f"  The RealSense gave no picture ({exc}): going by where the tiles were last.")
             return
+        if not self.arm.is_at_rest():
+            return
         for spot in self.spots:
             seen = layout.nearest_tile(self.tiles, spot["xy"], config.TILE_MERGE_RADIUS_M)
             if seen is not None:
                 self.where[spot["id"]] = [float(v) for v in seen["xy"]]
+                if spot["id"] in self.beside:       # a person may have straightened it since
+                    self.beside[spot["id"]] = self.where[spot["id"]]
 
     def laid(self, spot_id):
         """A person put (or was asked to put) this spot's tile on its outline."""
@@ -141,10 +146,13 @@ class Rig:
                 break
             if ask(f"  {what}. {return_place.STRAIGHTEN}").strip().lower() == "g":
                 break
-            for spot in spots:
-                if math.dist(spot["xy"], to["xy"]) <= return_place.NEAR_M:
-                    self.laid(spot["id"])
+            close = [s["id"] for s in spots if math.dist(s["xy"], to["xy"]) <= return_place.NEAR_M]
+            for spot_id in close:
+                self.where.pop(spot_id, None)
             self.look()
+            for spot_id in close:
+                if spot_id not in self.where:       # not seen: where it was asked to be put
+                    self.laid(spot_id)
         return_place.say(place, to["id"])
         return place
 
