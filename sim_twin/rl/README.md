@@ -835,7 +835,7 @@ Told the turn, 2.5 degrees out (one standard deviation), 224 picks each, joints 
 is in reach and 10 mm to the left isn't, so over 8 mm a person straightens the wall. It's looked for up to about 45 mm to each side, to say how far to move it; an unread one is for a person too.
 
 The arm's teal is the blue stripe's too, so its mask reached up the stripe and called fully visible backs beside the arm mostly hidden (S6, `20261227_213628_scripted`). A side with the back's own green just inside it now counts as showing. In the saved scans (`20261227_215104_lay_hidden_landing`): 1 of 1,229 backs
-unread (77 before), none found at 167 just-emptied spots, and with arm-coloured patches pasted over 30% or more of a back, 0 of 333 read. After a return, the check finds the back in all 23 of 153 returns where the scan shows none near its home (median 1.9 mm from the scan where both see it).
+unread (77 before), none found at 167 just-emptied spots, and with arm-coloured patches pasted over 30% or more of a back, 0 of 333 read. After a return, the check finds the back in all 24 of the 157 returns where the scan shows none near its home (median 1.9 mm from the scan where both see it).
 
 ## The student's camera
 
