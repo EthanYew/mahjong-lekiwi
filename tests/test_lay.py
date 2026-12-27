@@ -107,10 +107,9 @@ def test_the_arms_ring_hides_what_it_covers_and_a_stripe_doesnt():
 
 
 def test_wall_test_asks_a_person_about_a_stack_too_far_off(monkeypatch):
-    import sys
     from types import SimpleNamespace
-    sys.path.insert(0, str(config.REPO / "scripts"))
-    import wall_test as script
+
+    from mahjong import face_down_rig
     far = {"xy": list(STATION["xy"]), "across_m": 0.013, "far": True, "read": {}}
     near = {**far, "across_m": 0.001, "far": False}
     unread = {**near, "across_m": None, "read": {"why": "no tile back's green there"}}
@@ -119,10 +118,10 @@ def test_wall_test_asks_a_person_about_a_stack_too_far_off(monkeypatch):
     monkeypatch.setattr(lay, "pictures", lambda _: [])
     camera = SimpleNamespace(intrinsics=K, T_cam_to_base=T)
     rig = SimpleNamespace(args=SimpleNamespace(sim=False), realsense=camera, session=SimpleNamespace(event=lambda *a, **k: events.append(k)))
-    assert script.look(rig, STATION, "top", lambda _: "") == near           # straightened, looked at again
-    assert script.look(rig, STATION, "top", lambda _: "g") == far
-    assert script.look(rig, STATION, "top", lambda _: "q") is None and len(events) == 4
-    assert script.look(rig, STATION, "top", lambda _: "") == near and script.look(rig, STATION, "top", lambda _: "g") == unread
+    assert face_down_rig.look_at_wall(rig, STATION, "top", lambda _: "") == near           # straightened, looked at again
+    assert face_down_rig.look_at_wall(rig, STATION, "top", lambda _: "g") == far
+    assert face_down_rig.look_at_wall(rig, STATION, "top", lambda _: "q") is None and len(events) == 4
+    assert face_down_rig.look_at_wall(rig, STATION, "top", lambda _: "") == near and face_down_rig.look_at_wall(rig, STATION, "top", lambda _: "g") == unread
 
 
 @pytest.mark.parametrize("colour", [GREEN, WHITE])

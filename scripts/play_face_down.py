@@ -6,6 +6,7 @@ runs out. Built on the crude run's turn (mahjong/crude_run.py), with every tile 
     python scripts/play_face_down.py --resume                # carry on the latest hand from its last finished turn
     python scripts/play_face_down.py --end-check             # the end check the latest hand never got (a stop there), no hardware
     python scripts/play_face_down.py --report                # the latest hand's reads against your review of its photos
+    python scripts/play_face_down.py --policy scripted_pick  # the pick with no learning: the overhead camera looks before each pick
     python scripts/play_face_down.py --sim                   # simulated arm and cameras, no hardware
 
 1. A RealSense window outlines the 13 slots (green), the wall's station (blue, --station) and the drop zone (orange, kept
@@ -34,6 +35,7 @@ main checkout.
 """
 import argparse
 import json
+import math
 import sys
 from pathlib import Path
 
@@ -42,9 +44,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import cv2
 
 from mahjong import (base_cam, base_cam_collect, config, crude_run, desk_video, hardware, face_down_play, face_down_rig, game, hand_view,
-                     interventions, layout, markers, play_log, privacy, takeover, wall_test)
+                     interventions, lay, layout, markers, play_log, privacy, takeover, wall_test)
 from mahjong.identity import parse_fixes
 from mahjong.perception import drain_stdin
+from mahjong.scripted_pick import ScriptedPick
 from mahjong.session import Session, is_sim, read_events
 
 LAY_WINDOW = "lay the hand and the wall (RealSense view)"
@@ -69,17 +72,26 @@ def parse_args(argv=None):
                    help="with --end-check: take the hand as right without turning the tiles over, and log why (they're gone, say)")
     p.add_argument("--report", nargs="?", const="latest", default=None, metavar="SESSION",
                    help="score a hand's reads (default: the latest) against your review of its photos, and stop: no hardware")
-    p.add_argument("--policy", default=None, help="policy id (default: the registry's default)")
+    p.add_argument("--policy", default=None, help="policy id (default: the registry's default), or scripted_pick: the pick with no learning, "
+                   "with the default layouts only")
+    p.add_argument("--no-look", dest="look", action="store_false",
+                   help="scripted_pick: don't look with the overhead camera where each tile lies before its pick: go by its saved place")
     p.add_argument("--no-view", action="store_true", help="no windows: the hand to lay and the hand check in the terminal only")
     p.add_argument("--record-desk", action="store_true",
                    help="keep a slow video of the desk from the RealSense (desk.mp4, 2 fps) for scripts/game_video.py")
     p.add_argument("--via-rest", action="store_true", help=crude_run.VIA_REST_HELP)
     p.add_argument("--sim", action="store_true", help="simulated arm, cameras and policy: no hardware")
     takeover.add_argument(p)
-    p.set_defaults(empty=False, hover_lower_mm=None, frames=1, settle_s=1.0, gap_s=0.25, jitter_deg=0.0, stacked=True)     # what face_down_rig's Rig and crude_run's Run read
+    p.set_defaults(script_ok=True, empty=False, hover_lower_mm=None, frames=1, settle_s=1.0, gap_s=0.25, jitter_deg=0.0, stacked=True)     # what face_down_rig's Rig and crude_run's Run read
     args = p.parse_args(argv)
     if args.on_my_word is not None and (args.end_check is None or not args.on_my_word.strip()):
         p.error("--on-my-word goes with --end-check and says why")
+    if args.policy == ScriptedPick.id:
+        fwd = markers.PLAY_LAYOUT + markers.MOVED_SUFFIX, wall_test.MOVED_LAYOUT
+        if (args.layout, args.wall_layout) != fwd:
+            p.error(f"--policy {ScriptedPick.id} needs --layout {fwd[0]} --wall-layout {fwd[1]}: where the arm goes for a place on the mat was measured there")
+        if args.dagger_dataset or args.top_back_mm:
+            p.error(f"--policy {ScriptedPick.id} goes to the tile itself: no --dagger-dataset or --top-back-mm")
     return args
 
 
@@ -146,6 +158,94 @@ class Player(crude_run.Run):
         self.shots, self.holds, self.corrected, self.registered = 0, {}, 0, 0
         self.fed_already = None     # a resumed turn whose feed was done before the stop: not asked again
         self.phase = "register"
+        self.view, self.moved = None, set()     # the overhead pictures the scripted pick goes by, and the spots with a tile set down since
+
+    # --- where the scripted pick is told to go ---
+
+    def look_over(self):
+        """Pictures of the whole table, with the arm parked out of the way: good for every tile not touched since."""
+        self.rig.arm.rest()
+        table = face_down_rig.table_of(self.rig)
+        for _ in range(2):          # one may have been waiting since before the arm was out of it
+            table.snapshot()
+        self.view, self.moved = lay.pictures(table), set()
+
+    def sim_table(self, layer):
+        """The sim's mat has one tile to a spot, face up: turned over for the look to find, with another on the wall for each draw."""
+        mat, at = self.rig.mat, tuple(self.station["xy"])
+        if mat.nearest(*at, within_m=0.03) is None:
+            mat.tiles.append({"tile_name": "5C", "xy": list(at), "yaw_deg": self.station.get("yaw_deg") or 0.0})
+        wall = mat.nearest(*at, within_m=0.03)
+        for tile in mat.tiles:
+            tile["back_up_m"] = wall_test.LEVEL_M[layer] if tile is wall else 0.0
+
+    def aim(self, step, spot, layer, again):
+        """For the scripted pick, which can't see: what the tile lies on, and where and how it lies. A policy is told nothing."""
+        if not self.rig.scripted:
+            return {}
+        if self.args.sim:
+            self.sim_table(layer)
+        if layer != "flat":
+            stack = {"level_m": wall_test.LEVEL_M[layer], "beside_m": config.TILE_THICKNESS_M if layer == "bottom" else 0.0}
+            if not self.args.look:
+                return {"stack": stack}
+            if self.view is None or again:
+                self.look_over()
+            self.rig.session.event("fd_wall_look", turn=self.turn_no, step=step, layer=layer)     # a stop from here on: the wall's been fed
+            asked = []
+            seen = face_down_rig.look_at_wall(self.rig, spot, layer, lambda text: (asked.append(text), self.ask(text))[1])
+            if asked:
+                self.view = None        # a person moved the wall, beside S1 and S2
+            if seen is None:
+                self.quitting = True
+                return None
+            return {"stack": stack, "aim_xy": seen["xy"]}
+        flat = {"stack": {"level_m": 0.0, "beside_m": 0.0}}
+        if not self.args.look:
+            return flat
+        table = face_down_rig.table_of(self.rig)
+        while True:
+            if again or self.view is None or spot["id"] in self.moved:
+                self.look_over()
+            left = self.rig.beside.get(spot["id"], spot["xy"])          # looked for where it was set down
+            seen = lay.flat(self.view, left, spot.get("yaw_deg") or 0.0, True, table.intrinsics, table.T_cam_to_base, saved=True)
+            self.rig.session.event("lay_check", turn=self.turn_no, step=step, spot=spot["id"], layout_yaw_deg=spot.get("yaw_deg") or 0.0, **seen)
+            why = seen["read"].get("why")
+            if seen["xy"] and not seen["read"].get("past"):
+                off = math.dist(seen["xy"], spot["xy"]) * 1000
+                print(f"  {spot['id']}'s tile lies {off:.0f} mm off its place" + (f", turned {seen['turned_deg']:+.0f} degrees" if seen["turned_deg"] else ""))
+                return {**flat, "aim_xy": seen["xy"], "yaw_deg": seen["yaw_deg"]}
+            # 1 of 2,600 saved readings of a back in a slot (2026-12-27): something is likely wrong there, so not gone for blind
+            drain_stdin()
+            answer = self.ask(f"The camera can't tell where {spot['id']}'s tile lies ({why}). Lay it straight on its place, then Enter to look again "
+                              "(g = go to its saved place anyway, h = do this one by hand, q = quit): ").strip().lower()
+            if answer == "g":
+                self.broke(step, f"{spot['id']} not read from above ({why}): gone to by its saved place")
+                return flat
+            if answer in ("h", "q"):
+                self.quitting = answer == "q"
+                return None
+            self.broke(step, f"{spot['id']}'s tile straightened ({why})", by_hand=True)
+            self.rig.laid(spot["id"])
+            again = True
+
+    def goes_again(self, pick, layer):
+        """The scripted pick's miss on the mat: looked for again and tried once more. A person is asked after an Esc or a lost camera, for a tile it wouldn't
+        go down on, and at the wall, where the camera can't tell a top tile that's gone."""
+        return self.rig.scripted and self.args.look and layer == "flat" and pick["run"]["stop_reason"] not in ("aborted", "camera") and not self.rig.policy.refused
+
+    def set_down(self, step, pick, picked_from, spot, layer="flat", ask=True):
+        self.moved.add(spot["id"])
+        return super().set_down(step, pick, picked_from, spot, layer, ask)
+
+    def reached_in(self):
+        self.view = None
+
+    def by_hand(self, step, what, instruction=None, spot=None, where=None):
+        if self.quitting:
+            return False
+        self.reached_in()
+        return super().by_hand(step, what, instruction, spot, where)
 
     # --- what a person did, for the grade ---
 
@@ -227,6 +327,8 @@ class Player(crude_run.Run):
             if got is None:
                 return None
             name, frames, from_pose, guess = got
+        if self.in_jaws is None:
+            self.view = None        # it's on the drop zone, where a person may have lifted it to look
         if name is None:
             return None
         if self.reads[-1]["guess"] != name:
@@ -425,6 +527,7 @@ class Player(crude_run.Run):
             answer = self.feed_wall()
             if answer:
                 return {"e": "end", "q": "quit"}[answer]
+        self.view = None        # a new picture each turn: a person fed the wall, or set something right
         got = self.draw(plan)
         if got is None:
             return "quit"

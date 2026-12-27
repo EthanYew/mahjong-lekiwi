@@ -12,7 +12,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
-from mahjong import base_cam, base_cam_collect, camera_poses, config, face_down_play, face_down_rig, hand_tally, interventions, photo_review, play_log
+from mahjong import base_cam, base_cam_collect, camera_poses, config, face_down_play, face_down_rig, hand_tally, interventions, layout, photo_review, play_log
 from mahjong.session import read_events
 
 POSE = {j: 0.0 for j in config.ARM_JOINTS}
@@ -605,3 +605,211 @@ def test_every_slot_is_shown_at_the_real_reading_pose_from_the_forward_layout(mo
                     [*LIGHT, "", "", "q"])
     shots = events_of(folder, "holdup_shot")
     assert len(shots) == 13 and all(set(e["frame_poses"]) == set(real_names) for e in shots)
+
+
+# --- the pick with no learning ---
+
+FWD = ["--layout", "even-hand13-fwd", "--wall-layout", "wall-stations-fwd", "--station", "L2", "--policy", "scripted_pick"]
+
+
+def scripted_hand(monkeypatch, tmp_path, lay=lambda mat: None, reads=None):
+    """The script, with `lay(mat)` moving the hand's tiles as a person might have laid them; the place and turn of every aim;
+    and the rig, once there is one."""
+    from mahjong.scripted_pick import ScriptedPick
+    script = script_in(monkeypatch, tmp_path, HAND + ["4D", "8B"] if reads is None else reads)
+    aimed, rigs, aim, lay_hand = [], [], ScriptedPick.aim, script.Player.lay_hand
+    monkeypatch.setattr(ScriptedPick, "aim", lambda self, xy, yaw, **k: (aimed.append((list(xy), yaw, k)), aim(self, xy, yaw, **k))[1])
+
+    def laid(self):
+        rigs.append(self.rig)
+        lay(self.rig.mat)
+        return lay_hand(self)
+    monkeypatch.setattr(script.Player, "lay_hand", laid)
+    return script, aimed, rigs
+
+
+def tile_at(mat, slot):
+    x, y = next(s["xy"] for s in layout.load("even-hand13-fwd")["spots"] if s["id"] == slot)
+    return min(mat.tiles, key=lambda t: (t["xy"][0] - x) ** 2 + (t["xy"][1] - y) ** 2)
+
+
+def test_the_scripted_pick_plays_an_unattended_hand_of_crooked_tiles_asking_nothing_more(monkeypatch, tmp_path):
+    def crooked(mat):
+        tile_at(mat, "S3")["yaw_deg"] = 22.7
+        tile_at(mat, "S9")["xy"][0] += 0.010
+    script, aimed, _ = scripted_hand(monkeypatch, tmp_path, crooked)
+    folder, prompts = run(script, [*FWD, "--unattended"], [*LIGHT, "", "e", ""])
+    assert len(prompts) == 6                # light, the hand laid, the feed, the end check
+    picks = events_of(folder, "crude_pick")
+    assert all(p["held"] for p in picks) and events_of(folder, "session_start")[0]["policy"] == "scripted_pick"
+    assert [a["policy"] for a in events_of(folder, "attempt")] == ["scripted_pick"] * len(picks)
+    s3, s9 = (aimed[SLOTS.index(s)] for s in ("S3", "S9"))
+    home = {s["id"]: s["xy"] for s in layout.load("even-hand13-fwd")["spots"]}
+    assert s3[1] == pytest.approx(22.7, abs=4) and s9[0][0] - home["S9"][0] == pytest.approx(0.010, abs=0.003)
+    top, bottom = (a[2] for a in aimed if a[2]["level_m"] or a[2]["beside_m"])
+    assert top == {"level_m": config.TILE_THICKNESS_M, "beside_m": 0.0} and bottom == {"level_m": 0.0, "beside_m": config.TILE_THICKNESS_M}
+    assert events_of(folder, "hand_end")[0]["result"] == "end" and not events_of(folder, "crude_break")
+
+
+def test_the_scripted_pick_looks_only_with_the_arm_parked_and_after_a_tile_was_set_down(monkeypatch, tmp_path):
+    from mahjong import lay
+    script, _, rigs = scripted_hand(monkeypatch, tmp_path, reads=HAND[:12] + ["EW", "3C", "8B"])      # the 3C takes EW's place
+    at_rest, pictures = [], lay.pictures
+    monkeypatch.setattr(lay, "pictures", lambda table: (at_rest.append(rigs[0].arm.is_at_rest()), pictures(table))[1])
+    folder, _ = run(script, [*FWD, "--unattended"], [*LIGHT, "", "e", ""])
+    zone = sum(p["step"] == "pick_from_zone" for p in events_of(folder, "crude_pick"))
+    assert zone and all(at_rest) and len(at_rest) == 1 + 2 * 2 + zone        # the hand once; each turn the table and the wall; the drop zone
+
+
+@pytest.mark.parametrize("policy", ["scripted_pick", "sim"])
+def test_every_pick_turns_the_jaws_to_the_slot_as_it_sets_down(monkeypatch, tmp_path, policy):
+    from mahjong.arm import Arm
+    script, got, place = script_in(monkeypatch, tmp_path, HAND), set(), Arm.place
+    monkeypatch.setattr(Arm, "place", lambda self, *a, **k: (got.add(round(k["heading_deg"], 1)), place(self, *a, **k))[1])
+    run(script, [*FWD[:-1], policy], [*LIGHT, "", "q"])
+    assert got == {7.7}
+
+
+def test_the_scripted_pick_looks_again_after_a_miss_and_asks_after_an_esc(monkeypatch, tmp_path):
+    from mahjong import face_down_rig
+    real, calls = face_down_rig.Rig.pick, []
+
+    def pick(self, name, spot, **k):
+        calls.append(name)
+        if calls.count(name) == 1 and name in ("reg_S4", "reg_S8"):         # the first go comes down beside the tile
+            out = real(self, name, spot, **{**k, "aim_xy": [k["aim_xy"][0] + 0.022, k["aim_xy"][1]]})
+            if name == "reg_S8":
+                out["run"]["stop_reason"] = "aborted"
+            return out
+        return real(self, name, spot, **k)
+    monkeypatch.setattr(face_down_rig.Rig, "pick", pick)
+    script, _, _ = scripted_hand(monkeypatch, tmp_path)
+    folder, prompts = run(script, [*FWD, "--unattended"], [*LIGHT, "", "", "e", ""])
+    assert calls.count("reg_S4") == calls.count("reg_S8") == 2
+    assert sum("Check the tile is where it should be" in p for p in prompts) == 1      # S8's, stopped by a person
+    assert [e["spot"] for e in events_of(folder, "lay_check")].count("S4") >= 2
+    assert not any(b["by_hand"] for b in events_of(folder, "crude_break"))
+
+
+def test_a_tile_the_look_cant_place_is_asked_about_before_the_arm_goes(monkeypatch, tmp_path):
+    script, _, rigs = scripted_hand(monkeypatch, tmp_path, lambda mat: tile_at(mat, "S6").update(yaw_deg=70.0))
+    answers, prompts = iter([*LIGHT, ""]), []
+
+    def ask(text):
+        prompts.append(text)
+        if "can't tell where S6" in text:
+            assert rigs[0].arm.is_at_rest() and not events_of(rigs[0].session.dir, "crude_pick")[5:]
+            tile_at(rigs[0].mat, "S6")["yaw_deg"] = 0.0
+            return ""
+        return next(answers, "q")
+    folder = script.main(["--sim", *FWD], ask=ask)
+    assert sum("can't tell where" in p for p in prompts) == 1
+    assert len(events_of(folder, "fd_register_read")) == 13 and all(p["held"] for p in events_of(folder, "crude_pick"))
+    assert [i["step"] for i in events_of(folder, "intervention") if i["kind"] == "fd_by_hand"] == ["register"]
+
+
+@pytest.mark.parametrize("answer, prompts_after, held", [("q", 0, 5), ("g", None, None)])
+def test_q_at_the_look_stops_the_hand_and_g_goes_by_the_saved_place(monkeypatch, tmp_path, answer, prompts_after, held):
+    script, aimed, _ = scripted_hand(monkeypatch, tmp_path, lambda mat: mat.tiles.remove(tile_at(mat, "S6")))
+    folder, prompts = run(script, FWD, [*LIGHT, "", answer])
+    at = next(i for i, p in enumerate(prompts) if "can't tell where S6" in p)
+    if answer == "q":
+        assert len(prompts) - at - 1 == prompts_after and len(events_of(folder, "crude_pick")) == held
+        assert not events_of(folder, "intervention") and events_of(folder, "hand_end")[0]["result"] == "quit"      # stopping isn't a rescue
+    else:
+        home = next(s for s in layout.load("even-hand13-fwd")["spots"] if s["id"] == "S6")
+        assert aimed[5][:2] == (home["xy"], home["yaw_deg"])
+
+
+def test_no_look_goes_by_the_saved_places(monkeypatch, tmp_path):
+    from mahjong import lay
+    script, aimed, _ = scripted_hand(monkeypatch, tmp_path)
+    monkeypatch.setattr(lay, "pictures", lambda _: pytest.fail("looked"))
+    run(script, [*FWD, "--unattended", "--no-look"], [*LIGHT, "", "e", ""])
+    assert [a[0] for a in aimed[:13]] == [s["xy"] for s in layout.load("even-hand13-fwd")["spots"]]
+
+
+@pytest.mark.parametrize("argv", [["--layout", "even-hand13"], ["--wall-layout", "wall-stations"], ["--top-back-mm", "10"], ["--dagger-dataset", "x/y"]])
+def test_the_scripted_pick_plays_only_where_it_was_measured(argv):
+    import play_face_down as script
+    with pytest.raises(SystemExit):
+        script.parse_args([*FWD, *argv])
+    assert script.parse_args([]).policy is None         # the registry's default, as ever
+
+
+def test_a_quit_while_the_hand_is_read_is_reported_with_gaps(monkeypatch, tmp_path, capsys):
+    import session_report
+    script, _, _ = scripted_hand(monkeypatch, tmp_path, lambda mat: mat.tiles.remove(tile_at(mat, "S6")))
+    folder, _ = run(script, FWD, [*LIGHT, "", "q"])
+    capsys.readouterr()
+    monkeypatch.setattr(sys, "argv", ["session_report.py", str(folder)])
+    session_report.main()
+    assert "hand ? ? ?" in capsys.readouterr().out
+
+
+def test_a_quit_at_the_wall_look_doesnt_have_the_wall_fed_again(monkeypatch, tmp_path):
+    from mahjong import lay
+    script, _, _ = scripted_hand(monkeypatch, tmp_path)
+    wall, calls = lay.wall, []
+
+    def strayed(*a):
+        calls.append(1)
+        return {"xy": [0.09, 0.2], "across_m": 0.02, "far": True, "read": {}} if len(calls) == 3 else wall(*a)
+    monkeypatch.setattr(lay, "wall", strayed)
+    folder, prompts = run(script, [*FWD, "--unattended"], [*LIGHT, "", "", "q"])          # fed before turn 3, then q at its look
+    assert "too far to go for" in prompts[-1] and events_of(folder, "hand_end")[0]["result"] == "quit"
+    left = face_down_play.unfinished_turn(read_events(folder), 2)
+    assert left == {"turn": 3, "layer": "top", "choice": None, "drawn": False}          # so --resume draws again and asks for no feed
+
+
+def player(monkeypatch, tmp_path, ask=lambda _: ""):
+    """A Player over the sim, nothing played yet."""
+    from mahjong import face_down_rig
+    script = script_in(monkeypatch, tmp_path, HAND)
+    args = script.parse_args(["--sim", *FWD])
+    spots, station = layout.load(args.layout)["spots"], layout.load(args.wall_layout)["spots"][0]
+    zone = {"id": "zone", "xy": [0.152, -0.011], "yaw_deg": 0.0}
+    rig = face_down_rig.Rig(args, [station, zone, *spots], ["base_view_1"], sim_empty=[zone])
+    rig.open_session("play_fd")
+    return script.Player(rig, args, ask, SLOTS, station, zone, None, {})
+
+
+def test_a_picture_is_dropped_once_a_person_has_reached_in(monkeypatch, tmp_path):
+    from mahjong import lay
+    p = player(monkeypatch, tmp_path)
+    looks = iter([{"xy": [0.09, 0.2], "across_m": 0.02, "far": True, "read": {}}, {"xy": [0.09, 0.2], "across_m": 0.0, "far": False, "read": {}}])
+    monkeypatch.setattr(lay, "wall", lambda *_: next(looks))
+    assert p.aim("draw", p.station, "top", False)["aim_xy"] == [0.09, 0.2] and p.view is None          # the wall was moved
+    p.look_over()
+    monkeypatch.setattr(p, "confirm", lambda *a, **k: (p.reads.append({"guess": "4D"}), ("4D", [], [], None))[1])
+    monkeypatch.setattr(p, "guess", lambda *a, **k: None)
+    p.in_jaws = ({}, "top")
+    p.read([], [])
+    assert p.view is not None           # read in the jaws: nobody touched the table
+    p.in_jaws = None
+    p.read([], [])
+    assert p.view is None               # on the drop zone, lifted to be named
+
+
+def test_q_at_a_regrips_look_stops_the_hand(monkeypatch, tmp_path):
+    p = player(monkeypatch, tmp_path, ask=lambda _: "q")          # nothing on the zone: it can't be placed
+    assert p.regrip(p.zone_spot, 1) is None and p.quitting
+
+
+@pytest.mark.parametrize("stop, again", [("gave up", True), ("cap", True), ("aborted", False), ("camera", False)])
+def test_what_is_tried_again_without_asking(monkeypatch, tmp_path, stop, again):
+    p = player(monkeypatch, tmp_path)
+    assert p.goes_again({"run": {"stop_reason": stop}}, "flat") == again and not p.goes_again({"run": {"stop_reason": stop}}, "top")
+
+
+def test_a_tile_left_beside_its_slot_is_looked_for_there_and_straightening_drops_the_picture(monkeypatch, tmp_path):
+    from mahjong import lay
+    p = player(monkeypatch, tmp_path)
+    slot = p.spot_of["S9"]
+    left = [slot["xy"][0] - 0.004, slot["xy"][1] + 0.013]          # 14mm off, out of the look's sight once the landing's own error is on it
+    p.rig.beside["S9"], looked = left, []
+    monkeypatch.setattr(lay, "flat", lambda view, xy, yaw, *a, **k: (looked.append(xy), {"xy": list(xy), "yaw_deg": yaw, "turned_deg": 0.0, "read": {}})[1])
+    assert p.aim("pick_from_hand", slot, "flat", False)["aim_xy"] == left and looked == [left]
+    assert p.view is not None
+    monkeypatch.setattr(p.rig, "set_down", lambda pick, frm, spot, layer, ask: (ask("Straighten them"), ({"ok": True}, (0.0, 0.0), {"spot": "S9"}))[1])
+    assert p.set_down("place_in_hand", {}, p.zone_spot, slot) and p.view is None

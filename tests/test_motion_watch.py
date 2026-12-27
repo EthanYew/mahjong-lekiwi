@@ -72,3 +72,14 @@ def test_all_motion_goes_through_arm_py():
              if p.name not in ("arm.py", "sim.py")
              for n, line in enumerate(p.read_text().splitlines(), 1) if re.search(r"\.send_action\(", line)]
     assert not calls, f"motion outside mahjong/arm.py: {calls}"
+
+
+def test_the_jaws_own_pose_is_what_meets_a_tile_when_its_given():
+    import numpy as np
+
+    from mahjong import kinematics, motion_watch
+    over = dict(kinematics.hover_command(0.15, 0.04, 0.0, 26.8)[0])
+    clear = dict(kinematics.hover_command(0.15, 0.04, 0.06, 26.8)[0])
+    tile = [[float(v) for v in np.round(kinematics.pincer_tip(over)[:2], 4)]]
+    assert [k for k, _ in motion_watch.check(None, over, tiles=tile)] == ["onto_tile"]
+    assert motion_watch.check(None, over, tiles=tile, jaws=clear) == [] and [k for k, _ in motion_watch.check(None, clear, tiles=tile, jaws=over)] == ["onto_tile"]
