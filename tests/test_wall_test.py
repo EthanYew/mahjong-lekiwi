@@ -330,6 +330,13 @@ def test_the_scripted_pick_draws_from_the_wall_on_the_simulated_arm(monkeypatch,
     assert (row["policy"], row["held"], row["outcome"], row["layer"]) == ("scripted_pick", True, wall_test.CLEAN, layer)
 
 
+def test_the_scripted_pick_doesnt_look_for_a_back_on_a_face_up_tile(monkeypatch, tmp_path):
+    script = script_in(monkeypatch, tmp_path)
+    monkeypatch.setattr(script, "look", lambda *_: pytest.fail("looked"))
+    folder = run(script, ["--policy", "scripted_pick", "--cases", "control", "--trials", "1"], [*LIGHT, "n", "", "c"])
+    assert attempts_of(folder)[0]["aim_xy"] is None
+
+
 def test_the_scripted_pick_aims_at_a_strayed_wall(monkeypatch, tmp_path):
     from mahjong import lay
     from mahjong.scripted_pick import ScriptedPick

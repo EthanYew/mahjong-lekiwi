@@ -139,7 +139,7 @@ def attempt(rig, rng, station, case, ask, ctx, layer=None, **extra):
     raise_m += ctx["top_raise_m"] if layer == "top" else 0.0
     while True:
         seen = None
-        if rig.policy.id == ScriptedPick.id and rig.args.look:
+        if rig.policy.id == ScriptedPick.id and rig.args.look and settings["face"] == "down":         # it finds a tile by its back's green
             seen = look(rig, station, layer, ask)
             if seen is None:
                 return "quit"
