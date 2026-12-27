@@ -62,15 +62,21 @@ def choose(spot_xy, yaw_deg, neighbours, spots=(), reachable=None):
     grid = spot + grid[np.argsort(np.hypot(*grid.T), kind="stable")]           # nearest first, the spot itself first of all
     room = clearance(grid, yaw_deg, neighbours)
     good = room >= want - 1e-6
-    order = [*np.flatnonzero(good), *(i for i in np.argsort(-room, kind="stable") if not good[i])]
-    best, out = int(order[0]), []
-    for i in order if reachable else ():
-        if any(math.dist(grid[i], o) < REACH_STEP_M for o in out):      # beside one it can't: not worth solving again
-            continue
-        if reachable([float(v) for v in grid[i]]):
-            best = int(i)
-            break
-        out.append(grid[i])
+    roomy, tight = np.flatnonzero(good), np.array([i for i in np.argsort(-room, kind="stable") if not good[i]], int)
+
+    def first(places):
+        """The first of them the arm can reach. Beside one it can't, the others wait until the rest have been tried: each costs an IK."""
+        waiting, out = [], []
+        for i in places:
+            if any(math.dist(grid[i], o) < REACH_STEP_M for o in out):
+                waiting.append(i)
+            elif reachable([float(v) for v in grid[i]]):
+                return i
+            else:
+                out.append(grid[i])
+        return next((i for i in waiting if reachable([float(v) for v in grid[i]])), None)
+    best = next((i for i in map(first, (roomy, tight)) if i is not None), None) if reachable else None
+    best = int((roomy if len(roomy) else tight)[0]) if best is None else int(best)
     return {"xy": [float(v) for v in grid[best]], "clear_m": float(room[best]), "off_spot_m": float(math.dist(grid[best], spot)),
             "blocked": bool(room[best] < min(0.0, want) - 1e-6), "crowded": not bool(good[0])}
 

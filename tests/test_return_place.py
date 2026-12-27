@@ -1,12 +1,16 @@
 """Where a held tile goes back: its layout spot, or as near it as drifted neighbours allow (mahjong/return_place.py), and the bench doing it."""
 import builtins
 import math
+import sys
+from pathlib import Path
 
 import numpy as np
 import pytest
 
 from mahjong import config, layout, return_place
 from mahjong.session import read_events
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
 EVEN = layout.load("even-hand14-fwd")["spots"]
 S7 = next(s for s in EVEN if s["id"] == "S7")
@@ -66,6 +70,14 @@ def test_a_place_the_arm_cant_reach_is_passed_over():
     got = return_place.choose(S7["xy"], S7["yaw_deg"], others, OTHERS, reachable=lambda xy: xy[0] > S7["xy"][0] + 0.004)
     assert got["xy"][0] > S7["xy"][0] + 0.004 >= free["xy"][0] and got["clear_m"] >= return_place.BUFFER_M - 1e-6
     assert return_place.choose(S7["xy"], S7["yaw_deg"], others, OTHERS, reachable=lambda xy: False)["xy"] == free["xy"]
+
+
+def test_a_roomy_place_beside_one_out_of_reach_is_still_found():
+    others = drifted("S9", 0, 0.008)
+    free = np.array(return_place.choose(S7["xy"], S7["yaw_deg"], others, OTHERS)["xy"])
+    only = free + [0.0, return_place.STEP_M]        # within REACH_STEP_M of the first one tried
+    got = return_place.choose(S7["xy"], S7["yaw_deg"], others, OTHERS, reachable=lambda xy: math.dist(xy, only) < 1e-6)
+    assert got["xy"] == pytest.approx(only) and got["clear_m"] >= return_place.BUFFER_M - 1e-6
 
 
 def test_a_spot_the_scan_missed_counts_as_taken_and_a_vacated_one_doesnt():
