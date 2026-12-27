@@ -42,11 +42,14 @@ class ScriptedBench(bench.Bench):
 
     sim_policies = load_policies
 
+    def parked_pictures(self):
+        return lay.pictures(self.realsense) if self.args.look else super().parked_pictures()
+
     def hover_over(self, tile, perturb=(0.0, 0.0), spot=None):
         yaw = (self.spot_under(tile, spot) or {}).get("yaw_deg") or 0.0
         if self.args.look:          # before the arm goes over it
             back = bool(getattr(self.args, "face_down", False)) or is_back(tile)
-            seen = lay.flat(lay.pictures(self.realsense), tile["xy"], yaw, back, self.realsense.intrinsics, self.realsense.T_cam_to_base,
+            seen = lay.flat(tile.get("parked_pictures") or lay.pictures(self.realsense), tile["xy"], yaw, back, self.realsense.intrinsics, self.realsense.T_cam_to_base,
                             saved=bool(tile.get("saved_position") or tile.get("wrist_seen")))        # wrist_seen: the scan missed it, the wrist camera didn't
             self.session.event("lay_check", spot=(spot or {}).get("id"), tile=tile["tile_name"], layout_yaw_deg=yaw, **seen)
             if seen["read"].get("past"):

@@ -425,7 +425,9 @@ own (`wrist_0000.jpg`, named like a pickup's first frame), and `wrist_review.py`
 
 After each pickup and return the RealSense rescans the mat. A tile the scan says went is looked at with the
 wrist camera first (once the arm has put down what it holds); one still there is logged as a detection
-glitch, with the wrist frame in the session's `wrist_checks/`. What else changed is settled like this:
+glitch, with the wrist frame in the session's `wrist_checks/`. No look is needed where the scan still has a box on the tile: one it
+couldn't name, or a back it's sure of whose height read too low ("its height misread as 2mm"). When the tile looked at is the one
+to pick up next, the arm goes on from there without resting first. What else changed is settled like this:
 
 - **you pressed `r`** during that pickup or return: the changes were yours (with `b` as well, the
   neighbours are asked about, since either could have moved them);

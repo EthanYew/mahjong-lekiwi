@@ -648,7 +648,9 @@ class Bench:
     def look_at_home(self, tile_name=None, spot=None, tiles=()):
         """A tile not detected at its spot (or by its name), looked at with the wrist camera where it was last set
         down this session (a spot's layout point if it never was): the tile there if it is, else None. Not
-        when the scan's `tiles` have another one that close (crowded)."""
+        when the scan's `tiles` have another one that close (crowded). A tile the camera sees is about to be picked up, so the
+        arm stays over it, with the RealSense pictures the pickup needs taken before it went ("parked_pictures"); after a
+        question it rests, since whoever answered may still be reaching in."""
         key = spot["id"] if spot else tile_name
         home = self.homes.get(key) if key else None
         home = home or (spot["xy"] if spot else None)
@@ -665,12 +667,20 @@ class Bench:
                     **({"low": True} if "height_m" in box else {})}
         if self.crowded(tile, tiles, self.scan_n):
             return None
+        pictures = self.parked_pictures()
         result = self.wrist_look(tile, self.scan_n)
-        self.arm.rest()
+        stay = result["present"] and result.get("by") != "person"
+        if not stay:
+            self.arm.rest()
         if not result["present"]:
             return None
         self.mat.restore(tile)
-        return {"tile_name": tile["tile_name"], "xy": tuple(home), "confidence": 0.0, "wrist_seen": True}
+        return {"tile_name": tile["tile_name"], "xy": tuple(home), "confidence": 0.0, "wrist_seen": True,
+                **({"parked_pictures": pictures} if stay else {})}
+
+    def parked_pictures(self):
+        """RealSense pictures of the mat with the arm out of the way, for a pickup that goes on from the wrist look."""
+        return [self.realsense.snapshot()]
 
     def check_scans(self):
         """Neighbours the scans saw move or turn with no b pressed, one question each (Enter: as they say; or a
@@ -824,12 +834,17 @@ class Bench:
                   "to its tile: put it on a spot")
             self.session.event("attempt_skipped", reason="no_spot_to_turn_to", tile=tile["tile_name"], hover_xy=[hx, hy])
             return None
-        result = self.arm.hover(hx, hy, h["offset_m"], h["clearance_m"], h["gripper"],
+        result = self.arm.hover(hx, hy, h["offset_m"], h["clearance_m"], h["gripper"], direct="parked_pictures" in tile,
                                 heading_deg=self.heading(tile, spot) if self.turned(self.policy) else 0.0)
         if result is None:
             print("Unreachable from the closed-loop hover.")
             self.session.event("attempt_skipped", reason="unreachable", tile=tile["tile_name"], hover_xy=[hx, hy])
         return result
+
+    def rest_if_out(self):
+        """After a hover that didn't happen: a wrist look may have left the arm over the tile (look_at_home)."""
+        if not self.arm.is_at_rest():
+            self.arm.rest()
 
     def at_hover(self, spot, attempt):
         """The arm is over the tile and the policy hasn't started: False calls the pickup off (play's name check)."""
@@ -845,9 +860,13 @@ class Bench:
             return print(f"Holding {self.held['tile_name']} — return or discard it first.")
         spot = self.ask_spot() if self.args.face_down else None
         tile = self.choose(spot=spot)
-        if tile and (result := self.hover_over(tile, spot=spot)):
+        if tile is None:
+            return
+        if result := self.hover_over(tile, spot=spot):
             self.session.event("hover", tile=tile["tile_name"], detection_xy=tile["xy"],
                                attempt_dir=self.hover_photo(tile["tile_name"]), **result)
+        else:
+            self.rest_if_out()
 
     def hover_photo(self, tile_name):
         """Save a current wrist frame from the hover, under the name a pickup's first frame has (policy.run), so
@@ -884,12 +903,16 @@ class Bench:
         if self.args.unattended:
             self.settle_handled(tile)
         attempt = self.session.attempt_dir(tile["tile_name"])
-        self.snapshot(attempt / "overview_before.jpg")
+        if "parked_pictures" in tile:       # the arm is over the tile: the picture from before it went
+            cv2.imwrite(str(attempt / "overview_before.jpg"), tile["parked_pictures"][0])
+        else:
+            self.snapshot(attempt / "overview_before.jpg")
         self.keys.start("pickup")
         recoveries = self.arm.recoveries
         hover = self.hover_over(tile, perturb, spot)
         if hover is None:
             self.keys.stop()
+            self.rest_if_out()
             return None
         if not self.at_hover(spot, attempt):
             self.keys.stop()

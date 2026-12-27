@@ -982,10 +982,12 @@ def test_a_tile_not_detected_at_its_home_is_picked_up_where_the_wrist_camera_see
         tile, reason, _ = b.find(tiles, "8D")
         assert tile is None and reason == "not_detected"
         found = b.look_at_home("8D")
-        assert found["wrist_seen"] and list(found["xy"]) == b.homes.get("8D") and b.arm.is_at_rest()
+        assert found["wrist_seen"] and list(found["xy"]) == b.homes.get("8D")
+        assert not b.arm.is_at_rest() and len(found["parked_pictures"]) == 1      # it's picked up next: the arm stays over it
         b.realsense.tiles.remove(next(t for t in b.realsense.tiles if t["tile_name"] == "8D"))
         b.scan_n += 1                                           # a new scan: its own looks
         assert b.look_at_home("8D") is None                     # not there: a person is asked, as before
+        assert b.arm.is_at_rest()
     finally:
         b.close()
     assert asked == []
@@ -1386,3 +1388,91 @@ def test_a_back_the_scans_lose_is_seen_by_the_wrist_camera_and_picked_up(tmp_pat
     assert asked == []
     attempts = [e for e in events if e["type"] == "attempt"]
     assert [a["spot"] for a in attempts] == ["L", "R"] and all(a["success"] for a in attempts)
+
+
+def lose_r(tmp_path, monkeypatch):
+    """A face-down bench whose scans never see R's back."""
+    b = face_down_bench(tmp_path, monkeypatch, ["--trials", "1"], sees_backs=True)
+    b.realsense.flicker_at(FACE_DOWN_SPOTS[1]["xy"], 50)
+    b.arm.rest()
+    return b
+
+
+def test_a_back_whose_height_is_misread_needs_no_look(tmp_path, monkeypatch):
+    """2026-12-27: a back the detector was 92% sure of read 1-3mm above the table, so the scan dropped it and the arm went to look."""
+    b = lose_r(tmp_path, monkeypatch)
+    x, y = FACE_DOWN_SPOTS[1]["xy"]
+    detect = b.realsense.detect_tiles
+
+    def with_low_back(*args):
+        there = any(np.hypot(t["xy"][0] - x, t["xy"][1] - y) < 0.005 for t in b.realsense.tiles)
+        b.realsense.low_backs = [{"tile_name": config.BACK, "confidence": 0.92, "xy": (x + 0.001, y), "height_m": 0.002}] if there else []
+        return detect(*args)
+    monkeypatch.setattr(b.realsense, "detect_tiles", with_low_back)
+    asked = no_questions(monkeypatch)
+    try:
+        b.trials(1)
+    finally:
+        b.close()
+    events = read_events(b.session.dir)
+    assert not any(e["type"] == "wrist_check" for e in events) and asked == []
+    assert all(e["height_m"] == 0.002 for e in events if e["type"] == "tile_faint")
+    attempts = [e for e in events if e["type"] == "attempt"]
+    assert [(a["spot"], a["success"], a["name_source"]) for a in attempts] == [("L", True, "read"), ("R", True, "faint")]
+    samples = read_all(b.session.dir / "hover_corrections.jsonl")       # its place comes from a pixel, not a detection
+    assert [r["attempt_dir"] for r in samples] == [attempts[0]["attempt_dir"]]
+
+
+def test_a_low_back_says_nothing_about_a_lost_face(tmp_path, monkeypatch):
+    b = sim_bench(tmp_path, monkeypatch, trials=1)
+    tile = {"tile_name": "3B", "xy": [0.151, 0.018]}
+    b.realsense.low_backs = [{"tile_name": config.BACK, "confidence": 0.92, "xy": (0.151, 0.018), "height_m": 0.002}]
+    try:
+        assert b.box_at(tile, 1, 0.01) is None
+        assert b.box_at({**tile, "tile_name": config.BACK}, 1, 0.01)["height_m"] == 0.002
+    finally:
+        b.close()
+
+
+def test_a_look_at_the_tile_to_pick_goes_on_to_the_pickup_without_resting(tmp_path, monkeypatch):
+    b = lose_r(tmp_path, monkeypatch)
+    no_questions(monkeypatch)
+    log, rest, hover, snapshot = [], b.arm.rest, b.arm.hover, b.realsense.snapshot
+    look = b.wrist_look
+    monkeypatch.setattr(b, "wrist_look", lambda *a: log.append("look") or look(*a))
+    monkeypatch.setattr(b.arm, "rest", lambda: (log.append("rest"), rest())[1])
+    monkeypatch.setattr(b.arm, "hover", lambda *a, **k: log.append(("hover", k.get("direct", False))) or hover(*a, **k))
+    monkeypatch.setattr(b.realsense, "snapshot", lambda: log.append(("picture", b.arm.is_at_rest())) or snapshot())
+    try:
+        b.trials(1)
+    finally:
+        b.close()
+    after = log[len(log) - log[::-1].index("look"):]
+    assert after[:2] == [("hover", False), ("hover", True)]         # the look's own hover, then the pickup's: no rest between
+    assert ("picture", False) not in log                            # none with the arm over the mat
+    attempts = [e for e in read_events(b.session.dir) if e["type"] == "attempt"]
+    assert [(a["spot"], a["success"]) for a in attempts] == [("L", True), ("R", True)]
+    assert (b.session.dir / attempts[1]["attempt_dir"] / "overview_before.jpg").stat().st_size > 0
+
+
+def test_a_look_a_person_answered_rests_before_the_pickup(tmp_path, monkeypatch):
+    b = lose_r(tmp_path, monkeypatch)
+    out = b.arm.hover
+    monkeypatch.setattr(b, "wrist_look", lambda tile, scan_n: out(*tile["xy"], 0.045, 0.04, 27) and {"present": True, "by": "person"})
+    try:
+        tile = b.look_at_home(spot=FACE_DOWN_SPOTS[1])
+        assert tile["wrist_seen"] and "parked_pictures" not in tile and b.arm.is_at_rest()
+    finally:
+        b.close()
+
+
+def test_a_pickup_called_off_after_a_look_rests(tmp_path, monkeypatch):
+    b = lose_r(tmp_path, monkeypatch)
+    no_questions(monkeypatch)
+    out = []
+    monkeypatch.setattr(b, "hover_over", lambda *a, **k: out.append(b.arm.is_at_rest()))       # None: out of reach, or turned too far
+    try:
+        assert b.pickup(ask=False, spot=FACE_DOWN_SPOTS[1]) is None
+        assert out == [False] and b.arm.is_at_rest()
+    finally:
+        b.close()
