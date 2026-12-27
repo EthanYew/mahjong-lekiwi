@@ -191,13 +191,26 @@ class Run:
             if answer in ("y", "n", "q"):       # q: treated as no, and the next prompt can quit
                 return answer == "y"
 
-    def pick(self, step, spot, label, raise_m=0.0, back_m=0.0, tile=None):
+    def aim(self, step, spot, layer, again):
+        """What Rig.pick has to be told besides the spot, worked out before each try (again: not the first). None: a person does this
+        one. Nothing for a policy, which sees the tile; play_face_down's looks from above for the scripted pick."""
+        return {}
+
+    def goes_again(self, pick, layer):
+        """Whether a missed pick is tried again without asking a person first."""
+        return False
+
+    def pick(self, step, spot, label, raise_m=0.0, back_m=0.0, tile=None, layer="flat"):
         """The pick at `spot`, tried twice unless a person says otherwise. Its result with the tile held at rest, else None.
-        tile: its name where the hand knows it (None for a face-down tile not yet read). Each try is logged as an `attempt`, as
+        layer: on the mat ("flat"), or the wall's "top" or "bottom". tile: its name where the hand knows it (None for a face-down tile not yet read). Each try is logged as an `attempt`, as
         the bench's and face-up play's are (play_log.pickup_fields), and as a `crude_pick` with what's particular to it here."""
-        tries, camera_reruns = 0, camera.RERUNS
+        tries, camera_reruns, again = 0, camera.RERUNS, False
         while tries < 2:
-            pick = self.rig.pick(label, spot, raise_m=raise_m, back_m=back_m)
+            aim = self.aim(step, spot, layer, again)
+            if aim is None:
+                return None
+            again = True
+            pick = self.rig.pick(label, spot, raise_m=raise_m, back_m=back_m, **aim)
             if pick.get("unreachable"):
                 self.broke(step, f"{spot['id']} is out of the hover's reach")
                 return None
@@ -232,6 +245,8 @@ class Run:
                 return pick
             tries, camera_reruns = tries + 1, camera.RERUNS      # the next try gets its own rerun
             self.broke(step, f"missed at {spot['id']} (stop: {pick['run']['stop_reason']})")
+            if tries < 2 and self.goes_again(pick, layer):
+                continue
             drain_stdin()
             if tries < 2 and self.ask("Check the tile is where it should be. Enter = try again, h = do this one by hand: ").strip().lower() == "h":
                 return None
@@ -278,7 +293,7 @@ class Run:
         raise_m = wall_test.HOVER_RAISE_M[layer]
         back_m = self.args.top_back_mm / 1000 if layer == "top" else 0.0
         self.in_jaws = None
-        pick = self.pick("draw", self.station, f"t{self.turn_no}_draw_{layer}", raise_m, back_m)
+        pick = self.pick("draw", self.station, f"t{self.turn_no}_draw_{layer}", raise_m, back_m, layer=layer)
         if pick is None:
             return ([], []) if self.by_hand("draw", "the wall's tile wasn't drawn", spot=self.zone_spot, where="the drop zone") else None
         frames, from_pose = self.show_held(pick, "show")

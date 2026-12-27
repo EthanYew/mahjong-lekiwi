@@ -59,4 +59,4 @@ Setting a held tile back down. Evidence in `docs/invariant_notes.md`.
   ~8° clockwise, so in a pair the second policy got a tile already turned to the jaws. The offset goes with the arm's
   mounting; measure it again after a move. The hover is turned only
   where its record says `turned` (policy_data.md) or with `bench.py --turn-hover`.
-  `face_down_rig.set_down` (the wall, face-down play) isn't turned. Unconfirmed on the arm. Evidence: `docs/invariant_notes.md`.
+  `face_down_rig.set_down` (the wall, face-down play) isn't turned, except for the scripted pick, whose jaws were turned to the tile. Unconfirmed on the arm. Evidence: `docs/invariant_notes.md`.

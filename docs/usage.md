@@ -1700,6 +1700,7 @@ own hand, so you don't name it, and it plays until a win or the wall runs out. E
 ```
 python scripts/play_face_down.py                          # even-hand13-fwd, the wall at L2 of wall-stations-fwd: you check the hand once, then each drawn tile
 python scripts/play_face_down.py --unattended             # the reader's names are taken: you lay the hand and feed the wall, nothing else
+python scripts/play_face_down.py --policy scripted_pick   # the pick with no learning, a hand on Esc: the overhead camera looks before each pick
 python scripts/play_face_down.py --resume                 # carry on the latest hand from its last finished turn (one that stopped
                                                           # part-way: you're told how to put the table right first)
 python scripts/play_face_down.py --end-check              # the end check of a finished hand that never got it (the script stopped there): no arm
@@ -1727,6 +1728,13 @@ python scripts/play_face_down.py --sim                    # simulated arm and ca
    had wrong without anyone noticing is a silent error. After a win, the tile it won on is on the drop zone: say it as `ZONE=5C`
    if it's wrong. The hand is graded as play's are (`session_report.py`): pressing Enter on
    a read isn't a question, a correction is (`name_corrected`), a step done by hand is a rescue (`fd_by_hand`).
+
+**`--policy scripted_pick`** picks with the [script](#the-scripted-pick-on-the-arm-scriptsrun_scriptedpy) instead of a policy, on the default layouts only. It can't see, so the
+overhead camera finds each tile first, with the arm parked: once for the whole hand before it's read, then at the start of each turn
+(the wall's stack and the hand), and again for a tile just set on the drop zone. It goes where the tile lies, up to 16 mm off its place and
+turned up to 45 degrees, and sets tiles down turned to their slot. A tile it can't place is asked about before the arm goes: lay it
+straight and press Enter, `g` goes to its saved place anyway, `h` you do it, `q` quits. A miss on the mat is looked for again and tried
+once more without asking; at the wall, or after Esc, you're asked. `--no-look` goes by the saved places. No `--dagger-dataset` or `--top-back-mm`.
 
 `--unattended` asks no names. A read under `--reshow-below` (0.6) gets a second hold at the poses, with both holds' votes added. The
 reader's name is taken, even when it makes a fifth copy (logged as `fd_conflict`). It still asks for the wall's feed and for a step

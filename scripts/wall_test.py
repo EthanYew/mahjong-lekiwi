@@ -31,7 +31,7 @@ import cv2
 import numpy as np
 
 from mahjong import face_down_rig
-from mahjong import config, gamepad, base_cam, base_cam_collect, lay, layout, privacy, takeover, wall_test, wrist_check
+from mahjong import config, gamepad, base_cam, base_cam_collect, layout, privacy, takeover, wall_test, wrist_check
 from mahjong.camera import PROBLEMS as CAMERA_PROBLEMS
 from mahjong.face_down_rig import draw_picture, prompt  # noqa: F401  (draw_picture: shared with crude_run and play_face_down)
 from mahjong.perception import drain_stdin
@@ -69,10 +69,6 @@ def parse_args(argv=None):
     return p.parse_args(argv)
 
 
-def table_of(rig):
-    return rig.realsense if rig.realsense is not None else rig.mat
-
-
 def save_before_after(table, station, before, after, folder):
     """The two RealSense frames around the station, side by side: nothing else can show a back that moved."""
     u, v = layout.table_to_pixel(layout.tile_corners(*station["xy"], 0.0), table.intrinsics, table.T_cam_to_base).mean(axis=0)
@@ -103,37 +99,9 @@ def ask_outcome(ask, held, close_mm, photo, taken_s=None):
             return wall_test.OUTCOMES[answer]
 
 
-def look(rig, station, layer, ask):
-    """Where the overhead camera has the stack (lay.wall), a person asked about one that's strayed too far or can't be read; None: quit."""
-    table = table_of(rig)
-    while True:
-        seen = lay.wall(lay.pictures(table), station, layer, table.intrinsics, table.T_cam_to_base)
-        rig.session.event("wall_look", station=station["id"], layer=layer, **seen)
-        if seen["across_m"] is None:        # unclear, or so far off that there's no tile where it looks
-            if rig.args.sim:                # the drawn tiles have no green backs
-                return seen
-            answer = ask(f"The camera can't read where the stack stands ({seen['read']['why']}). Check it's on {station['id']}, then Enter to look again "
-                         "(g = go to the station anyway, q = quit): ").strip().lower()
-            if answer in ("q", "g"):
-                return seen if answer == "g" else None
-            continue
-        side = "left" if seen["across_m"] > 0 else "right"
-        mm = abs(seen["across_m"]) * 1000
-        if not seen["far"]:
-            print(f"  The stack stands {mm:.0f} mm to the {side} of {station['id']}" + (": aiming there." if seen["xy"] != list(station["xy"]) else ", near enough."))
-            return seen
-        answer = ask(f"The stack stands about {mm:.0f} mm to the {side} of {station['id']} (from the robot), too far to go for. Move the wall about {mm:.0f} mm "
-                     f"to the {'right' if side == 'left' else 'left'}, then Enter to look again "
-                     "(g = go to the station anyway, q = quit): ").strip().lower()
-        if answer == "q":
-            return None
-        if answer == "g":
-            return seen
-
-
 def attempt(rig, rng, station, case, ask, ctx, layer=None, **extra):
     """One pick at the station. layer: a cycle's top or bottom. Returns "ok", "fix" (not clean), "stop" (out of reach) or "quit"."""
-    session, table = rig.session, table_of(rig)
+    session, table = rig.session, face_down_rig.table_of(rig)
     settings = wall_test.case_of(case, layer)
     layer, raise_m = settings["layer"], wall_test.HOVER_RAISE_M[settings["layer"]]
     back_m = ctx["back_m"] + (ctx["top_back_m"] if layer == "top" else 0.0)
@@ -141,7 +109,7 @@ def attempt(rig, rng, station, case, ask, ctx, layer=None, **extra):
     while True:
         seen = None
         if rig.policy.id == ScriptedPick.id and rig.args.look and settings["face"] == "down":         # it finds a tile by its back's green
-            seen = look(rig, station, layer, ask)
+            seen = face_down_rig.look_at_wall(rig, station, layer, ask)
             if seen is None:
                 return "quit"
         before = table.snapshot()       # after a person straightened the wall; taken again after a void: the station was laid again
@@ -294,7 +262,7 @@ def push_check(args, station, ask):
 
 def hover_check(rig, spots, ask):
     """The hover over a face-up tile on each station, no policy: the wrist view with the place a tile should be marked, the reach left."""
-    table = table_of(rig)
+    table = face_down_rig.table_of(rig)
     for station_id, station in spots.items():
         if prompt(rig, station, wall_test.hover_step(station_id), ask) == "q":
             return

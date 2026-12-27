@@ -372,6 +372,11 @@ class ScriptedPick:
     def ended(self):
         return self.picker is not None and self.picker.ended
 
+    @property
+    def refused(self):
+        """The last pick never left its hover: out of reach, or past the wrist's roll. Another try would say the same."""
+        return self.picker is not None and not hasattr(self.picker, "points")
+
     def next_command(self, frame, state, anchor_vec, limits, last_safe):
         from .policy import tip_floor
         if self.picker is None:
