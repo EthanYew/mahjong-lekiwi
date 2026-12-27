@@ -16,6 +16,7 @@ import numpy as np
 from . import config
 
 MIN_FRAMES_SEEN = 2     # of a scan's frames: a tile in just one is more likely a flicker than a tile
+LOW_BACK_FRAMES = 3     # ...and a back box too low to be a tile has to be there in most of them (low_backs)
 
 
 class RealSense:
@@ -45,6 +46,7 @@ class RealSense:
         self._boxes_of = (None, [])  # the last frame tile_boxes ran on, and its boxes
         self.last_frames = []       # the latest scan's frames and boxes (detector.save_scan)
         self.faint = []             # the latest scan's tiles too unsure to name (faint_tiles)
+        self.low_backs = []         # ...and its sure back boxes that read too low to be a tile (low_backs)
         self.on_colour = None       # called with each colour frame pulled (a desk video: mahjong/desk_video.py)
         self._lock = threading.Lock()   # one pull at a time: the desk video's thread shares the pipeline
         self._last_pull = 0.0
@@ -122,9 +124,9 @@ class RealSense:
         """Tiles seen over n_frames, merged into one entry per physical tile by a vote (merge_tiles), which
         counts every box down to config.DETECTION_SAVE_CONFIDENCE. Each frame, its filtered depth and
         every box down to there stay in self.last_frames, for the detector's data (detector.save_scan). Fainter boxes
-        only say a tile is there: self.faint (faint_tiles)."""
+        only say a tile is there: self.faint (faint_tiles), and so do sure back boxes at table height: self.low_backs."""
         self._load_detector()
-        raw, every, self.last_frames = [], [], []
+        raw, every, low, self.last_frames = [], [], [], []
         for k in range(n_frames):
             color, depth = self._frames()
             intrinsics = depth.profile.as_video_stream_profile().intrinsics
@@ -141,16 +143,18 @@ class RealSense:
                 p_cam = np.array([(u - intrinsics.ppx) * d / intrinsics.fx, (v - intrinsics.ppy) * d / intrinsics.fy, d, 1.0])
                 x, y, z = (self.T_cam_to_base @ p_cam)[:3]
                 height = float(z) - config.table_z(x, y)
-                if not plausible(box["tile_name"], height):
-                    continue
                 read = {"tile_name": box["tile_name"], "confidence": box["confidence"], "frame": k,
                         "xy": (float(x), float(y)), "height_m": round(height, 4), "pixel": (u, v),
                         "box_px": (float(x2 - x1), float(y2 - y1))}
+                if not plausible(box["tile_name"], height):
+                    low.append(read)
+                    continue
                 every.append(read)
                 if box["confidence"] >= config.DETECTION_SAVE_CONFIDENCE:
                     raw.append(read)
         tiles = merge_tiles(raw, n_frames)
         self.faint = faint_tiles(every, tiles, n_frames)
+        self.low_backs = low_backs(low, tiles, intrinsics, self.T_cam_to_base, n_frames)
         return tiles
 
 
@@ -248,6 +252,25 @@ def faint_tiles(reads, tiles, n_frames=1, radius_m=config.TILE_MERGE_RADIUS_M, m
         faint.append({"tile_name": best["tile_name"], "confidence": best["confidence"],
                       "xy": (float(np.mean([r["xy"][0] for r in cluster])), float(np.mean([r["xy"][1] for r in cluster])))})
     return faint
+
+
+def low_backs(reads, tiles, intrinsics, T_cam_to_base, n_frames=1, radius_m=config.TILE_MERGE_RADIUS_M):
+    """Places the detector is sure of a tile's back but the depth has it at table height: `reads` are the back boxes
+    `plausible` dropped, joined and voted as merge_tiles does, in LOW_BACK_FRAMES of the frames, and not near one of `tiles`.
+    Mat pattern looks like this too, so it's never a tile by itself: it only answers whether a tile the scans had is still
+    there (Bench.box_at). "xy" is where the box's pixel meets a tile's top (config.BACK_TOP_READS_M), as the depth that made
+    it low would move it as well. [{"tile_name", "confidence", "xy", "height_m"}]. In bright daylight 3 of the 10 wrist
+    looks of 2026-12-27 were at one spot (even-hand14-fwd's S1) for this."""
+    from .layout import pixel_to_table
+    if not reads:
+        return []
+    k = intrinsics if isinstance(intrinsics, dict) else {n: getattr(intrinsics, n) for n in ("fx", "fy", "ppx", "ppy")}
+    points = pixel_to_table([r["pixel"] for r in reads], k, T_cam_to_base,
+                            lambda x, y: config.table_z(x, y) + config.BACK_TOP_READS_M)
+    placed = [{**r, "xy": (float(p[0]), float(p[1]))} for r, p in zip(reads, points)]
+    return [{key: t[key] for key in ("tile_name", "confidence", "xy", "height_m")}
+            for t in merge_tiles(placed, n_frames, radius_m, LOW_BACK_FRAMES)
+            if not any(math.dist(t["xy"], other["xy"]) <= radius_m for other in tiles)]
 
 
 def drain_stdin():

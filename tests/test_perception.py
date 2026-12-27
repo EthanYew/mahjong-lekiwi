@@ -1,5 +1,7 @@
+import pytest
+
 from mahjong import config
-from mahjong.perception import merge_tiles, choose_tile, is_back, plausible, sees_backs
+from mahjong.perception import merge_tiles, choose_tile, is_back, low_backs, plausible, sees_backs
 
 
 def test_a_back_box_at_table_height_is_mat_pattern_and_a_face_box_isnt_judged_by_height():
@@ -77,3 +79,32 @@ def test_depth_at_a_box_on_the_frame_edge_uses_the_samples_inside_it():
     frame = DepthFrame()
     assert robust_depth(frame, 2, 240) == 0.5 and robust_depth(frame, 847, 479) == 0.5
     assert robust_depth(frame, 424, 240) == 0.5
+
+
+# --- a sure back whose depth puts it at table height (2026-12-27: S1 of even-hand14-fwd in bright daylight) ---
+
+def low_reads(xy, frames=5, confidence=0.92):
+    """Back boxes over a tile at xy, their depth misread: the xy they carry is as wrong as their height."""
+    import numpy as np
+    from mahjong.layout import table_to_pixel
+    from mahjong.sim import SimPerception
+    T = np.load(config.T_CAM_TO_BASE)
+    (u, v), = table_to_pixel([(*xy, config.table_z(*xy) + config.BACK_TOP_READS_M)], SimPerception.intrinsics, T)
+    return [{"tile_name": config.BACK, "confidence": confidence, "frame": k, "xy": (xy[0] + 0.009, xy[1] - 0.004),
+             "height_m": 0.001, "pixel": (u, v)} for k in range(frames)], SimPerception.intrinsics, T
+
+
+def test_a_sure_back_at_table_height_is_placed_by_its_pixel_not_its_depth():
+    reads, k, T = low_reads((0.146, 0.143))
+    (box,) = low_backs(reads, [], k, T, 5)
+    assert box["xy"] == pytest.approx((0.146, 0.143), abs=1e-3) and box["height_m"] == 0.001 and box["tile_name"] == config.BACK
+
+
+def test_a_low_back_needs_most_frames_a_sure_box_and_no_tile_beside_it():
+    reads, k, T = low_reads((0.146, 0.143), frames=2)
+    assert low_backs(reads, [], k, T, 5) == []                              # two of five
+    reads, k, T = low_reads((0.146, 0.143), confidence=0.4)
+    assert low_backs(reads, [], k, T, 5) == []                              # not sure
+    reads, k, T = low_reads((0.146, 0.143))
+    assert low_backs(reads, [{"xy": (0.150, 0.143)}], k, T, 5) == []        # the same tile, already named
+    assert low_backs([], [], k, T, 5) == []

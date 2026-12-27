@@ -400,7 +400,7 @@ class Bench:
             self.views.forget(point)
         todo, self.unlooked, seen = self.unlooked + lost, [], []
         for scan_n, tile in list(todo):         # a faint box needs no arm, so a held tile doesn't get in the way
-            if self.faint_at(tile, scan_n, interventions.FAINT_SAME_M):
+            if self.box_at(tile, scan_n, interventions.FAINT_SAME_M):
                 todo.remove((scan_n, tile))
                 seen.append(tile)
                 if scan_n == scan["scan"]:
@@ -575,17 +575,21 @@ class Bench:
                            at_scan=self.scan_n, present=None, fill=None, why=why, policy=self.policy.id)
         return True
 
-    def faint_at(self, tile, scan_n, radius_m):
-        """The latest scan's faint box (perception.faint_tiles) within radius_m of a tile it lost: the tile's there, the
-        detector just couldn't name it. Logged as `tile_faint`. The box, or None."""
-        near = [f for f in self.realsense.faint if math.dist(f["xy"], tile["xy"]) <= radius_m]
+    def box_at(self, tile, scan_n, radius_m):
+        """The latest scan's box within radius_m of a tile it lost that says the tile's still there: one the detector
+        couldn't name (perception.faint_tiles), or for a back, a sure one the depth put at table height
+        (perception.low_backs). Logged as `tile_faint`, a low one with its `height_m`. The box, or None."""
+        back = self.args.face_down or perception.is_back(tile)
+        near = [f for f in self.realsense.faint + (self.realsense.low_backs if back else [])
+                if math.dist(f["xy"], tile["xy"]) <= radius_m]
         if not near:
             return None
         box = min(near, key=lambda f: math.dist(f["xy"], tile["xy"]))
+        low = {"height_m": box["height_m"]} if box in self.realsense.low_backs else {}
         print(f"  {tile['tile_name']} not named at ({tile['xy'][0]:.3f}, {tile['xy'][1]:+.3f}), but a box is still there "
-              f"({box['confidence']:.2f})")
+              f"({box['confidence']:.2f}" + (f", its height misread as {box['height_m'] * 1000:.0f}mm)" if low else ")"))
         self.session.event("tile_faint", tile=tile["tile_name"], xy=list(tile["xy"]), scan=scan_n, at_scan=self.scan_n,
-                           confidence=box["confidence"], box_xy=list(box["xy"]), guess=box["tile_name"])
+                           confidence=box["confidence"], box_xy=list(box["xy"]), guess=box["tile_name"], **low)
         return box
 
     def ask_still_there(self, name, x, y):
@@ -654,10 +658,11 @@ class Bench:
         name = config.BACK if self.args.face_down else None     # green side up: no name to read, a back to look for
         tile = {"tile_name": name or tile_name or self.placements.truth_at(key) or self.names.get(key) or config.UNNAMED,
                 "xy": list(home)}
-        box = self.faint_at(tile, self.scan_n, config.TILE_MERGE_RADIUS_M)
+        box = self.box_at(tile, self.scan_n, config.TILE_MERGE_RADIUS_M)
         if box:                     # picked up from where the box is, as a named tile would be
             self.mat.restore(tile)
-            return {"tile_name": tile["tile_name"], "xy": tuple(box["xy"]), "confidence": 0.0, "faint": True}
+            return {"tile_name": tile["tile_name"], "xy": tuple(box["xy"]), "confidence": 0.0, "faint": True,
+                    **({"low": True} if "height_m" in box else {})}
         if self.crowded(tile, tiles, self.scan_n):
             return None
         result = self.wrist_look(tile, self.scan_n)
@@ -961,7 +966,7 @@ class Bench:
         # a lowered or turned hover says nothing about the usual one; a saved position isn't a detection, which the correction is fitted from
         # ...and a person's grasp after a takeover isn't the policy's
         if success and run["grasp_xy"] and not self.args.hover_lower_mm and not self.turned(self.policy) \
-                and not tile.get("saved_position") \
+                and not tile.get("saved_position") and not tile.get("low") \
                 and run.get("takeover_step") is None:
             sample = grasp_record("bench", tile["xy"], run["grasp_xy"], tile_name=tile["tile_name"],
                                   hover_xy=hover["hover_xy"], hover_perturb_xy=list(perturb), policy=self.policy.id,

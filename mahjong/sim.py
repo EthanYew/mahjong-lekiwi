@@ -159,6 +159,7 @@ class SimPerception:
         self.T_render = self.T_cam_to_base      # where the camera really is: a test moves it to fake a knocked tripod
         self.last_frames = []       # the latest scan's frames and boxes, like RealSense's
         self.faint = []             # like RealSense's: tiles too unsure to name (a test sets them)
+        self.low_backs = []         # ...and sure back boxes at table height (a test sets them)
         # xy -> (dx, dy): where the arm must go to reach what the camera sees at xy, as on the real mat (it varies with
         # position, which is what a carried tile's aim has to get right). None: the two agree.
         self.arm_offset = None

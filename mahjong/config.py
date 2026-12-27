@@ -59,6 +59,9 @@ DETECTION_PRESENCE_CONFIDENCE = 0.1
 # At 3mm nothing showed at 568 spots just emptied (docs/invariant_notes.md).
 BACK = "back"
 BACK_MIN_HEIGHT_M = 0.003
+# A sure back box dropped by that cutoff still says a tile the scans just had is there (perception.low_backs). Its depth is
+# what's wrong, so it's placed where its pixel meets this height above the table: what real backs' tops read since 2026-12-10.
+BACK_TOP_READS_M = 0.010
 UNNAMED = "unnamed"                    # a tile's name when no scan or person has given it one: never a spot id or a layout label
 DETECTION_FRAMES = 5
 TILE_MERGE_RADIUS_M = 0.025            # detections closer than this are one physical tile
