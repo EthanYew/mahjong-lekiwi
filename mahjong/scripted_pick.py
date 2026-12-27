@@ -22,6 +22,7 @@ import json
 import numpy as np
 
 from . import config, kinematics
+from .motion_watch import ROLL_LIMIT_DEG
 
 J = config.JOINTS
 CLOSE_UP_M, CLOSE_MOST_M = 0.003, 0.004     # where it closes; the most it accepts (5 mm is where the arm starts losing tiles)
@@ -145,6 +146,10 @@ class Picker:
         self.up = [at(u) for u in self.up_m]
         if self.over is None or any(p is None for p in self.down + self.low + self.up):
             self.phase, self.why = "gave up", "out of reach"
+            return False
+        roll = max((p[4] + self.gap[4] for p in [self.over, *self.low, *self.up]), key=abs)
+        if abs(roll) > ROLL_LIMIT_DEG:          # it would be cut short there, and the jaws go down crooked
+            self.phase, self.why = "gave up", f"the wrist would have to roll to {roll:.0f} degrees, past its {ROLL_LIMIT_DEG:.0f}: straighten the tile"
             return False
         self.want_xy = want
         turn = np.abs(self.over[:5] - reading[:5]).max()

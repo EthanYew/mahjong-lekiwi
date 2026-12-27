@@ -827,9 +827,12 @@ Told the turn, 2.5 degrees out (one standard deviation), 224 picks each, joints 
 | 0 | 100% | 99.1% | 89.7% (92.4% by the layout) |
 | 15 | 93.3% | 98.7% | 90.6% |
 | 30 | 84.8% | 96.9% | 87.5% |
+| 35 | - | 98.2% | 86.2% |
+| 40 | - | 98.7% | 88.8% |
+| 45 | - | 96.4% | 87.1% |
 
-(By the layout none is clean from 15: the jaws square the tile up before they close.) So a reading under 7 degrees (8 face up) is left alone. A tile turned past about 31 degrees, crosswise too, is left alone. Real tiles pasted back at every 10 degrees: at 40 and over, 461 of 462 were left alone and one, face up, went by the layout; up to 30, 1 of 294 (face up, 10 degrees) was read wrong. None of the 1,511 tiles in the saved scans, all lying about as laid, is left alone. White tiles on white stripes can fit crosswise as well or better (by up to 0.11 at a straight S7, `20261227_005524_bench`), so crosswise has to win by 0.12; closer than that, a tile that reads as laid goes by the layout (20 of 324 face up). From the arm's real starts every aim up to 8 mm either side of L2
-is in reach and 10 mm to the left isn't, so over 8 mm a person straightens the wall. A stack over about 20 mm off can't be read at all, so an unread one is for a person too.
+(By the layout none is clean from 15: the jaws square the tile up before they close.) So a reading under 7 degrees (8 face up) is left alone. Turned clockwise, the wrist's roll runs out first at S2 (from about 30), S4 and S1 (from about 40): the pick isn't started. A tile turned past about 45 degrees, crosswise too, is left alone (31 until 2026-12-27; on the arm it had held 6 of 6 turned 25-31 degrees, `20261227_202700_scripted` and the three after). Real tiles pasted back at every 10 degrees (`20261227_205914_simrl_lay_fixes`): up to 40, 1 of 378 (face up, 10 degrees) was read wrong; of those at 40, 75 of 84 were turned for and 9 left alone; at 50 and over, 375 of 378 were left alone, 2 at 50 turned for rightly, and one, face up, went by the layout. None of the 1,511 tiles in the saved scans, all lying about as laid, is left alone. White tiles on white stripes can fit crosswise as well or better (by up to 0.11 at a straight S7, `20261227_005524_bench`), so crosswise has to win by 0.12; closer than that, a tile that reads as laid goes by the layout (20 of 324 face up). From the arm's real starts every aim up to 8 mm either side of L2
+is in reach and 10 mm to the left isn't, so over 8 mm a person straightens the wall. It's looked for up to about 45 mm to each side, to say how far to move it; an unread one is for a person too.
 
 ## The student's camera
 
