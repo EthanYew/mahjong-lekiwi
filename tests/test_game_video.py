@@ -231,6 +231,8 @@ def test_a_face_down_hand_s_picks_turns_and_clips_are_in_its_video(tmp_path):
     assert story.hand_lines(t("2026-11-04T18:02:00")) == ["Hand: 1C 2C"]
     assert story.counts()["picked"] == 2 and story.counts()["attempts"] == 3 and story.counts()["turns"] == 1
     assert "A person checked 3 of the reader's names" in story.ending()
+    revealed = [{**e, "revealed": True} if e["type"] == "fd_hand_confirmed" else e for e in FACE_DOWN_EVENTS]
+    assert game_video.checked_reads(revealed) == 1          # the overhead camera named the 13, not the reader
     shown = game_video.clips(folder, FACE_DOWN_EVENTS)
     assert [(c["step"], c["spot"], c["success"]) for c in shown] == [("register", "S1", True), ("draw", "F", False), ("draw", "F", True)]
     assert game_video.clip_label(shown[0], 4) == "gripper camera, 4x speed: reading S1, held"

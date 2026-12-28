@@ -244,8 +244,9 @@ def final_hand(events, reads):
 
 def checked_reads(events):
     """Face-down play: the reader's names a person checked (the 13 in the hand check, each draw confirmed). Not questions in
-    the grade (pressing Enter on a read isn't one), but a person looked at every one."""
-    hand = sum(len(e.get("hand", {})) for e in events if e["type"] == "fd_hand_confirmed" and e.get("by") == "person")
+    the grade (pressing Enter on a read isn't one), but a person looked at every one. A hand revealed at the start (--reveal) was
+    named by the overhead camera, not the reader: its 13 don't count here."""
+    hand = sum(len(e.get("hand", {})) for e in events if e["type"] == "fd_hand_confirmed" and e.get("by") == "person" and not e.get("revealed"))
     return hand + sum(1 for e in events if e["type"] == "crude_read" and e.get("turn") and e.get("by") != "reader")
 
 

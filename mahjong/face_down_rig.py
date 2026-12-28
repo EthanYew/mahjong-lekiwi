@@ -48,7 +48,7 @@ class Rig:
             layout.check_turnable(self.policy.hover, spots)
             guided = not (args.no_view or args.empty)
             repo = getattr(args, "dagger_dataset", None)
-            desk = getattr(args, "record_desk", False) or scripted and getattr(args, "look", False)
+            desk = getattr(args, "record_desk", False) or getattr(args, "reveal", False) or scripted and getattr(args, "look", False)
             devices = hardware.connect(["arm", "wrist_camera", "base_camera"] + (["realsense"] if guided or desk else [])
                                        + takeover.devices(repo), gamepad_kwargs=takeover.gamepad_kwargs())
             self.arm, self.wrist, self.base = devices["arm"], devices["wrist_camera"], devices["base_camera"]
