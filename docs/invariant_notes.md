@@ -581,9 +581,9 @@ the old code) to 8 (3%). All 8 were at the spot picked up next, and the tile was
 - **3 were a height misread at one corner** (S1 of `even-hand14-fwd`, x 145 y +145mm, bright daylight): the detector was 0.91-0.93
   sure in all 5 frames and the depth put the top 1.1-2.8mm above the table; other scans there read down to -5.5mm. A lower cutoff
   can't follow that, and neither can the mat beside the tile (it read 2-5mm, so the tile came out below it). So a box like this answers
-  only for a tile the scans had there (`perception.low_backs`).
+  only for a back found there earlier in the session and not picked up since (`perception.low_backs`, `Bench.had_back`).
 - **Replay of `low_backs`** on the face-down benches' scans from 2026-12-10 and the November ones after a pickup or with a look: it
-  answers those 3 looks; no low back at any of 709 spots just emptied by a successful pickup (512 in November, 197 in December).
+  answers 2 of those 3 looks (at the third no scan had seen the tile yet, so one look is right); no low back at any of 709 spots just emptied by a successful pickup (512 in November, 197 in December).
   Its place is 0.4-2.9mm from where the last sure scan had the tile (11 boxes with one to compare).
 - **5 had no box at all**: backs turned on purpose beside face-up tiles, 4 at S6 and 1 at S8, in the evening. A lower confidence, a
   larger image or a rotated one doesn't bring them back reliably: the detector needs turned backs to learn from.

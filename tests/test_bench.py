@@ -1400,13 +1400,17 @@ def lose_r(tmp_path, monkeypatch):
 
 def test_a_back_whose_height_is_misread_needs_no_look(tmp_path, monkeypatch):
     """2026-12-27: a back the detector was 92% sure of read 1-3mm above the table, so the scan dropped it and the arm went to look."""
+    import bench
     b = lose_r(tmp_path, monkeypatch)
     x, y = FACE_DOWN_SPOTS[1]["xy"]
+    b.keep_back((x, y))                 # an earlier scan had it
     detect = b.realsense.detect_tiles
 
     def with_low_back(*args):
         there = any(np.hypot(t["xy"][0] - x, t["xy"][1] - y) < 0.005 for t in b.realsense.tiles)
         b.realsense.low_backs = [{"tile_name": config.BACK, "confidence": 0.92, "xy": (x + 0.001, y), "height_m": 0.002}] if there else []
+        if not there:
+            b.realsense.hidden_at = []          # read right again once it's returned, so its landing is logged
         return detect(*args)
     monkeypatch.setattr(b.realsense, "detect_tiles", with_low_back)
     asked = no_questions(monkeypatch)
@@ -1420,16 +1424,62 @@ def test_a_back_whose_height_is_misread_needs_no_look(tmp_path, monkeypatch):
     attempts = [e for e in events if e["type"] == "attempt"]
     assert [(a["spot"], a["success"], a["name_source"]) for a in attempts] == [("L", True, "read"), ("R", True, "faint")]
     samples = read_all(b.session.dir / "hover_corrections.jsonl")       # its place comes from a pixel, not a detection
-    assert [r["attempt_dir"] for r in samples] == [attempts[0]["attempt_dir"]]
+    assert [r.get("excluded") == bench.LOW_BACK for r in samples] == [False, True]
+    assert bench.back_excluded({"tile_name": config.BACK, "low": True}, True) == {"excluded": bench.LOW_BACK}      # the weights checked or not
+    returns = read_all(b.session.dir / "return_corrections.jsonl")
+    assert [r.get("excluded") == bench.LOW_BACK for r in returns] == [False, True]
 
 
 def test_a_low_back_says_nothing_about_a_lost_face(tmp_path, monkeypatch):
     b = sim_bench(tmp_path, monkeypatch, trials=1)
     tile = {"tile_name": "3B", "xy": [0.151, 0.018]}
     b.realsense.low_backs = [{"tile_name": config.BACK, "confidence": 0.92, "xy": (0.151, 0.018), "height_m": 0.002}]
+    b.keep_back((0.151, 0.018))
     try:
         assert b.box_at(tile, 1, 0.01) is None
         assert b.box_at({**tile, "tile_name": config.BACK}, 1, 0.01)["height_m"] == 0.002
+    finally:
+        b.close()
+
+
+def test_a_low_back_where_no_tile_was_ever_found_is_looked_at(tmp_path, monkeypatch):
+    """Mat pattern reads the same, and a spot may never have been laid: the wrist camera says, and then the box is enough until
+    the tile is picked up from there."""
+    b = lose_r(tmp_path, monkeypatch)
+    spot = FACE_DOWN_SPOTS[1]
+    b.realsense.low_backs = [{"tile_name": config.BACK, "confidence": 0.9, "xy": tuple(spot["xy"]), "height_m": 0.001}]
+    b.realsense.tiles = [t for t in b.realsense.tiles if t["xy"] != list(spot["xy"])]
+    looks, look = [], b.wrist_look
+    monkeypatch.setattr(b, "wrist_look", lambda *a: looks.append(1) or look(*a))
+    try:
+        assert b.look_at_home(spot=spot) is None and looks == [1] and b.arm.is_at_rest()
+        b.keep_back(spot["xy"])
+        assert b.look_at_home(spot=spot) is None                # this scan's look already said it's empty
+        b.scan_n += 1
+        b.keep_back(spot["xy"])
+        assert b.look_at_home(spot=spot)["low"] and looks == [1]
+        b.forget_back(spot["xy"])                               # picked up from there
+        assert b.look_at_home(spot=spot) is None and looks == [1, 1]
+    finally:
+        b.close()
+
+
+@pytest.mark.parametrize("touched", ["camera", "arm"])
+def test_a_look_that_needed_a_replug_rests_before_the_pickup(tmp_path, monkeypatch, touched):
+    b = lose_r(tmp_path, monkeypatch)
+    look = b.wrist_look
+
+    def replugged(*a):
+        if touched == "camera":
+            from mahjong import sim
+            b.camera = sim.SimWristCamera(b.arm, b.realsense)
+        else:
+            b.arm.recoveries += 1
+        return look(*a)
+    monkeypatch.setattr(b, "wrist_look", replugged)
+    try:
+        tile = b.look_at_home(spot=FACE_DOWN_SPOTS[1])
+        assert tile["wrist_seen"] and "parked_pictures" not in tile and b.arm.is_at_rest()
     finally:
         b.close()
 
