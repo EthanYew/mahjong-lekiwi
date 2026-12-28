@@ -1442,6 +1442,23 @@ def test_a_low_back_says_nothing_about_a_lost_face(tmp_path, monkeypatch):
         b.close()
 
 
+@pytest.mark.parametrize("arm_lost", [False, True])
+def test_a_back_held_and_not_set_down_is_forgotten_where_it_was(tmp_path, monkeypatch, arm_lost):
+    """Also when the arm drops out with it in the jaws and its return is out of reach: it's discarded, so its spot is empty."""
+    b = face_down_bench(tmp_path, monkeypatch, ["--trials", "1"], sees_backs=True)
+    no_questions(monkeypatch)
+    xy = FACE_DOWN_SPOTS[0]["xy"]
+    if arm_lost:
+        after_each_run(b, lambda: setattr(b.arm, "recoveries", b.arm.recoveries + 1))
+        monkeypatch.setattr(b.arm, "place", lambda *a, **k: None)
+    b.arm.rest()
+    try:
+        b.pickup(ask=False, spot=FACE_DOWN_SPOTS[0])
+        assert b.held and not b.had_back(xy) and b.had_back(FACE_DOWN_SPOTS[1]["xy"])
+    finally:
+        b.close()
+
+
 def test_a_low_back_where_no_tile_was_ever_found_is_looked_at(tmp_path, monkeypatch):
     """Mat pattern reads the same, and a spot may never have been laid: the wrist camera says, and then the box is enough until
     the tile is picked up from there."""

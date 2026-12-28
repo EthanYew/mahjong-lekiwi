@@ -971,6 +971,7 @@ class Bench:
                 self.reopen_camera()
             if holding:             # only an arm's void: the tile goes back before the attempt runs again
                 self.held = self.held_tile(tile, run, hover, attempt.name, spot)
+                self.forget_back(tile["xy"])
                 self.return_tile()
                 if self.held:
                     return None
