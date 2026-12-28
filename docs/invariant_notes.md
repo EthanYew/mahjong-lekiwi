@@ -572,3 +572,19 @@ filter; height from the one depth frame a scan keeps, so per-frame heights are a
   enough to count as a tile.
 - If backs flicker again, look at `height_m` before retraining. The height over the mat right around the tile would ignore drift and
   moves of the arm; not built.
+
+### After the 3mm cutoff: sure backs still read at table height, and looks at the tile about to be picked (2026-12-27)
+
+The 3mm cutoff took wrist looks from 83 (19% of the time of the sessions that had any, 2026-12-22 to 12-26 and the one 12-27 run on
+the old code) to 8 (3%). All 8 were at the spot picked up next, and the tile was there each time.
+
+- **3 were a height misread at one corner** (S1 of `even-hand14-fwd`, x 145 y +145mm, bright daylight): the detector was 0.91-0.93
+  sure in all 5 frames and the depth put the top 1.1-2.8mm above the table; other scans there read down to -5.5mm. A lower cutoff
+  can't follow that, and neither can the mat beside the tile (it read 2-5mm, so the tile came out below it). So a box like this answers
+  only for a back found there earlier in the session and not picked up since (`perception.low_backs`, `Bench.had_back`).
+- **Replay of `low_backs`** on the face-down benches' scans from 2026-12-10 and the November ones after a pickup or with a look: it
+  answers 2 of those 3 looks (at the third no scan had seen the tile yet, so one look is right); no low back at any of 709 spots just emptied by a successful pickup (512 in November, 197 in December).
+  Its place is 0.4-2.9mm from where the last sure scan had the tile (11 boxes with one to compare).
+- **5 had no box at all**: backs turned on purpose beside face-up tiles, 4 at S6 and 1 at S8, in the evening. A lower confidence, a
+  larger image or a rotated one doesn't bring them back reliably: the detector needs turned backs to learn from.
+- **The look then goes on to the pickup** (`Bench.look_at_home`), where it used to rest in between: ~10s from parked to the pickup's hover, not ~18s (simulated, 4 spots). Not run on the arm.

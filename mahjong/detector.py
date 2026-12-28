@@ -98,7 +98,8 @@ def log_scan(realsense, session, scan_n, label, **fields):
     frames = save_session_scan(realsense, session, scan_n, label)
     event = session.event("detections", label=label, scan=scan_n, **fields, **frames, **SCAN_MEMORY,
                           tiles=[{k: t[k] for k in ("tile_name", "xy", "confidence", "reads", "box_px", "pixel", "votes", "frames_seen") if k in t}
-                                 for t in tiles], faint=realsense.faint)
+                                 for t in tiles], faint=realsense.faint,
+                          **({"low_backs": realsense.low_backs} if realsense.low_backs else {}))
     return tiles, event
 
 

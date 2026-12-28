@@ -278,6 +278,25 @@ def test_run_scripted_goes_where_the_check_has_a_tile_the_scan_missed(tmp_path, 
     assert [t["xy"] for t in tiles] == over         # what the return and the log go by
 
 
+def test_run_scripted_reads_the_turn_from_pictures_taken_before_the_wrist_look(monkeypatch):
+    import bench
+    import run_scripted
+    from types import SimpleNamespace
+    from mahjong import lay
+    read = []
+    monkeypatch.setattr(lay, "pictures", lambda _: ["now"])
+    monkeypatch.setattr(lay, "flat", lambda frames, xy, yaw, *a, **k: read.append(frames) or {"yaw_deg": yaw, "turned_deg": 0.0, "xy": None, "read": {}})
+    monkeypatch.setattr(bench.Bench, "hover_over", lambda self, tile, perturb, spot: {})
+    rig = object.__new__(run_scripted.ScriptedBench)
+    rig.args, rig.spots = SimpleNamespace(look=True, face_down=True), []
+    rig.realsense, rig.session = SimpleNamespace(intrinsics=None, T_cam_to_base=None), SimpleNamespace(event=lambda *a, **k: None)
+    rig.policy = SimpleNamespace(aim=lambda xy, yaw: None)
+    assert rig.parked_pictures() == ["now"]
+    for tile in ({"parked_pictures": ["before"], "wrist_seen": True}, {}):         # the arm is over the first
+        rig.hover_over({"tile_name": "back", "xy": (0.10, 0.04), **tile}, spot={"id": "S6", "xy": [0.10, 0.04]})
+    assert read == [["before"], ["now"]]
+
+
 def test_run_scripted_looks_for_a_returned_back_the_scan_missed(monkeypatch):
     import bench
     import run_scripted

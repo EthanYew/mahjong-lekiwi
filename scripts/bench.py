@@ -175,10 +175,15 @@ BACK_UNCHECKED = ("face down: a back box's centre hasn't been checked against a 
                   "and return models are fitted from detections")
 
 
+LOW_BACK = "placed by its pixel: its height was misread"
+
+
 def back_excluded(tile, checked):
     """Provenance that keeps a hover or return sample from a back (perception.is_back) out of the fits, logged all the same,
     unless the live weights' back centres passed the check against face centres (`checked`: detector.backs_checked,
-    worked out once a session)."""
+    worked out once a session). One picked from a low box (Bench.box_at) stays out either way: its place is no detection."""
+    if tile.get("low"):
+        return {"excluded": LOW_BACK}
     return {"excluded": BACK_UNCHECKED} if perception.is_back(tile) and not checked else {}
 
 
@@ -281,6 +286,7 @@ class Bench:
         # {"tile_name", "detection_xy", "home_xy", "grasp_xy", "approach_offset_m", "attempt_dir", "spot"} while holding a tile
         self.held = None
         self.chosen_scan = None     # the scan the tile being picked up was chosen from
+        self.backs_at = []          # where a tile's back lies, as a scan, a wrist look or a return had it this session (had_back)
         self.homes = Homes()        # where each tile belongs, and where the last return put it (place_for)
         self.policy = self.policies[0]      # the one single commands use; trials take turns
         for policy in self.policies:
@@ -358,6 +364,9 @@ class Bench:
                 fields.update(attempt_dir=unseen["attempt_dir"], target_xy=unseen["xy"], released=not self.held)
         self.scan_n += 1
         tiles, scan = detector.log_scan(self.realsense, self.session, self.scan_n, label, **fields)
+        for tile in tiles:
+            if perception.is_back(tile):
+                self.keep_back(tile["xy"])
         hand, self.hands_on = self.hands_on, None
         keyed = label in interventions.ATTEMPT_SCANS and self.pressed(interventions.BY_HAND)
         proposal, seen = self.mat.propose(scan), []
@@ -400,7 +409,7 @@ class Bench:
             self.views.forget(point)
         todo, self.unlooked, seen = self.unlooked + lost, [], []
         for scan_n, tile in list(todo):         # a faint box needs no arm, so a held tile doesn't get in the way
-            if self.faint_at(tile, scan_n, interventions.FAINT_SAME_M):
+            if self.box_at(tile, scan_n, interventions.FAINT_SAME_M):
                 todo.remove((scan_n, tile))
                 seen.append(tile)
                 if scan_n == scan["scan"]:
@@ -575,17 +584,33 @@ class Bench:
                            at_scan=self.scan_n, present=None, fill=None, why=why, policy=self.policy.id)
         return True
 
-    def faint_at(self, tile, scan_n, radius_m):
-        """The latest scan's faint box (perception.faint_tiles) within radius_m of a tile it lost: the tile's there, the
-        detector just couldn't name it. Logged as `tile_faint`. The box, or None."""
-        near = [f for f in self.realsense.faint if math.dist(f["xy"], tile["xy"]) <= radius_m]
+    def had_back(self, xy):
+        """Whether a tile's back was found at this place earlier in the session, and not picked up from there since."""
+        return any(math.dist(p, xy) <= config.TILE_MERGE_RADIUS_M for p in self.backs_at)
+
+    def keep_back(self, xy):
+        self.forget_back(xy)
+        self.backs_at.append(list(xy))
+
+    def forget_back(self, xy):
+        self.backs_at = [p for p in self.backs_at if math.dist(p, xy) > config.TILE_MERGE_RADIUS_M]
+
+    def box_at(self, tile, scan_n, radius_m):
+        """The latest scan's box within radius_m of a tile it lost that says the tile's still there: one the detector
+        couldn't name (perception.faint_tiles), or for a back, a sure one the depth put at table height
+        (perception.low_backs). A low one counts only where a back was found before (had_back): mat pattern looks the
+        same, and a spot may never have been laid. Logged as `tile_faint`, a low one with its `height_m`. The box, or None."""
+        back = (self.args.face_down or perception.is_back(tile)) and self.had_back(tile["xy"])
+        near = [f for f in self.realsense.faint + (self.realsense.low_backs if back else [])
+                if math.dist(f["xy"], tile["xy"]) <= radius_m]
         if not near:
             return None
         box = min(near, key=lambda f: math.dist(f["xy"], tile["xy"]))
+        low = {"height_m": box["height_m"]} if box in self.realsense.low_backs else {}
         print(f"  {tile['tile_name']} not named at ({tile['xy'][0]:.3f}, {tile['xy'][1]:+.3f}), but a box is still there "
-              f"({box['confidence']:.2f})")
+              f"({box['confidence']:.2f}" + (f", its height misread as {box['height_m'] * 1000:.0f}mm)" if low else ")"))
         self.session.event("tile_faint", tile=tile["tile_name"], xy=list(tile["xy"]), scan=scan_n, at_scan=self.scan_n,
-                           confidence=box["confidence"], box_xy=list(box["xy"]), guess=box["tile_name"])
+                           confidence=box["confidence"], box_xy=list(box["xy"]), guess=box["tile_name"], **low)
         return box
 
     def ask_still_there(self, name, x, y):
@@ -623,6 +648,8 @@ class Bench:
                 self.views.keep((x, y), wrist_check.view_template(frame))
         elif result["present"] is False:
             self.views.forget((x, y))
+        if back and result["present"] is not None:
+            (self.keep_back if result["present"] else self.forget_back)((x, y))
         if frame is not None:
             folder = self.session.dir / "wrist_checks"
             folder.mkdir(exist_ok=True)
@@ -644,7 +671,9 @@ class Bench:
     def look_at_home(self, tile_name=None, spot=None, tiles=()):
         """A tile not detected at its spot (or by its name), looked at with the wrist camera where it was last set
         down this session (a spot's layout point if it never was): the tile there if it is, else None. Not
-        when the scan's `tiles` have another one that close (crowded)."""
+        when the scan's `tiles` have another one that close (crowded). A tile the camera sees is about to be picked up, so the
+        arm stays over it, with the RealSense pictures the pickup needs taken before it went ("parked_pictures"). It
+        rests where a person may have reached in: a question, a reopened camera, a recovered arm."""
         key = spot["id"] if spot else tile_name
         home = self.homes.get(key) if key else None
         home = home or (spot["xy"] if spot else None)
@@ -654,18 +683,28 @@ class Bench:
         name = config.BACK if self.args.face_down else None     # green side up: no name to read, a back to look for
         tile = {"tile_name": name or tile_name or self.placements.truth_at(key) or self.names.get(key) or config.UNNAMED,
                 "xy": list(home)}
-        box = self.faint_at(tile, self.scan_n, config.TILE_MERGE_RADIUS_M)
+        box = self.box_at(tile, self.scan_n, config.TILE_MERGE_RADIUS_M)
         if box:                     # picked up from where the box is, as a named tile would be
             self.mat.restore(tile)
-            return {"tile_name": tile["tile_name"], "xy": tuple(box["xy"]), "confidence": 0.0, "faint": True}
+            return {"tile_name": tile["tile_name"], "xy": tuple(box["xy"]), "confidence": 0.0, "faint": True,
+                    **({"low": True} if "height_m" in box else {})}
         if self.crowded(tile, tiles, self.scan_n):
             return None
+        pictures, camera, recoveries = self.parked_pictures(), self.camera, self.arm.recoveries
         result = self.wrist_look(tile, self.scan_n)
-        self.arm.rest()
+        # a reopened camera or a recovered arm may have had someone's hands at it, and the tile moved since the pictures
+        stay = result["present"] and result.get("by") != "person" and self.camera is camera and self.arm.recoveries == recoveries
+        if not stay:
+            self.arm.rest()
         if not result["present"]:
             return None
         self.mat.restore(tile)
-        return {"tile_name": tile["tile_name"], "xy": tuple(home), "confidence": 0.0, "wrist_seen": True}
+        return {"tile_name": tile["tile_name"], "xy": tuple(home), "confidence": 0.0, "wrist_seen": True,
+                **({"parked_pictures": pictures} if stay else {})}
+
+    def parked_pictures(self):
+        """RealSense pictures of the mat with the arm out of the way, for a pickup that goes on from the wrist look."""
+        return [self.realsense.snapshot()]
 
     def check_scans(self):
         """Neighbours the scans saw move or turn with no b pressed, one question each (Enter: as they say; or a
@@ -819,12 +858,17 @@ class Bench:
                   "to its tile: put it on a spot")
             self.session.event("attempt_skipped", reason="no_spot_to_turn_to", tile=tile["tile_name"], hover_xy=[hx, hy])
             return None
-        result = self.arm.hover(hx, hy, h["offset_m"], h["clearance_m"], h["gripper"],
+        result = self.arm.hover(hx, hy, h["offset_m"], h["clearance_m"], h["gripper"], direct="parked_pictures" in tile,
                                 heading_deg=self.heading(tile, spot) if self.turned(self.policy) else 0.0)
         if result is None:
             print("Unreachable from the closed-loop hover.")
             self.session.event("attempt_skipped", reason="unreachable", tile=tile["tile_name"], hover_xy=[hx, hy])
         return result
+
+    def rest_if_out(self):
+        """After a hover that didn't happen: a wrist look may have left the arm over the tile (look_at_home)."""
+        if not self.arm.is_at_rest():
+            self.arm.rest()
 
     def at_hover(self, spot, attempt):
         """The arm is over the tile and the policy hasn't started: False calls the pickup off (play's name check)."""
@@ -840,9 +884,13 @@ class Bench:
             return print(f"Holding {self.held['tile_name']} — return or discard it first.")
         spot = self.ask_spot() if self.args.face_down else None
         tile = self.choose(spot=spot)
-        if tile and (result := self.hover_over(tile, spot=spot)):
+        if tile is None:
+            return
+        if result := self.hover_over(tile, spot=spot):
             self.session.event("hover", tile=tile["tile_name"], detection_xy=tile["xy"],
                                attempt_dir=self.hover_photo(tile["tile_name"]), **result)
+        else:
+            self.rest_if_out()
 
     def hover_photo(self, tile_name):
         """Save a current wrist frame from the hover, under the name a pickup's first frame has (policy.run), so
@@ -879,12 +927,16 @@ class Bench:
         if self.args.unattended:
             self.settle_handled(tile)
         attempt = self.session.attempt_dir(tile["tile_name"])
-        self.snapshot(attempt / "overview_before.jpg")
+        if "parked_pictures" in tile:       # the arm is over the tile: the picture from before it went
+            cv2.imwrite(str(attempt / "overview_before.jpg"), tile["parked_pictures"][0])
+        else:
+            self.snapshot(attempt / "overview_before.jpg")
         self.keys.start("pickup")
         recoveries = self.arm.recoveries
         hover = self.hover_over(tile, perturb, spot)
         if hover is None:
             self.keys.stop()
+            self.rest_if_out()
             return None
         if not self.at_hover(spot, attempt):
             self.keys.stop()
@@ -919,6 +971,7 @@ class Bench:
                 self.reopen_camera()
             if holding:             # only an arm's void: the tile goes back before the attempt runs again
                 self.held = self.held_tile(tile, run, hover, attempt.name, spot)
+                self.forget_back(tile["xy"])
                 self.return_tile()
                 if self.held:
                     return None
@@ -970,6 +1023,7 @@ class Bench:
             append_record(sample, self.samples_path)
         if holding:
             self.held = self.held_tile(tile, run, hover, attempt.name, spot)
+            self.forget_back(tile["xy"])
         print(f"{tile['tile_name']}: {'picked up' if success else 'missed'}")
         if not self.defer:
             self.check_scans()
@@ -981,7 +1035,7 @@ class Bench:
                 "home_xy": self.homes(tile, self.spot_under(tile, spot)), "grasp_xy": run["grasp_xy"] or hover["hover_xy"],
                 "approach_offset_m": hover["offset_m"], "attempt_dir": attempt_dir,
                 "grasp_clearance_m": run.get("grasp_clearance_m"),
-                "spot": spot["id"] if spot else None, "heading_deg": self.heading(tile, spot), "saved_position": bool(tile.get("saved_position"))}
+                "spot": spot["id"] if spot else None, "heading_deg": self.heading(tile, spot), "saved_position": bool(tile.get("saved_position")), "low": bool(tile.get("low"))}
 
     def log_keys(self, attempt_dir, during, presses):
         """The keys pressed during a pickup or a return (KeyMarks), as a `keys` event; what that phase's scan is
@@ -1088,6 +1142,8 @@ class Bench:
         # the returned tile, where the camera saw it (the arm's target is in its own frame, ~40mm from that);
         # a change near its home is the return itself, not a knock
         self.held = None
+        if perception.is_back(held):
+            self.keep_back(home)
         tiles = self.scan("after_return", attempt_dir=held["attempt_dir"], target_xy=home)
         if not held.get("saved_position"):     # a green back can't be seen landing: no sample, no reset (a person squares it, r)
             self.check_landing(held, placed, tiles, self.scan_n)
