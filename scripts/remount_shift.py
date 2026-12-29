@@ -33,7 +33,7 @@ from mahjong.session import is_sim, read_events
 
 MAX_FIT_PX = 2.0          # 2026-12-03's run fitted to under 1px: past this the marker flexed or something moved mid-run
 MAX_DISAGREE_MM = 5.0     # between the two arm models' answers
-LAYOUTS = ",".join(name + markers.MOVED_SUFFIX for name in (markers.ZONE_TEST_LAYOUT, markers.PLAY_LAYOUT, wall_test.LAYOUT))  # on the mat now
+LAYOUTS = ",".join(name + markers.MOVED_SUFFIX for name in (markers.ZONE_TEST_LAYOUT, markers.PLAY_LAYOUT, wall_test.LAYOUT, wall_test.ALONE))  # on the mat now
 
 
 def parse_args(argv=None):

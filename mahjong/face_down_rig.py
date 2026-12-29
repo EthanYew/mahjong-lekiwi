@@ -14,7 +14,7 @@ import cv2
 from . import base_cam_collect, camera_poses, config, hardware, lay, layout, markers, return_place, takeover, wall_test
 from .camera import grab_frames
 from .hover_correction import HoverCorrection
-from .return_correction import ReturnCorrection
+from .return_correction import ReturnCorrection, grip_for_return
 from .session import Session
 from .terminal_keys import Abort, TerminalKeys, new_events
 
@@ -252,7 +252,7 @@ class Rig:
         of reach; the (x, y) asked; what the event says of the place)."""
         to = to or picked_from
         held = {"detection_xy": pick.get("picked_xy") or [float(v) for v in picked_from["xy"]],
-                "grasp_xy": pick["run"]["grasp_xy"] or pick["hover"]["hover_xy"],
+                "grasp_xy": grip_for_return(pick["run"], pick["hover"]["hover_xy"]),
                 "approach_offset_m": pick["hover"]["offset_m"] - wall_test.HOVER_RAISE_M[layer],
                 "grasp_clearance_m": wall_test.above_own_level_m(pick["run"].get("grasp_clearance_m"), layer),
                 "heading_deg": layout.jaw_heading(to)}

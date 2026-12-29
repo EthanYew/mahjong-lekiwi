@@ -113,7 +113,7 @@ from mahjong.gamepad import warn_off_centre
 from mahjong.hover_correction import HoverCorrection, append_record, grasp_record, parse_offsets
 from mahjong.perception import choose_tile, drain_stdin
 from mahjong.terminal_keys import Abort, TerminalKeys, new_events
-from mahjong.return_correction import Homes, ReturnCorrection, carried, check_landing
+from mahjong.return_correction import Homes, ReturnCorrection, carried, check_landing, grip_for_return
 from mahjong.session import Session, ask_conditions, ask_notes
 
 
@@ -1032,7 +1032,7 @@ class Bench:
     def held_tile(self, tile, run, hover, attempt_dir, spot):
         """What a return needs to know of the tile a pickup ended holding."""
         return {"tile_name": tile["tile_name"], "detection_xy": list(tile["xy"]),
-                "home_xy": self.homes(tile, self.spot_under(tile, spot)), "grasp_xy": run["grasp_xy"] or hover["hover_xy"],
+                "home_xy": self.homes(tile, self.spot_under(tile, spot)), "grasp_xy": grip_for_return(run, hover["hover_xy"]),
                 "approach_offset_m": hover["offset_m"], "attempt_dir": attempt_dir,
                 "grasp_clearance_m": run.get("grasp_clearance_m"),
                 "spot": spot["id"] if spot else None, "heading_deg": self.heading(tile, spot), "saved_position": bool(tile.get("saved_position")), "low": bool(tile.get("low"))}

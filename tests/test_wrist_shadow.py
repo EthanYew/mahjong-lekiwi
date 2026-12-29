@@ -57,6 +57,34 @@ def test_what_it_would_have_done(lies, act):
     assert ws.would(ws.measure(picture(q, *lies), q)) == act
 
 
+def test_two_backs_touching_or_one_lying_sideways_are_not_taken_for_one_that_is_off_or_straight():
+    q = hover()
+    for beside in (26.5, -26.5):
+        assert ws.would(ws.measure(np.minimum(picture(q), picture(q, 0, beside)), q)) == "can't tell"
+    assert ws.would(ws.measure(picture(q, 0, 0, 90), q)) == "can't tell"
+
+
+@pytest.mark.parametrize("crooked", [-27, 60])
+def test_a_very_crooked_tile_is_only_said_to_be_turned(crooked, capsys):
+    q = hover()
+    seen = ws.measure(picture(q, 0, 0, crooked), q)
+    assert seen["along_mm"] is None and ws.would(seen) == "turn"
+    assert "along" not in ws.said({**seen, "would": "turn"})
+
+
+def test_a_straight_tile_with_part_of_its_edge_hidden_is_not_called_turned():
+    q = hover()
+    frame = picture(q)
+    frame[:300, 400:] = 200         # its right side gone: glare, say
+    assert ws.measure(frame, q)["why"] == "only part of its far edge was found"
+
+
+def test_a_draw_from_before_the_log_is_not_taken_for_a_flat_tile(tmp_path):
+    folder = session(tmp_path).rename(tmp_path / "20261229_120000_play_fd")
+    assert {r["would"] for r in ws.picks(folder)} == {"can't tell"}
+    ws.report(ws.picks(folder))
+
+
 def test_no_back_or_only_a_stripe_of_its_green_is_not_read():
     q, bare = hover(), np.full((480, 640, 3), 200, np.uint8)
     stripe = cv2.line(bare.copy(), (300, 0), (420, 479), GREEN, 40)
@@ -82,6 +110,38 @@ def saved(folder, lies=(0, 0, 15), shut=True):
 def test_it_looks_at_the_last_frame_before_the_descent(tmp_path):
     seen = ws.look(saved(tmp_path / "001"))
     assert (seen["row"], seen["would"]) == (2, "turn") and seen["up_mm"] == pytest.approx(30, abs=1)
+
+
+def test_one_that_never_got_low_enough_to_close_is_still_looked_at(tmp_path):
+    """It lifts again at the end: the last frame up there isn't the look."""
+    folder = saved(tmp_path / "001", shut=False)
+    with np.load(folder / "act_trace.npz") as z:
+        states = np.concatenate([z["state"], [hover(0.030), hover(0.050)]])
+    np.savez(folder / "act_trace.npz", state=states, action=states)
+    seen = ws.look(folder)
+    assert (seen["row"], seen["would"]) == (2, "turn")
+
+
+def test_a_persons_descent_after_a_takeover_is_not_read_as_the_scripts(tmp_path):
+    folder = saved(tmp_path / "001")
+    with np.load(folder / "act_trace.npz") as z:
+        kept = {k: z[k] for k in ("state", "action")}
+    for taken, why in ((2, "it never went down"), (0, "taken over before it moved")):
+        np.savez(folder / "act_trace.npz", **kept, takeover_step=np.array(taken))
+        assert ws.look(folder)["why"] == why
+    np.savez(folder / "act_trace.npz", **kept, takeover_step=np.array(5))
+    assert ws.look(folder)["row"] == 2
+
+
+def test_an_attempts_damaged_files_do_not_hide_the_others(tmp_path):
+    folder = session(tmp_path)
+    (folder / "001_a" / ws.NAME).write_text('{"why": ')
+    np.savez(folder / "001_a" / "act_trace.npz", state=np.array([]), action=np.array([]))
+    first, second = ws.picks(folder)
+    assert first["why"] == "nothing was recorded" and second["would"] == "nothing"
+    (folder / "001_a" / "act_trace.npz").write_bytes(b"PK cut short")
+    first, second = ws.picks(folder, again=True)
+    assert first["why"].startswith("can't be read") and second["would"] == "nothing"
 
 
 def test_a_tile_in_a_stack_is_not_read(tmp_path):
@@ -116,7 +176,7 @@ def test_the_report_puts_each_look_beside_how_the_pick_went(tmp_path, capsys):
     wrist_shadow.main([str(folder)])
     said = capsys.readouterr().out
     assert [(r["spot"], r["held"], r["mark"], r["would"], r["turned_deg"]) for r in ws.picks(folder)] == [("S7", False, "", "turn", 0.0), ("S7", True, "high", "nothing", 12.0)]
-    assert "would have acted    1: 1 missed" in said and "nothing to do       1: 0 missed, 1 marked high" in said
+    assert "would have acted    1: 1 missed" in said and "nothing to do       1: 0 missed or taken over, 1 marked high" in said
     assert sorted(p.name for p in folder.rglob("*")) == before      # it writes nothing
 
 
@@ -135,7 +195,7 @@ def test_the_script_logs_its_look_after_each_pick_and_returns_the_run(monkeypatc
     monkeypatch.setattr(ws, "log", lambda folder, **said: order.append((folder, said)) or {"would": "turn", "crooked_deg": 15.0, "along_mm": 0.0, "across_mm": 0.0})
     p = sp.ScriptedPick()
     p.aim([0.152, -0.0108], 2.7 + 20)
-    assert p.run(None, None, tmp_path) == {"stop_reason": "done"}
+    assert p.run(None, None, tmp_path)["stop_reason"] == "done"
     folder, said = order[1]
     assert order[0] == "run" and folder == tmp_path and set(said) <= set(ws.SAID)
     assert said["aimed_deg"] == pytest.approx(p.tile[1], abs=0.1) and said["turned_aside_mm"] == 1000 * sp.TURNED_ASIDE_M

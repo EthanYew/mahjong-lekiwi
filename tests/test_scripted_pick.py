@@ -158,7 +158,7 @@ def test_a_tile_lying_as_the_demos_did_is_aimed_at_as_before():
     """Every slot and the wall at L2 are laid so, and those picks work: the turned correction leaves them alone."""
     R, t, turn = sp.scan_map()
     layouts = json.loads(config.LAYOUTS.read_text())
-    for s in [*layouts["even-hand14-fwd"]["spots"], *layouts["even-hand13-fwd"]["spots"], *layouts["wall-stations-fwd"]["spots"]]:
+    for s in [*layouts["even-hand14-fwd"]["spots"], *layouts["even-hand13-fwd"]["spots"], *layouts["wall-stations-fwd"]["spots"], *layouts["wall-alone-fwd"]["spots"]]:
         p = sp.ScriptedPick()
         p.aim(s["xy"], s["yaw_deg"], level_m=config.TILE_THICKNESS_M)
         assert np.hypot(*(p.tile[0] - (R @ np.array(s["xy"]) + t))) < 1e-5 and p.tile[1] == pytest.approx(s["yaw_deg"] + turn)
@@ -182,6 +182,47 @@ def test_the_turned_correction_moves_the_jaws_the_way_the_saved_picks_were_off()
     along = {t: 1000 * float((aimed(t)[0] - aimed(0)[0]) @ [np.cos(np.radians(aimed(t)[1])), np.sin(np.radians(aimed(t)[1]))]) for t in (30, -30)}
     assert along[30] == pytest.approx(-1.5, abs=0.05) and along[-30] == pytest.approx(1.5, abs=0.05)
     assert 1000 * np.hypot(*(aimed(45)[0] - aimed(0)[0])) < 2.4
+
+
+def test_a_return_takes_the_turned_correction_back_out(monkeypatch, tmp_path):
+    """The tile is laid as the layout has it, not as it was picked: the set-down must land where it would have without the correction."""
+    from mahjong import policy
+    from mahjong.return_correction import ReturnCorrection, grip_for_return
+    spot, p = [0.152, -0.0108], sp.ScriptedPick()
+    monkeypatch.setattr(policy, "run", lambda *a, **k: {"grasp_xy": list(np.add([0.16, -0.01], p.shift)), "takeover_step": None})
+    p.aim(spot, 2.7 + 45)
+    run = p.run(None, None, tmp_path)
+    assert 1000 * np.hypot(*run["turned_shift_xy"]) == pytest.approx(2.3, abs=0.05)
+    assert grip_for_return(run, spot) == pytest.approx([0.16, -0.01])
+    assert ReturnCorrection([]).target(spot, spot, grip_for_return(run, spot)) == pytest.approx([0.16, -0.01])
+    assert grip_for_return({**run, "grasp_xy": None}, spot) == spot
+    assert grip_for_return({"grasp_xy": [0.1, 0.2]}, spot) == [0.1, 0.2]           # a policy's: nothing to take out
+    p.aim(spot, 2.7)
+    assert np.hypot(*p.run(None, None, tmp_path)["turned_shift_xy"]) < 1e-5
+
+
+@pytest.mark.parametrize("jaws, mine", [([18, 18, 12, 12, 12, 11], True), ([18, 18, 13, 13, 12, 13], True), ([18, 18, 12, 12, 19, 12], False), ([18, 18, 18, 18, 18, 12], False)],
+                         ids=["only lifted by hand", "taken over as it closed", "opened and closed again by hand", "closed by hand"])
+def test_after_a_takeover_the_correction_goes_with_whoever_gripped(monkeypatch, tmp_path, jaws, mine):
+    from mahjong import policy
+    p = sp.ScriptedPick()
+    np.savez(tmp_path / "act_trace.npz", state=np.array([[0, 0, 0, 0, 0, j] for j in jaws], float))
+    monkeypatch.setattr(policy, "run", lambda *a, **k: {"grasp_xy": [0.16, -0.01], "takeover_step": 3})
+    p.aim([0.152, -0.0108], 2.7 + 45)
+    assert bool(np.hypot(*p.run(None, None, tmp_path)["turned_shift_xy"])) is mine
+    np.savez(tmp_path / "act_trace.npz", state=np.array([]))          # taken over before a frame came: policy.run saves this
+    monkeypatch.setattr(policy, "run", lambda *a, **k: {"grasp_xy": None, "takeover_step": 0})
+    assert p.run(None, None, tmp_path)["turned_shift_xy"] == [0.0, 0.0]
+
+
+def test_the_landings_report_goes_by_the_grip_the_return_aimed_from():
+    """After a person's own close the event's grasp_xy is the script's: person_grasp_xy is what was carried back."""
+    from mahjong.return_correction import landings
+    attempt = {"type": "attempt", "attempt_dir": "001", "tile": "back", "detection_xy": [0.15, 0.0], "hover_xy": [0.16, 0.0], "grasp_xy": [0.162, 0.002], "turned_shift_xy": [0.002, 0.001]}
+    after = [{"type": "return", "xy": [0.16, 0.0], "home_xy": [0.15, 0.0]}, {"type": "detections", "label": "after_return", "tiles": []}]
+    assert landings([attempt, *after])[0]["grasp_xy"] == pytest.approx([0.16, 0.001])
+    person = {**attempt, "person_grasp_xy": [0.17, 0.003], "turned_shift_xy": [0.0, 0.0], "takeover_step": 30}
+    assert landings([person, *after])[0]["grasp_xy"] == [0.17, 0.003]
 
 
 H = config.TILE_THICKNESS_M
@@ -256,6 +297,16 @@ def test_the_simulated_wall_stands_two_high_with_the_target_first():
         assert tiles.shape == (3, 14, 3) and there.all() and (levels[:, 0] == level).all() and levels[0].sum() == (4 if which == "top" else 3)
         under = [j for j in range(1, 14) if np.hypot(*(tiles[0, j, :2] - tiles[0, 0, :2])) < 0.005]
         assert len(under) == level          # the bottom's own top is drawn
+
+
+def test_a_simulated_stack_can_stand_alone_at_another_station(monkeypatch):
+    monkeypatch.setattr(config, "LAYOUTS", config.DATA / "layouts.json")     # the tests' copy is from before these stations
+    for which, tall in (("top", 2), ("bottom", 1)):
+        tiles, there, levels = scripted.wall(which, 3, np.random.default_rng(0), "F3", stacks=1)
+        near = np.hypot(*(tiles[0, :, :2] - tiles[0, 0, :2]).T)
+        assert there.all() and (near < 0.005).sum() == tall and levels[0].sum() == tall - 1
+        nearest = min(np.hypot(*(np.array(s["base_xy"]) - tiles[0, 0, :2])) for s in spec.spots())
+        assert np.sort(near)[tall] == pytest.approx(nearest, abs=0.004)             # the hand's tile beside it is there, whichever is left out
 
 
 def test_a_held_tile_is_clean_only_if_the_pick_was():
