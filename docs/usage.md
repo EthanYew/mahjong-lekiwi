@@ -1753,7 +1753,7 @@ python scripts/play_face_down.py --sim                    # simulated arm and ca
    `end` (the wall's empty), `q`, or a note of anything that went wrong (a bump, a bad landing).
    Every stack is taken to be two high. **One that's only one tile high** costs one empty close: the scripted pick shuts its jaws on nothing at the top
    tile's height, says so, looks again and goes down for the tile, and the next stack is asked for after it. With a policy, or where the camera
-   couldn't place the stack, you're asked instead: `1` = the stack is only one tile high.
+   couldn't place the stack, you're asked instead: `1` = the stack is only one tile high. After a top tile you drew by hand it asks whether one is left there.
 5. **The end check.** Turn the 13 over and say which the robot had wrong (`S3=5C`), or Enter if none, or `s` to skip it. A tile it
    had wrong without anyone noticing is a silent error. After a win, the tile it won on is on the drop zone: say it as `ZONE=5C`
    if it's wrong. The hand is graded as play's are (`session_report.py`): pressing Enter on

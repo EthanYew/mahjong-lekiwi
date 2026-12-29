@@ -852,15 +852,34 @@ def test_a_policys_miss_at_the_top_asks_and_a_person_can_say_the_stack_is_one_hi
     assert json.loads((folder / "checkpoint.json").read_text())["wall_left"] == 0
 
 
+@pytest.mark.parametrize("answer, left", [("0", 0), ("", 1)])
+def test_a_top_tile_drawn_by_hand_asks_what_is_left_on_the_station(monkeypatch, tmp_path, answer, left):
+    """Counted as one of two, a one-high stack's tile left the robot going low for a tile that wasn't there (code review)."""
+    from mahjong import crude_run
+    script = script_in(monkeypatch, tmp_path, HAND)
+    real = crude_run.Run.pick
+    monkeypatch.setattr(crude_run.Run, "pick", lambda self, step, *a, **k: None if step == "draw" else real(self, step, *a, **k))
+    folder, prompts = run(script, [], [*LIGHT, "", "", "", answer, "4D", "", "q"])
+    assert sum("Is there a tile left on F?" in p for p in prompts) == 1
+    assert json.loads((folder / "checkpoint.json").read_text())["wall_left"] == left
+
+
 @pytest.mark.parametrize("why, change", [("a policy", {}), ("not read", {}), ("esc", {"run": {"stop_reason": "aborted"}}),
-                                         ("never closed", {"gripper_command": 18.5}), ("something in the jaws", {"gripper_measured": 6.0})])
+                                         ("never closed", {"gripper_command": 18.5}), ("something in the jaws", {"gripper_measured": 6.0}), ("squeezed out", {})])
 def test_only_an_empty_close_where_the_camera_had_the_stack_shows_one_high(monkeypatch, tmp_path, why, change):
     p = player(monkeypatch, tmp_path)
-    missed = {"run": {"stop_reason": "gave up"}, "gripper_command": 0.0, "gripper_measured": 0.3}
+    empty = [18.7, 18.7, 17.9, 16.1, 14.3, 12.7, 10.6, 8.8, 6.8, 4.6, 2.8, 1.4, 1.0, 0.3]            # 20261229_231039_play_fd's turn 1
+    slipped = [18.7, 18.7, 18.0, 16.3, 14.6, 12.7, 11.1, 9.8, 8.8, 7.9, 7.2, 7.2, 5.0, 3.0, 1.0, 0.3]
+
+    def trace(readings):
+        np.savez(tmp_path / "act_trace.npz", state=np.array([[0.0] * 5 + [r] for r in readings]))
+    trace(empty)
+    missed = {"run": {"stop_reason": "gave up"}, "gripper_command": 0.0, "gripper_measured": 0.3, "attempt": tmp_path}
     p.wall_read = True
     assert p.shows_one_high(missed)
     p.wall_read = why != "not read"
     p.rig.scripted = why != "a policy"
+    trace(slipped if why == "squeezed out" else empty)
     assert not p.shows_one_high({**missed, **change})
 
 

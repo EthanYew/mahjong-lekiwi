@@ -72,6 +72,7 @@ EASE_M, EASE_STALLED_M, EASE_STEPS = 0.0008, 0.003, 8
 MAT_AGREE_M, MAT_MOST_M = 0.001, 0.0065      # stopped twice within this of each other, no higher than this by the readings: that's the mat, whatever
                                             # they say (they can be 4 mm out; the next thing it could be on is a tile's top, 15 mm up)
 FEELS = 3                       # it goes on down this often if it stopped too high: the joints stick for a moment, and that isn't the mat
+MET_FROM, MET_TO, MET_STEPS = 15.0, 4.0, 7      # met_nothing: the jaws' readings, and the most steps between them
 CLOSE_PCT_S, CHECK_STEPS = 60.0, 12
 ON_TILE_PCT, LET_GO_PCT = 14.0, 2.0      # the jaws read 11-13 on a tile; this much wider than the most of that, they've let go
 MOST_STEP_DEG = 1.5             # no joint's command moves more than this in a step
@@ -123,6 +124,17 @@ def turned_shift(deg):
     from sim_twin import spec
     laid = json.loads(spec.REAL_HOVERS.read_text())["yaw_deg"]
     return TURNED_ASIDE_M * (moving_jaw(laid) - moving_jaw(deg))
+
+
+def met_nothing(readings):
+    """Whether the jaws shut without a tile between them at any moment, by their readings through a pick (in order). Empty, they went from MET_FROM to MET_TO
+    in 6 steps (3 of 3 on the arm); on a tile they slow at about 10 and stop at 7 (245 closes), so one squeezed out of them takes longer, or shows a pause."""
+    shut = np.asarray(readings, dtype=float)
+    end = np.flatnonzero(shut < MET_TO)
+    if not len(end):
+        return False
+    wide = np.flatnonzero(shut[:end[0]] >= MET_FROM)
+    return bool(len(wide) and end[0] - wide[-1] - 1 <= MET_STEPS)
 
 
 class Picker:

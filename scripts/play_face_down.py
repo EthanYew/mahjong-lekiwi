@@ -50,12 +50,13 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import cv2
+import numpy as np
 
 from mahjong import (base_cam, base_cam_collect, config, crude_run, desk_video, hardware, face_down_play, face_down_rig, game, hand_view,
                      interventions, lay, layout, markers, play_log, privacy, takeover, wall_test)
 from mahjong.identity import Votes, parse_fixes
 from mahjong.perception import drain_stdin, sees_backs
-from mahjong.scripted_pick import ScriptedPick
+from mahjong.scripted_pick import ScriptedPick, met_nothing
 from mahjong.session import Session, is_sim, read_events
 
 LAY_WINDOW = "lay the hand and the wall (RealSense view)"
@@ -257,10 +258,14 @@ class Player(crude_run.Run):
     KNOWS_ONE_HIGH = True
 
     def shows_one_high(self, pick):
-        """The script went down to the top tile's height right where the camera had the stack, shut its jaws and they met: no tile stands that high.
-        A policy's miss doesn't say so, nor a pick that never closed, nor one sent to the station without a reading: then a person is asked."""
-        return bool(self.rig.scripted and self.wall_read and pick["run"]["stop_reason"] == "gave up" and not self.rig.policy.refused
-                    and pick["gripper_command"] < config.GRIP_CLOSED_BELOW and pick["gripper_measured"] <= config.HOLDING_MARGIN)
+        """The script went down to the top tile's height right where the camera had the stack, shut its jaws and they met, with nothing
+        between them on the way: no tile stands that high. A policy's miss doesn't say so, nor a pick that never closed or squeezed a tile out, nor one sent
+        to the station without a reading: then a person is asked."""
+        if not (self.rig.scripted and self.wall_read and pick["run"]["stop_reason"] == "gave up" and not self.rig.policy.refused
+                    and pick["gripper_command"] < config.GRIP_CLOSED_BELOW and pick["gripper_measured"] <= config.HOLDING_MARGIN):
+            return False
+        with np.load(pick["attempt"] / "act_trace.npz") as trace:
+            return met_nothing(trace["state"][:, config.JOINTS.index("gripper")])
 
     def found_one_high(self, by):
         self.wall_left = 1
@@ -678,6 +683,14 @@ class Player(crude_run.Run):
             self.rig.session.event("fd_hand_fixed", turn=self.turn_no, fixes=fixes)
             self.checkpoint()
 
+    def left_on_station(self):
+        """After a top tile drawn by hand: how many are left there, which only a person has seen. None: quit."""
+        drain_stdin()
+        while True:
+            answer = self.ask(f"Is there a tile left on {self.station['id']}? Enter = yes, one; 0 = none (the stack was one tile high); q = quit: ").strip().lower()
+            if answer in ("", "1", "0", "q"):
+                return None if answer == "q" else 0 if answer == "0" else 1
+
     def turn(self, plan):
         """One draw to its discard. Returns None to go on, or "win", "end" or "quit"."""
         self.turn_no = plan["turn"]
@@ -692,6 +705,11 @@ class Player(crude_run.Run):
         got = self.draw(plan)
         if got is None:
             return "quit"
+        if plan["layer"] == "top" and self.wall_left == 2 and self.in_jaws is None and not got[0]:         # by hand, and never known to be two high
+            left = self.left_on_station()
+            if left is None:
+                return "quit"
+            self.wall_left = left + 1
         self.wall_left -= 1         # drawn, by the arm or by hand
         name = self.read(*got)
         if name is None:
