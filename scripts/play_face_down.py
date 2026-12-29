@@ -24,8 +24,8 @@ runs out. Built on the crude run's turn (mahjong/crude_run.py), with every tile 
 5. At the end, turn the 13 over and check them against the robot's hand: a tile it had wrong is a silent error.
 
 A read under --reshow-below is no name, attended or not: a tile gripped badly can have its back to the camera, and the reader
-still says something. The arm sets the tile down (a drawn one on the drop zone), picks it up again and shows it again, up to
-twice, and then a person names it from the last look's photos, which are saved as any hold's are. X there says the face isn't
+still says something. The arm sets the tile down (a drawn one on the drop zone), picks it up again and shows it again,
+once, and then a person names it from the last look's photos, which are saved as any hold's are. X there says the face isn't
 visible: they're dropped, and the person looks at the tile itself (--no-view too).
 
 --unattended: the reader's name is taken, and none is asked but for a tile it still can't read after that. Play goes on with a
@@ -70,7 +70,7 @@ def parse_args(argv=None):
     p.add_argument("--wall-stacks", type=int, default=4, help="stacks of 2 to lay the wall with at the start (default %(default)s)")
     p.add_argument("--top-back-mm", type=float, default=0.0, help="a top tile's hover starts this much nearer the robot (default %(default)s)")
     p.add_argument("--unattended", action="store_true", help="take the reader's names: what's asked is the wall's feed, steps the arm couldn't do, and tiles it "
-                                                                   "can't read after two more tries")
+                                                                   "can't read after another try")
     p.add_argument("--reveal", action="store_true",
                    help="lay the starting hand FACE UP: the overhead camera names all 13 at once, you check them and turn them over, and the "
                         "arm doesn't pick each one up to read it (works with --unattended)")
@@ -286,7 +286,7 @@ class Player(crude_run.Run):
 
     def read_or_regrip(self, frames, from_pose, spot, **fields):
         """The held tile's name. While the reader is too unsure for one, the tile goes down on `spot` (a slot's is back there already),
-        and is picked up and shown again, up to REGRIPS times: the same grip shown twice never changed an answer (4 of 4). Returns
+        and is picked up and shown again, REGRIPS times at most: the same grip shown twice never changed an answer (4 of 4). Returns
         (frames, poses, guess) of the last look that has photos, for a person to name it from when there's no guess (--no-view: no frames,
         they look at the tile), or None if one quit."""
         self.regrips = 0

@@ -537,11 +537,11 @@ def test_an_unsure_draw_is_set_down_and_picked_up_again_not_named(monkeypatch, t
 @pytest.mark.parametrize("where", ["draw t1", "S5"])
 def test_a_tile_unsure_after_every_regrip_is_named_from_its_photos_which_are_kept(monkeypatch, tmp_path, where):
     """`20261229_224836_play_fd`, S10: a 6C plain in every photo, dropped as if it had no face, and the person had to lift the tile."""
-    unsure = [("2B", 0.12)] * 3
+    unsure = [("2B", 0.12)] * 2
     reads = HAND + unsure if where == "draw t1" else HAND[:4] + unsure + HAND[5:] + ["4D"]
     script = script_in(monkeypatch, tmp_path, reads)
     folder, prompts = run(script, ["--unattended"], [*LIGHT, "", "5C", "e", ""])
-    assert "has no name" in prompts[4] and len(events_of(folder, "crude_regrip")) == 2
+    assert "has no name" in prompts[4] and len(events_of(folder, "crude_regrip")) == 1
     named = [i for i in events_of(folder, "intervention") if i["kind"] == "name_corrected"]
     assert [(i["slot"], i["read"], i["name"]) for i in named] == [(where, None, "5C")]
     assert "from the photos" in prompts[4]
@@ -554,7 +554,7 @@ def test_a_tile_unsure_after_every_regrip_is_named_from_its_photos_which_are_kep
 @pytest.mark.parametrize("argv, looked", [([], ["x", "5C"]), (["--no-view"], ["5C"])])
 @pytest.mark.parametrize("where", ["draw t1", "S5"])
 def test_an_unsure_tile_whose_photos_show_no_face_is_named_by_looking_and_they_arent_kept(monkeypatch, tmp_path, where, argv, looked):
-    unsure = [("2B", 0.12)] * 3
+    unsure = [("2B", 0.12)] * 2
     reads = HAND + unsure if where == "draw t1" else HAND[:4] + unsure + HAND[5:] + ["4D"]
     folder, prompts = run(script_in(monkeypatch, tmp_path, reads), ["--unattended", *argv], [*LIGHT, "", *looked, "e", ""])
     assert "lift" in prompts[3 + len(looked)]
@@ -565,7 +565,7 @@ def test_an_unsure_tile_whose_photos_show_no_face_is_named_by_looking_and_they_a
 
 
 def test_an_attended_unsure_draw_is_named_from_its_photos_which_are_kept(monkeypatch, tmp_path):
-    folder, _ = run(script_in(monkeypatch, tmp_path, HAND + [("2B", 0.12)] * 3), [], [*LIGHT, "", "", "8B", "end", ""])
+    folder, _ = run(script_in(monkeypatch, tmp_path, HAND + [("2B", 0.12)] * 2), [], [*LIGHT, "", "", "8B", "end", ""])
     (shot,) = [s for s in events_of(folder, "holdup_shot") if s["spot"] == "draw t1"]
     assert (shot["tile"], shot["filed_by"], shot["guess"]) == ("8B", "person", None)
 
@@ -603,10 +603,10 @@ def test_a_slot_named_from_its_photos_in_the_window_leaves_the_table_alone(monke
 
 
 def test_x_after_the_unsure_regrips_gets_no_more_of_them(monkeypatch, tmp_path):
-    script = script_in(monkeypatch, tmp_path, HAND + [("2B", 0.12), ("2B", 0.12), "7C"])     # sure at last, and still a hidden face
+    script = script_in(monkeypatch, tmp_path, HAND + [("2B", 0.12), "7C"])     # sure at last, and still a hidden face
     folder, _ = run(script, [], [*LIGHT, "", "", "x", "8B", "end", ""])
     (read,) = events_of(folder, "crude_read")
-    assert len(events_of(folder, "crude_regrip")) == 2 and read["name"] == "8B" and read["regrips"] == 2
+    assert len(events_of(folder, "crude_regrip")) == 1 and read["name"] == "8B" and read["regrips"] == 1
 
 
 def test_a_slot_a_person_named_by_looking_is_back_on_its_outline(monkeypatch, tmp_path):
@@ -621,11 +621,11 @@ def test_a_slot_a_person_named_by_looking_is_back_on_its_outline(monkeypatch, tm
 def test_a_face_still_hidden_after_every_regrip_is_named_by_looking_and_its_photos_are_not_kept(monkeypatch, tmp_path):
     """Faceless photos filed under a name would teach the reader nothing, and a review marking them X would leave the hand
     not verified: they're dropped, and the person names the tile by looking."""
-    script = script_in(monkeypatch, tmp_path, HAND + ["4D", "8B", "8B"])
-    answers = [*LIGHT, "", "", "x", "x", "x", "8B", "end", ""]
+    script = script_in(monkeypatch, tmp_path, HAND + ["4D", "8B"])
+    answers = [*LIGHT, "", "", "x", "x", "8B", "end", ""]
     folder, _ = run(script, [], answers)
     (read,) = events_of(folder, "crude_read")
-    assert read["name"] == "8B" and read["face_hidden"] is True and read["regrips"] == 2
+    assert read["name"] == "8B" and read["face_hidden"] is True and read["regrips"] == 1
     assert [s for s in events_of(folder, "holdup_shot") if s["spot"] == "draw t1"] == []
 
 

@@ -107,8 +107,8 @@ WINDOW = "what the base camera saw"
 HELD_WAIT_S = 20.0      # the photo window with the drawn tile still gripped: past this with nothing typed, it's set on the zone.
                         # The gripper stalls on a held tile (motion.md), so a person's open-ended wait isn't spent holding. Unconfirmed on the arm
 TIMED_OUT = object()    # type_in_window gave up waiting
-REGRIPS = 2     # X (face not visible), or a read play_face_down won't take: the arm picks the tile up again and shows it again, this
-                # many times before a person names it
+REGRIPS = 1     # X (face not visible), or a read play_face_down won't take: the arm picks the tile up again and shows it again, this
+                # many times before a person names it. Was 2 until 2026-12-30: the owner's call, a second is unlikely to do what the first didn't
 
 
 def photos_with_guess(frames, guess, typed, about=""):
@@ -387,7 +387,7 @@ class Run:
         """A person's word on the reader's guess: Enter accepts, a name replaces it, X says the face was hidden. The drawn tile is
         still in the jaws; where the photos can't name it for them (none, --no-view) a person has to look at it, so it's set on
         the drop zone first. With `spot` (the drop zone), X sets it there and has the arm pick it up again and show it again
-        (`regrip`, up to REGRIPS times, setting it back each time), and the new photos are read and asked about; after that, or
+        (`regrip`, REGRIPS times at most, setting it back each time), and the new photos are read and asked about; after that, or
         without `spot` (regrips: how many it has had already), the faceless photos are dropped (they'd teach the reader nothing) and a person names the tile by looking.
         Returns (name, frames, poses, guess) of the hold the name went with (no frames: none worth keeping), or None if they quit."""
         if (not frames or self.args.no_view) and not self.onto_zone_to_look():
