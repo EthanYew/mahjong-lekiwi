@@ -198,6 +198,8 @@ class Player(crude_run.Run):
         """For the scripted pick, which can't see: what the tile lies on, and where and how it lies. A policy is told nothing."""
         if not self.rig.scripted:
             return {}
+        if layer != "flat" and self.args.look:
+            self.rig.session.event("fd_wall_look", turn=self.turn_no, step=step, layer=layer)     # a stop from here on: the wall's been fed
         if not drift_guard.grips_ok(self.rig.policy, self.rig.arm, face_down_rig.table_of(self.rig), self.asked_about_the_camera, self.rig.session, self.args.sim):
             self.quitting = True
             return None
@@ -209,7 +211,6 @@ class Player(crude_run.Run):
                 return {"stack": stack}
             if self.view is None or again:
                 self.look_over()
-            self.rig.session.event("fd_wall_look", turn=self.turn_no, step=step, layer=layer)     # a stop from here on: the wall's been fed
             asked = []
             seen = face_down_rig.look_at_wall(self.rig, spot, layer, lambda text: (asked.append(text), self.ask(text))[1])
             if asked:
@@ -249,7 +250,6 @@ class Player(crude_run.Run):
 
     def asked_about_the_camera(self, text):
         """ask, for drift_guard: whatever they moved, the pictures from before it are no good."""
-        drain_stdin()
         answer = self.ask(text)
         self.reached_in()
         return answer

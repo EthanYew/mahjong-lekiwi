@@ -21,10 +21,17 @@ class Table:
 
 
 class Arm:
-    rests = 0
+    def __init__(self):
+        self.did = []
 
     def rest(self):
-        self.rests += 1
+        self.did.append("rest")
+
+    def move_to(self, pose, seconds):
+        self.did.append(pose)
+
+    def sleep(self, seconds):
+        pass
 
 
 class Log:
@@ -46,10 +53,10 @@ def never(text):
 def test_a_camera_where_it_was_asks_nothing():
     arm, log = Arm(), Log()
     assert drift_guard.camera_ok(arm, Table(1.0), never, log, reference=reference()) == "ok"
-    assert arm.rests == 1 and log.events[0][1]["moved"] is False
+    assert arm.did == ["rest", {j: config.REST_POSE[j] for j in config.ARM_JOINTS}] and log.events[0][1]["moved"] is False
 
 
-@pytest.mark.parametrize("answer, state", [("g", "asked"), ("q", "quit")])
+@pytest.mark.parametrize("answer, state", [("g", "anyway"), ("q", "quit")])
 def test_a_camera_that_moved_as_on_12_29_is_asked_about(answer, state):
     said = []
     assert drift_guard.camera_ok(Arm(), Table(7.0), lambda t: said.append(t) or answer, Log(), reference=reference()) == state
@@ -63,7 +70,7 @@ def test_a_camera_put_back_while_asked_goes_on():
     def put_back(text):
         table.up_px = 0.5
         return ""
-    assert drift_guard.camera_ok(Arm(), table, put_back, Log(), reference=reference()) == "asked"
+    assert drift_guard.camera_ok(Arm(), table, put_back, Log(), reference=reference()) == "fixed"
 
 
 @pytest.mark.parametrize("result, off", [({"inliers": 3, "status": "warn"}, True), ({"shift_mm": 0.9, "rotation_deg": 0.54}, False), ({"shift_mm": 0.9, "rotation_deg": 1.8}, True)])
@@ -88,7 +95,7 @@ def test_the_hand_of_12_29_is_said_at_its_third_pick_and_only_once():
     drift, new = looks(-6.6, -5.4, -4.2, -5.4, -5.1, -4.3, -7.7)
     assert new == [False, False, True, False, False, False, False]
     due = drift.take()
-    assert due["median_mm"] == -5.4 and "too far out" in due["text"] and drift.take() is None
+    assert due["off"][0]["median_mm"] == -5.4 and "too far out" in due["text"] and drift.take() is None
 
 
 @pytest.mark.parametrize("along", [(-3.4, -3.7, -0.4, -4.7, -3.2, -3.5, -3.8, -4.1), (-6, 6, -6, 6), (-6, -6, -1, -6, -6), (-6, None, -6)])
@@ -101,6 +108,28 @@ def test_an_unread_look_says_nothing_either_way_and_a_right_one_lets_it_be_said_
     assert looks(-6, -6, -6, 0, -6, -6, -6)[1] == [False, False, True, False, False, False, True]
     assert looks(6, 6, 6)[0].take()["text"].count("too near the robot") == 1
     assert "moving jaw" in looks(0, 0, 0, across=6.0)[0].take()["text"]
+
+
+def test_off_both_ways_is_said_both_ways():
+    text = looks(-6, -6, -6, across=6.0)[0].take()["text"]
+    assert "too far out" in text and "moving jaw" in text
+
+
+def test_one_tile_picked_again_is_one_look():
+    drift = ws.Drift()
+    off = {"along_mm": -6.0, "across_mm": 0.0}
+    assert not any(drift.add(off, (0.10, 0.05 + 0.002 * i)) for i in range(5))
+    assert drift.add(off, (0.15, 0.05)) is None and drift.add(off, (0.10, 0.10))
+
+
+def test_grips_still_off_once_the_camera_was_put_back_are_said_again():
+    policy, table = Policy(-6, -6, -6), Table(7.0)
+
+    def put_back(text):
+        table.up_px = 0.0
+        return ""
+    assert drift_guard.grips_ok(policy, Arm(), table, put_back, Log(), reference=reference())
+    assert [bool(policy.drift.add({"along_mm": -6.0, "across_mm": 0.0})) for _ in range(3)] == [False, False, True]
 
 
 class Policy:

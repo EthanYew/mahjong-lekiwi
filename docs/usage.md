@@ -1786,7 +1786,7 @@ once more without asking; at the wall, or after Esc, you're asked. `--no-look` g
 
 **Has the overhead camera moved?** Before the hand is laid, the script compares the camera's picture of the parked robot with the setup reference (as `setup_check.py` does). Over 2 mm off, or
 turned 1.5 degrees or more, it stops and says which way: nudge it back and press Enter to look again, `g` goes on anyway, `q` quits (then line it up in a window with
-`setup_check.py --skip-tiles`). With no reference, or one from another calibration, it prints a warning and goes on. With the scripted pick, 3 tiles in a row that the wrist camera reads as gripped more than 4 mm off the
+`setup_check.py --skip-tiles`). With no reference, or one from another calibration, it prints a warning and goes on. With the scripted pick, 3 different tiles in a row that the wrist camera reads as gripped more than 4 mm off the
 same way (too far out, say) stop it before the next pick, `--unattended` too: it checks the overhead camera again and asks. It never changes the aim by itself. `wall_test.py` does both; `run_scripted.py` checks the camera at the
 start and prints the warning about the grips. Events: `camera_check`, `grip_drift`.
 

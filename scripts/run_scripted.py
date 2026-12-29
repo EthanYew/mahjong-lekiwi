@@ -47,7 +47,6 @@ class ScriptedBench(bench.Bench):
 
     def hover_over(self, tile, perturb=(0.0, 0.0), spot=None):
         yaw = (self.spot_under(tile, spot) or {}).get("yaw_deg") or 0.0
-        aim_xy = tile["xy"]
         if self.args.look:          # before the arm goes over it
             back = bool(getattr(self.args, "face_down", False)) or is_back(tile)
             seen = lay.flat(tile.get("parked_pictures") or lay.pictures(self.realsense), tile["xy"], yaw, back, self.realsense.intrinsics, self.realsense.T_cam_to_base,
@@ -61,14 +60,14 @@ class ScriptedBench(bench.Bench):
                 print(f"  The tile lies turned {seen['turned_deg']:+.0f} degrees from the layout: the jaws turn with it.")
             elif "why" in seen["read"]:
                 print(f"  The camera can't read how the tile lies ({seen['read']['why']}): going by the layout.")
-            yaw, aim_xy = seen["yaw_deg"], seen["aim_xy"]
+            yaw = seen["yaw_deg"]
             if seen["xy"]:          # the scan missed it: the spot's saved place was all there was
                 off = math.dist(seen["xy"], tile["xy"]) * 1000
                 print(f"  The scan missed this tile; the camera check has it {off:.0f} mm from its saved place: going there.")
-                tile["xy"] = tuple(seen["xy"])          # in place: the return and the log go by where it was picked, too
+            tile["xy"] = tuple(seen["aim_xy"])          # in place: the return and the log go by where it was picked, too
         hover = super().hover_over(tile, perturb, spot)
         if hover is not None:
-            self.policy.aim(aim_xy, yaw)
+            self.policy.aim(tile["xy"], yaw)
         return hover
 
 
@@ -109,9 +108,12 @@ def make_bench(args):
             print(text)
             return "g"
         return input(text)
-    if drift_guard.camera_ok(b.arm, b.realsense, ask, b.session, args.sim) == "quit":
+    try:
+        if drift_guard.camera_ok(b.arm, b.realsense, ask, b.session, args.sim) == "quit":
+            raise SystemExit("Quit: the overhead camera has moved.")
+    except BaseException:           # bench.main closes it only once it has it
         b.close()
-        raise SystemExit("Quit: the overhead camera has moved.")
+        raise
     return b
 
 

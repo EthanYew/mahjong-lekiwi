@@ -8,8 +8,10 @@ gripped 4-8 mm too far out, near the tiles' far edge (20261229_224836_play_fd). 
 
 A person is asked, never the aim changed: what moved is theirs to put back, and a shift learned from it would be wrong the moment they did.
 """
+from . import config
 from . import setup_check as sc
 from .hover_correction import setup_fingerprint
+from .perception import drain_stdin
 
 FIX = "Nudge it back and press Enter to look again, or q and line it up in a window with: python scripts/setup_check.py --skip-tiles"
 
@@ -30,14 +32,24 @@ def moved(result):
     return "shift_mm" not in result or result["shift_mm"] > sc.LIMITS["camera_mm"][0] or sc.grade(result["rotation_deg"], "camera_deg") == "fail"
 
 
+def answer_to(ask, text):
+    """A key pressed while the arm was moving isn't the answer."""
+    drain_stdin()
+    return ask(text).strip().lower()
+
+
 def camera_ok(arm, table, ask, session, sim=False, reference=None):
-    """Whether the overhead camera is where it was: "ok", "unchecked", "asked" (it had moved: put right since, or a person goes on anyway) or "quit"."""
+    """Whether the overhead camera is where it was: "ok", "unchecked", "fixed" (it had moved, and was put right), "anyway" (it has, and a person goes on)
+    or "quit". Call it with the jaws empty."""
     if sim or table is None:
         return "unchecked"
     reference = reference or sc.load_reference()
     asked = False
     while True:
         arm.rest()
+        # exactly the reference's pose, as setup_check.py: rest() leaves an arm found parked up to 3 degrees off, and the folded arm is half of what's matched
+        arm.move_to({j: config.REST_POSE[j] for j in config.ARM_JOINTS}, 1.0)
+        arm.sleep(1.0)
         for _ in range(2):          # one may have been waiting since before the arm was out of it
             table.snapshot()
         result = camera_now(table, reference)
@@ -50,15 +62,15 @@ def camera_ok(arm, table, ask, session, sim=False, reference=None):
         text = sc.camera_text(result)
         if not off:
             print(f"Overhead camera: {text}. Near enough.")
-            return "asked" if asked else "ok"
+            return "fixed" if asked else "ok"
         asked = True
         steps = sc.guide_steps(result, reference["region"], table.intrinsics, table.T_cam_to_base)
         todo = "; ".join(s["text"] for s in steps if s["status"] != "pass")
-        answer = ask(f"The overhead camera or the robot has moved, so tiles would be gripped off their middle: {text}.\n  The robot: {todo}. If it was the tripod "
-                     f"that got knocked, move that the opposite way.\n  {FIX}. (g = go on anyway): ").strip().lower()
+        answer = answer_to(ask, f"The overhead camera or the robot has moved, so tiles would be gripped off their middle: {text}.\n  The robot: {todo}. If it was the tripod "
+                     f"that got knocked, move that the opposite way.\n  {FIX}. (g = go on anyway): ")
         if answer in ("g", "q"):
             session.event("camera_check_answer", answer=answer)
-            return "asked" if answer == "g" else "quit"
+            return "anyway" if answer == "g" else "quit"
 
 
 def grips_ok(policy, arm, table, ask, session, sim=False, reference=None):
@@ -70,8 +82,9 @@ def grips_ok(policy, arm, table, ask, session, sim=False, reference=None):
     session.event("grip_drift", **due)
     print(f"WARNING: {due['text']}")
     camera = camera_ok(arm, table, ask, session, sim, reference)
-    if camera in ("asked", "quit"):         # that's what it was, and they've been asked about it
-        return camera == "asked"
-    arm.rest()
+    if camera == "fixed":       # that's likely what it was. If the next grips are off too, it's said again
+        drift.reset()
+    if camera in ("fixed", "anyway", "quit"):
+        return camera != "quit"
     where = "The overhead camera is where it was, so look at the wrist camera's mount and the jaws" if camera == "ok" else "The overhead camera's place couldn't be checked"
-    return ask(f"{due['text']} {where}. Enter = go on, q = quit: ").strip().lower() != "q"
+    return answer_to(ask, f"{due['text']} {where}. Enter = go on, q = quit: ") != "q"

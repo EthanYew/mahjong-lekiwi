@@ -77,7 +77,7 @@ Face-down tiles: drawing from the wall station, the base camera's reader, the cr
 - **Grips off the same way mean something moved, and the overhead camera is asked first** (`mahjong/drift_guard.py`, 2026-12-29). It had shifted about 7 px (10 mm by
   `setup_check.py`) since the runs of 12-27 and nothing said so: 17 of 17 flat tiles gripped 4-8 mm too far out (`20261229_224836_play_fd`); lined up again, the next hand's first 11 were
   0.5 mm the other way (median, `20261229_231039_play_fd`). So the scripts with a RealSense check it against the setup reference before the hand is laid (`camera_ok`), and 3 wrist looks in a row over 4 mm
-  the same way stop to ask (`wrist_shadow.Drift`, `grips_ok`). It asks and never shifts the aim: a shift learned from a moved camera is wrong once it's put back, so
+  the same way stop to ask (`wrist_shadow.Drift`, `grips_ok`; one tile picked again counts once). It asks and never shifts the aim: a shift learned from a moved camera is wrong once it's put back, so
   **don't fit an aim to a session whose `camera_check` isn't ok**. The reference is a file of the checkout's: from another calibration it's not checked, only said. The asking is unconfirmed on the arm.
 - **A stack is laid by two outlines, the bottom tile's and the top one's** (`guide_frame(stacked=True)`). The camera sees the top tile of two 5 mm off at the front row: lined up on a one-high outline, stacks stood that much too near the robot.
 - **The base camera sees the room, so what it saves is face-blurred.** A pose model (`assets/yolo11n-pose.pt`), not Haar cascades,

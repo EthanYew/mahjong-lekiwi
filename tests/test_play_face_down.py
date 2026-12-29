@@ -989,9 +989,20 @@ def test_a_run_of_grips_off_the_same_way_stops_an_unattended_hand_to_ask(monkeyp
     monkeypatch.setattr(wrist_shadow, "log", lambda *a, **k: {"would": "shift", "along_mm": -6.0, "across_mm": 0.0, "crooked_deg": 0.0})
     script, _, _ = scripted_hand(monkeypatch, tmp_path)
     folder, prompts = run(script, [*FWD, "--unattended"], [*LIGHT, "", "q"])
-    assert "too far out" in prompts[-1] and len(events_of(folder, "crude_pick")) == 3 and events_of(folder, "grip_drift")[0]["median_mm"] == -6.0
+    assert "too far out" in prompts[-1] and len(events_of(folder, "crude_pick")) == 3 and events_of(folder, "grip_drift")[0]["off"][0]["median_mm"] == -6.0
     folder, prompts = run(script, [*FWD, "--unattended"], [*LIGHT, "", "", "", "e", ""])        # gone on: not asked again
     assert sum("too far out" in p for p in prompts) == 1 and len(events_of(folder, "crude_pick")) > 13
+
+
+def test_a_quit_over_the_grips_at_a_draw_doesnt_have_the_wall_fed_twice(monkeypatch, tmp_path):
+    from mahjong import drift_guard
+    script, _, _ = scripted_hand(monkeypatch, tmp_path)
+    at_wall = []
+    monkeypatch.setattr(script.Player, "feed_wall", lambda self: at_wall.append(self.turn_no) or "")
+    monkeypatch.setattr(drift_guard, "grips_ok", lambda *a, **k: not at_wall)
+    folder, _ = run(script, [*FWD, "--unattended"], [*LIGHT, ""])
+    left = face_down_play.unfinished_turn(read_events(folder), 2)            # the first stack is laid with the hand: the first feed is turn 3's
+    assert at_wall == [3] and left["turn"] == 3 and not left["drawn"]
 
 
 def test_a_camera_that_moved_can_stop_the_hand_before_it_is_laid(monkeypatch, tmp_path):

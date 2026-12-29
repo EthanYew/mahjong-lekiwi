@@ -577,3 +577,17 @@ def test_run_scripted_asks_about_a_camera_that_moved_before_anything_runs(tmp_pa
         with pytest.raises(SystemExit):
             run_scripted.main(args)
     assert bool(ran) is runs and ("moved?" in asked) is (answer is not None)
+
+
+def test_run_scripted_closes_the_bench_on_ctrl_c_at_the_camera_question(tmp_path, monkeypatch):
+    import run_scripted
+    from mahjong import drift_guard
+    monkeypatch.setattr(config, "SESSIONS", tmp_path)
+
+    def interrupted(*a, **k):
+        raise KeyboardInterrupt
+    monkeypatch.setattr(drift_guard, "camera_ok", interrupted)
+    with pytest.raises(KeyboardInterrupt):
+        run_scripted.main(["--sim", "--trials", "1", "--tile", "8D"])
+    folder, = tmp_path.glob("*_scripted")
+    assert "session_end" in (folder / "events.jsonl").read_text()

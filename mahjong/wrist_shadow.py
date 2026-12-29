@@ -127,29 +127,40 @@ def said(seen):
 
 class Drift:
     """The looks of one run, one after another: a run of them off the same way is something that moved. add() each look; take() what there is to say, once.
-    Said again only after a look came out right in between. A look that couldn't tell says nothing either way."""
+    Said again only after a look came out right in between, or a reset(). A look that couldn't tell says nothing either way, and one tile picked again
+    (a miss, a read the reader wasn't sure of) is one look, its last."""
     WAYS = {("along_mm", -1): "too far out, near the end away from the robot (high)", ("along_mm", 1): "too near the robot (low)",
             ("across_mm", -1): "off to the fixed jaw's side", ("across_mm", 1): "off to the moving jaw's side"}
 
     def __init__(self):
-        self.runs, self.said, self.due = {"along_mm": [], "across_mm": []}, set(), None
+        self.due = None
+        self.reset()
 
-    def add(self, seen):
-        """The new warning, or None."""
-        new = None
+    def reset(self):
+        self.runs, self.said, self.place = {"along_mm": [], "across_mm": []}, set(), None
+
+    def add(self, seen, xy=None):
+        """The new warning, or None. xy: where the tile lay (m)."""
+        same = xy is not None and self.place is not None and np.hypot(*(np.array(xy) - self.place)) < config.TILE_MERGE_RADIUS_M
+        if any(seen.get(axis) is not None for axis in self.runs):
+            self.place = None if xy is None else np.array(xy, float)
+        new = []
         for axis, run in self.runs.items():
             off = seen.get(axis)
             if off is None:
                 continue
-            run[:] = [*run, off][-DRIFT_PICKS:]
+            run[:] = [*(run[:-1] if same else run), off][-DRIFT_PICKS:]
             way = (axis, 1 if off > 0 else -1)
             self.said = {w for w in self.said if w[0] != axis or w == way and abs(off) > DRIFT_MM}
             if len(run) == DRIFT_PICKS and all(way[1] * v > DRIFT_MM for v in run) and way not in self.said:
                 self.said.add(way)
-                mm = float(np.median(run))
-                new = self.due = {"axis": axis, "median_mm": round(mm, 1), "looks_mm": list(run),
-                                  "text": f"The last {DRIFT_PICKS} tiles the wrist camera could read were all gripped about {abs(mm):.0f} mm {self.WAYS[way]}: something has moved."}
-        return new
+                new.append((axis, float(np.median(run)), list(run), self.WAYS[way]))
+        if not new:
+            return None
+        how = " and ".join(f"about {abs(mm):.0f} mm {words}" for _, mm, _, words in new)
+        self.due = {"off": [{"axis": axis, "median_mm": round(mm, 1), "looks_mm": looks} for axis, mm, looks, _ in new],
+                    "text": f"The last {DRIFT_PICKS} tiles the wrist camera could read were all gripped {how}: something has moved."}
+        return self.due
 
     def take(self):
         due, self.due = self.due, None

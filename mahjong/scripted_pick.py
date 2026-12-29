@@ -426,7 +426,7 @@ class ScriptedPick:
                                 **{k: self.stack.get(k, 0.0) for k in ("level_m", "beside_m")})
         if seen["would"] not in ("nothing", "can't tell"):
             print(wrist_shadow.said(seen))
-        drifted = self.drift.add(seen)
+        drifted = self.drift.add(seen, self.tile[0])
         if drifted:
             print(f"  WARNING: {drifted['text']}")
         mine = result.get("takeover_step") is None or self.kept_grip(trace_dir, result["takeover_step"])
