@@ -270,7 +270,7 @@ def flat(frames, tile_xy, yaw_deg, back, intrinsics, T_cam_to_base, saved=False,
 
 def any_turn(frames, tile_xy, back, intrinsics, T_cam_to_base, saved=False):
     """flat, for a tile laid with no layout to say how: every turn is looked for, and its "yaw_deg" is the tile's own, within 90 degrees either way ("turned_deg" the same,
-    off square to the robot), "aim_xy" flat's. One that can't be read, or could lie either of two ways, has "past": there's nothing to go by instead."""
+    off square to the robot), "aim_xy" the place to aim at: the outline's for a back, or for any tile the scan missed (saved). One that can't be read, or could lie either of two ways, has "past": there's nothing to go by instead."""
     reach_m, agrees_m = REACH_M if back else FACE_REACH_M, REACH_M + 0.002 if saved else FLAT_AGREES_M
     reads = [measure(frames, tile_xy, yaw, intrinsics, T_cam_to_base, back=back, reach_m=reach_m, most_turn_deg=turn) for yaw, turn in ((0.0, TURN_DEG), (90.0, 90.0 - TURN_DEG))]
     best, other = sorted(reads, key=lambda r: -r.get("score", 0.0))
@@ -283,7 +283,7 @@ def any_turn(frames, tile_xy, back, intrinsics, T_cam_to_base, saved=False):
         why = "it could lie either of two ways"         # not where both searches end, on the same turn
     if why:
         return {"yaw_deg": 0.0, "turned_deg": 0.0, "xy": None, "read": {"why": why, "past": True}}
-    return {"yaw_deg": best["yaw_deg"], "turned_deg": best["yaw_deg"], "xy": best["xy"] if saved else None, "aim_xy": [float(v) for v in (best["xy"] if back else tile_xy)], "read": best}
+    return {"yaw_deg": best["yaw_deg"], "turned_deg": best["yaw_deg"], "xy": best["xy"] if saved else None, "aim_xy": [float(v) for v in (best["xy"] if back or saved else tile_xy)], "read": best}
 
 
 NEAR_LOOK_M, NEAR_STEP_M = 0.022, 0.0005         # the near end is looked for this far each way along the wall: the next stack's looks the same, 35 mm on

@@ -405,3 +405,10 @@ def test_a_back_is_aimed_at_where_its_outline_lies_in_every_script_and_a_face_wh
     assert scanned["aim_xy"] == saved["aim_xy"] and math.dist(scanned["aim_xy"], xy) < 0.002 and scanned["xy"] is None
     assert lay.flat([put(mat(), xy, 3.0, colour=WHITE)], SPOT["xy"], 3.0, False, K, T)["aim_xy"] == SPOT["xy"]
     assert lay.flat([mat()], SPOT["xy"], 3.0, True, K, T)["aim_xy"] == SPOT["xy"]       # nothing read
+
+
+def test_with_no_layout_a_tile_the_scan_missed_is_aimed_at_where_its_outline_lies_face_or_back():
+    xy = [SPOT["xy"][0] + 0.004, SPOT["xy"][1] - 0.002]
+    for colour, saved, outline in ((WHITE, True, True), (GREEN, True, True), (GREEN, False, True), (WHITE, False, False)):
+        got = lay.any_turn([put(mat(), xy, 3.0, colour=colour)], SPOT["xy"], colour == GREEN, K, T, saved=saved)
+        assert math.dist(got["aim_xy"], xy if outline else SPOT["xy"]) < 0.002
