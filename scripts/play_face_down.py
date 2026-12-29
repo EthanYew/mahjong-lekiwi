@@ -25,7 +25,8 @@ runs out. Built on the crude run's turn (mahjong/crude_run.py), with every tile 
 
 A read under --reshow-below is no name, attended or not: a tile gripped badly can have its back to the camera, and the reader
 still says something. The arm sets the tile down (a drawn one on the drop zone), picks it up again and shows it again, up to
-twice, and then a person is asked to look at it. Those photos stay in the pickups' folders, not in photos/.
+twice, and then a person names it from the last look's photos, which are saved as any hold's are. X there says the face isn't
+visible: they're dropped, and the person looks at the tile itself (--no-view too).
 
 --unattended: the reader's name is taken, and none is asked but for a tile it still can't read after that. Play goes on with a
 read that makes a fifth copy (logged). What else asks: the wall's feed, and a step the arm couldn't do (a pick missed twice, a
@@ -286,7 +287,8 @@ class Player(crude_run.Run):
     def read_or_regrip(self, frames, from_pose, spot, **fields):
         """The held tile's name. While the reader is too unsure for one, the tile goes down on `spot` (a slot's is back there already),
         and is picked up and shown again, up to REGRIPS times: the same grip shown twice never changed an answer (4 of 4). Returns
-        (frames, poses, guess) of the last look, with no frames when a person has to look at the tile, or None if one quit."""
+        (frames, poses, guess) of the last look that has photos, for a person to name it from when there's no guess (--no-view: no frames,
+        they look at the tile), or None if one quit."""
         self.regrips = 0
         while True:
             guess = self.guess(frames, from_pose, **fields, **({"regrip": self.regrips} if self.regrips else {}))
@@ -294,14 +296,37 @@ class Player(crude_run.Run):
                 return frames, from_pose, guess
             self.broke("read", f"the reader couldn't name the tile (best guess {self.unsure['name']}, {self.unsure['confidence']:.0%})")
             if self.regrips >= crude_run.REGRIPS:
-                return [], [], None         # not kept, as X's aren't: they may show no face
+                return self.still_unsure(frames, from_pose)
             if not self.onto_zone():
                 return None
             self.regrips += 1
             got = self.regrip(spot, self.regrips)
             if got is None:
                 return None
+            if not got[0]:                  # not picked again: the look before is the one there is
+                return self.still_unsure(frames, from_pose)
             frames, from_pose = got
+
+    def still_unsure(self, frames, from_pose):
+        """What read_or_regrip gives for a tile the reader never named: unsure isn't faceless (`20261229_224836_play_fd`, S10: a 6C plain
+        in all 9 photos), so a person gets the photos, and says if they show no face. With --no-view nobody could, so none are kept."""
+        return ([], [], None) if self.args.no_view else (frames, from_pose, None)
+
+    def name_from_photos(self, frames, where):
+        """A person's name for `where`'s tile from its photos, the arm at rest: nobody has to touch the tile. "X" if they show no face,
+        None if they quit."""
+        while True:
+            if self.rig.realsense is not None:
+                print(f"The reader has no name for {where}: type it in the photo window (X = face not visible, Esc = quit).")
+                self.rig.arm.rest()
+                name = crude_run.type_in_window(frames, None, about=where)
+                face_down_rig.close_windows()
+            else:
+                name = self.ask(f"The reader has no name for {where}. Type it from the photos, X = face not visible, q = quit: ").strip().upper()
+                name = None if name == "Q" else name
+            if name is None or name == "X" or game.is_playable(name):
+                return name
+            print(f"  '{name}' isn't a tile name (for example 5C, 3D, 9B, EW, RD).")
 
     def ask_name(self, why):
         """A name only a person can give (the camera never saw the tile, or there's no reader)."""
@@ -349,11 +374,16 @@ class Player(crude_run.Run):
             self.save_hold(frames, from_pose, name, guess, where, "reader")
             return name
         if self.unattended:     # no read to take: the camera never saw it, the photos had no tile box, or it's still unsure
-            if not self.onto_zone_to_look():        # not in the jaws, its face underneath
-                return None
-            name = self.ask_name("The reader has no name for the drawn tile on the drop zone: lift it, look, put it back face down")
+            name = self.name_from_photos(frames, "the drawn tile") if frames and not self.args.no_view else "X"
+            hidden = bool(frames) and name == "X" and not self.args.no_view
+            if hidden:
+                frames, from_pose = [], []          # faceless: they'd teach the reader nothing
+            if name == "X":
+                if not self.onto_zone_to_look():        # not in the jaws, its face underneath
+                    return None
+                name = self.ask_name("The reader has no name for the drawn tile on the drop zone: lift it, look, put it back face down")
             if name is not None:
-                self.reads.append({"turn": self.turn_no, "guess": None, "name": name, "face_hidden": False, "guess_confidence": None, "by": "person"})
+                self.reads.append({"turn": self.turn_no, "guess": None, "name": name, "face_hidden": hidden, "guess_confidence": None, "by": "person"})
                 self.rig.session.event("crude_read", **self.reads[-1])
         else:
             got = self.confirm(frames, guess, from_pose, self.zone_spot, self.regrips)     # X: picked up again from the zone, new photos
@@ -435,18 +465,23 @@ class Player(crude_run.Run):
         return seen
 
     def name_the_hand(self, seen):
-        """The 13 names: the reader's, and a person's where it has none. Then, attended, the hand check on all 13. False if they quit."""
+        """The 13 names: the reader's, and a person's where it has none (from the photos, or the tile if they don't show it). Then, attended, the hand check on all 13. False if they quit."""
         for slot in self.slots:
-            guess = seen[slot][2]
+            frames, _, guess = seen[slot]
             if guess is not None:
                 self.hand[slot] = guess["name"]
                 continue
-            name = self.ask_name(f"The reader has no name for {slot}: lift its tile, look, put it back face down on its outline")
+            name = self.name_from_photos(frames, slot) if frames and not self.args.no_view else "X"
+            if name == "X":
+                if frames and not self.args.no_view:
+                    seen[slot] = ([], [], None)     # faceless: they'd teach the reader nothing
+                name = self.ask_name(f"The reader has no name for {slot}: lift its tile, look, put it back face down on its outline")
+                if name is not None:
+                    self.rig.laid(slot)         # back on its outline, wherever the arm had left it
+                    self.reached_in()
             if name is None:
                 return False
             self.hand[slot] = name
-            self.rig.laid(slot)         # back on its outline, wherever the arm had left it
-            self.reached_in()
             self.correct(slot, None, name, "register")
         if self.unattended:
             extra = self.copies_over()

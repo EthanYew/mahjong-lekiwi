@@ -535,7 +535,8 @@ def test_an_unsure_draw_is_set_down_and_picked_up_again_not_named(monkeypatch, t
 
 
 @pytest.mark.parametrize("where", ["draw t1", "S5"])
-def test_a_tile_unsure_after_every_regrip_is_named_by_a_person(monkeypatch, tmp_path, where):
+def test_a_tile_unsure_after_every_regrip_is_named_from_its_photos_which_are_kept(monkeypatch, tmp_path, where):
+    """`20261229_224836_play_fd`, S10: a 6C plain in every photo, dropped as if it had no face, and the person had to lift the tile."""
     unsure = [("2B", 0.12)] * 3
     reads = HAND + unsure if where == "draw t1" else HAND[:4] + unsure + HAND[5:] + ["4D"]
     script = script_in(monkeypatch, tmp_path, reads)
@@ -543,7 +544,51 @@ def test_a_tile_unsure_after_every_regrip_is_named_by_a_person(monkeypatch, tmp_
     assert "has no name" in prompts[4] and len(events_of(folder, "crude_regrip")) == 2
     named = [i for i in events_of(folder, "intervention") if i["kind"] == "name_corrected"]
     assert [(i["slot"], i["read"], i["name"]) for i in named] == [(where, None, "5C")]
-    assert not [s for s in events_of(folder, "holdup_shot") if s["spot"] == where]          # faceless photos aren't kept
+    assert "from the photos" in prompts[4]
+    (shot,) = [s for s in events_of(folder, "holdup_shot") if s["spot"] == where]
+    assert (shot["tile"], shot["filed_by"], shot["guess"]) == ("5C", "person", None)
+    assert shot["review_first"] and shot["files"] and all((folder / f).exists() for f in shot["files"])
+    assert base_cam.rows(folder) == []          # not for training until reviewed
+
+
+@pytest.mark.parametrize("argv, looked", [([], ["x", "5C"]), (["--no-view"], ["5C"])])
+@pytest.mark.parametrize("where", ["draw t1", "S5"])
+def test_an_unsure_tile_whose_photos_show_no_face_is_named_by_looking_and_they_arent_kept(monkeypatch, tmp_path, where, argv, looked):
+    unsure = [("2B", 0.12)] * 3
+    reads = HAND + unsure if where == "draw t1" else HAND[:4] + unsure + HAND[5:] + ["4D"]
+    folder, prompts = run(script_in(monkeypatch, tmp_path, reads), ["--unattended", *argv], [*LIGHT, "", *looked, "e", ""])
+    assert "lift" in prompts[3 + len(looked)]
+    assert [i["name"] for i in events_of(folder, "intervention") if i["kind"] == "name_corrected"] == ["5C"]
+    assert not [s for s in events_of(folder, "holdup_shot") if s["spot"] == where]
+    if where == "draw t1":
+        assert events_of(folder, "crude_read")[0]["face_hidden"] is (not argv)
+
+
+def test_an_attended_unsure_draw_is_named_from_its_photos_which_are_kept(monkeypatch, tmp_path):
+    folder, _ = run(script_in(monkeypatch, tmp_path, HAND + [("2B", 0.12)] * 3), [], [*LIGHT, "", "", "8B", "end", ""])
+    (shot,) = [s for s in events_of(folder, "holdup_shot") if s["spot"] == "draw t1"]
+    assert (shot["tile"], shot["filed_by"], shot["guess"]) == ("8B", "person", None)
+
+
+def test_a_tile_not_picked_up_again_is_named_from_the_look_before(monkeypatch, tmp_path):
+    p = player(monkeypatch, tmp_path)
+    monkeypatch.setattr(p, "guess", lambda *a, **k: setattr(p, "unsure", {"name": "2B", "confidence": 0.12}))
+    monkeypatch.setattr(p, "regrip", lambda *a: ([], []))
+    assert p.read_or_regrip(["photo"], ["base_view_1"], p.zone_spot) == (["photo"], ["base_view_1"], None)
+
+
+def test_a_slot_named_from_its_photos_in_the_window_leaves_the_table_alone(monkeypatch, tmp_path):
+    from mahjong import crude_run
+    p = player(monkeypatch, tmp_path)
+    p.unattended, p.view, p.rig.beside["S5"] = True, object(), [0.2, 0.0]
+    p.rig.realsense = object()          # a real run: the photo window, not the terminal
+    typed, about = iter(["ZZ", "5C"]), []
+    monkeypatch.setattr(crude_run, "type_in_window", lambda frames, guess, about_=about, **k: (about_.append(k["about"]), next(typed))[1])
+    monkeypatch.setattr(face_down_rig, "close_windows", lambda: None)
+    photo = np.zeros((480, 640, 3), np.uint8)
+    seen = {s: ([photo], ["base_view_1"], None if s == "S5" else {"name": n, "confidence": 0.9}) for s, n in zip(SLOTS, HAND)}
+    assert p.name_the_hand(seen) and p.hand["S5"] == "5C" and about == ["S5", "S5"]
+    assert p.rig.beside["S5"] == [0.2, 0.0] and p.view is not None          # nobody touched the tile
 
 
 def test_x_after_the_unsure_regrips_gets_no_more_of_them(monkeypatch, tmp_path):
