@@ -824,17 +824,17 @@ L2's top was 97.8% held of 224 on 2026-12-27 with another seed, so differences o
 
 | Station | Top, alone | Bottom, alone | Top, stacks beside it | Bottom, stacks beside it | Of those, a neighbour knocked |
 |---|---|---|---|---|---|
-| F4 (S1) | 88.4 / 78.6% | 98.2 / 89.3% | 88.4 / 78.6% | 83.0 / 75.0% | 17 |
-| F5 (S3) | 91.1 / 83.9% | 100 / 92.0% | 91.1 / 83.9% | 85.7 / 77.7% | 16 |
-| F6 (S5) | 97.3 / 88.4% | 100 / 95.5% | 97.3 / 88.4% | 86.6 / 82.1% | 15 |
-| F7 (S7) | 96.4 / 90.2% | 100 / 94.6% | 96.4 / 90.2% | 93.8 / 88.4% | 7 |
-| F8 (S9) | 96.4 / 88.4% | 100 / 93.8% | 96.4 / 88.4% | 95.5 / 89.3% | 5 |
-| F9 (S11) | 90.2 / 80.4% | 99.1 / 94.6% | 90.2 / 80.4% | 95.5 / 91.1% | 4 |
-| F3 (S13) | 82.1 / 72.3% | 96.4 / 87.5% | 82.1 / 72.3% | 95.5 / 86.6% | 1 |
+| F4 (S1) | 88.4 / 78.6% | 98.2 / 89.3% | 88.4 / 78.6% | 95.5 / 88.4% | 2 |
+| F5 (S3) | 91.1 / 83.9% | 100 / 92.0% | 91.1 / 83.9% | 99.1 / 90.2% | 1 |
+| F6 (S5) | 97.3 / 88.4% | 100 / 95.5% | 97.3 / 88.4% | 99.1 / 93.8% | 1 |
+| F7 (S7) | 96.4 / 90.2% | 100 / 94.6% | 96.4 / 90.2% | 100 / 95.5% | 0 |
+| F8 (S9) | 96.4 / 88.4% | 100 / 93.8% | 96.4 / 88.4% | 100 / 95.5% | 0 |
+| F9 (S11) | 90.2 / 80.4% | 99.1 / 94.6% | 90.2 / 80.4% | 96.4 / 92.0% | 2 |
+| F3 (S13) | 82.1 / 72.3% | 96.4 / 87.5% | 82.1 / 72.3% | 96.4 / 88.4% | 0 |
 | R2 | 92.9 / 79.5% | 99.1 / 92.0% | - | - | - |
 
-It's the stack on the right: with one only on the left, a bottom tile at F5, F6 and F7 went as it does alone (100% held, none knocked); with one only on the right, F5 had 84.8% held and 17 knocked. So a full row should be drawn from right to left (F3, F9, F8, F7, F6, F5, F4), each stack finished
-before the next. Not run on the arm. (The F4 and F3 rows' "alone" are the table's above, F7's its "hand's middle".)
+A full row costs next to nothing: a neighbour knocked in 6 of 784 bottom draws. That rests on the picker lining up 20 mm higher for a bottom tile (`beside_m`), as `wall_test.py` and `play_face_down.py` do for every one. Without it (`too_low/`) F4-F6 knocked the stack on their right in 13-15% of picks. The F4 and F3 rows'
+"alone" are the table's above, F7's its "hand's middle". Not run on the arm.
 
 ### Reading how a tile lies from overhead (2026-12-27, `mahjong/lay.py`, `sessions/20261227_152023_simrl_scan_lay`): not run on the arm
 

@@ -205,7 +205,7 @@ def main():
         env._pickup_logging = True
         ways = rng.choice([-1.0, 1.0], (3, n))          # which way each is turned, and off along and across
         level = config.TILE_THICKNESS_M if args.wall == "top" else 0.0
-        beside = config.TILE_THICKNESS_M if args.wall == "bottom" and args.stacks > 1 else 0.0
+        beside = config.TILE_THICKNESS_M if args.wall == "bottom" and (args.stacks > 1 or args.beside) else 0.0
 
         scene, redrawn = None, 0
         if args.wall:
