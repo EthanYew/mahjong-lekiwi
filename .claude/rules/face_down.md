@@ -31,7 +31,11 @@ Face-down tiles: drawing from the wall station, the base camera's reader, the cr
   end check matched. One wrong name found there is a silent error: it stops play, as play.md says. An end check taken on the owner's word
   (`--end-check --on-my-word`, their call, 2026-11-25) stands in for a matched one, and the tally says so; the review still applies. **The face-down target is 8 of 10
   consecutive hands clean, 0 silent errors** (clean allows up to 3 fixes since 2026-11-20; the tally doesn't count that yet) (`docs/autonomy_plan.md`, "Face-down hands"). A hand not yet reviewed counts for nothing.
-  A low read gets a second hold (`--reshow-below` 0.6, a guess from 6 reads). Unconfirmed on the arm.
+- **An unsure read is no name** (`--reshow-below` 0.6, the owner's ask, 2026-12-29). The reader always answers with some tile: one that had swung round
+  in the jaws, its back to the camera, was taken as a 2B at 12% (S10, `20261120_071428_play_fd`), and the jaws read a normal 9.5. So the tile is set down,
+  picked up and shown again, attended too (`Player.read_or_regrip`, `crude_run.REGRIPS`), then a person names it. A second look in the same grip never
+  changed an answer (4 of 4). Of 185 reviewed holds the 178 right were 0.64 up; 3 of the 7 wrong were over 0.6 (a 7D read 6D at 89%), so this doesn't
+  catch every wrong name. Unconfirmed on the arm.
 - **`--reveal`: the starting 13 are named from above, face up, and a person checks them even with `--unattended`** (2026-12-27, the owner's ask: less time a test
   hand). They're there to turn the tiles over, so the check costs one Enter and no starting name is only the detector's, which misreads some tiles
   steadily (`identity.ALWAYS_ASK_READS`). Then every slot has to show a back in a scan (`not_flipped`) before the arm goes near. Nothing sees two tiles

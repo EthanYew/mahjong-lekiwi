@@ -1781,9 +1781,13 @@ turned up to 45 degrees. A tile it can't place is asked about before the arm goe
 straight and press Enter, `g` goes to its saved place anyway, `h` you do it, `q` quits. A miss on the mat is looked for again and tried
 once more without asking; at the wall, or after Esc, you're asked. `--no-look` goes by the saved places. No `--dagger-dataset` or `--top-back-mm`.
 
-`--unattended` asks no names. A read under `--reshow-below` (0.6) gets a second hold at the poses, with both holds' votes added. The
-reader's name is taken, even when it makes a fifth copy (logged as `fd_conflict`). It still asks for the wall's feed and for a step
-the arm couldn't do (a pick missed twice, a tile lost), since only a person can put a tile right. It needs a reader. Wrong names
+**A read the reader isn't sure of is no name**, with or without `--unattended`: under `--reshow-below` (0.6) the arm sets the tile down
+(its slot, or the drop zone for a drawn one), picks it up again and shows it again, up to twice. A tile gripped badly can have its back to
+the camera, and the reader still answers with some tile. Still unsure after that, you're asked to look at the tile and type its name.
+Those photos aren't saved for training; they stay in the session's pickup folders (`base_*.jpg`).
+
+`--unattended` takes the reader's name otherwise, even when it makes a fifth copy (logged as `fd_conflict`). It still asks for the wall's feed,
+for a tile it can't read after two more tries, and for a step the arm couldn't do (a pick missed twice, a tile lost), since only a person can put a tile right. It needs a reader. Wrong names
 can get in silently by design, so they are caught after the hand: an unattended hand counts toward play-ready (target: 8 of 10
 consecutive hands clean, 0 silent errors; clean allows up to 3 fixes by hand, which `status.py` doesn't count yet; `docs/autonomy_plan.md`) once every hold is reviewed (`base_cam_review.py --play`, then
 `--report`) and the end check matched. A wrong name found there is a silent error and stops play.
