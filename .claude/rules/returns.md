@@ -53,6 +53,8 @@ Setting a held tile back down. Evidence in `docs/invariant_notes.md`.
   at S1). It cancels going back to the same place, so only play showed it: tiles landed 15-18mm off and the first hit its
   neighbours (2026-11-04). `return_correction.fit_across`; `bench.py --carry` tests it, and play needs that from the zone.
   Only a close's stray from the usual place carries over (70% x, 52% y): a steady margin at the close doesn't.
+  **A pickup outside the measured returns (the wall's L2) carries no stray**: the usual close isn't known there, and the
+  guess put a drawn tile an estimated 11-17mm out and toward S5 of the zone (2026-12-29). Unconfirmed on the arm.
   Confirmed on the arm: 7 carried landings in 2 hands, median 4mm, worst 10.5mm (v7; before the fix, 15-19mm on v6). Evidence:
   `docs/invariant_notes.md`, `docs/retrospectives/2026-11-04_first_hands.md`.
   Evidence: `docs/invariant_notes.md`.

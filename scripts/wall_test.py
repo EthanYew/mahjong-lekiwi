@@ -31,7 +31,7 @@ import cv2
 import numpy as np
 
 from mahjong import face_down_rig
-from mahjong import config, gamepad, base_cam, base_cam_collect, layout, privacy, takeover, wall_test, wrist_check
+from mahjong import config, gamepad, base_cam, base_cam_collect, lay, layout, privacy, takeover, wall_test, wrist_check
 from mahjong.camera import PROBLEMS as CAMERA_PROBLEMS
 from mahjong.face_down_rig import draw_picture, prompt  # noqa: F401  (draw_picture: shared with crude_run and play_face_down)
 from mahjong.perception import drain_stdin
@@ -112,8 +112,9 @@ def attempt(rig, rng, station, case, ask, ctx, layer=None, **extra):
             seen = face_down_rig.look_at_wall(rig, station, layer, ask)
             if seen is None:
                 return "quit"
-        before = table.snapshot()       # after a person straightened the wall; taken again after a void: the station was laid again
-        stack = {"stack": {"level_m": wall_test.LEVEL_M[layer], "beside_m": config.TILE_THICKNESS_M if layer == "bottom" else 0.0}, "aim_xy": seen and seen["xy"]} if rig.policy.id == ScriptedPick.id else {}
+        before = table.snapshot() if seen is None else rig.wall_frame       # the look's own, the arm still being raised after it; after a person straightened the wall; taken again after a void: the station was laid again
+        aim = seen["xy"] if seen else lay.station_aim(station, layer) if rig.policy.id == ScriptedPick.id and settings["face"] == "down" else None
+        stack = {"stack": {"level_m": wall_test.LEVEL_M[layer], "beside_m": config.TILE_THICKNESS_M if layer == "bottom" else 0.0}, "aim_xy": aim} if rig.policy.id == ScriptedPick.id else {}
         pick = rig.pick(f"{station['id']}_{case}_{layer}", station, raise_m=raise_m, back_m=back_m, **stack)
         if pick.get("unreachable"):
             session.event("wall_unreachable", station=station["id"], case=case, layer=layer)
@@ -121,7 +122,7 @@ def attempt(rig, rng, station, case, ask, ctx, layer=None, **extra):
             return "stop"
         if getattr(rig.policy, "refused", False) and not pick.get("arm_lost") and pick["run"]["stop_reason"] != "camera":   # it never went down: not a try. A lost camera is reopened below
             why = rig.policy.refusal
-            session.event("wall_refused", station=station["id"], case=case, layer=layer, attempt_dir=pick["attempt"].name, why=why, aim_xy=seen and seen["xy"])
+            session.event("wall_refused", station=station["id"], case=case, layer=layer, attempt_dir=pick["attempt"].name, why=why, aim_xy=aim)
             answer = ask(f"The arm didn't go down ({why}): this try doesn't count. Lay the stack straight on {station['id']}'s outline, then Enter = run it again, "
                          "s = no more of these at this station, q = quit: ").strip().lower()
             if answer in ("s", "q"):
@@ -175,7 +176,7 @@ def attempt(rig, rng, station, case, ask, ctx, layer=None, **extra):
                   hover_tilt_deg=hover["tilt_deg"], attempt_dir=pick["attempt"].name, stop_reason=run["stop_reason"], duration_s=run["duration_s"], held=held,
                   gripper_command=pick["gripper_command"], gripper_measured=pick["gripper_measured"], grasp_clearance_m=run.get("grasp_clearance_m"),
                   above_own_level_m=close, base_photo=photo.name if photo else None, takeover_s=taken_s, show_problem=problem or None,
-                  white_tiles_near=ctx["whites"][station["id"]], camera_across_m=seen and seen["across_m"], aim_xy=seen and seen["xy"], outcome=outcome, **extra)
+                  white_tiles_near=ctx["whites"][station["id"]], camera_across_m=seen and seen["across_m"], camera_along_m=seen and seen.get("along_m"), aim_xy=aim, outcome=outcome, **extra)
     if outcome is None:
         return "quit"
     return "ok" if outcome == wall_test.CLEAN else "fix"

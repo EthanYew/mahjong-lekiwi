@@ -40,6 +40,14 @@ the stray's share, those landings are predicted at 6.1mm RMS (from 16.9mm), not 
 above, and a later "x 0.69, y 0.85", mixed a close's stray with the mat-wide gap; with the position trend removed it's 70% in
 x, 52% in y (738 returns).
 
+**From the wall (2026-12-29).** The owner saw drawn tiles land near S5 and too far out, one bumping S5's. L2 (y +0.2005) is 50mm past
+the farthest measured landing (+0.151), and the usual close there, held at the edge plus 30mm, comes out at (+28, -2)mm. The
+scripted pick's close at L2, worked out from its path and the servos' gaps, is about (+35 to +39, +11 to +22)mm, so 15-27mm was
+taken for a stray and up to 13mm of it aimed for: a landing 11-16mm out and 10-17mm toward S5, against 8 returns at S7 itself. A
+pickup outside the measured area now adds nothing for its close; the aim is then within 4mm of what those 8 needed. That play
+session's own aims weren't checked (its log is on the owner's machine), and the fix hasn't run on the arm. If wall tiles held
+off-centre land off by it, the answer is measured carries from L2, not a wider extrapolation.
+
 ## A return to the same place needs position, and a landing past 30mm is no sample (2026-11-17)
 
 On even-hand14, returns at S1/S2 landed left of home (+y, toward the wall). Mean landed - home y over S1-S6: face up
@@ -588,3 +596,34 @@ the old code) to 8 (3%). All 8 were at the spot picked up next, and the tile was
 - **5 had no box at all**: backs turned on purpose beside face-up tiles, 4 at S6 and 1 at S8, in the evening. A lower confidence, a
   larger image or a rotated one doesn't bring them back reliably: the detector needs turned backs to learn from.
 - **The look then goes on to the pickup** (`Bench.look_at_home`), where it used to rest in between: ~10s from parked to the pickup's hover, not ~18s (simulated, 4 spots). Not run on the arm.
+
+## The wall read forward and back (2026-12-29)
+
+The owner saw wall picks run close to the next column. The jaws are about 20 mm wide along a 35 mm tile, so centred they leave 7.5 mm at each end, and pushes strayed
+up to 7.2 mm from where they usually land (push check, 2026-11). Only the stray across was used. Two-high walls were drawn on the saved picture of the real mat
+(`data/setup_reference/realsense.png`, with noise, 0.55-1.1 of its brightness, up to 13 mm off along and 7 across, 40 a row; green over white blocks, their proportions a guess):
+
+| Near end | Place along, by the whole outline | By the near end alone |
+|---|---|---|
+| In view | 5-95%: -2.3 to +0.7 mm | -2.1 to -0.5 mm, at most 2.2 out; 6 of 80 not read |
+| Under the arm | up to 25 mm out | never read (0 of 80) |
+
+The steady 1-1.5 mm toward the robot is the end's own green side showing under the top. It's left in: it leans away from the next column. By FK the folded arm's jaw tips are about 40 px from L2's near corner,
+before the jaws' own width; at pan -30 (`Arm.step_aside`) no part of the arm's line is within 70 px of it. 
+
+**On the arm the same evening** (`20261229_201014_wall`, 6 draws at L2, two high, lamp off): the near end was read in 5 (+8.3, +5.7, 0.0, -5.0, -9.5 mm), all clean, and the outline drawn
+at each reading sat on the tile in the saved photo. Draw 5's score was 0.39 against the 0.45 it needs, so it went by the station; by its photo the stack stood about 9 mm nearer the
+robot, the tile hung about 6 mm further off in the jaws than in draws 1-4 (which were within 1 mm of each other), and the next stack moved. So an unread stack is looked at again, then a
+person is asked. The limit wasn't lowered: at 0.35 that photo reads -12 mm, 3 mm out.
+
+**The stations around the hand** (`20261229_221602_wall`, F4-F9, F3, R2, a stack's top tile and a flat one at each, F3 and R2 twice, on `main`: no forward and back reading). 18 of 20 clean; the
+flat tiles at F6 and F7 moved the next stack. Replayed on each try's saved photo:
+- **The reading** works in all 20, its outline on the tile in each, once the mat's stripes aren't taken for the arm: blue beside teal is wide enough to be, and 7 tries weren't read for that, 6 of
+  8 at F3 and R2. The folded arm is nowhere near these stations. The tiles stood -7.9 to +5.0 mm from the station.
+- **Laying them**: the window drew one outline, a flat tile's. Filled by a stack's top, the stack stands 5.2 mm too near the robot at the front row (3 at L2 and R2). F5 to F7's stacks stood 2.5-5.7 mm too near; from F8 the
+  owner laid the bottom tile by the outline first, and they stood 1.0-5.0 mm the other way.
+- **The grip**, by how far the tile's lower end hung in the base camera's photo, against where it stood less the aim (26 picks with L2's 6): 4.0 px a mm, 8 px of scatter (2 mm). The flat tiles were gripped
+  5.9 mm (standard error 0.9) further out than the others; being at the front row made no difference (1.0, standard error 0.9). By the joints the jaws ended 1.6 mm past their aim on flat tiles and 0.4 short on tops, so
+  most of it isn't the arm missing its aim. A flat tile with nothing near it (F3, try 19) was as far out as those with a stack behind. The cause isn't known. Zero is L2's good picks, not a measured middle. The
+  aim moves 5 mm, a little less than measured.
+- `above_own_level_m` reads 13-15 mm at the front row and 0 at R2. It's that measure: the scripted pick's own height was 2-3 mm over the grasp point on flat tiles, as at L2.

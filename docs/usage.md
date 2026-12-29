@@ -1837,8 +1837,15 @@ python scripts/wall_test.py --report                                      # ever
 python scripts/wall_test.py --sim --cases flat --trials 2  # simulated arm and cameras
 ```
 
-With `--policy scripted_pick` the overhead camera looks where a face-down stack or tile stands before each draw, and prints it. Up to 4 mm to the side of `L2` it goes to `L2` as before, from 4 to 8 mm it aims at the stack, and over 8 mm
-(it looks up to about 45 mm to each side, and says how far to move the wall) or when it can't read the stack, it asks you to check the wall (Enter looks again, `g` goes anyway, `q` quits). It reads sideways only, and can't tell whether the top tile is already gone. `--no-look` turns it off.
+With `--policy scripted_pick` the overhead camera looks where a face-down stack or tile stands before each draw, and prints it. At `L2` and `L3` the arm swings aside for the picture (about 4 seconds), as folded at rest it covers the stack's near end.
+- **Sideways**: up to 4 mm off `L2` it goes to `L2`, from 4 to 8 mm it aims at the stack.
+- **Forward and back**: up to 3 mm it goes to `L2`, from 3 to 10 mm it aims at the stack, to keep the jaws off the next column. If it can't read the stack's near end it looks once more, then asks (Enter looks again, `g` goes by the station that way, `q` quits). At every station.
+- **A flat tile** (`--cases flat`) at the stations around the hand is aimed at 5 mm nearer the robot than it lies, as the jaws closed about 6 mm too far out on those. It expects nothing touching it: for one tile with a stack behind it, use `--cases bottom`.
+- **Further off, or a stack it can't read**: it says how far to move the wall and which way, and asks (Enter looks again, `g` goes anyway, `q` quits). It looks up to about 45 mm to each side, and 22 mm forward and back.
+
+Laying a stack: the window outlines the bottom tile in green and the top one in yellow, as the camera sees them. Match each tile to its own.
+
+It can't tell whether the top tile is already gone. `--no-look` turns it off.
 
 `--cases`: `control` (face up), `flat`, `strip` (a tile touching its far end), `alone` (the top of one stack, nothing touching it), `top` (the hover one tile higher, the next stack behind), `bottom` (the next stack behind), or `cycle` alone at one station, where
 `--trials` counts draws. Each attempt: a RealSense frame with the arm at rest, the policy, one base-camera photo if the jaws read held, the tile into the discard container, another RealSense frame, then one key from you, worst first:

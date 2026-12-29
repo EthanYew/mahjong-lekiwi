@@ -151,7 +151,7 @@ class Player:
 
     def spot(self, slot):
         """The slot as a layout spot. Its yaw too: a tile set back on it is turned to it (layout.jaw_heading)."""
-        spot = next((s for s in self.slots if s["id"] == slot), {"yaw_deg": 0.0})      # the zone: markers.zone_spot's yaw
+        spot = next((s for s in self.slots if s["id"] == slot), {"yaw_deg": float(self.zone.get("yaw_deg") or 0.0)})      # the zone, as markers.zone_spot
         return {"id": slot, "xy": self.home(slot), "yaw_deg": spot.get("yaw_deg")}
 
     def seen_at(self, slot):
@@ -440,7 +440,7 @@ class Player:
         while (xy := markers.locate(self.bench.realsense)) is None:
             drain_stdin()
             self.ask(f"Marker {markers.DRAWN_TILE_MARKER_ID} not seen: uncover it or put it in view, then Enter: ")
-        zone = markers.save_zone(xy, session=self.session.dir.name)
+        zone = markers.save_zone(xy, yaw_deg=markers.zone_yaw(xy, self.slots), session=self.session.dir.name)
         print(f"Drop zone at ({xy[0]:.3f}, {xy[1]:+.3f}), saved to {markers.ZONE_FILE}. Play doesn't need the marker from here on.")
         return zone
 

@@ -177,17 +177,17 @@ def feed_step(station_id):
 
 
 def _outline(out, spot, intrinsics, T_cam_to_base, colour, label):
-    corners = layout.table_to_pixel(layout.tile_corners(*spot["xy"], spot.get("yaw_deg", 0.0)), intrinsics, T_cam_to_base)
-    cv2.polylines(out, [np.round(corners).astype(np.int32)], True, colour, 2)
+    corners = layout.outline(out, spot, intrinsics, T_cam_to_base, colour, thick=2)
     u = int(corners[:, 0].mean())
     cv2.putText(out, label, (u - 4 * len(label), int(corners[:, 1].max()) + 14), cv2.FONT_HERSHEY_SIMPLEX, 0.45, colour, 2)
 
 
 def lay_hand_frame(image, hand_spots, station, zone, intrinsics, T_cam_to_base, lines):
-    """The RealSense frame with the hand's outlines (green, each slot named), the wall's station (blue, WALL) and the drop zone
+    """The RealSense frame with the hand's outlines (green, each slot named), the wall's station (blue: the bottom tile, yellow: the top one) and the drop zone
     (orange): where a person lays the hand and the wall. Nothing can see a back, so this is by eye."""
     out = layout.draw(image, hand_spots, intrinsics, T_cam_to_base, states={s["id"]: "ok" for s in hand_spots})
-    _outline(out, station, intrinsics, T_cam_to_base, STATION_COLOUR, "WALL")
+    _outline(out, station, intrinsics, T_cam_to_base, STATION_COLOUR, "WALL: top tile yellow")
+    layout.outline(out, station, intrinsics, T_cam_to_base, base_cam_collect.TOP_TILE_COLOUR, up_m=config.TILE_THICKNESS_M)
     _outline(out, zone, intrinsics, T_cam_to_base, ZONE_COLOUR, "zone: clear")
     cv2.rectangle(out, (0, 0), (out.shape[1], 10 + 26 * len(lines)), (0, 0, 0), -1)
     for i, line in enumerate(lines):

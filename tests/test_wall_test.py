@@ -421,6 +421,7 @@ def test_the_top_tile_options_take_a_stack_alone(option):
 def test_a_stack_too_far_out_at_l3_is_for_a_person(monkeypatch):
     """Further out than 4 mm the scripted pick can't lift there; toward the hand, and at the other stations, it's 8 mm."""
     T = np.eye(4)
+    monkeypatch.setattr(lay, "near_end", lambda *a, **k: {"why": "hidden"})
     for name, across, far in (("L3", 0.006, True), ("L3", 0.003, False), ("L3", -0.007, False), ("L2", 0.007, False), ("L2", 0.009, True), ("L2", -0.009, True)):
         monkeypatch.setattr(lay, "measure", lambda *a, across=across, **k: {"xy": [0.1, 0.2 + across], "yaw_deg": 0.0, "score": 0.9, "seen": 1.0})
         assert lay.wall(None, {"id": name, "xy": [0.1, 0.2], "yaw_deg": 0.0}, "top", None, T)["far"] == far, (name, across)
@@ -621,3 +622,23 @@ def test_no_script_shifts_a_top_tile_by_default():
     import wall_test as script
     assert crude_run.parse_args(["--hand", "x"]).top_back_mm == play_face_down.parse_args([]).top_back_mm == 0
     assert script.parse_args([]).top_back_mm == record.parse_args(["--dataset", "a/b"]).wall_top_back_mm == 0
+
+
+def test_the_window_names_both_outlines_of_a_stack_clear_of_the_side_view(monkeypatch, tmp_path):
+    """In the bottom left the side view covered the words that say which outline is which."""
+    from types import SimpleNamespace
+
+    from mahjong import base_cam_collect, face_down_rig
+    shown, frame_of = [], base_cam_collect.guide_frame
+    monkeypatch.setattr(base_cam_collect, "guide_frame", lambda *a, **k: (shown.append(k["stacked"]), frame_of(*a, **k))[1])
+    monkeypatch.setattr(face_down_rig, "close_windows", lambda: None)
+    monkeypatch.setattr(face_down_rig.cv2, "imshow", lambda _, image: shown.append(image))
+    monkeypatch.setattr(face_down_rig.cv2, "waitKey", lambda _: 13)
+    camera = SimpleNamespace(snapshot=lambda: np.zeros((480, 848, 3), np.uint8), intrinsics={"fx": 617.7, "fy": 617.9, "ppx": 428.3, "ppy": 242.6}, T_cam_to_base=np.load(config.T_CAM_TO_BASE))
+    rig = SimpleNamespace(arm=SimpleNamespace(rest=lambda: None), realsense=camera)
+    station = {"id": "F6", "xy": [0.1995, 0.0425], "yaw_deg": 2.7}
+    for case, stacked in (("alone", True), ("top", True), ("flat", False), ("bottom", False)):
+        shown.clear()
+        assert face_down_rig.prompt(rig, station, wall_test.lay_step(case, "F6", "x"), None) == ""
+        lines = len(wall_test.lay_step(case, "F6", "x")["lines"])
+        assert shown[0] == stacked and bool(shown[1][12 + 26 * lines:12 + 26 * lines + 18, :500].max(2).min() == 0 and shown[1][12 + 26 * lines:12 + 26 * lines + 18, :300].max() == 255) == stacked

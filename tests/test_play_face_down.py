@@ -684,14 +684,21 @@ def test_the_scripted_pick_plays_an_unattended_hand_of_crooked_tiles_asking_noth
     assert events_of(folder, "hand_end")[0]["result"] == "end" and not events_of(folder, "crude_break")
 
 
-def test_the_scripted_pick_looks_only_with_the_arm_parked_and_after_a_tile_was_set_down(monkeypatch, tmp_path):
+def test_the_scripted_pick_looks_with_the_arm_parked_or_aside_for_the_wall_and_after_a_tile_was_set_down(monkeypatch, tmp_path):
     from mahjong import lay
     script, _, rigs = scripted_hand(monkeypatch, tmp_path, reads=HAND[:12] + ["EW", "3C", "8B"])      # the 3C takes EW's place
-    at_rest, pictures = [], lay.pictures
-    monkeypatch.setattr(lay, "pictures", lambda table: (at_rest.append(rigs[0].arm.is_at_rest()), pictures(table))[1])
+    from mahjong.arm import ASIDE_PAN_DEG
+    at_rest, aside, pictures = [], [], lay.pictures
+
+    def looked(table):
+        arm = rigs[0].arm
+        at_rest.append(arm.is_at_rest())
+        aside.append(arm.commanded()["shoulder_pan"] == pytest.approx(ASIDE_PAN_DEG))
+        return pictures(table)
+    monkeypatch.setattr(lay, "pictures", looked)
     folder, _ = run(script, [*FWD, "--unattended"], [*LIGHT, "", "e", ""])
     zone = sum(p["step"] == "pick_from_zone" for p in events_of(folder, "crude_pick"))
-    assert zone and all(at_rest) and len(at_rest) == 1 + 2 * 2 + zone        # the hand once; each turn the table and the wall; the drop zone
+    assert zone and sum(at_rest) == 1 + 2 + zone and sum(aside) == 2 and len(at_rest) == 1 + 2 * 2 + zone        # aside: the wall, once a turn. The hand once; each turn the table and the wall; the drop zone
 
 
 @pytest.mark.parametrize("policy", ["scripted_pick", "sim"])

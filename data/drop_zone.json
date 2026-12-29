@@ -3,6 +3,7 @@
     0.152,
     -0.0108
   ],
+  "yaw_deg": 2.7,
   "marker_id": 3,
   "setup": {
     "follower_id": "ethan_lekiwi_arm",

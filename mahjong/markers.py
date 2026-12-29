@@ -90,11 +90,17 @@ def load_zone(path=None):
 ZONE_ID = "zone"
 
 
+def zone_yaw(xy, slots):
+    """How a tile on the zone lies: as at the hand slot nearest it. The marker is read for its place only."""
+    return float(min(slots, key=lambda s: math.dist(s["xy"], xy)).get("yaw_deg") or 0.0)
+
+
 def zone_spot():
     """The taught zone as a layout spot ({"id": "zone", "xy", "yaw_deg"}), for the scripts that pick from it or set a tile on
-    it by saved position (record.py --wall-station zone, crude_run.py); None if none is taught for this calibration."""
+    it by saved position (record.py --wall-station zone, crude_run.py); None if none is taught for this calibration. Turned as the
+    hand's rows are (zone_yaw): at 0 a tile set there lay crooked to them on even-hand13-fwd, whose spots are at 2.7."""
     zone = load_zone()
-    return None if zone is None else {"id": ZONE_ID, "xy": [float(v) for v in zone["xy"]], "yaw_deg": 0.0}
+    return None if zone is None else {"id": ZONE_ID, "xy": [float(v) for v in zone["xy"]], "yaw_deg": float(zone.get("yaw_deg") or 0.0)}
 
 
 def _on_layout(events, name):

@@ -310,6 +310,13 @@ def capture_report(rows, trend):
 
 # --- drawing ---
 
+def outline(out, spot, intrinsics, T_cam_to_base, colour, up_m=0.0, thick=1):
+    """Draw a tile's top face at the spot, up_m higher than one on the mat; returns its corners in the picture."""
+    corners = table_to_pixel(tile_corners(*spot["xy"], spot.get("yaw_deg", 0.0)) + np.array([0.0, 0.0, up_m]), intrinsics, T_cam_to_base)
+    cv2.polylines(out, [np.round(corners).astype(np.int32)], True, colour, thick)
+    return corners
+
+
 def draw(image_bgr, spots, intrinsics, T_cam_to_base, found=None, active=None, ghost=None, states=None):
     """A copy of the frame with each spot's outline (coloured by status — `states`, e.g. a Smoother's, or
     computed from `found`) and, for the active spot, the error as text. ghost: a reference frame blended in."""
