@@ -40,6 +40,14 @@ the stray's share, those landings are predicted at 6.1mm RMS (from 16.9mm), not 
 above, and a later "x 0.69, y 0.85", mixed a close's stray with the mat-wide gap; with the position trend removed it's 70% in
 x, 52% in y (738 returns).
 
+**From the wall (2026-12-29).** The owner saw drawn tiles land near S5 and too far out, one bumping S5's. L2 (y +0.2005) is 50mm past
+the farthest measured landing (+0.151), and the usual close there, held at the edge plus 30mm, comes out at (+28, -2)mm. The
+scripted pick's close at L2, worked out from its path and the servos' gaps, is about (+35 to +39, +11 to +22)mm, so 15-27mm was
+taken for a stray and up to 13mm of it aimed for: a landing 11-16mm out and 10-17mm toward S5, against 8 returns at S7 itself. A
+pickup outside the measured area now adds nothing for its close; the aim is then within 4mm of what those 8 needed. That play
+session's own aims weren't checked (its log is on the owner's machine), and the fix hasn't run on the arm. If wall tiles held
+off-centre land off by it, the answer is measured carries from L2, not a wider extrapolation.
+
 ## A return to the same place needs position, and a landing past 30mm is no sample (2026-11-17)
 
 On even-hand14, returns at S1/S2 landed left of home (+y, toward the wall). Mean landed - home y over S1-S6: face up

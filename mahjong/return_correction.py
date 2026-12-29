@@ -319,17 +319,22 @@ class ReturnCorrection:
 
     def target_across(self, home_xy, detection_xy, grasp_xy, log=print):
         """Where to set down a tile carried across the mat so it lands at home_xy (fit_across). The stray's share is
-        capped like the correction, and positions are held at the edge of what was measured."""
+        capped like the correction, and positions are held at the edge of what was measured. A pickup further out than that
+        (the wall's stations) has no usual close to stray from: what's told there is the fit's own error, and none is carried."""
         fit, margin = self.across, EXTRAPOLATION_MARGIN_M
         lo, hi = fit["bounds"]
         home = np.clip(np.asarray(home_xy, dtype=float), lo - margin, hi + margin)
         pickup = np.clip(np.asarray(detection_xy, dtype=float), lo - margin, hi + margin)
+        aim = (_affine(home) @ fit["aim"])[0]
+        if not np.array_equal(pickup, np.asarray(detection_xy, dtype=float)):
+            log(f"  carried across the mat: aiming ({aim[0] * 1000:+.1f}, {aim[1] * 1000:+.1f})mm from its home; picked up "
+                "outside where returns were measured, so nothing is added for how it was closed on")
+            return float(home_xy[0] + aim[0]), float(home_xy[1] + aim[1])
         stray = np.subtract(grasp_xy, detection_xy) - (_affine(pickup) @ fit["usual"])[0]
         kept = stray @ fit["kept"]
         size = math.hypot(*kept)
         if size > MAX_CORRECTION_M:
             kept = kept * MAX_CORRECTION_M / size
-        aim = (_affine(home) @ fit["aim"])[0]
         log(f"  carried across the mat: aiming ({aim[0] * 1000:+.1f}, {aim[1] * 1000:+.1f})mm from its home, plus "
             f"({kept[0] * 1000:+.1f}, {kept[1] * 1000:+.1f})mm for a close {math.hypot(*stray) * 1000:.0f}mm off the usual")
         return float(home_xy[0] + aim[0] + kept[0]), float(home_xy[1] + aim[1] + kept[1])

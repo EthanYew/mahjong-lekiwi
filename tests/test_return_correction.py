@@ -177,6 +177,25 @@ def test_a_steady_margin_at_the_close_changes_nothing_and_a_stray_moves_the_aim_
     assert (strayed - at_usual)[1] == pytest.approx(0.010 * STAYS[1], abs=0.001)
 
 
+def test_a_tile_from_outside_the_measured_returns_carries_no_stray():
+    model, wall = ReturnCorrection(same_place_returns()), np.array([0.2, 0.18 + 0.05])
+    aims = [model.target(S4, wall, wall + gap(wall) + off, log=lambda *a: None) for off in ([0.0, 0.0], [0.012, 0.012])]
+    assert aims[0] == aims[1] and np.linalg.norm(aims[0] - (S4 + gap(S4))) < 0.002
+
+
+def test_a_wall_draw_set_on_the_zone_is_aimed_as_the_zones_own_returns_were():
+    """L2 lies 50 mm past the measured returns, and a scripted close there read as a 15-27 mm stray: aimed 11-17 mm out and toward S5."""
+    model = ReturnCorrection.load()
+    l2, zone = (np.array(xy) for xy in ([0.0899, 0.2005], [0.152, -0.0108]))
+    near = [r for r in model.records if np.linalg.norm(np.subtract(r["landed_xy"], zone)) < 0.025]
+    if len(near) < 3:
+        pytest.skip("no returns near the zone for this setup")
+    needs = np.mean([np.subtract(r["target_xy"], r["landed_xy"]) for r in near], axis=0)
+    for grip in ([0.035, 0.011], [0.039, 0.022]):       # the script's close at L2, by the servos' gaps: worked out, not logged
+        aim = np.array(model.target(zone, l2, l2 + grip, log=lambda *a: None)) - zone
+        assert np.linalg.norm(aim - needs) < 0.006
+
+
 def test_a_return_to_the_same_place_is_aimed_as_before():
     model = ReturnCorrection(same_place_returns())
     det, grasp = np.array([0.2, 0.05]), np.array([0.245, 0.06])
