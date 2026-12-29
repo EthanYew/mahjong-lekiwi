@@ -1818,8 +1818,8 @@ you feed the wall by hand. The default is `L2` of the layout `wall-stations-fwd`
 `layout.py --name wall-stations-fwd`, tape around it, then flip it, and start with `--hover-check`. `record.py --wall-station`, `crude_run.py` and `play_face_down.py` use the same layout (`--wall-layout`); for flat face-down
 picks there, `record.py --layout wall-stations-fwd --face-down`. The stations from before the arm moved (2026-12-10) are in `wall-stations`: `F` in front of the hand, `F2` 5mm further out, `L` on its left, `L2` 10mm further
 left. Name both to use one: `--layout wall-stations --stations F`. `--report` keeps the two layouts' `L2`s apart.
-The layout `wall-alone-fwd` has three places for one stack standing alone, to draw more without pushing the wall (2026-12-29, not yet run on the arm): `L3`, the next stack out from `L2` and 8mm nearer the hand, and `F3` and
-`F4`, 50mm beyond S13 and S1. Lay the hand too: the tiles beside them are what the jaws have to miss. `L3` has little room: a stack over 4mm further out than its outline is for you to move. Clear `L2` when testing `L3`: their stacks would touch. A pick the arm refuses (out of reach) isn't scored: it asks you to straighten the stack and runs it again (`s`: no more of these at that station).
+The layout `wall-alone-fwd` has nine places for one stack each, to draw more without pushing the wall (2026-12-29, not yet run on the arm): `L3`, the next stack out from `L2` and 8mm nearer the hand, `R2`, right of S14 as
+`L2` is left of S2, and a row 50mm beyond S1, S3 ... S13, left to right `F4`, `F5`, `F6`, `F7`, `F8`, `F9`, `F3`. All run parallel to the hand's rows. `--sim` refuses `R2` as out of reach (its arm places tiles further out than the real one). Lay the hand too: the tiles beside them are what the jaws have to miss. `L3` has little room: a stack over 4mm further out than its outline is for you to move. Clear `L2` when testing `L3`: their stacks would touch. A pick the arm refuses (out of reach) isn't scored: it asks you to straighten the stack and runs it again (`s`: no more of these at that station).
 
 ```
 python scripts/wall_test.py --hover-check                  # 1. no policy: is the hover centred on a face-up tile?
@@ -1829,7 +1829,7 @@ python scripts/wall_test.py --cases strip --trials 10        # 4. tiles touching
 python scripts/wall_test.py --cases cycle --trials 12        # 7. the real thing: top, bottom, you feed, and so on
 python scripts/wall_test.py --policy scripted_pick --cases top --trials 5     # the scripted pick, no learning: a top tile, then --cases bottom
 python scripts/wall_test.py --policy scripted_pick --cases cycle --trials 12  # the same, top, bottom, you feed
-python scripts/wall_test.py --policy scripted_pick --layout wall-alone-fwd --stations F4,F3,L3 --cases alone,flat --trials 5  # one stack standing alone: its top tile, then a tile by itself (30 picks)
+python scripts/wall_test.py --policy scripted_pick --layout wall-alone-fwd --stations F4,F5,F6,F7,F8,F9,F3,R2 --cases alone,flat --trials 2  # one stack at each place around the hand: its top tile, then a tile by itself (32 picks)
 python scripts/wall_test.py --report                                      # every real session so far, scored
 python scripts/wall_test.py --sim --cases flat --trials 2  # simulated arm and cameras
 ```

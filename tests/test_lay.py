@@ -106,6 +106,23 @@ def test_the_arms_ring_hides_what_it_covers_and_a_stripe_doesnt():
     assert hidden[320, 420] == 1 and hidden[:280].max() == 0
 
 
+def test_an_empty_place_in_the_row_isnt_read_as_the_next_ones_stack():
+    a = np.radians(SPOT["yaw_deg"])
+    side = np.array([-np.sin(a), np.cos(a)])
+
+    def look(name, *off_mm):
+        image = mat()
+        for off in off_mm:
+            image = put(image, np.array(SPOT["xy"]) + off / 1000 * side, SPOT["yaw_deg"])
+        return lay.wall([image], {**SPOT, "id": name}, "flat", K, T)
+    alone = look("L2", 48)
+    assert alone["across_m"] == pytest.approx(0.048, abs=0.003) and alone["far"]            # no station beside it: it's this one's, far off
+    empty = look("F6", 48)
+    assert empty["across_m"] is None and not empty["far"] and empty["read"]["why"]
+    assert look("F6", 0, 51, -51)["across_m"] == pytest.approx(0, abs=0.003)
+    assert look("F6", 14)["far"] and look("F6", 14)["across_m"] == pytest.approx(0.014, abs=0.003)
+
+
 def test_wall_test_asks_a_person_about_a_stack_too_far_off(monkeypatch):
     from types import SimpleNamespace
 
