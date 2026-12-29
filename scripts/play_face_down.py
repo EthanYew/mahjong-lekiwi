@@ -23,9 +23,13 @@ runs out. Built on the crude run's turn (mahjong/crude_run.py), with every tile 
    read), it's set on the drop zone for you to look at. After the turn: Enter, a correction (S3=5C), `end`, or a note of what went wrong.
 5. At the end, turn the 13 over and check them against the robot's hand: a tile it had wrong is a silent error.
 
---unattended: no name is asked. A read under --reshow-below gets a second hold at the poses, both holds' votes added, and
-the reader's name is taken. Play goes on with a read that makes a fifth copy (logged). What still asks: the wall's feed, and
-a step the arm couldn't do (a pick missed twice, a tile lost), which a person has to put right. It needs a reader. Silent
+A read under --reshow-below is no name, attended or not: a tile gripped badly can have its back to the camera, and the reader
+still says something. The arm sets the tile down (a drawn one on the drop zone), picks it up again and shows it again, up to
+twice, and then a person is asked to look at it. Those photos stay in the pickups' folders, not in photos/.
+
+--unattended: the reader's name is taken, and none is asked but for a tile it still can't read after that. Play goes on with a
+read that makes a fifth copy (logged). What else asks: the wall's feed, and a step the arm couldn't do (a pick missed twice, a
+tile lost), which a person has to put right. It needs a reader. Silent
 wrong names are possible by design (the owner's choice, 2026-11-17), so they are caught after the hand: an unattended hand
 counts toward play-ready (2026-11-20) once every hold is reviewed (base_cam_review.py --play, then --report) and the end check
 matched. A wrong name found there is a silent error and stops play.
@@ -64,12 +68,13 @@ def parse_args(argv=None):
     p.add_argument("--wall-layout", default=wall_test.MOVED_LAYOUT, help=wall_test.LAYOUT_HELP)
     p.add_argument("--wall-stacks", type=int, default=4, help="stacks of 2 to lay the wall with at the start (default %(default)s)")
     p.add_argument("--top-back-mm", type=float, default=0.0, help="a top tile's hover starts this much nearer the robot (default %(default)s)")
-    p.add_argument("--unattended", action="store_true", help="take the reader's names: no name is asked, only the wall's feed and steps the arm couldn't do")
+    p.add_argument("--unattended", action="store_true", help="take the reader's names: what's asked is the wall's feed, steps the arm couldn't do, and tiles it "
+                                                                   "can't read after two more tries")
     p.add_argument("--reveal", action="store_true",
                    help="lay the starting hand FACE UP: the overhead camera names all 13 at once, you check them and turn them over, and the "
                         "arm doesn't pick each one up to read it (works with --unattended)")
     p.add_argument("--reshow-below", type=float, default=face_down_play.RESHOW_BELOW,
-                   help="--unattended: a read under this confidence gets a second hold at the poses (default %(default)s)")
+                   help="a read under this confidence is no name: the tile is set down, picked up again and shown again (default %(default)s)")
     p.add_argument("--resume", nargs="?", const="latest", default=None, metavar="SESSION",
                    help="carry on a hand (default: the latest) from its last finished turn; the tiles stay where they are")
     p.add_argument("--end-check", nargs="?", const="latest", default=None, metavar="SESSION",
@@ -166,6 +171,8 @@ class Player(crude_run.Run):
         self.shots, self.holds, self.corrected, self.registered = 0, {}, 0, 0
         self.fed_already = None     # a resumed turn whose feed was done before the stop: not asked again
         self.phase = "register"
+        self.unsure = None          # the reader's last answer, when it was too unsure to be a name
+        self.regrips = 0            # how often the tile being read has been picked up again for another look
         self.view, self.moved = None, set()     # the overhead pictures the scripted pick goes by, and the spots with a tile set down since
 
     # --- where the scripted pick is told to go ---
@@ -269,17 +276,32 @@ class Player(crude_run.Run):
 
     # --- reading ---
 
-    def more_looks(self, frames, from_pose):
-        """Unattended, a read under --reshow-below gets one more hold at the poses: both holds' votes go into the read."""
-        if not self.unattended:
-            return frames, from_pose
-        guess = base_cam.read_held(self.reader, frames, from_pose, self.boxes)
-        if guess is None or guess["confidence"] >= self.args.reshow_below:
-            return frames, from_pose
-        more, more_pose, problem = self.rig.show(self.rng, still_held=self.jaws_have_tile)
-        self.rig.session.event("fd_reshow", turn=self.turn_no, first=guess, problem=problem or None, frames=len(more))
-        print(f"  The reader isn't sure ({guess['name']}, {guess['confidence']:.0%}): showing it again.")
-        return frames + more, from_pose + more_pose
+    def guess(self, frames, from_pose, **fields):
+        """The reader's name, or None when it's under --reshow-below: it always answers with some tile, a hidden face's too, so an
+        unsure answer (kept in `unsure`, and in the log) isn't a name."""
+        guess = super().guess(frames, from_pose, **fields)
+        self.unsure = guess if guess is not None and guess["confidence"] < self.args.reshow_below else None
+        return None if self.unsure else guess
+
+    def read_or_regrip(self, frames, from_pose, spot, **fields):
+        """The held tile's name. While the reader is too unsure for one, the tile goes down on `spot` (a slot's is back there already),
+        and is picked up and shown again, up to REGRIPS times: the same grip shown twice never changed an answer (4 of 4). Returns
+        (frames, poses, guess) of the last look, with no frames when a person has to look at the tile, or None if one quit."""
+        self.regrips = 0
+        while True:
+            guess = self.guess(frames, from_pose, **fields, **({"regrip": self.regrips} if self.regrips else {}))
+            if self.unsure is None:
+                return frames, from_pose, guess
+            self.broke("read", f"the reader couldn't name the tile (best guess {self.unsure['name']}, {self.unsure['confidence']:.0%})")
+            if self.regrips >= crude_run.REGRIPS:
+                return [], [], None         # not kept, as X's aren't: they may show no face
+            if not self.onto_zone():
+                return None
+            self.regrips += 1
+            got = self.regrip(spot, self.regrips)
+            if got is None:
+                return None
+            frames, from_pose = got
 
     def ask_name(self, why):
         """A name only a person can give (the camera never saw the tile, or there's no reader)."""
@@ -310,7 +332,10 @@ class Player(crude_run.Run):
 
     def read(self, frames, from_pose):
         """The drawn tile's name: a person's word on the reader's (crude_run's window), or unattended the reader's own."""
-        guess = self.guess(frames, from_pose)
+        got = self.read_or_regrip(frames, from_pose, self.zone_spot)
+        if got is None:
+            return None
+        frames, from_pose, guess = got
         where = f"draw t{self.turn_no}"
         if self.unattended and guess is not None:
             name = guess["name"]
@@ -323,7 +348,7 @@ class Player(crude_run.Run):
                 self.rig.session.intervention("fd_conflict", turn=self.turn_no, name=name, over=extra)
             self.save_hold(frames, from_pose, name, guess, where, "reader")
             return name
-        if self.unattended:     # no read to take: the camera never saw it, or the photos had no tile box
+        if self.unattended:     # no read to take: the camera never saw it, the photos had no tile box, or it's still unsure
             if not self.onto_zone_to_look():        # not in the jaws, its face underneath
                 return None
             name = self.ask_name("The reader has no name for the drawn tile on the drop zone: lift it, look, put it back face down")
@@ -331,7 +356,7 @@ class Player(crude_run.Run):
                 self.reads.append({"turn": self.turn_no, "guess": None, "name": name, "face_hidden": False, "guess_confidence": None, "by": "person"})
                 self.rig.session.event("crude_read", **self.reads[-1])
         else:
-            got = self.confirm(frames, guess, from_pose, self.zone_spot)     # X: picked up again from the zone, new photos
+            got = self.confirm(frames, guess, from_pose, self.zone_spot, self.regrips)     # X: picked up again from the zone, new photos
             if got is None:
                 return None
             name, frames, from_pose, guess = got
@@ -398,7 +423,10 @@ class Player(crude_run.Run):
             if got is None:
                 return None
             frames, from_pose = got
-            guess = self.guess(frames, from_pose, slot=slot) if frames else None
+            got = self.read_or_regrip(frames, from_pose, self.spot_of[slot], slot=slot) if frames else (frames, from_pose, None)
+            if got is None:
+                return None
+            frames, from_pose, guess = got
             self.rig.session.event("fd_register_read", slot=slot, guess=guess, photos=len(frames))
             if guess is not None:
                 print(f"  {slot}: {guess['name']} ({guess['confidence']:.0%})")
@@ -417,6 +445,8 @@ class Player(crude_run.Run):
             if name is None:
                 return False
             self.hand[slot] = name
+            self.rig.laid(slot)         # back on its outline, wherever the arm had left it
+            self.reached_in()
             self.correct(slot, None, name, "register")
         if self.unattended:
             extra = self.copies_over()
