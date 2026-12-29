@@ -203,6 +203,14 @@ def test_a_hand_tile_set_down_too_far_out_isnt_a_stack_pushed_too_far(strayed_mm
     assert abs(lay.wall([image], station, "flat", K, T)["along_m"] * 1000 - along_mm) < 2.5
 
 
+@pytest.mark.parametrize("name", ["L2", "R2"])
+def test_a_tile_clear_of_the_next_stack_is_still_the_nearest_where_no_hand_lies(name):
+    a = math.radians(STATION["yaw_deg"])
+    image = put(stack(0, "top"), np.array(STATION["xy"]) - 0.047 * np.array([math.cos(a), math.sin(a)]), STATION["yaw_deg"])       # 12 mm of mat between
+    got = lay.wall([image], {**STATION, "id": name}, "bottom", K, T)
+    assert got["along_m"] is None and "nearer the robot" in got["near"]["why"]
+
+
 def test_a_flat_tile_is_aimed_at_nearer_without_a_look_too():
     f7 = {"id": "F7", "xy": [0.2, 0.0], "yaw_deg": 0.0}
     assert lay.station_aim(f7, "flat") == [0.2 - lay.FLAT_NEARER_M, 0.0]
