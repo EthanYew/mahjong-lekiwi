@@ -5,8 +5,6 @@
     python scripts/teleop_view.py --name base_view_        # saved poses are base_view_1, base_view_2, ...
     python scripts/teleop_view.py --sim                    # simulated arm and cameras, no hardware
 
-    python scripts/teleop_view.py --go base_view_5 --lower-mm 10     # the second look for tiles the reader isn't sure of: s saves base_view_5_lower
-
 Use it to find where the arm can hold a tile up to the base camera: the window shows the wrist view on the left, the base view
 on the right, the commanded pose, the tool point and its distance from the shoulder, and what the gamepad reads. Put a tile in the jaws first. Keys, in the window:
   s  save the commanded pose as the next name (data/camera_poses.json) and print it
@@ -27,7 +25,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import cv2
 import numpy as np
 
-from mahjong import base_cam_collect, camera_poses, config, hardware, kinematics, privacy
+from mahjong import camera_poses, config, hardware, kinematics, privacy
 from mahjong.wrist_grid import grid_found
 from mahjong.gamepad import draw_input, warn_off_centre
 from mahjong.session import Session
@@ -39,8 +37,6 @@ SCALE = 0.75
 def parse_args(argv=None):
     p = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     p.add_argument("--go", default=None, metavar="POSE", help="start at this saved pose (data/camera_poses.json)")
-    p.add_argument("--lower-mm", type=float, default=None, metavar="MM", help="with --go: start with the tile this much lower in the base camera's picture (0 to 25), and "
-                                                                               "s saves it as that pose's second look, POSE_lower, over any before")
     p.add_argument("--name", default="base_view_", help="saved poses are named this plus a number (default base_view_)")
     p.add_argument("--device", default=None, help="gamepad evdev path (default: the first gamepad found)")
     p.add_argument("--sim", action="store_true", help="simulated arm, cameras and gamepad")
@@ -105,18 +101,6 @@ def panel(wrist, base, pose, tool, reach_m, last):
     return both
 
 
-def start_pose(args):
-    """--go's saved pose, --lower-mm lower in the picture, or None. A wrong name or number stops here, before any hardware."""
-    if args.lower_mm is None:
-        return camera_poses.get(args.go)["pose"] if args.go else None
-    if not args.go or not 0 <= args.lower_mm <= 25:
-        raise SystemExit("--lower-mm is from 0 to 25, and needs --go: the pose it's lower than")
-    pose = kinematics.lower_in_view(camera_poses.get(args.go)["pose"], args.lower_mm / 1000)
-    if pose is None:
-        raise SystemExit(f"The arm can't hold a tile {args.lower_mm:g} mm lower than at {args.go}: try less")
-    return pose
-
-
 def commanded_pose(arm):
     c = arm.commanded()
     return {j: float(c[j]) for j in config.JOINTS if j in c}
@@ -126,7 +110,8 @@ def main(argv=None, keys=None, max_steps=None):
     """`keys`: a function returning the next key press ('s', 'c', 'g', 'q') or None, for tests and --no-view."""
     args = parse_args(argv)
     privacy.require()           # the weights that blur faces in the base camera's captures: before any hardware
-    start = start_pose(args)
+    if args.go:
+        camera_poses.get(args.go)           # fail before any hardware if the name is wrong
     devices = connect(args)
     arm, gamepad = devices["arm"], devices["gamepad"]
     wrist, base = devices["wrist_camera"], devices["base_camera"]
@@ -135,8 +120,8 @@ def main(argv=None, keys=None, max_steps=None):
     saved = captured = steps = 0
     try:
         arm.raise_from_rest()
-        if start:
-            arm.go_to_pose(start)
+        if args.go:
+            arm.go_to_pose(camera_poses.get(args.go)["pose"])
         gamepad.start(arm)
         warn_off_centre(gamepad, session, None)
         print(__doc__.split("Keys, in the window")[1].split("Saved poses")[0])
@@ -160,7 +145,7 @@ def main(argv=None, keys=None, max_steps=None):
             if key == "q":
                 break
             if key == "s":
-                name = camera_poses.next_name(args.name) if args.lower_mm is None else args.go + base_cam_collect.LOWER
+                name = camera_poses.next_name(args.name)
                 camera_poses.save(name, pose, source="taught with teleop_view.py: the commanded pose", session=session.dir.name)
                 saved += 1
                 session.event("camera_pose_saved", name=name, pose=pose)
@@ -177,8 +162,8 @@ def main(argv=None, keys=None, max_steps=None):
                 (out / f"{captured:03d}_pose.json").write_text(json.dumps({"commanded": pose, "measured": measured, "grid_found": grid}) + "\n")
                 session.event("captured", n=captured, pose=pose, measured=measured, grid_found=grid)
                 print(f"saved captures/{captured:03d}_wrist.jpg, _base.jpg and _pose.json (grid {'found' if grid else 'NOT found'} in the wrist view)")
-            elif key == "g" and start:
-                arm.go_to_pose(start)
+            elif key == "g" and args.go:
+                arm.go_to_pose(camera_poses.get(args.go)["pose"])
                 gamepad.start(arm)
             steps += 1
             if max_steps is not None and steps >= max_steps:

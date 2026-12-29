@@ -292,14 +292,8 @@ class Run:
         frames, from_pose, problem = self.rig.show(self.rng, still_held=self.jaws_have_tile)
         if problem:
             self.broke(step, problem)
-        else:
-            frames, from_pose = self.second_look(frames, from_pose)
         for i, (frame, pose) in enumerate(zip(frames, from_pose)):
             cv2.imwrite(str(pick["attempt"] / f"base_{pose}_{i}.jpg"), privacy.blur_faces(frame)[0])
-        return frames, from_pose
-
-    def second_look(self, frames, from_pose):
-        """Other photos to go by while the tile is still held: none here; play_face_down takes them when the reader isn't sure."""
         return frames, from_pose
 
     def draw(self, plan):

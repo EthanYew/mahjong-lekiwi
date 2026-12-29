@@ -36,10 +36,6 @@ Face-down tiles: drawing from the wall station, the base camera's reader, the cr
   picked up and shown again, attended too (`Player.read_or_regrip`, `crude_run.REGRIPS`), then a person names it. A second look in the same grip never
   changed an answer (4 of 4). Of 185 reviewed holds the 178 right were 0.64 up; 3 of the 7 wrong were over 0.6 (a 7D read 6D at 89%), so this doesn't
   catch every wrong name. Unconfirmed on the arm.
-- **An unsure tile is first shown once more, 10 mm or so lower in the picture** (`Player.second_look`, `base_cam_collect.second_looks`, 2026-12-29), then set down and picked up
-  again. By the arm's geometry a tile gripped toward its far end, by the wall's next column, stands out of the top of the picture; a grip the other way isn't helped. Off until a person
-  teaches `<pose>_lower` and draws its box. The arm goes back to the reading pose before it swings over the hand: from the lower one the swing would dip further into the 1 mm margin
-  below. Log: `fd_second_look`. Unconfirmed on the arm.
 - **`--reveal`: the starting 13 are named from above, face up, and a person checks them even with `--unattended`** (2026-12-27, the owner's ask: less time a test
   hand). They're there to turn the tiles over, so the check costs one Enter and no starting name is only the detector's, which misreads some tiles
   steadily (`identity.ALWAYS_ASK_READS`). Then every slot has to show a back in a scan (`not_flipped`) before the arm goes near. Nothing sees two tiles

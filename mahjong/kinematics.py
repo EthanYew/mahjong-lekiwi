@@ -249,20 +249,8 @@ def straight_up(q, dz, keep_axis=True, iterations=20):
     converge. hover_command picks its own tilt, which after a teleop can be 20-30 deg from the wrist's.
     Jaws tilted forward at full reach run wrist_flex into its limit within ~30mm: keep_axis=False holds
     wrist_flex instead, and the jaws tilt a little with the arm."""
-    return shifted(q, [0.0, 0.0, dz], keep_axis, iterations)
-
-
-def lower_in_view(q, lower_m):
-    """`q`, a pose holding a tile up to the base camera, with the tile lower_m lower in its picture and facing as it did: moved along the
-    tile's length, toward the end that lay away from the robot, which hangs lowest there. None if out of reach. The taught poses sit a degree or two past the generic wrist limit, so it may be as near a limit as
-    `q` is, no nearer."""
-    return shifted(q, lower_m * forward(q)[1][:, 1], least_margin=min(0.0, joint_margin(q) - 0.5))
-
-
-def shifted(q, move, keep_axis=True, iterations=20, least_margin=0.0):
-    """straight_up's, for a `move` any way: joint config with the tool point moved by (x, y, z), or None."""
     position, rotation = forward(q)
-    target, axis = position + np.asarray(move, dtype=float), rotation[:, 0]
+    target, axis = position + np.array([0.0, 0.0, dz]), rotation[:, 0]
     joints = config.ARM_JOINTS[:4] if keep_axis else config.ARM_JOINTS[:3]
 
     def residual(theta):
@@ -281,7 +269,7 @@ def shifted(q, move, keep_axis=True, iterations=20, least_margin=0.0):
             jacobian[:, i] = (error - residual(step)) / eps
         theta = theta + np.linalg.solve(jacobian.T @ jacobian + 1e-6 * np.eye(len(joints)), jacobian.T @ error)
     moved = {**q, **dict(zip(joints, (float(t) for t in theta)))}
-    if np.linalg.norm(residual(theta)[:3]) > 0.0005 or joint_margin(moved) < least_margin:
+    if np.linalg.norm(residual(theta)[:3]) > 0.0005 or joint_margin(moved) < 0:
         return None
     return moved
 

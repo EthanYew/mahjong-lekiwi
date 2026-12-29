@@ -167,35 +167,6 @@ def test_unattended_asks_only_for_the_hand_the_wall_and_the_end_check(monkeypatc
     assert [(r["where"], r["guess"], r["truth"]) for r in wrong] == [("S1", "1C", "9B")]
 
 
-def with_second_look(monkeypatch):
-    """The lower pose taught and boxed, one reading pose, and every hold noted: (pose shown at, where the arm was left)."""
-    monkeypatch.setattr(base_cam_collect, "READ_POSES", ("base_view_1",))
-    lower = "base_view_1" + base_cam_collect.LOWER
-    camera_poses.save(lower, {**POSE, "shoulder_lift": POSE["shoulder_lift"] + 5}, "test")
-    camera_poses.set_tile_box(lower, [0, 0, 100, 100], "test")
-    return lower
-
-
-@pytest.mark.parametrize("surer", [True, False])
-def test_an_unsure_tile_is_shown_lower_before_its_picked_up_again(monkeypatch, tmp_path, surer):
-    """S5's first look is unsure. Named at the lower pose, it isn't picked up again and its photos there are the ones kept; else it is, as before."""
-    second = ("2D", 0.9) if surer else ("9B", 0.2)
-    # the reader is asked at the first look, at the second, then again for the look that's kept
-    reads = [r for t in HAND[:4] for r in (t, t)] + [("2B", 0.3), second, second if surer else ("2B", 0.3)] + ([] if surer else ["2D", "2D"]) + ["1C"] * 40
-    script = script_in(monkeypatch, tmp_path, reads)
-    lower = with_second_look(monkeypatch)
-    from mahjong.arm import Arm
-    went, go = [], Arm.go_to_pose
-    monkeypatch.setattr(Arm, "go_to_pose", lambda self, pose, *a, **k: (went.append(round(pose["shoulder_lift"])), go(self, pose, *a, **k))[1])
-    folder, _ = run(script, ["--unattended"], [*LIGHT, "", "q"])
-    (look,) = events_of(folder, "fd_second_look")
-    assert look["poses"] == [lower] and look["first"]["name"] == "2B" and look["second"]["name"] == second[0] and look["used"] == surer
-    assert len(events_of(folder, "crude_regrip")) == (0 if surer else 1)
-    s5 = next(e for e in events_of(folder, "holdup_shot") if e["spot"] == "S5")
-    assert s5["tile"] == "2D" and set(s5["frame_poses"]) == {lower if surer else "base_view_1"}
-    assert went.count(5) == 1 and went[went.index(5) + 1] == 0        # back at the reading pose before the swing over the hand
-
-
 def test_a_wrong_drawn_read_is_listed_with_the_discard_it_changed(monkeypatch, tmp_path):
     reads = HAND + ["9C"]
     script = script_in(monkeypatch, tmp_path, reads)

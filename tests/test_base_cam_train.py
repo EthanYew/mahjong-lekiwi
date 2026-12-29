@@ -223,29 +223,6 @@ def test_teleop_view_go_starts_at_a_saved_pose_and_needs_it_to_exist(tmp_path, m
     teleop_view.main(["--sim", "--go", "mine"], keys=lambda: "q")
 
 
-def test_teleop_view_lower_mm_starts_lower_in_the_picture_and_saves_that_poses_second_look(tmp_path, monkeypatch):
-    """10 mm along the tile's length toward the end that hangs lowest, facing the camera as before, at the pose the reader reads at now."""
-    import teleop_view
-
-    import numpy as np
-
-    from mahjong import base_cam_collect, kinematics
-    monkeypatch.setattr(config, "SESSIONS", tmp_path)
-    name = base_cam_collect.READ_POSES[0]
-    pose = camera_poses.get(name)["pose"]
-    monkeypatch.setattr(config, "CAMERA_POSES", tmp_path / "poses.json")
-    camera_poses.save(name, pose, "test")
-    presses = iter(["s", "q"])
-    teleop_view.main(["--sim", "--go", name, "--lower-mm", "10"], keys=lambda: next(presses, "q"))
-    assert sorted(camera_poses.load()) == [name, name + base_cam_collect.LOWER]
-    lower = camera_poses.get(name + base_cam_collect.LOWER)["pose"]
-    (a, turn_a), (b, turn_b) = kinematics.forward(pose), kinematics.forward(lower)
-    assert np.allclose(b - a, 0.010 * turn_a[:, 1], atol=0.001) and b[2] < a[2] and np.allclose(turn_a, turn_b, atol=0.02)
-    for wrong in (["--lower-mm", "10"], ["--go", name, "--lower-mm", "40"]):
-        with pytest.raises(SystemExit, match="0 to 25"):
-            teleop_view.main(["--sim", *wrong])
-
-
 def test_score_lists_every_check_and_says_which_have_a_clean_control(tmp_path, monkeypatch):
     import base_cam_train
     from mahjong import base_cam

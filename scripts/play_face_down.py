@@ -23,8 +23,7 @@ runs out. Built on the crude run's turn (mahjong/crude_run.py), with every tile 
    read), it's set on the drop zone for you to look at. After the turn: Enter, a correction (S3=5C), `end`, or a note of what went wrong.
 5. At the end, turn the 13 over and check them against the robot's hand: a tile it had wrong is a silent error.
 
-A read under --reshow-below is shown once more, lower in the picture, if that pose is taught (teleop_view.py --lower-mm) and has its tile
-box. Still under, it's no name, attended or not: a tile gripped badly can have its back to the camera, and the reader
+A read under --reshow-below is no name, attended or not: a tile gripped badly can have its back to the camera, and the reader
 still says something. The arm sets the tile down (a drawn one on the drop zone), picks it up again and shows it again, up to
 twice, and then a person is asked to look at it. Those photos stay in the pickups' folders, not in photos/.
 
@@ -51,7 +50,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import cv2
 
-from mahjong import (base_cam, base_cam_collect, camera_poses, config, crude_run, desk_video, hardware, face_down_play, face_down_rig, game, hand_view,
+from mahjong import (base_cam, base_cam_collect, config, crude_run, desk_video, hardware, face_down_play, face_down_rig, game, hand_view,
                      interventions, lay, layout, markers, play_log, privacy, takeover, wall_test)
 from mahjong.identity import Votes, parse_fixes
 from mahjong.perception import drain_stdin, sees_backs
@@ -276,23 +275,6 @@ class Player(crude_run.Run):
         self.rig.session.intervention("name_corrected", slot=slot, read=read, name=name, at=at, turn=self.turn_no)
 
     # --- reading ---
-
-    def second_look(self, frames, from_pose):
-        """A read under --reshow-below: the tile, still held, is shown at the lower pose, and those photos are gone by if the reader is surer
-        of them. One gripped toward its far end stands out of the top of the first picture. Still unsure: read_or_regrip picks it up again."""
-        poses = base_cam_collect.second_looks(self.rig.pose_list, self.boxes)
-        first = base_cam.read_held(self.reader, frames, from_pose, self.boxes) if poses else None
-        if first is None or first["confidence"] >= self.args.reshow_below:
-            return frames, from_pose
-        more, more_pose, problem = self.rig.show(self.rng, still_held=self.jaws_have_tile, poses=poses)
-        if self.jaws_have_tile():       # the swing back over the hand starts where it always has: from the lower pose it'd dip lower
-            self.rig.arm.go_to_pose(camera_poses.get(self.rig.pose_list[0])["pose"], direct=self.rig.direct)
-        second = None if problem else base_cam.read_held(self.reader, more, more_pose, self.boxes)
-        used = second is not None and second["confidence"] > first["confidence"]
-        self.rig.session.event("fd_second_look", turn=self.turn_no, poses=poses, first=first, second=second, used=used, problem=problem or None)
-        print(f"  The reader isn't sure ({first['name']}, {first['confidence']:.0%}); held lower it says "
-              + (f"{second['name']}, {second['confidence']:.0%}." if second else f"nothing ({problem or 'no photo'})."))
-        return (more, more_pose) if used else (frames, from_pose)
 
     def guess(self, frames, from_pose, **fields):
         """The reader's name, or None when it's under --reshow-below: it always answers with some tile, a hidden face's too, so an
@@ -877,8 +859,6 @@ def main(argv=None, ask=input):
         if args.unattended:
             raise SystemExit(f"--unattended takes the reader's names: {problem}")
         print(f"You'll name every tile: {problem}")
-    elif reader and (problem := base_cam_collect.second_look_problem(poses, boxes)):
-        print(problem)
     resumed = load_checkpoint(args.resume, args.sim) if args.resume else None
     if resumed:
         check_same_table(resumed[0], args)

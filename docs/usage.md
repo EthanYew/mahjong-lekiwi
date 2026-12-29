@@ -1664,20 +1664,6 @@ python scripts/base_cam_train.py --mark-boxes --sessions sessions/<time>_holdup 
 
 The reader was trained on photos from the older poses, so check its names at a new one before relying on them.
 
-### A second look, held lower
-
-A tile gripped toward its far end stands out of the top of the picture. `play_face_down.py` shows a tile it can't read once more at the reading
-pose's lower one (`base_view_5_lower`), before it sets it down and picks it up again. It says at the start if that pose isn't ready. To make it, put a
-tile in the jaws, gripped as badly as the arm does it, then:
-
-```
-python scripts/teleop_view.py --go base_view_5 --lower-mm 10                          # (arm) starts 10 mm lower; adjust, s saves base_view_5_lower
-python scripts/base_cam_collect.py --poses base_view_5_lower --tiles 1B,EW,7C --rounds 1 --target-holds 99     # (arm)
-python scripts/base_cam_train.py --mark-boxes --sessions sessions/<time>_holdup       # drag the box, Enter saves
-```
-
-`--lower-mm` (0 to 25) goes with `--go`: `s` then saves that pose's lower one, over any before (its box goes too: draw it again).
-
 `base_cam_train.py`: `--sessions A,B` (default: every real holdup session, and face-down play's reviewed holds; simulated ones never count), `--by auto|session|hold`
 (auto holds out the newest session when every tile in it is also in an older one, else the last `--test-holds` 2 holds of each
 tile and way up, which is optimistic: the same light and hands are on both sides), `--test-session NAME` (hold out that
@@ -1701,7 +1687,7 @@ have a clean control and which of those were on a session never trained on, whic
 window shows the wrist and base cameras side by side with the commanded pose, the tool point and its distance from the
 shoulder. Keys in the window: `s` saves the commanded pose as the next `--name` (default `base_view_`) in
 `data/camera_poses.json`, `c` saves both frames to the session's `captures/` with a `NNN_pose.json` beside them (the commanded and the measured joints, and whether the 9x6-corner checkerboard is whole in the wrist view: what a wrist-camera calibration check needs), `g` returns to `--go`'s pose, `q` rests and
-quits. Options: `--go POSE`, `--lower-mm MM` (with `--go`), `--name PREFIX`, `--device PATH` (gamepad), `--sim`. `data/camera_poses.json` starts with the two
+quits. Options: `--go POSE`, `--name PREFIX`, `--device PATH` (gamepad), `--sim`. `data/camera_poses.json` starts with the two
 poses placed by hand on 2026-11-05 (`manual_1`, `manual_2`: measured, not commanded).
 
 `joint_check.py` (moves the arm: asks a person to run it): tests whether the arm model's joint zeros are off, as the sim twin's wrist camera fit suggests (`sim_twin/README.md`, "Wrist camera"). First, `python scripts/joint_check.py --make-marker marker.png` writes an ArUco marker (4X4_50, id 7; no hardware): print it with the black square about 30mm, keep the white border, and measure the square with a ruler. Mount it on a stiff flag fixed to the fixed jaw (not the moving one): with the jaws pointing straight down, as at a hover, the flag sticks out away from the arm, about 10cm, level, marker face up. The RealSense looks down from behind the arm, so the jaws' own faces are edge-on or turned away from it, and a flag pointing back toward the arm puts the marker under the wrist, which hides a corner (2026-12-03: 5 of 34 poses read). It must not flex or shift during the run. Take tiles and rulers off the mat in front of the arm, every other print of the marker out of the RealSense's view, and don't move the RealSense. Then `python scripts/joint_check.py --marker-mm N` (N: what the ruler says) rests the arm, asks for Enter, and hovers at 36 poses (3 distances, 4 across, 40, 90 and 140mm above the grasp point, wrist roll -45, 0 or +45 degrees), reading the marker at each. It stops if the first 5 never see it, if it sees two copies of the marker, or if its first 5 sightings sit at the same pixels (a print lying in view, not the gripper's), and ends at rest. A run cut short later (Ctrl-C, or a second marker coming into view) still fits the poses it had read, if there are 12. It then fits (about a minute) the marker's place, the RealSense's pose and the marker's size against four arm models: as it is, with the servo calibration's offsets on shoulder lift, elbow and wrist flex, with the wrist camera fit's, and with fitted ones, each also scored on poses held out of the fit, and prints a one-line verdict. Pan and roll offsets can't be seen this way. It changes nothing on the arm or in the bench. Saved to `sessions/<time>_jointcheck/` (frames in `realsense/`, `joint_pose` and `joint_fit` events). Other options: `--analyze SESSION` (fit a saved run again, no hardware), `--poses` (up to 36), `--marker-id`, `--sim`.
@@ -1795,8 +1781,7 @@ turned up to 45 degrees. A tile it can't place is asked about before the arm goe
 straight and press Enter, `g` goes to its saved place anyway, `h` you do it, `q` quits. A miss on the mat is looked for again and tried
 once more without asking; at the wall, or after Esc, you're asked. `--no-look` goes by the saved places. No `--dagger-dataset` or `--top-back-mm`.
 
-**A read the reader isn't sure of is no name**, with or without `--unattended`: under `--reshow-below` (0.6) the arm shows the tile once more, held lower
-in the picture, if you've taught that pose ("A second look, held lower" below); it goes by whichever look the reader is surer of. Still under 0.6, it sets the tile down
+**A read the reader isn't sure of is no name**, with or without `--unattended`: under `--reshow-below` (0.6) the arm sets the tile down
 (its slot, or the drop zone for a drawn one), picks it up again and shows it again, up to twice. A tile gripped badly can have its back to
 the camera, and the reader still answers with some tile. Still unsure after that, you're asked to look at the tile and type its name.
 Those photos aren't saved for training; they stay in the session's pickup folders (`base_*.jpg`).

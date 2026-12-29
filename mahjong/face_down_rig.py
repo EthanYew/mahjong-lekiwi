@@ -215,20 +215,20 @@ class Rig:
         return {"hover": hover, "picked_xy": [float(v) for v in aim_xy or at], "run": run, "attempt": attempt, "holding": holding, "squeezed_from": squeezed,
                 "gripper_command": command, "gripper_measured": measured, "offset_m": h["offset_m"], "arm_lost": arm_lost}
 
-    def show(self, rng, still_held=None, poses=None):
-        """Visit every pose (or `poses`) with the tile in the jaws; returns (frames, which pose each is from, "" or why it stopped).
+    def show(self, rng, still_held=None):
+        """Visit every pose with the tile in the jaws; returns (frames, which pose each is from, "" or why it stopped).
         Between poses the arm is checked: a tile that slipped ends the hold. still_held: that check, for a grip Arm.holding can't see.
         With `direct`, the swing in from the mat and the next move out (the drop zone, the container) go straight. The poses
         are in front of the LeKiwi base (jaws ~200mm out, 85mm+ over the table), as the wall, the zone and the container are:
         until 2026-11-26 both swings passed RAISED_REST, which turned the pan to the rest's -91 degrees and back, past the
         base's side, and so further from the poses and nearer the base than the straight swing ever goes."""
-        return self._show(rng, still_held, poses or self.pose_list)
+        return self._show(rng, still_held)
 
-    def _show(self, rng, still_held, poses):
+    def _show(self, rng, still_held):
         still_held = still_held or (lambda: self.arm.holding()[0])
         frames, from_pose = [], []
         limits = self.arm.joint_limits()
-        for name in poses:
+        for name in self.pose_list:
             pose = base_cam_collect.jitter(camera_poses.get(name)["pose"], rng, self.args.jitter_deg)
             pose = {j: min(max(v, limits[j][0]), limits[j][1]) for j, v in pose.items()}     # a nudge never passes a joint's limit
             self.arm.go_to_pose(pose, direct=self.direct)
