@@ -640,3 +640,11 @@ def test_the_scripted_pick_takes_new_pictures_every_turn(monkeypatch, tmp_path):
     monkeypatch.setattr(crude_run.Run, "draw", lambda self, plan: (views.append(self.view), draw(self, plan))[1])
     run(script, ["--policy", "scripted_pick", "--turns", "2"], [*LIGHT, "", "", "9C", "", "", "9C", ""])
     assert views == [None, None]
+
+
+def test_a_run_of_scripted_grips_off_the_same_way_stops_to_ask(monkeypatch, tmp_path):
+    from mahjong import wrist_shadow
+    monkeypatch.setattr(wrist_shadow, "log", lambda *a, **k: {"would": "shift", "along_mm": -6.0, "across_mm": 0.0, "crooked_deg": 0.0})
+    script, asked = script_in(monkeypatch, tmp_path), []
+    script.main(["--sim", "--hand", HAND, "--policy", "scripted_pick", "--turns", "4"], ask=lambda prompt: asked.append(prompt) or ("q" if "too far out" in prompt else "9C" if "name" in prompt.lower() else ""))
+    assert "too far out" in "".join(asked)

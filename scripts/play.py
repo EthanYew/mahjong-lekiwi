@@ -140,6 +140,9 @@ class Player:
         if not args.sim and self.reader is None:
             print("No wrist name check: " + ("--no-name-check" if args.no_name_check else f"no weights at {name_check.WEIGHTS}"))
         self.bench = (scripted_bench() if args.policy == ScriptedPick.id else PlayBench)(bench.parse_args(bench_argv(args)), self)
+        if args.policy == ScriptedPick.id:
+            from run_scripted import camera_checked
+            camera_checked(self.bench, ask)
         self.session = self.bench.session
         self.placements = self.bench.placements
         self.bench.batch = self.bench.defer = True      # questions wait for the end of the step

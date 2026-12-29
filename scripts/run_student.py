@@ -73,11 +73,12 @@ def parse_args(argv=None):
 
 def main(argv=None):
     args, student = parse_args(argv)
-    kind = StudentBench
-    if bench.runs_script(args):
-        from run_scripted import Scripted
-        kind = type("ScriptedStudentBench", (Scripted, StudentBench), {})
-    bench.main(args=args, make=lambda a: kind(a, student))
+    def make(a):
+        if not bench.runs_script(a):
+            return StudentBench(a, student)
+        from run_scripted import Scripted, camera_checked
+        return camera_checked(type("ScriptedStudentBench", (Scripted, StudentBench), {})(a, student))
+    bench.main(args=args, make=make)
 
 
 if __name__ == "__main__":

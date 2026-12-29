@@ -24,7 +24,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from mahjong import face_down_rig
-from mahjong import config, crude_run, base_cam, hardware, base_cam_collect, layout, markers, privacy, scripted_aim, takeover, wall_test
+from mahjong import config, crude_run, drift_guard, base_cam, hardware, base_cam_collect, layout, markers, privacy, scripted_aim, takeover, wall_test
 from mahjong.crude_run import Run, photos_with_guess, type_in_window  # noqa: F401  (the window's helpers, here as they were)
 from mahjong.perception import drain_stdin
 from mahjong.scripted_pick import ScriptedPick
@@ -88,8 +88,9 @@ def main(argv=None, ask=input):
         rig.arm.rest()
         run = Run(rig, args, ask, slots, hand, station, zone, reader, boxes, empty)
         print("\n" + crude_run.FLOW + "\n")
+        moved = rig.scripted and drift_guard.camera_ok(rig.arm, face_down_rig.table_of(rig), ask, rig.session, args.sim) == "quit"       # it goes just where the camera says
         drain_stdin()
-        if ask(f"Lay the hand GREEN side up: {crude_run.hand_text(slots, hand, empty)}. The drop zone stays clear. Enter when done (q = quit): ").strip().lower() != "q":
+        if not moved and ask(f"Lay the hand GREEN side up: {crude_run.hand_text(slots, hand, empty)}. The drop zone stays clear. Enter when done (q = quit): ").strip().lower() != "q":
             for plan in crude_run.draw_plan(args.turns, args.stacked):
                 if not run.turn(plan, args.turns):
                     break

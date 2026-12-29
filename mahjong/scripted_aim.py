@@ -7,7 +7,7 @@ import time
 
 import cv2
 
-from . import config, lay, markers, return_place, wall_test
+from . import config, drift_guard, lay, markers, return_place, wall_test
 from .face_down_rig import look_at_wall, table_of
 from .perception import drain_stdin
 from .scripted_pick import ScriptedPick
@@ -55,6 +55,13 @@ class Aims:
         if not self.rig.scripted:
             return {}
         self.at_wall = spot["id"] == self.station["id"]
+        if self.at_wall and self.args.look:
+            self.rig.session.event("fd_wall_look", turn=self.turn_no, step=step, layer=layer)     # a stop from here on: the wall's been fed
+        if not drift_guard.grips_ok(self.rig.policy, self.rig.arm, table_of(self.rig), self.asked_about_the_camera, self.rig.session, self.args.sim):
+            self.quitting = True
+            return None
+        if self.at_wall and not again:
+            self.rig.policy.drift.next_tile()       # each draw is another tile, though it lies where the last one did
         if self.args.sim:
             self.sim_table(layer)
         if self.at_wall:
@@ -64,7 +71,6 @@ class Aims:
                 return {"stack": stack, "aim_xy": lay.station_aim(spot, layer)}
             if self.view is None or again:
                 self.look_over()
-            self.rig.session.event("fd_wall_look", turn=self.turn_no, step=step, layer=layer)     # a stop from here on: the wall's been fed
             asked = []
             seen = look_at_wall(self.rig, spot, layer, lambda text: (asked.append(text), self.ask(text))[1])
             if asked:
@@ -94,7 +100,7 @@ class Aims:
                 self.hover_over(spot, seen, left)
                 off = math.dist(seen["xy"], spot["xy"]) * 1000
                 print(f"  {spot['id']}'s tile lies {off:.0f} mm off its place" + (f", turned {seen['turned_deg']:+.0f} degrees" if seen["turned_deg"] else ""))
-                return {**flat, "aim_xy": seen["xy"], "yaw_deg": seen["yaw_deg"]}
+                return {**flat, "aim_xy": seen["aim_xy"], "yaw_deg": seen["yaw_deg"]}
             if zone and not tight and not looked_again:         # one more picture before a person is called
                 looked_again = again = True
                 continue
@@ -109,7 +115,7 @@ class Aims:
             if answer == "g" and tight:         # it's known where it lies
                 self.broke(step, f"{spot['id']} gone to with little room ({tight})")
                 self.hover_over(spot, seen, left)
-                return {**flat, "aim_xy": seen["xy"], "yaw_deg": seen["yaw_deg"]}
+                return {**flat, "aim_xy": seen["aim_xy"], "yaw_deg": seen["yaw_deg"]}
             if answer == "g":
                 self.broke(step, f"{spot['id']} not read from above ({why}): gone to by its saved place")
                 return flat
@@ -119,6 +125,12 @@ class Aims:
             self.broke(step, f"{spot['id']}'s tile straightened ({why})", by_hand=True)
             self.rig.laid(spot["id"])
             again = True
+
+    def asked_about_the_camera(self, text):
+        """ask, for drift_guard: whatever they moved, the pictures from before it are no good."""
+        answer = self.ask(text)
+        self.reached_in()
+        return answer
 
     def hover_over(self, spot, seen, left):
         """The hover starts over the zone's tile, not over where it was meant to land (`left`), when that's far off it."""

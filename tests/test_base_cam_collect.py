@@ -229,7 +229,7 @@ def looking(monkeypatch, script, *reads):
     monkeypatch.setattr(script.lay, "flat", lambda *a, **k: {"yaw_deg": 0.0, "turned_deg": 0.0, "read": {}, **next(reads)})
     monkeypatch.setattr(script, "put_back_by_hand", lambda rig, placement, spot, ask, why, prompt: asked.append(why) or "")
     session = SimpleNamespace(event=lambda *a, **k: None)
-    return SimpleNamespace(scripted=False, desk_camera=None, realsense=SimpleNamespace(intrinsics=None, T_cam_to_base=None, snapshot=lambda: fresh.append(1)), beside={}, session=session), asked
+    return SimpleNamespace(scripted=False, realsense=SimpleNamespace(intrinsics=None, T_cam_to_base=None, snapshot=lambda: fresh.append(1)), beside={}, session=session), asked
 
 
 SPOT = {"id": "S7", "xy": [0.19, 0.0]}
@@ -477,3 +477,13 @@ def test_the_scripted_pick_is_never_sent_without_being_told_where():
     for argv in (["--layout", "even-hand14"], ["--hover-lower-mm", "3"]):
         with pytest.raises(SystemExit):
             script.parse_args(["--policy", "scripted_pick", *argv])
+
+
+def test_a_run_of_scripted_grips_off_the_same_way_stops_to_ask(monkeypatch, tmp_path):
+    from mahjong import wrist_shadow
+    monkeypatch.setattr(wrist_shadow, "log", lambda *a, **k: {"would": "shift", "along_mm": -6.0, "across_mm": 0.0, "crooked_deg": 0.0})
+    script = script_in(monkeypatch, tmp_path, poses=1)
+    asked, answers = [], iter(["", "", "", "", "", "", "d", "q"])
+    folder = script.main(["--sim", "--policy", "scripted_pick", "--spots", "S5,S7,S9", "--tiles", "1B,EW,7C", "--target-holds", "2", "--frames", "1"],
+                         ask=lambda prompt: asked.append(prompt) or next(answers, "q"))
+    assert "too far out" in asked[-1] and sum(e["type"] == "holdup_pick" for e in read_events(folder)) == 3

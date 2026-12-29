@@ -41,7 +41,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import cv2
 import numpy as np
 
-from mahjong import camera, camera_poses, config, base_cam, base_cam_collect, kinematics, lay, layout, markers, privacy, scripted_aim, takeover
+from mahjong import camera, camera_poses, config, base_cam, base_cam_collect, drift_guard, kinematics, lay, layout, markers, privacy, scripted_aim, takeover
 from mahjong.camera import grab_frames
 from mahjong.face_down_rig import Rig, close_windows, guide, table_of
 from mahjong.scripted_pick import ScriptedPick
@@ -159,6 +159,8 @@ def find_tile(rig, placement, spot, ask, counters):
     (--no-look: by memory). Returns (what Rig.pick is told of it, {} to go by memory; "" to go on, "s" or "q")."""
     flat = {"stack": {"level_m": 0.0, "beside_m": 0.0}} if rig.scripted else {}
     blind = rig.scripted and rig.args.look          # the script goes just where it's told
+    if rig.scripted and not drift_guard.grips_ok(rig.policy, rig.arm, table_of(rig), ask, rig.session, rig.args.sim):
+        return {}, "q"
     unseen, name = counters.setdefault("unseen", {}), spot["id"]        # pickups since a person or the camera last had each tile in place
     while True:
         xy, why, since = None, None, unseen.get(name, 0)
@@ -482,6 +484,8 @@ def main(argv=None, ask=input):
         if len(plan) > PLAN_SHOWN:
             print(f"  ... and {len(plan) - PLAN_SHOWN} more. Quit any time (q): the next run counts what's saved and carries on")
         rig.arm.rest()
+        if rig.scripted and drift_guard.camera_ok(rig.arm, table_of(rig), ask, rig.session, args.sim) == "quit":       # it goes just where the camera says
+            plan = []
         for i, group in enumerate(plan, 1):
             if not collect_group(rig, rng, group, spots, f"{i}/{len(plan)}", ask, counters):
                 break

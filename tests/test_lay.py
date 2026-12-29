@@ -117,6 +117,7 @@ def test_a_poor_far_crosswise_fit_doesnt_unseat_a_good_one_nor_the_edge_of_the_n
     monkeypatch.setattr(lay, "measure", measure)
     got = lay.flat([], SPOT["xy"], 3.0, True, K, T, saved=True, reach_m=lay.ZONE_REACH_M)
     assert got["xy"] == (None if found_mm is None else [SPOT["xy"][0] + 0.020, SPOT["xy"][1]])
+    assert got["aim_xy"] == (list(SPOT["xy"]) if found_mm is None else got["xy"])
 
 
 @pytest.mark.parametrize("near, crosswise, kept", [({"score": 0.7, "seen": 1.0}, {"score": 0.75, "seen": 1.0}, True), ({"score": 0.8, "seen": 0.55}, {"score": 0.6, "seen": 0.55}, False)])
@@ -394,3 +395,13 @@ def test_a_tile_that_could_lie_either_way_is_not_guessed_at(monkeypatch):
     reads = iter([{"xy": SPOT["xy"], "yaw_deg": 2.0, "score": 0.84, "seen": 1.0}, {"xy": SPOT["xy"], "yaw_deg": 90.0, "score": 0.80, "seen": 1.0}])
     monkeypatch.setattr(lay, "measure", lambda *a, **k: next(reads))
     assert lay.any_turn([], SPOT["xy"], False, K, T)["read"]["past"]
+
+
+def test_a_back_is_aimed_at_where_its_outline_lies_in_every_script_and_a_face_where_the_scan_has_it():
+    """run_scripted.py (a scan's place) and play_face_down.py (saved) aim at the same spot for the same tile."""
+    xy = [SPOT["xy"][0] + 0.005, SPOT["xy"][1] - 0.003]
+    back = put(mat(), xy, 3.0)
+    scanned, saved = (lay.flat([back], SPOT["xy"], 3.0, True, K, T, saved=s) for s in (False, True))
+    assert scanned["aim_xy"] == saved["aim_xy"] and math.dist(scanned["aim_xy"], xy) < 0.002 and scanned["xy"] is None
+    assert lay.flat([put(mat(), xy, 3.0, colour=WHITE)], SPOT["xy"], 3.0, False, K, T)["aim_xy"] == SPOT["xy"]
+    assert lay.flat([mat()], SPOT["xy"], 3.0, True, K, T)["aim_xy"] == SPOT["xy"]       # nothing read

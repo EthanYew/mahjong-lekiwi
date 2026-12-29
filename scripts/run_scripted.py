@@ -25,7 +25,7 @@ import bench  # noqa: E402
 import cv2  # noqa: E402
 import numpy as np  # noqa: E402
 
-from mahjong import config, layout, lay, return_place  # noqa: E402
+from mahjong import config, drift_guard, layout, lay, return_place  # noqa: E402
 from mahjong.config import BACK  # noqa: E402
 from mahjong.perception import drain_stdin, is_back  # noqa: E402
 from mahjong.scripted_pick import ScriptedPick  # noqa: E402
@@ -192,7 +192,7 @@ class Scripted:
             if seen["xy"]:          # the scan missed it: the spot's saved place was all there was
                 off = math.dist(seen["xy"], tile["xy"]) * 1000
                 print(f"  The scan missed this tile; the camera check has it {off:.0f} mm from its saved place: going there.")
-                tile["xy"] = tuple(seen["xy"])          # in place: the return and the log go by where it was picked, too
+            tile["xy"] = tuple(seen["aim_xy"])          # in place: the return and the log go by where it was picked, too
         hover = super().hover_over(tile, perturb, spot)
         if hover is not None:
             self.policy.aim(tile["xy"], yaw)
@@ -207,8 +207,7 @@ class Scripted:
             if seen["read"].get("past"):
                 return self.leave_alone(tile, f"the camera can't tell how it lies ({seen['read']['why']})", "turn_unread")
             yaw = seen["yaw_deg"]
-            if seen["xy"]:
-                tile["xy"] = tuple(seen["xy"])
+            tile["xy"] = tuple(seen["aim_xy"])
         if spot:
             spot["yaw_deg"] = yaw
         if beside := self.no_room(tile, yaw):
@@ -234,10 +233,6 @@ class ScriptedBench(Scripted, bench.Bench):
     SESSION_KIND = "scripted"           # counted by nothing that reads *_bench sessions
 
 
-def make_bench(args):
-    return ScriptedBench(args)
-
-
 def parse_args(argv=None):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     bench.add_arguments(p)
@@ -246,6 +241,28 @@ def parse_args(argv=None):
     if args.policy != ScriptedPick.id:
         p.error("--policy: this runs the script only; a policy runs with bench.py, and bench.py --policy scripted_pick,<id> pairs the two")
     return args
+
+
+def make_bench(args):
+    """The bench, once the overhead camera is where it was."""
+    return camera_checked(ScriptedBench(args))
+
+
+def camera_checked(b, ask=None):
+    """The bench `b` with the script among its policies, once a person has been asked about an overhead camera that moved: the script goes just where it says.
+    Unattended nobody can answer: it's logged and said, and the run goes on."""
+    def answer(text):
+        if b.args.unattended:
+            print(text)
+            return "g"
+        return (ask or input)(text)
+    try:
+        if drift_guard.camera_ok(b.arm, b.realsense, answer, b.session, b.args.sim) == "quit":
+            raise SystemExit("Quit: the overhead camera has moved.")
+    except BaseException:           # bench.main closes it only once it has it
+        b.close()
+        raise
+    return b
 
 
 def main(argv=None):

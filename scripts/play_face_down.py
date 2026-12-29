@@ -52,7 +52,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import cv2
 import numpy as np
 
-from mahjong import (base_cam, base_cam_collect, config, crude_run, desk_video, hardware, face_down_play, face_down_rig, game, hand_view,
+from mahjong import (base_cam, base_cam_collect, config, crude_run, desk_video, drift_guard, hardware, face_down_play, face_down_rig, game, hand_view,
                      interventions, layout, markers, play_log, privacy, scripted_aim, takeover, wall_test)
 from mahjong.identity import Votes, parse_fixes
 from mahjong.perception import drain_stdin, sees_backs
@@ -864,9 +864,11 @@ def main(argv=None, ask=input):
         if not (args.sim or args.no_view or args.unattended and not args.reveal):
             window = hand_view.Window()
         rig.arm.rest()
-        player = Player(rig, args, ask, slots, station, zone, reader, boxes, window)
-        print("\n" + (face_down_play.REVEAL_FLOW if args.reveal else face_down_play.FLOW) + "\n")
-        result = player.play(resumed)
+        # before the hand is laid by its outlines: they're drawn, and the tiles found, by where the camera was
+        if drift_guard.camera_ok(rig.arm, face_down_rig.table_of(rig), ask, rig.session, args.sim) != "quit":
+            player = Player(rig, args, ask, slots, station, zone, reader, boxes, window)
+            print("\n" + (face_down_play.REVEAL_FLOW if args.reveal else face_down_play.FLOW) + "\n")
+            result = player.play(resumed)
     except KeyboardInterrupt:
         print("Interrupted.")
         if rig.session:

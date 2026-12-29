@@ -344,7 +344,7 @@ def test_run_scripted_turns_the_jaws_with_a_turned_tile(tmp_path, monkeypatch):
     from mahjong import lay
     monkeypatch.setattr(config, "SESSIONS", tmp_path)
     monkeypatch.setattr("builtins.input", lambda *_: "")
-    monkeypatch.setattr(lay, "flat", lambda frames, xy, yaw, back, *_, **k: {"yaw_deg": yaw + 12, "turned_deg": 12.0, "xy": None, "read": {}})
+    monkeypatch.setattr(lay, "flat", lambda frames, xy, yaw, back, *_, **k: {"yaw_deg": yaw + 12, "turned_deg": 12.0, "xy": None, "aim_xy": list(xy), "read": {}})
     aimed, aim = [], sp.ScriptedPick.aim
     monkeypatch.setattr(sp.ScriptedPick, "aim", lambda self, xy, yaw, **k: (aimed.append(yaw), aim(self, xy, yaw, **k))[1])
     for name, extra in (("looks", []), ("doesnt", ["--no-look"])):          # a folder each: a session is named by the second
@@ -360,7 +360,7 @@ def test_run_scripted_goes_where_the_check_has_a_tile_the_scan_missed(tmp_path, 
     from mahjong import lay
     seen, over, aimed = [], [], []
     monkeypatch.setattr(lay, "pictures", lambda _: [])
-    monkeypatch.setattr(lay, "flat", lambda frames, xy, yaw, back, k, t, saved: (seen.append(saved), {"yaw_deg": yaw, "turned_deg": 0.0, "xy": [0.11, 0.05] if saved else None, "read": {"xy": [0.11, 0.05]}})[1])
+    monkeypatch.setattr(lay, "flat", lambda frames, xy, yaw, back, k, t, saved: (seen.append(saved), {"yaw_deg": yaw, "turned_deg": 0.0, "xy": [0.11, 0.05] if saved else None, "aim_xy": (0.11, 0.05) if saved else tuple(xy), "read": {"xy": [0.11, 0.05]}})[1])
     monkeypatch.setattr(bench.Bench, "hover_over", lambda self, tile, perturb, spot: over.append(tile["xy"]) or {})
     rig = object.__new__(run_scripted.ScriptedBench)
     rig.args, rig.spots = SimpleNamespace(look=True, face_down=True), []
@@ -380,7 +380,7 @@ def test_run_scripted_reads_the_turn_from_pictures_taken_before_the_wrist_look(m
     from mahjong import lay
     read = []
     monkeypatch.setattr(lay, "pictures", lambda _: ["now"])
-    monkeypatch.setattr(lay, "flat", lambda frames, xy, yaw, *a, **k: read.append(frames) or {"yaw_deg": yaw, "turned_deg": 0.0, "xy": None, "read": {}})
+    monkeypatch.setattr(lay, "flat", lambda frames, xy, yaw, *a, **k: read.append(frames) or {"yaw_deg": yaw, "turned_deg": 0.0, "xy": None, "aim_xy": xy, "read": {}})
     monkeypatch.setattr(bench.Bench, "hover_over", lambda self, tile, perturb, spot: {})
     rig = object.__new__(run_scripted.ScriptedBench)
     rig.args, rig.spots = SimpleNamespace(look=True, face_down=True), []
@@ -752,3 +752,58 @@ def test_a_neighbour_the_last_scan_missed_still_counts(monkeypatch, tmp_path):
         assert b.no_room(tile, 0.0)["id"] == "T1"
     finally:
         b.close()
+
+
+@pytest.mark.parametrize("argv, answer, runs", [([], "q", False), ([], "g", True), (["--unattended"], None, True)])
+def test_run_scripted_asks_about_a_camera_that_moved_before_anything_runs(tmp_path, monkeypatch, argv, answer, runs):
+    import bench
+    import run_scripted
+    from mahjong import drift_guard
+    ran, asked = [], []
+    monkeypatch.setattr(config, "SESSIONS", tmp_path)
+    monkeypatch.setattr("builtins.input", lambda text="": asked.append(text) or answer)
+    monkeypatch.setattr(drift_guard, "camera_ok", lambda arm, table, ask, *a, **k: "quit" if ask("moved?") == "q" else "asked")
+    monkeypatch.setattr(bench.Bench, "trials", lambda self, *a: ran.append(a))
+    args = ["--sim", "--trials", "1", "--tile", "8D", *argv]
+    if runs:
+        run_scripted.main(args)
+    else:
+        with pytest.raises(SystemExit):
+            run_scripted.main(args)
+    assert bool(ran) is runs and ("moved?" in asked) is (answer is not None)
+
+
+def test_run_scripted_closes_the_bench_on_ctrl_c_at_the_camera_question(tmp_path, monkeypatch):
+    import run_scripted
+    from mahjong import drift_guard
+    monkeypatch.setattr(config, "SESSIONS", tmp_path)
+
+    def interrupted(*a, **k):
+        raise KeyboardInterrupt
+    monkeypatch.setattr(drift_guard, "camera_ok", interrupted)
+    with pytest.raises(KeyboardInterrupt):
+        run_scripted.main(["--sim", "--trials", "1", "--tile", "8D"])
+    folder, = tmp_path.glob("*_scripted")
+    assert "session_end" in (folder / "events.jsonl").read_text()
+
+
+@pytest.mark.parametrize("name, argv", [("bench", ["--face-down", "--trials", "1"]), ("play", ["--no-view"]), ("crude_run", ["--hand", "1C,2C,3C,5C,5C,7C,7C,9C,9C,1B,1B,2C,3C", "--turns", "1"]), ("base_cam_collect", ["--tiles", "5C"])])
+def test_wherever_the_script_picks_a_camera_that_moved_stops_it_first(tmp_path, monkeypatch, name, argv):
+    import importlib
+
+    from mahjong import base_cam_collect, drift_guard, privacy
+    script = importlib.import_module(name)
+    monkeypatch.setattr(config, "SESSIONS", tmp_path)
+    monkeypatch.setattr("builtins.input", lambda *_: "")
+    monkeypatch.setattr(privacy, "require", lambda: None)
+    monkeypatch.setattr(base_cam_collect, "read_poses", lambda *a: ["base_view_1"])
+    monkeypatch.setattr(drift_guard, "camera_ok", lambda *a, **k: "quit")
+    picks = []
+    monkeypatch.setattr(sp.ScriptedPick, "run", lambda *a, **k: picks.append(1))
+    argv = ["--sim", "--policy", "scripted_pick", *argv]
+    if name in ("bench", "play"):
+        with pytest.raises(SystemExit, match="camera has moved"):
+            script.main(argv)
+    else:
+        script.main(argv, ask=lambda *_: "")
+    assert not picks and any(e["type"] == "session_end" for e in events_in(next(tmp_path.iterdir())))
