@@ -309,6 +309,13 @@ def test_a_simulated_stack_can_stand_alone_at_another_station(monkeypatch):
         assert np.sort(near)[tall] == pytest.approx(nearest, abs=0.004)             # the hand's tile beside it is there, whichever is left out
 
 
+def test_the_simulated_row_can_have_a_stack_on_either_side(monkeypatch):
+    monkeypatch.setattr(config, "LAYOUTS", config.DATA / "layouts.json")
+    tiles, there, levels = scripted.wall("bottom", 3, np.random.default_rng(0), "F6", stacks=1, beside=["F5", "F7"])
+    near = np.hypot(*(tiles[0, :, :2] - tiles[0, 0, :2]).T)
+    assert there.all() and levels[0].sum() == 2 and ((near > 0.045) & (near < 0.057)).sum() >= 4
+
+
 def test_a_held_tile_is_clean_only_if_the_pick_was():
     ok = {"spot": 0, "outcome": "clean", "why": None, "close_m": 0.002, "shove_m": 0.001, "turned_deg": 1.0, "neighbour_m": 0.0, "raised_m": 0.0, "push_n": 40.0, "erratic": False,
           "seconds": 5.0}
