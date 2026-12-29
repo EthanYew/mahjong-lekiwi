@@ -35,6 +35,8 @@ CASES = {
               "say": ("2 tiles, GREEN side up, flat on the mat, end to end", "One on {id}, the other touching its far end")},
     "top": {"face": "down", "layer": "top", "behind": "stack", "picture": [["[G]", "G"], ["G", "G"]],
             "say": ("4 tiles, GREEN side up: 2 stacks of 2, end to end", "One stack on {id}, the other touching its far end")},
+    "alone": {"face": "down", "layer": "top", "behind": None, "picture": [["[G]"], ["G"]],
+              "say": ("2 tiles, GREEN side up: 1 stack of 2", "Nothing touching it")},
     "bottom": {"face": "down", "layer": "bottom", "behind": "stack", "picture": [[None, "G"], ["[G]", "G"]],
                "say": ("3 tiles, GREEN side up", "1 flat on {id}, NOTHING on top of it", "A stack of 2 touching its far end")},
 }

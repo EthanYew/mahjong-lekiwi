@@ -1797,6 +1797,8 @@ you feed the wall by hand. The default is `L2` of the layout `wall-stations-fwd`
 `layout.py --name wall-stations-fwd`, tape around it, then flip it, and start with `--hover-check`. `record.py --wall-station`, `crude_run.py` and `play_face_down.py` use the same layout (`--wall-layout`); for flat face-down
 picks there, `record.py --layout wall-stations-fwd --face-down`. The stations from before the arm moved (2026-12-10) are in `wall-stations`: `F` in front of the hand, `F2` 5mm further out, `L` on its left, `L2` 10mm further
 left. Name both to use one: `--layout wall-stations --stations F`. `--report` keeps the two layouts' `L2`s apart.
+`wall-stations-fwd` also has three places for one stack standing alone, to draw more without pushing the wall (2026-12-29, not yet run on the arm): `L3`, the next stack out from `L2` and 8mm nearer the hand, and `F3` and
+`F4`, 50mm beyond S13 and S1. Lay the hand too: the tiles beside them are what the jaws have to miss. `L3` has little room: a stack over about 4mm further out than its outline is refused as out of reach.
 
 ```
 python scripts/wall_test.py --hover-check                  # 1. no policy: is the hover centred on a face-up tile?
@@ -1806,6 +1808,7 @@ python scripts/wall_test.py --cases strip --trials 10        # 4. tiles touching
 python scripts/wall_test.py --cases cycle --trials 12        # 7. the real thing: top, bottom, you feed, and so on
 python scripts/wall_test.py --policy scripted_pick --cases top --trials 5     # the scripted pick, no learning: a top tile, then --cases bottom
 python scripts/wall_test.py --policy scripted_pick --cases cycle --trials 12  # the same, top, bottom, you feed
+python scripts/wall_test.py --policy scripted_pick --stations F4,F3,L3 --cases alone,flat --trials 5  # one stack standing alone: its top tile, then a tile by itself (30 picks)
 python scripts/wall_test.py --report                                      # every real session so far, scored
 python scripts/wall_test.py --sim --cases flat --trials 2  # simulated arm and cameras
 ```
@@ -1813,7 +1816,7 @@ python scripts/wall_test.py --sim --cases flat --trials 2  # simulated arm and c
 With `--policy scripted_pick` the overhead camera looks where a face-down stack or tile stands before each draw, and prints it. Up to 4 mm to the side of `L2` it goes to `L2` as before, from 4 to 8 mm it aims at the stack, and over 8 mm
 (it looks up to about 45 mm to each side, and says how far to move the wall) or when it can't read the stack, it asks you to check the wall (Enter looks again, `g` goes anyway, `q` quits). It reads sideways only, and can't tell whether the top tile is already gone. `--no-look` turns it off.
 
-`--cases`: `control` (face up), `flat`, `strip` (a tile touching its far end), `top` (the hover one tile higher, the next stack behind), `bottom` (the next stack behind), or `cycle` alone at one station, where
+`--cases`: `control` (face up), `flat`, `strip` (a tile touching its far end), `alone` (the top of one stack, nothing touching it), `top` (the hover one tile higher, the next stack behind), `bottom` (the next stack behind), or `cycle` alone at one station, where
 `--trials` counts draws. Each attempt: a RealSense frame with the arm at rest, the policy, one base-camera photo if the jaws read held, the tile into the discard container, another RealSense frame, then one key from you, worst first:
 `t` a person touched it, `2` lifted two tiles, `w` took the wrong tile, `k` knocked the top tile off, `n` moved the next stack, `p` pushed its own tile, `d` dropped it on the way, `a` closed on air, `c` clean (`q` quits). Enter isn't an answer. A cycle's non-clean
 draw asks you to put the wall right. `--push-check` wants the wall laid with the lead stack's top tile face up, and passes if the worst push is within 3mm of where pushes usually land.

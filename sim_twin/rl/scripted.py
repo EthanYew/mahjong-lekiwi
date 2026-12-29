@@ -3,6 +3,7 @@
     export SIMTWIN_MAT=contact SIMTWIN_SERVO=measured SIMTWIN_PACE=demo SIMTWIN_HOVERS=measured|wide
     ~/IsaacLabTutorial/.venv/bin/python -m sim_twin.rl.scripted [--per-spot 32] [--seed 0] [--scan-mm 3] [--fault high] --out FILE
     ... --wall top|bottom                   # a draw from a two-high wall at the station (L2), the next stacks touching its far end
+    ... --wall top --station F3 --stacks 1  # from a stack standing alone at another station
     ... --turn-deg 15 | --off-along-mm 8 | --off-across-mm 8        # a tile turned, or lying off where the scan says, by this much either way
 
 The picker gets what the arm would give it: the readings, the tile where a scan would put it (up to --scan-mm off, its turn the layout's,
@@ -36,10 +37,11 @@ PUSH_N = 66.0            # on the mat, at most. Training ends an episode at 12 N
 CLOSE_LIMIT_M, MOVED_M, TURNED_DEG, NEIGHBOUR_M = 0.005, 0.005, 10.0, 0.005
 SECONDS = 12
 STATION, STATION_LAYOUT = "L2", "wall-stations-fwd"
-WALL_STACKS = 4                 # two-high, end to end from the station away from the robot; the hand's tiles fill the rest of the 14
+WALL_STACKS = 4                 # two-high, end to end from the station away from the robot
 WALL_GAP_M = (0.0003, 0.0012)   # between them: pushed together, their edges rounded
 # the arm's hovers there, v18-v20's of 2026-12-25/26 (22 draws): the jaws' centre off the tile along and across it, and over its grasp point
 WALL_HOVER = {"top": ((-0.012, 0.004), (-0.008, 0.002), (0.040, 0.052)), "bottom": ((-0.015, -0.002), (-0.014, 0.0), (0.044, 0.054))}
+HOVER_DRAWS = 6                 # tries at a hover in reach
 RAISED_M = 0.008                # another tile this far up came with it
 
 
@@ -50,20 +52,21 @@ def plan(job):
     return p
 
 
-def station():
+def station(name=STATION):
     """(the station's xy, its turn): the layout's, by the map the arm aims by."""
-    s = next(s for s in json.loads(config.LAYOUTS.read_text())[STATION_LAYOUT]["spots"] if s["id"] == STATION)
+    s = next(s for s in json.loads(config.LAYOUTS.read_text())[STATION_LAYOUT]["spots"] if s["id"] == name)
     R, t, turn = scripted_pick.scan_map()
     return R @ np.array(s["xy"]) + t, s["yaw_deg"] + turn
 
 
-def wall(which, n, rng):
-    """(tiles n x 14 x 3, present, level) of a wall at the station, the target first: the top of its first stack, or the bottom with its top drawn."""
-    xy, deg = station()
+def wall(which, n, rng, name=STATION, stacks=WALL_STACKS):
+    """(tiles n x 14 x 3, present, level) of a wall at the station, the target first: the top of its first stack, or the bottom with its top drawn.
+    The hand's tiles nearest it fill the rest of the 14."""
+    xy, deg = station(name)
     a = np.radians(deg)
     out, level = np.zeros((n, 14, 3)), np.zeros((n, 14))
-    far = np.concatenate([np.zeros((n, 1)), np.cumsum(spec.TILE_SIZE_M[0] + rng.uniform(*WALL_GAP_M, (n, WALL_STACKS - 1)), 1)], 1)
-    slots = [(k, z) for k in range(WALL_STACKS) for z in (0, 1)]                     # stack, level
+    far = np.concatenate([np.zeros((n, 1)), np.cumsum(spec.TILE_SIZE_M[0] + rng.uniform(*WALL_GAP_M, (n, stacks - 1)), 1)], 1)
+    slots = [(k, z) for k in range(stacks) for z in (0, 1)]                     # stack, level
     slots.remove((0, 0) if which == "bottom" else (0, 1))
     slots = [(0, 1)] + slots if which == "top" else [(0, 0)] + [s for s in slots if s != (0, 1)]
     for j, (k, z) in enumerate(slots):
@@ -71,7 +74,7 @@ def wall(which, n, rng):
         out[:, j] = np.column_stack([xy[0] + far[:, k] * np.cos(a) - side * np.sin(a), xy[1] + far[:, k] * np.sin(a) + side * np.cos(a),
                                      deg + rng.uniform(-0.5, 0.5, n)])
         level[:, j] = z
-    hand = spec.spots()[:14 - len(slots)]
+    hand = sorted(spec.spots(), key=lambda s: np.hypot(*(np.array(s["base_xy"]) - xy)))[:14 - len(slots)]
     for j, s in enumerate(hand, len(slots)):
         out[:, j] = np.column_stack([np.tile(s["base_xy"], (n, 1)) + rng.uniform(-0.0015, 0.0015, (n, 2)), s["yaw_deg"] + rng.uniform(-2, 2, n)])
     return out, np.ones((n, 14), dtype=bool), level
@@ -149,6 +152,8 @@ def main():
     parser.add_argument("--narrow", type=float, default=scripted_pick.NARROW)
     parser.add_argument("--fault", choices=FAULTS)
     parser.add_argument("--wall", choices=("top", "bottom"))
+    parser.add_argument("--station", default=STATION, help=f"--wall: which of {STATION_LAYOUT}'s (default %(default)s)")
+    parser.add_argument("--stacks", type=int, default=WALL_STACKS, help="--wall: how many stand end to end from the station (default %(default)s; 1: alone)")
     parser.add_argument("--offset-deg", type=float, help="how far off each joint's reading may be, drawn for every pick (default: the evaluation's)")
     parser.add_argument("--map-mm", type=float, help="--wall top: the jaws are this much higher over the mat than the script thinks, in every pick, "
                         "and the mat isn't drawn (default: each pick's mat is drawn, up to 4 mm out there)")
@@ -191,16 +196,21 @@ def main():
         env._pickup_logging = True
         ways = rng.choice([-1.0, 1.0], (3, n))          # which way each is turned, and off along and across
         level = config.TILE_THICKNESS_M if args.wall == "top" else 0.0
-        beside = config.TILE_THICKNESS_M if args.wall == "bottom" else 0.0
+        beside = config.TILE_THICKNESS_M if args.wall == "bottom" and args.stacks > 1 else 0.0
 
-        scene = None
+        scene, redrawn = None, 0
         if args.wall:
-            tiles, there, levels = wall(args.wall, n, rng)
-            jobs = [(tiles[k, 0, :2], tiles[k, 0, 2], *[rng.uniform(*r) for r in WALL_HOVER[args.wall]], level, mdp.HOVER_GRIPPER) for k in range(n)]
+            tiles, there, levels = wall(args.wall, n, rng, args.station, args.stacks)
+            hovers, redrawn = [None] * n, 0
             with ProcessPoolExecutor(10, mp_context=get_context("spawn")) as workers:
-                hovers = list(workers.map(wall_hover, jobs, chunksize=8))
+                for _ in range(HOVER_DRAWS):            # L2's spread, drawn again where another station has no room for it
+                    left = [k for k in range(n) if hovers[k] is None]
+                    jobs = [(tiles[k, 0, :2], tiles[k, 0, 2], *[rng.uniform(*r) for r in WALL_HOVER[args.wall]], level, mdp.HOVER_GRIPPER) for k in left]
+                    for k, h in zip(left, workers.map(wall_hover, jobs, chunksize=8), strict=True):
+                        hovers[k] = h
+                    redrawn += sum(hovers[k] is None for k in left)
             if any(h is None for h in hovers):
-                raise SystemExit(f"{sum(h is None for h in hovers)} of {n} hovers out of reach")
+                raise SystemExit(f"{sum(h is None for h in hovers)} of {n} hovers out of reach after {HOVER_DRAWS} draws")
             rows = torch.zeros(n, 21, device=dev)
             rows[:, :10] = torch.tensor(np.array(hovers), dtype=torch.float32, device=dev)
             scene = [rows, *(torch.as_tensor(x, device=dev, dtype=d) for x, d in ((tiles, torch.float32), (there, torch.bool), (levels, torch.float32)))]
@@ -220,7 +230,7 @@ def main():
         seen = g.tile_pos[:, 0, :2].cpu().numpy() + np.column_stack([r * np.cos(a), r * np.sin(a)])
         if args.fault == "aside":               # half a tile's length off: the jaws land on it
             seen += 0.016 * np.column_stack([np.cos(a), np.sin(a)])
-        deg = json.loads(spec.REAL_HOVERS.read_text())["yaw_deg"] if not args.wall else station()[1]
+        deg = json.loads(spec.REAL_HOVERS.read_text())["yaw_deg"] if not args.wall else station(args.station)[1]
         a = np.radians(deg)
         seen += np.outer(ways[1] * args.off_along_mm / 1000, [np.cos(a), np.sin(a)]) + np.outer(ways[2] * args.off_across_mm / 1000, [-np.sin(a), np.cos(a)])
         degs = np.full(n, deg) if args.told is None else deg + ways[0] * args.turn_deg + np.random.default_rng(args.seed + 1).normal(0, args.told, n)
@@ -269,7 +279,7 @@ def main():
                 break
             read = mdp.readings(env).cpu().numpy().astype(float)
     rows = [r for r in rows if r]
-    report = {**summarize(rows), "seed": args.seed, "scan_mm": args.scan_mm, "close_mm": args.close_mm, "fault": args.fault, "wall": args.wall, "map_mm": args.map_mm, "turn_deg": args.turn_deg, "told_deg": args.told, "off_mm": [args.off_along_mm, args.off_across_mm], "hovers": spec.HOVERS, "stick": spec.STICK or None,
+    report = {**summarize(rows), "seed": args.seed, "scan_mm": args.scan_mm, "close_mm": args.close_mm, "fault": args.fault, "wall": args.wall, "station": args.station if args.wall else None, "stacks": args.stacks if args.wall else None, "hovers_redrawn": redrawn, "map_mm": args.map_mm, "turn_deg": args.turn_deg, "told_deg": args.told, "off_mm": [args.off_along_mm, args.off_across_mm], "hovers": spec.HOVERS, "stick": spec.STICK or None,
               "high_stop_pct": round(100 * float(np.mean([any(s > 0.005 for s in r["stops_m"]) for r in rows])), 1),      # by the readings, 5 mm up or more
               "gave_up_pct": round(100 * float(np.mean([r["phase"] == "gave up" for r in rows])), 1),
               "missed_mm": [round(1000 * float(v), 1) for v in np.nanpercentile([r["missed_m"] for r in rows], (50, 95, 100))],

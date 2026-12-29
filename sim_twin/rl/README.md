@@ -803,6 +803,20 @@ A turned tile is squared up by the jaws as they go down and close, so it moves b
 
 **On the arm at L2, 2026-12-27:** 5 of 5 top, 5 of 5 bottom, then a cycle of 12 draws with 5 pushes, all clean. Closes 3.8-4.1 mm over a top tile's grasp point, 1.8-5.1 mm over a bottom one's.
 
+**More places to draw from (2026-12-29, `sessions/20261229_105315_simrl_wall_spots`): in the simulator only.** One stack standing alone (`--station F3 --stacks 1`), 112 picks each, the settings of the table above (top: height as it thinks):
+
+| Station | Top held / clean | Bottom held / clean | Refused as out of reach, top / bottom |
+|---|---|---|---|
+| L2, today's, the wall behind it | 92.9 / 88.4% | 97.3 / 91.1% | 0 / 0 |
+| L2, a stack alone | 94.6 / 92.0% | - | 0 |
+| Beyond the hand's middle (S7; not in the layout) | 96.4 / 90.2% | 100 / 94.6% | 0 / 0 |
+| F4, beyond S1 | 88.4 / 78.6% | 98.2 / 89.3% | 0 / 0 |
+| F3, beyond S13 | 82.1 / 72.3% | 96.4 / 87.5% | 7 / 3 |
+| L3, the next stack out from L2 | 79.5 / 70.5% | 73.2 / 62.5% | 15 / 30 |
+
+A stack alone is no harder; the ends of the reach are. A refused pick never goes down. L3's are the simulator's: it aims 4 mm further out than the arm does (`ASIDE_M` against `ARM_ASIDE_M`), and without that none of 112 was refused.
+L2's top was 97.8% held of 224 on 2026-12-27 with another seed, so differences of a few points here mean nothing. The hovers are L2's spread, not measured at the new stations.
+
 ### Reading how a tile lies from overhead (2026-12-27, `mahjong/lay.py`, `sessions/20261227_152023_simrl_scan_lay`): not run on the arm
 
 A tile is about 20 x 27 px, so its known outline is fitted to the picture's edges, with the back's green (or the face's white) wanted just inside. The arm's teal is the mat's blue stripe's, so the

@@ -4,11 +4,12 @@ import math
 import sys
 from pathlib import Path
 
+import numpy as np
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
-from mahjong import base_cam_collect, camera_poses, config, wall_test
+from mahjong import base_cam_collect, camera_poses, config, lay, wall_test
 from mahjong.session import read_events
 
 POSE = {j: 0.0 for j in config.ARM_JOINTS}
@@ -83,6 +84,27 @@ def test_the_moved_station_sits_beside_the_moved_hand_as_the_original_did():
     assert beside_s1("wall-stations-fwd", "even-hand14-fwd") == pytest.approx(beside_s1("wall-stations", "even-hand14"), abs=0.2)
 
 
+@pytest.mark.parametrize("station, out_m", [("L3", 0.004), ("F3", lay.WALL_MOST_M), ("F4", lay.WALL_MOST_M)])
+def test_the_scripted_pick_reaches_a_stack_at_every_station_and_one_that_strayed(station, out_m, monkeypatch):
+    """The stations for a stack standing alone (2026-12-29). On L2's own line the next stack out can't be
+    lifted: L3 is 8 mm nearer the hand, and still only 4 mm from where that starts (out_m: how far away from the hand it may stray)."""
+    from mahjong import scripted_pick as sp
+    # the layouts and the table height for where the arm is now (conftest pins the ones from before the move)
+    monkeypatch.setattr(config, "TABLE_Z0", -0.0713)
+    monkeypatch.setattr(config, "LAYOUTS", config.DATA / "layouts.json")
+    spot = next(s for s in json.loads(config.LAYOUTS.read_text())["wall-stations-fwd"]["spots"] if s["id"] == station)
+    R, t, turn = sp.scan_map()
+    yaw = spot["yaw_deg"] + turn
+    side = np.array([-math.sin(math.radians(yaw)), math.cos(math.radians(yaw))])
+    for level in (0.0, config.TILE_THICKNESS_M):
+        for off in (-lay.WALL_MOST_M, 0.0, out_m):
+            tile = R @ np.array(spot["xy"]) + t + off * side
+            start = sp.path_to(np.array([0, 0, 0, 0, 0, 26.8]), tile, 0.046 + level, yaw)
+            assert start is not None, (level, off)
+            picker = sp.Picker(tile, yaw, aside_m=sp.ARM_ASIDE_M, level_m=level)
+            assert picker.start(start, start), (level, off, picker.why)
+
+
 ALL_STEPS = [*(wall_test.lay_step(case, "F", f"{case}, try 10/10") for case in wall_test.CASES), wall_test.hover_step("F"), wall_test.push_step("F"),
              wall_test.wall_step("F", 7), wall_test.feed_step("F"), wall_test.put_right_step("F"), wall_test.clear_and_feed_step("F")]
 
@@ -97,7 +119,7 @@ def test_every_line_of_every_instruction_fits_the_camera_window():
 
 
 def test_each_instruction_says_how_many_tiles_and_which_side_up_and_matches_its_picture():
-    tiles = {"control": 1, "flat": 1, "strip": 2, "top": 4, "bottom": 3}
+    tiles = {"control": 1, "flat": 1, "strip": 2, "alone": 2, "top": 4, "bottom": 3}
     for case, count in tiles.items():
         step = wall_test.lay_step(case, "F", "tag")
         assert sum(cell is not None for row in step["picture"] for cell in row) == count
@@ -327,6 +349,16 @@ def test_the_scripted_pick_draws_from_the_wall_on_the_simulated_arm(monkeypatch,
     folder = run(script, ["--policy", "scripted_pick", "--cases", layer, "--trials", "1"], [*LIGHT, "n", "", "c"])
     row, = attempts_of(folder)
     assert (row["policy"], row["held"], row["outcome"], row["layer"]) == ("scripted_pick", True, wall_test.CLEAN, layer)
+
+
+@pytest.mark.parametrize("case", ["alone", "flat"])
+def test_the_scripted_pick_draws_from_a_stack_alone_at_each_new_station(monkeypatch, tmp_path, case):
+    monkeypatch.setattr(config, "LAYOUTS", config.DATA / "layouts.json")        # the tests' copy is from before these stations
+    monkeypatch.setattr(config, "TABLE_Z0", -0.0713)
+    script = script_in(monkeypatch, tmp_path)
+    folder = run(script, ["--policy", "scripted_pick", "--stations", "F4,F3,L3", "--cases", case, "--trials", "1"], [*LIGHT, *["n"] * 3, *["", "c"] * 3])
+    rows = [e for e in read_events(folder) if e["type"] == "wall_attempt"]
+    assert [(r["station"], r["held"], r["outcome"]) for r in rows] == [(s, True, wall_test.CLEAN) for s in ("F4", "F3", "L3")]
 
 
 def test_the_scripted_pick_doesnt_look_for_a_back_on_a_face_up_tile(monkeypatch, tmp_path):
