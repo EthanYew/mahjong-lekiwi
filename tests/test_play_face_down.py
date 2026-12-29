@@ -918,6 +918,8 @@ def test_a_top_tile_drawn_by_hand_asks_what_is_left_on_the_station(monkeypatch, 
     folder, prompts = run(script, [], [*LIGHT, "", "", "", answer, "4D", "", "q"])
     assert sum("Is there a tile left on F?" in p for p in prompts) == 1
     assert json.loads((folder / "checkpoint.json").read_text())["wall_left"] == left
+    assert len(events_of(folder, "fd_one_high")) == (left == 0)
+    assert face_down_play.unfinished_turn(read_events(folder), 0, 2)["layer"] == ("top" if left else "bottom")       # had it stopped in that turn
 
 
 @pytest.mark.parametrize("why, change", [("a policy", {}), ("not read", {}), ("esc", {"run": {"stop_reason": "aborted"}}),

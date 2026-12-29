@@ -746,7 +746,8 @@ class Player(crude_run.Run):
             left = self.left_on_station()
             if left is None:
                 return "quit"
-            self.wall_left = left + 1
+            if left == 0:
+                self.found_one_high("a person said so")         # logged, for a resume of this turn
         self.wall_left -= 1         # drawn, by the arm or by hand
         name = self.read(*got)
         if name is None:
