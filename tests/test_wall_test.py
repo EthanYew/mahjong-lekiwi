@@ -361,6 +361,22 @@ def test_the_scripted_pick_draws_from_a_stack_alone_at_each_new_station(monkeypa
     assert [(r["station"], r["held"], r["outcome"]) for r in rows] == [(s, True, wall_test.CLEAN) for s in ("F4", "F3", "L3")]
 
 
+def test_s_after_a_refused_pick_goes_on_to_the_next_station(monkeypatch, tmp_path):
+    from mahjong import scripted_pick
+    script, real = script_in(monkeypatch, tmp_path), scripted_pick.Picker.start
+    monkeypatch.setattr(config, "TABLE_Z0", -0.0713)
+
+    def start(self, *args):
+        if self.tile[1] > 0:            # F4's side of the mat
+            self.phase, self.why = "gave up", "out of reach"
+            return False
+        return real(self, *args)
+    monkeypatch.setattr(scripted_pick.Picker, "start", start)
+    folder = run(script, ["--policy", "scripted_pick", "--layout", "wall-alone-fwd", "--stations", "F4,F3", "--cases", "alone", "--trials", "1"],
+                 [*LIGHT, "n", "n", "", "s", "", "c"])
+    assert [(r["station"], r["outcome"]) for r in attempts_of(folder)] == [("F3", wall_test.CLEAN)]
+
+
 def test_a_pick_the_script_refused_is_asked_about_and_run_again_not_scored(monkeypatch, tmp_path):
     from mahjong import scripted_pick
     script, real, left = script_in(monkeypatch, tmp_path), scripted_pick.Picker.start, [1]

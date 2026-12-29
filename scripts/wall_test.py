@@ -119,12 +119,13 @@ def attempt(rig, rng, station, case, ask, ctx, layer=None, **extra):
             session.event("wall_unreachable", station=station["id"], case=case, layer=layer)
             print(f"{station['id']} is out of the hover's reach at this height: stopping this station.")
             return "stop"
-        if getattr(rig.policy, "refused", False) and not pick.get("arm_lost"):      # the scripted pick never went down: not a try
+        if getattr(rig.policy, "refused", False) and not pick.get("arm_lost") and pick["run"]["stop_reason"] != "camera":   # it never went down: not a try. A lost camera is reopened below
             why = rig.policy.refusal
             session.event("wall_refused", station=station["id"], case=case, layer=layer, attempt_dir=pick["attempt"].name, why=why, aim_xy=seen and seen["xy"])
-            if ask(f"The arm didn't go down ({why}): this try doesn't count. Lay the stack straight on {station['id']}'s outline, then Enter = run it again, "
-                   "q = quit: ").strip().lower() == "q":
-                return "quit"
+            answer = ask(f"The arm didn't go down ({why}): this try doesn't count. Lay the stack straight on {station['id']}'s outline, then Enter = run it again, "
+                         "s = no more of these at this station, q = quit: ").strip().lower()
+            if answer in ("s", "q"):
+                return {"s": "stop", "q": "quit"}[answer]
             continue
         camera_stop = pick["run"]["stop_reason"] == "camera"
         # a try the arm was lost in is void held or not; one only the camera stopped counts if it still got the tile
