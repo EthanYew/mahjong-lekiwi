@@ -115,7 +115,54 @@
       "source": "taught with teleop_view.py: the commanded pose",
       "saved": "2026-12-27T00:14:34",
       "gripper": 0.0,
-      "session": "20261227_001228_teleop_view"
+      "session": "20261227_001228_teleop_view",
+      "tile_box": [
+        216,
+        1,
+        481,
+        327
+      ],
+      "tile_box_source": "drawn with base_cam_train.py --mark-boxes on the average of 54 photos, 2026-12-27"
+    },
+    "base_view_6": {
+      "pose": {
+        "shoulder_pan": -7.208791208791209,
+        "shoulder_lift": 26.813186813186814,
+        "elbow_flex": 0.4835164835164835,
+        "wrist_flex": 97.49450549450549,
+        "wrist_roll": -90.32967032967034
+      },
+      "source": "taught with teleop_view.py: the commanded pose",
+      "saved": "2026-12-29T20:21:02",
+      "gripper": 0.0,
+      "session": "20261229_201915_teleop_view",
+      "tile_box": [
+        267,
+        86,
+        413,
+        244
+      ],
+      "tile_box_source": "drawn with base_cam_train.py --mark-boxes on the average of 54 photos, 2026-12-29"
+    },
+    "base_view_7": {
+      "pose": {
+        "shoulder_pan": -9.758241758241759,
+        "shoulder_lift": 36.83516483516483,
+        "elbow_flex": 1.3626373626373627,
+        "wrist_flex": 97.93406593406593,
+        "wrist_roll": -90.32967032967034
+      },
+      "source": "taught with teleop_view.py: the commanded pose",
+      "saved": "2026-12-29T20:22:26",
+      "gripper": 3.310344827586207,
+      "session": "20261229_201915_teleop_view",
+      "tile_box": [
+        207,
+        85,
+        439,
+        321
+      ],
+      "tile_box_source": "drawn with base_cam_train.py --mark-boxes on the average of 54 photos, 2026-12-29"
     }
   }
 }

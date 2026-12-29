@@ -820,6 +820,22 @@ A turned tile is squared up by the jaws as they go down and close, so it moves b
 A stack alone is no harder; the ends of the reach are. A refused pick never goes down. L3's are the simulator's: it aims 4 mm further out than the arm does (`ASIDE_M` against `ARM_ASIDE_M`), and without that none of 112 was refused.
 L2's top was 97.8% held of 224 on 2026-12-27 with another seed, so differences of a few points here mean nothing. The hovers are L2's spread, not measured at the new stations.
 
+**The whole row, and R2 (2026-12-29, `sessions/20261229_201340_simrl_wall_around`): in the simulator only.** As above, 112 picks each, held / clean. Beside it: a stack two high at each station next to it (`--beside F5 F7`):
+
+| Station | Top, alone | Bottom, alone | Top, stacks beside it | Bottom, stacks beside it | Of those, a neighbour knocked |
+|---|---|---|---|---|---|
+| F4 (S1) | 88.4 / 78.6% | 98.2 / 89.3% | 88.4 / 78.6% | 95.5 / 88.4% | 2 |
+| F5 (S3) | 91.1 / 83.9% | 100 / 92.0% | 91.1 / 83.9% | 99.1 / 90.2% | 1 |
+| F6 (S5) | 97.3 / 88.4% | 100 / 95.5% | 97.3 / 88.4% | 99.1 / 93.8% | 1 |
+| F7 (S7) | 96.4 / 90.2% | 100 / 94.6% | 96.4 / 90.2% | 100 / 95.5% | 0 |
+| F8 (S9) | 96.4 / 88.4% | 100 / 93.8% | 96.4 / 88.4% | 100 / 95.5% | 0 |
+| F9 (S11) | 90.2 / 80.4% | 99.1 / 94.6% | 90.2 / 80.4% | 96.4 / 92.0% | 2 |
+| F3 (S13) | 82.1 / 72.3% | 96.4 / 87.5% | 82.1 / 72.3% | 96.4 / 88.4% | 0 |
+| R2 | 92.9 / 79.5% | 99.1 / 92.0% | - | - | - |
+
+A full row costs next to nothing: a neighbour knocked in 6 of 784 bottom draws. That rests on the picker lining up 20 mm higher for a bottom tile (`beside_m`), as `wall_test.py` and `play_face_down.py` do for every one. Without it (`too_low/`) F4-F6 knocked the stack on their right in 13-15% of picks. The F4 and F3 rows'
+"alone" are the table's above, F7's its "hand's middle". Not run on the arm.
+
 ### Reading how a tile lies from overhead (2026-12-27, `mahjong/lay.py`, `sessions/20261227_152023_simrl_scan_lay`): not run on the arm
 
 A tile is about 20 x 27 px, so its known outline is fitted to the picture's edges, with the back's green (or the face's white) wanted just inside. The arm's teal is the mat's blue stripe's, so the

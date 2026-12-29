@@ -42,11 +42,14 @@ Face-down tiles: drawing from the wall station, the base camera's reader, the cr
   swapped while they're turned: only the end check does. It's counted apart in the tally (`hand_tally.lines`), as the robot didn't pick, read or
   set back those 13. Unconfirmed on the arm.
 - **A tile is shown only at `base_cam_collect.READ_POSES`, not every saved `base_view_*`.** Moving the arm ~110mm forward (2026-12-10)
-  left poses 1-4 unfit to read from; `base_view_5` was taught there (2026-12-27). A pose with no tile box can't be read: a box is
+  left poses 1-4 unfit to read from; `base_view_5` was taught there (2026-12-27), 6 and 7 on 2026-12-29 for more angles: the reader's confidence
+  is added up over the poses that have a box, and `unused_poses` names the ones that don't. `--reshow-below` was set on one-pose reads, so
+  poses that disagree bring more regrips. The installed reader, never trained on these poses, named 54 of 54 photos right at each of the three, at 0.95
+  (`20261227_224716_holdup`, `20261229_203858_holdup`: EW, 1B and 7C only, lamp light); whether three beat one on hard tiles is unmeasured. A pose with no tile box can't be read: a box is
   drawn from photos at that pose, never copied from another.
-  A direct swing to it dips to 72mm commanded over the hand's right side, about 1mm inside the margin `test_arm.py` holds it to,
+  A direct swing to 5 dips to 72mm commanded over the hand's right side, about 1mm inside the margin `test_arm.py` holds it to,
   and the real mat was touched 1-13mm above config's plane: a carried tile clears flat tiles by about 1mm if every error is at its
-  worst. Watch S9-S14 on the first run. Unconfirmed on the arm.
+  worst. 6 and 7 stay higher (86 and 77mm), and 18 holds went there clean via the rest, not by the direct swing play uses. Watch S9-S14 on the first run. Unconfirmed on the arm.
 - **A face-down turn doesn't go to rest between moves**, only before a question, the RealSense window, after a miss and at the end
   (`Rig.direct`, `--via-rest` for the old way). motion.md has the detail.
 - **The drawn tile stays in the jaws through its read** (`Run.in_jaws`, 2026-11-26), so a thrown one never touches the drop zone. Its

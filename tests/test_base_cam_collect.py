@@ -94,7 +94,7 @@ def test_a_short_group_is_filled_so_no_tile_is_collected_alone_and_one_hold_shor
 
 
 def test_tiles_are_read_at_a_saved_pose_and_one_that_isnt_saved_stops_the_script(monkeypatch, tmp_path):
-    assert base_cam_collect.read_poses() == ["base_view_5"]         # the repo's own data/camera_poses.json has it
+    assert base_cam_collect.read_poses() == ["base_view_5", "base_view_6", "base_view_7"]         # the repo's own data/camera_poses.json has it
     monkeypatch.setattr(config, "CAMERA_POSES", tmp_path / "poses.json")
     with pytest.raises(SystemExit, match="base_view_5"):
         base_cam_collect.read_poses()
@@ -103,6 +103,14 @@ def test_tiles_are_read_at_a_saved_pose_and_one_that_isnt_saved_stops_the_script
 def test_a_pose_without_a_tile_box_is_a_problem_the_reader_cant_get_past():
     assert "--mark-boxes" in base_cam_collect.no_box_problem(["a"], {"b": [0, 0, 9, 9]})
     assert base_cam_collect.no_box_problem(["a", "b"], {"b": [0, 0, 9, 9]}) == ""
+
+
+def test_a_pose_left_out_of_the_read_is_said_only_when_others_are_read():
+    box = [0, 0, 9, 9]
+    said = base_cam_collect.unused_poses(["a", "b", "c"], {"a": box})
+    assert said.startswith("b, c has no tile box") and "--mark-boxes" in said
+    assert base_cam_collect.unused_poses(["a", "b"], {"a": box, "b": box}) == ""
+    assert base_cam_collect.unused_poses(["a", "b"], {}) == ""          # no_box_problem says that one
 
 
 def test_jitter_moves_only_pan_flex_and_roll_within_the_limit_and_zero_leaves_the_pose():
