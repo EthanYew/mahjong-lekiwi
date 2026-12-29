@@ -115,7 +115,7 @@ def landings(events):
             landed = list(tile["xy"]) if tile else None
             out.append({"tile": attempt["tile"], "attempt_dir": attempt["attempt_dir"], "policy": attempt.get("policy"),
                         "spot": attempt.get("spot"), "detection_xy": attempt["detection_xy"],
-                        "grasp_xy": grip_for_return(attempt, attempt["hover_xy"]), "target_xy": ret["xy"],
+                        "grasp_xy": grip_for_return({**attempt, "grasp_xy": attempt.get("person_grasp_xy") or attempt.get("grasp_xy")}, attempt["hover_xy"]), "target_xy": ret["xy"],
                         "home_xy": home, "landed_xy": landed, "error_m": math.dist(landed, home) if landed else None,
                         "by_hand": by_hand})
             attempt = ret = None

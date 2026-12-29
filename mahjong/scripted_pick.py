@@ -73,6 +73,7 @@ MAT_AGREE_M, MAT_MOST_M = 0.001, 0.0065      # stopped twice within this of each
                                             # they say (they can be 4 mm out; the next thing it could be on is a tile's top, 15 mm up)
 FEELS = 3                       # it goes on down this often if it stopped too high: the joints stick for a moment, and that isn't the mat
 CLOSE_PCT_S, CHECK_STEPS = 60.0, 12
+ON_TILE_PCT, LET_GO_PCT = 14.0, 2.0      # the jaws read 11-13 on a tile; this much wider than the most of that, they've let go
 MOST_STEP_DEG = 1.5             # no joint's command moves more than this in a step
 
 
@@ -359,6 +360,7 @@ class ScriptedPick:
         from .policy import spec
         self.spec = {"repo": "mahjong/scripted_pick.py", "kind": self.kind, "hover": dict(spec(self.HOVER_POLICY)[1]["hover"])}
         self.sim, self.tile, self.picker, self.stack, self.shift = sim, None, None, {}, np.zeros(2)
+        self.refusal = None             # why the last pick never left its hover. Kept past reset: policy.run resets as it ends
         self.hover["turned"] = False
 
     @property
@@ -367,7 +369,7 @@ class ScriptedPick:
 
     def aim(self, scan_xy, yaw_deg, level_m=0.0, beside_m=0.0):
         """The tile the scan saw (its xy in the layouts' frame) and how it lies (the layout's yaw there); level_m, beside_m: Picker's."""
-        self.stack, self.shift = {"level_m": level_m, "beside_m": beside_m}, np.zeros(2)
+        self.stack, self.shift, self.refusal = {"level_m": level_m, "beside_m": beside_m}, np.zeros(2), None
         if self.sim:            # the bench's sim arm has no gap between what the camera and the arm take for a place
             from sim_twin.rl import real_hovers as rh
             q, _ = kinematics.hover_command(*scan_xy, 0.0, 26.8, heading_deg=yaw_deg)       # where it closes
@@ -391,13 +393,14 @@ class ScriptedPick:
     @property
     def refused(self):
         """The last pick never left its hover: out of reach, or past the wrist's roll. Another try would say the same."""
-        return self.picker is not None and not hasattr(self.picker, "points")
+        return self.refusal is not None
 
     def next_command(self, frame, state, anchor_vec, limits, last_safe):
         from .policy import tip_floor
         if self.picker is None:
             self.picker = Picker(*self.tile, aside_m=ARM_ASIDE_M, **self.stack)
             if not self.picker.start(state, [last_safe[j] for j in J]):
+                self.refusal = self.picker.why
                 print(f"  script: {self.picker.why}; the arm stays at the hover")
         if not hasattr(self.picker, "points"):
             return dict(last_safe), False
@@ -420,7 +423,8 @@ class ScriptedPick:
 
     @staticmethod
     def kept_grip(trace_dir, taken):
-        """Whether the grip is still the script's after a person took over at row `taken`: it had closed, and they never opened the jaws again."""
+        """Whether the grip is still the script's after a person took over at row `taken`: its jaws were on the tile, and never let go of it since. By
+        the readings: a tile stops the jaws at 11-13 before the command is down to 5, and holds them there if it comes up a little."""
         with np.load(Path(trace_dir) / "act_trace.npz") as z:
-            shut = z["action"].reshape(-1, 6)[:, 5] < config.GRIP_CLOSED_BELOW         # nothing recorded yet: a flat, empty array
-        return bool(shut[:taken].any() and shut[taken:].all())
+            jaws = z["state"].reshape(-1, 6)[:, 5]        # nothing recorded yet: a flat, empty array
+        return bool(taken and jaws[taken - 1] <= ON_TILE_PCT and (jaws[taken:] <= ON_TILE_PCT + LET_GO_PCT).all())
