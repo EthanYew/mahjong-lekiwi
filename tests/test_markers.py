@@ -5,7 +5,7 @@ import cv2
 import numpy as np
 import pytest
 
-from mahjong import config, markers
+from mahjong import config, layout, markers
 from mahjong.layout import table_to_pixel
 from mahjong.sim import SimPerception
 
@@ -39,6 +39,21 @@ def test_the_marker_is_found_where_it_lies():
     xy = markers.centre_xy(corners, mat.intrinsics, mat.T_cam_to_base)
     assert xy == pytest.approx([0.17, -0.05], abs=0.003)
     assert markers.find(image, marker_id=7) is None
+
+
+def test_the_zone_lies_as_the_hands_rows_do(tmp_path, monkeypatch):
+    slots = [{"id": "S5", "xy": [0.15, 0.04], "yaw_deg": 2.7}, {"id": "S13", "xy": [0.16, -0.16], "yaw_deg": 1.0}]
+    monkeypatch.setattr(markers, "ZONE_FILE", tmp_path / "zone.json")
+    markers.save_zone([0.152, -0.011], yaw_deg=markers.zone_yaw([0.152, -0.011], slots))
+    assert markers.zone_spot()["yaw_deg"] == 2.7
+    markers.save_zone([0.152, -0.011])          # one saved before zones had a turn
+    assert markers.zone_spot()["yaw_deg"] == 0.0
+
+
+def test_the_saved_zone_is_its_test_layouts_spot_turn_and_all():
+    zone = json.loads((config.DATA / "drop_zone.json").read_text())        # the file itself: the tests' own zone stands in for it elsewhere
+    spot = min(layout.load(markers.ZONE_TEST_LAYOUT + markers.MOVED_SUFFIX)["spots"], key=lambda s: math.dist(s["xy"], zone["xy"]))
+    assert math.dist(spot["xy"], zone["xy"]) <= markers.ZONE_RADIUS_M and spot["yaw_deg"] == zone["yaw_deg"]
 
 
 def test_a_zone_from_another_calibration_is_ignored(tmp_path, monkeypatch):

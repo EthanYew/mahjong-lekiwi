@@ -344,6 +344,11 @@ def test_teach_zone_reads_the_marker_and_the_next_hand_gets_the_new_position(tmp
     assert p.load_zone(teach=True)["xy"] == [0.21, -0.15]
     no_marker(monkeypatch)
     assert p.load_zone(teach=False)["xy"] == [0.21, -0.15]
+    for slot in p.slots:
+        slot["yaw_deg"] = 2.7
+    monkeypatch.setattr(markers, "locate", lambda realsense: [0.21, -0.15])
+    p.zone = p.load_zone(teach=True)
+    assert p.zone["yaw_deg"] == p.spot("zone")["yaw_deg"] == 2.7        # turned as the hand's rows are
     p.close()
 
 
