@@ -47,7 +47,7 @@ from mahjong.face_down_rig import Rig, close_windows, guide
 
 PLAN_SHOWN = 6               # groups listed at the start
 STRAYED_M, STRAYED_DEG = 0.008, 10.0         # a tile further off its outline than this is a person's to straighten. Guesses: returns land about 3mm off
-BLIND_PICKUPS = 2           # pickups going by memory (no RealSense, or it can't read the tile) before a person is asked: each return adds its error
+BLIND_PICKUPS = 2           # pickups going by memory (no RealSense, or no frames from it) before a person is asked: each return adds its error
 LOW_POSE_M = 0.030          # the plan's floor for a pose's tip above the table (docs/face_down_plan.md, "What the base camera sees")
 
 
@@ -145,36 +145,50 @@ def save_hold(rig, counters, pick, spot, tile, kind, frames, from_pose):
 
 def find_tile(rig, placement, spot, ask, counters):
     """Where the tile lies before a pickup, by the overhead camera with the arm at rest, so the return is aimed from there and errors don't add up.
-    A person straightens one that has strayed, or that BLIND_PICKUPS pickups in a row have gone by memory. Returns (xy, or None to go by
-    memory; "" to go on, "s" or "q")."""
-    blind, name = counters.setdefault("blind", {}), spot["id"]
-    for asked in (False, True):
-        xy = why = None
-        if rig.realsense is not None:
-            try:
-                seen = lay.flat(lay.pictures(rig.realsense), rig.beside.get(name, spot["xy"]), spot.get("yaw_deg") or 0.0, True,
-                                rig.realsense.intrinsics, rig.realsense.T_cam_to_base, saved=True)
-            except RuntimeError as exc:         # frames that didn't come: by memory, as Rig.look
-                print(f"  The RealSense gave no picture ({exc}).")
-            else:
-                rig.session.event("holdup_look", tile=placement["tile"], spot=name, **seen)
-                xy = seen["xy"]
-                off = 0.0 if xy is None else math.dist(xy, spot["xy"])
-                if seen["read"].get("past"):
-                    xy, why = None, seen["read"]["why"]
-                elif off > STRAYED_M or abs(seen["turned_deg"]) > STRAYED_DEG:
-                    why = f"it lies {off * 1000:.0f} mm off, turned {seen['turned_deg']:+.0f} degrees"
-        if why is None and xy is None and blind.get(name, 0) >= BLIND_PICKUPS:
-            why = f"{BLIND_PICKUPS} pickups by memory"
-        if asked or why is None:
-            blind[name] = 0 if xy is not None else blind.get(name, 0) + 1
+    A person straightens one that has strayed or can't be found, until it's right; with no picture to go by, every BLIND_PICKUPS pickups. One a
+    person has just put on its outline is taken to be there if the camera can't find it. Returns (xy, or None to go by memory; "" to go on, "s" or "q")."""
+    unseen, name = counters.setdefault("unseen", {}), spot["id"]        # pickups since a person or the camera last had each tile in place
+    while True:
+        xy, why, since = None, None, unseen.get(name, 0)
+        seen = overhead_look(rig, placement, spot)
+        if seen is None:
+            if since >= BLIND_PICKUPS:
+                why = f"{since} pickups by memory"
+        elif seen["read"].get("past"):
+            why = seen["read"]["why"]
+        elif seen["xy"] is None:
+            if since:
+                why = f"the camera can't find it: {seen['read'].get('why', 'not read')}"
+        else:
+            xy = seen["xy"]
+            off = math.dist(xy, rig.beside.get(name, spot["xy"]))       # from where it was set down, which can be beside its spot on purpose
+            if off > STRAYED_M or abs(seen["turned_deg"]) > STRAYED_DEG:
+                why = f"it lies {off * 1000:.0f} mm off, turned {seen['turned_deg']:+.0f} degrees"
+        if why is None:
+            unseen[name] = 1 if xy is not None else since + 1
             return xy, ""
         why = f"{placement['tile']} may have strayed ({why})"
         answer = put_back_by_hand(rig, placement, spot, ask, why,
                                   f"{why}. Straighten it on {name}, face down, the same way round, then Enter (s = skip this tile, q = quit): ")
         if answer in ("s", "q"):
             return None, answer
-        blind[name] = 0
+        unseen[name] = 0
+
+
+def overhead_look(rig, placement, spot):
+    """How the spot's tile lies in a picture taken now (lay.flat), or None with no RealSense or no frames."""
+    if rig.realsense is None:
+        return None
+    try:
+        for _ in range(2):          # one may have been waiting since before the arm was out of it
+            rig.realsense.snapshot()
+        seen = lay.flat(lay.pictures(rig.realsense), rig.beside.get(spot["id"], spot["xy"]), spot.get("yaw_deg") or 0.0, True,
+                        rig.realsense.intrinsics, rig.realsense.T_cam_to_base, saved=True)
+    except RuntimeError as exc:         # frames that didn't come: by memory, as Rig.look
+        print(f"  The RealSense gave no picture ({exc}).")
+        return None
+    rig.session.event("holdup_look", tile=placement["tile"], spot=spot["id"], **seen)
+    return seen
 
 
 def do_placement(rig, rng, placement, spot, ask, counters):
@@ -226,6 +240,7 @@ def do_placement(rig, rng, placement, spot, ask, counters):
                 return "quit"
             if answer == "s":
                 return "skip"
+            counters["unseen"][spot["id"]] = 0
             continue
         misses = 0
         frames, from_pose, problem = rig.show(rng)
@@ -306,10 +321,19 @@ def turn_group(rig, laid, laying, where, ask):
     return answer
 
 
+def left_alone(group, laid):
+    """Whether just one tile of a group of several is still in it. Says so."""
+    if len(laid) != 1 or len(group["tiles"]) < 2:
+        return False
+    print(f"Only {laid[0][1]} is left of this group, and a tile alone isn't collected (the light and the room would name it): on to the next. "
+          "A next run picks up what's still short.")
+    return True
+
+
 def run_rounds(rig, rng, group, laying, laid, ask, counters):
     """Each round picks every laid spot once, so holds of different tiles alternate, until this way up has what it's short of. A tile given
-    up (misses, out of reach, skipped) is out for good. Returns the (spot, tile)s still on the mat, or None to quit."""
-    counters["blind"] = {}          # just laid, or turned, on their outlines
+    up (misses, out of reach, skipped) is out for good, and a tile left on its own isn't collected: alone, its holds come in a row. Returns the (spot, tile)s still on the mat, or None to quit."""
+    counters["unseen"] = {}         # just laid, or turned, on their outlines
     done = 0
     while laid and done < base_cam_collect.rounds_for(group["missing"], laying, rig.view_map, rig.args.rounds):
         for spot, tile in list(laid):
@@ -318,6 +342,8 @@ def run_rounds(rig, rng, group, laying, laid, ask, counters):
                 return None
             if result == "skip":
                 laid = [at for at in laid if at[0] is not spot]
+                if left_alone(group, laid):
+                    return []
         done += 1
     return laid
 
@@ -333,6 +359,8 @@ def collect_group(rig, rng, group, spots, where, ask, counters):
             laid = lay_group(rig, group, laying, spots, where, ask)
             if laid is None:
                 return False
+            if left_alone(group, laid):
+                return True
         elif laid:
             answer = turn_group(rig, laid, laying, where, ask)
             if answer:

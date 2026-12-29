@@ -77,6 +77,12 @@ def test_each_group_is_laid_once_and_needs_what_its_furthest_short_tile_does_eac
                     {"tiles": ["2C", "5C"], "missing": {"upright": 6, "turned": 2}}]
 
 
+def test_a_tile_filling_the_last_group_isnt_counted_short_again():
+    rows = base_cam_collect.wanted(["1B", "EW", "7C"], {("7C", k): 5 for k in base_cam.KINDS}, target=6)
+    plan = base_cam_collect.arrangements(rows, ["1B", "EW", "7C"], n_spots=2)
+    assert plan[1] == {"tiles": ["7C", "1B"], "missing": {"upright": 1, "turned": 1}}
+
+
 def test_the_rounds_follow_the_way_up_once_the_first_photo_has_said_it():
     missing = {"upright": 6, "turned": 2}
     assert base_cam_collect.rounds_for(missing, "as_layout") == 6           # not known yet: the most either needs
@@ -218,12 +224,12 @@ def test_going_by_memory_a_person_checks_the_tiles_every_two_pickups(monkeypatch
 def looking(monkeypatch, script, *reads):
     """find_tile with an overhead camera that reads these in turn; returns (rig, what a person was asked)."""
     from types import SimpleNamespace
-    reads, asked = iter(reads), []
-    monkeypatch.setattr(script.lay, "pictures", lambda camera: [])
+    reads, asked, fresh = iter(reads), [], []
+    monkeypatch.setattr(script.lay, "pictures", lambda camera: asked.append("no fresh frames") if len(fresh) % 2 or not fresh else [])
     monkeypatch.setattr(script.lay, "flat", lambda *a, **k: {"yaw_deg": 0.0, "turned_deg": 0.0, "read": {}, **next(reads)})
     monkeypatch.setattr(script, "put_back_by_hand", lambda rig, placement, spot, ask, why, prompt: asked.append(why) or "")
     session = SimpleNamespace(event=lambda *a, **k: None)
-    return SimpleNamespace(realsense=SimpleNamespace(intrinsics=None, T_cam_to_base=None), beside={}, session=session), asked
+    return SimpleNamespace(realsense=SimpleNamespace(intrinsics=None, T_cam_to_base=None, snapshot=lambda: fresh.append(1)), beside={}, session=session), asked
 
 
 SPOT = {"id": "S7", "xy": [0.19, 0.0]}
@@ -244,14 +250,38 @@ def test_a_strayed_tile_is_straightened_by_a_person_and_looked_at_again(monkeypa
     assert script.find_tile(rig, {"tile": "5C"}, SPOT, None, {}) == ([0.191, 0.0], "") and len(asked) == 1
 
 
-def test_a_tile_the_camera_cant_read_is_asked_about_only_every_two_pickups(monkeypatch, tmp_path):
+def test_a_tile_still_strayed_after_a_person_is_asked_about_again_never_gone_for(monkeypatch, tmp_path):
     script = script_in(monkeypatch, tmp_path)
-    rig, asked = looking(monkeypatch, script, *[{"xy": None, "read": {"why": "no clear outline there"}}] * 9)
+    crosswise = {"xy": None, "read": {"why": "it's turned about 90 degrees", "past": True}}
+    rig, asked = looking(monkeypatch, script, crosswise, crosswise, {"xy": [0.19, 0.0]})
+    assert script.find_tile(rig, {"tile": "5C"}, SPOT, None, {}) == ([0.19, 0.0], "") and len(asked) == 2
+
+
+def test_a_tile_the_camera_cant_find_is_taken_to_be_there_only_when_a_person_just_put_it_there(monkeypatch, tmp_path):
+    script = script_in(monkeypatch, tmp_path)
+    rig, asked = looking(monkeypatch, script, *[{"xy": None, "read": {"why": "no tile back's green there"}}] * 9)
     counters, seen = {}, []
-    for _ in range(5):
+    for _ in range(3):
         assert script.find_tile(rig, {"tile": "5C"}, SPOT, None, counters) == (None, "")
         seen.append(len(asked))
-    assert seen == [0, 0, 1, 1, 2]
+    assert seen == [0, 1, 2]
+
+
+def test_a_tile_set_down_beside_its_spot_on_purpose_hasnt_strayed(monkeypatch, tmp_path):
+    script = script_in(monkeypatch, tmp_path)
+    rig, asked = looking(monkeypatch, script, {"xy": [0.201, 0.0]})
+    rig.beside["S7"] = [0.200, 0.0]
+    assert script.find_tile(rig, {"tile": "5C"}, SPOT, None, {}) == ([0.201, 0.0], "") and not asked
+
+
+@pytest.mark.parametrize("answers, shots", [(["", "s"], []), (["", "", "d"], ["1B"])])       # EW left out at the laying; EW skipped before its first pickup
+def test_a_tile_left_alone_in_its_group_isnt_collected(monkeypatch, tmp_path, answers, shots):
+    script = script_in(monkeypatch, tmp_path, poses=1)
+    real = script.find_tile
+    if len(answers) > 2:
+        monkeypatch.setattr(script, "find_tile", lambda rig, placement, *a: (None, "s") if placement["tile"] == "EW" else real(rig, placement, *a))
+    folder, _ = collect(script, ["--spots", "S5,S9", "--tiles", "1B,EW", "--target-holds", "3", "--frames", "1"], ["", "", "", *answers])
+    assert [e["tile"] for e in read_events(folder) if e["type"] == "holdup_shot"] == shots
 
 
 def test_a_return_is_aimed_from_where_the_camera_saw_the_tile(monkeypatch, tmp_path):

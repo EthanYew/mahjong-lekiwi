@@ -129,9 +129,11 @@ def arrangements(wanted_rows, tiles, n_spots):
     A group stays where it's laid, and is turned round once. Until 2026-12-30 every tile was also moved to every spot, but the crop the
     reader sees at the poses in READ_POSES ends above the mat, and with the tile greyed out it named the spot no better than a guess
     (22 of 54 holds, 18 by chance). Poses that see the mat would need the moving back."""
-    missing = {(w["tile"], w["kind"]): w["missing"] for w in wanted_rows}
-    return [{"tiles": group, "missing": {k: max(missing.get((t, k), 0) for t in group) for k in base_cam.KINDS}}
-            for group in tile_groups(wanted_rows, tiles, min(n_spots, len(tiles)))]
+    missing, out = {(w["tile"], w["kind"]): w["missing"] for w in wanted_rows}, []
+    for group in tile_groups(wanted_rows, tiles, min(n_spots, len(tiles))):
+        out.append({"tiles": group, "missing": {k: max(missing.get((t, k), 0) for t in group) for k in base_cam.KINDS}})
+        missing = {at: n for at, n in missing.items() if at[0] not in group}        # filling a later group, a tile isn't short any more
+    return out
 
 
 def rounds_for(missing, laying, view_map=None, most=None):

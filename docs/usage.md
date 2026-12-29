@@ -1882,7 +1882,8 @@ crop at the current poses ends above the mat, so that's gone.) A group short of 
 with ones already at target, so no tile is collected alone: collected a tile at a time, the light and the room named the tile
 (2026-11-06; `base_cam_train.py`'s control checks for it). Several tiles need two or more spots.
 Before each pickup the overhead camera reads where the tile lies, and the arm sets it back on its outline from there. You're asked to
-straighten one only if it's over 8 mm off or turned over 10°, or after two pickups in a row it couldn't be read (always the case with `--no-view`).
+straighten one only if it's over 8 mm off, turned over 10° or the camera can't find it; with `--no-view` there's no camera, so after every two pickups.
+If every tile of a group but one is skipped or given up, the group stops there: a tile on its own isn't collected.
 A tile is laid one of two ways: face
 down where the layout's face-up tile would lie (flipped sideways about its long edge, the top of its picture at the same end), or
 that turned 180° on the mat. Which way up the camera sees each depends on the poses, so after the session's first hold it shows that photo
