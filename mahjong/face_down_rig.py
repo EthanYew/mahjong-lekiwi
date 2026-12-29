@@ -279,18 +279,19 @@ def close_windows():
     cv2.waitKey(1)
 
 
-def guide(realsense, placement, spot, sign, show=None, wait_key=None, text=None, overlay=None, keys=""):
+def guide(realsense, placement, spot, sign, show=None, wait_key=None, text=None, overlay=None, keys="", stacked=False):
     """A live RealSense window until the tile is laid: the spot's outline, the end where the picture's top goes, the tile's name.
     Returns "" (laid, go), "s" or "q", or one of `keys` (letters the caller answers to, e.g. play_face_down's "e": the wall's
     empty). The caller closes the window before the arm moves (close_windows): nothing pumps it then.
-    `text` replaces the default title; `overlay(frame)` draws on each frame (wall_test.py's picture of what to lay)."""
+    `text` replaces the default title; `overlay(frame)` draws on each frame (wall_test.py's picture of what to lay).
+    stacked: two tiles go there, one on the other (base_cam_collect.guide_frame)."""
     answers = {13: "", 10: "", 32: "", ord("s"): "s", ord("q"): "q", 27: "q", **{ord(k): k for k in keys}}
     show = show or (lambda image: cv2.imshow(GUIDE_WINDOW, image))
     wait_key = wait_key or (lambda: cv2.waitKey(30) & 0xFF)
     text = text or (f"Lay {placement['tile']} FACE DOWN on {spot['id']}"
                     + (", then turn it 180" if placement["laying"] == "rotated" else ""))
     while True:
-        out = base_cam_collect.guide_frame(realsense.snapshot(), spot, realsense.intrinsics, realsense.T_cam_to_base, text, sign)
+        out = base_cam_collect.guide_frame(realsense.snapshot(), spot, realsense.intrinsics, realsense.T_cam_to_base, text, sign, stacked=stacked)
         if overlay is not None:
             overlay(out)
         show(out)
@@ -327,7 +328,8 @@ def prompt(rig, station, step, ask, keys=""):
         return ask(f"{text}\nEnter when done (s = skip, q = quit): ").strip().lower()
     print(f"{text}\n  (in the RealSense window: Space/Enter when done, s skip, q quit)")
     answer = guide(rig.realsense, {"tile": "", "laying": ""}, station, None, text="\n".join(step["lines"]),
-                   overlay=lambda frame: draw_picture(frame, step["picture"]), keys=keys)
+                   overlay=lambda frame: draw_picture(frame, step["picture"]), keys=keys,
+                   stacked=len(step["picture"]) > 1 and step["picture"][0][0] is not None)
     close_windows()
     return answer
 
@@ -338,13 +340,13 @@ def table_of(rig):
 
 
 def wall_pictures(rig, station):
-    """The table with the stack's near end in view: the arm swung aside for it at lay.WALL_ALONG_AT's stations, then back at the raised rest."""
+    """The table with the stack's near end in view: the arm swung aside for it at lay.WALL_ASIDE_AT's stations, then back at the raised rest."""
     table, arm = table_of(rig), rig.arm
     if not arm.is_at_rest():
         arm.rest()
     if rig.direct or rig.beside:        # Rig.pick's look for the hand's tiles, which it takes only with the arm at rest
         rig.look()
-    if station["id"] not in lay.WALL_ALONG_AT:
+    if station["id"] not in lay.WALL_ASIDE_AT:
         frames = lay.pictures(table)
         rig.wall_frame = frames[-1]
         return frames
@@ -405,7 +407,7 @@ def look_at_wall(rig, station, layer, ask):
             looked_again = False
             continue
         if not seen["far"]:
-            print(f"  The stack stands {where}" + (": aiming there." if seen["xy"] != list(station["xy"]) else ", near enough."))
+            print(f"  The stack stands {where}" + (": aiming there." if abs(across) >= lay.WALL_ACTS_M or along is not None and abs(along) >= lay.WALL_ALONG_ACTS_M else ", near enough."))
             return seen
         answer = person(f"The stack stands about {where}, too far to go for (left and right as from the robot). Move the wall about {wall_moves(seen, name)}, "
                         "then Enter to look again (g = go to the station anyway, q = quit): ")

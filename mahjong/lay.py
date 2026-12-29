@@ -175,10 +175,12 @@ WALL_ALONG_ACTS_M, WALL_ALONG_MOST_M = 0.003, 0.010        # along it: the jaws 
                                                           # up to 2 mm. Both ways are in the scripted pick's reach at every stray across that's gone for
 
 
-WALL_ALONG_AT = ("L2", "L3")            # the stations read along the wall (near_end), checked nowhere else. The folded arm hides their near end, so it swings aside for the
-                                        # picture; it's clear of the ones beyond the hand, which Arm.step_aside would cover
 WALL_LEFT_MOST_M = {"L3": 0.004}        # stations with less room than that to the left, away from the hand: the scripted pick can't lift further out
 WALL_ROW, WALL_ROW_LOOK_M = ("F4", "F5", "F6", "F7", "F8", "F9", "F3"), 0.025     # stations 51 mm apart: a tile read further off than this is the next one's
+WALL_ASIDE_AT = ("L2", "L3")            # the folded arm hides their near end, so it swings aside for the picture (Arm.step_aside). It's clear of the others', which it would cover aside
+WALL_ALONG_AT = (*WALL_ASIDE_AT, *WALL_ROW, "R2")        # the stations read along the wall (near_end)
+FLAT_NEARER_M, FLAT_NEARER_AT = 0.005, (*WALL_ROW, "R2")     # a flat tile there is aimed at this much nearer the robot than it lies: the jaws closed 6 mm (standard error 1) too
+                                        # far out on the 10 flat tiles of 20261229_221602_wall by how they hung in the jaws, and about right on tiles from stacks
 
 
 def flat(frames, tile_xy, yaw_deg, back, intrinsics, T_cam_to_base, saved=False):
@@ -223,9 +225,11 @@ NEAR_SEEN, NEAR_SCORE = 0.8, 0.45       # so much of it has to be off the arm, a
 NEARER_GRID, NEARER_GREEN = [(u, v) for u in np.linspace(-0.25, 0.25, 7) for v in np.linspace(-0.3, 0.3, 7)], 0.5      # the middle of the place one tile nearer: a back there covers over half of it
 
 
-def near_end(frames, xy, yaw_deg, up_m, intrinsics, T_cam_to_base):
+def near_end(frames, xy, yaw_deg, up_m, intrinsics, T_cam_to_base, by_arm=True):
     """How far along the wall (m, + away from the robot) its nearest stack stands from xy: {"along_m", "score"} or {"why"}. By its near end alone,
-    where the back's green stops and the mat, or the stack's own white, starts. The other ends touch the next tile, green to green, and say little."""
+    where the back's green stops and the mat, or the stack's own white, starts. The other ends touch the next tile, green to green, and say little.
+    by_arm: a wall is pushed toward the robot here, beside the folded arm. Elsewhere the arm hides nothing (two of the mat's stripes side by side are taken for
+    it: 7 of 20 tries at 20261229_221602_wall), and what's one tile nearer is the hand, not a stack pushed too far."""
     image = np.mean(np.array(frames, np.float32), axis=0).astype(np.uint8)
     corners = _outlines([(*xy, yaw_deg)], up_m, intrinsics, T_cam_to_base)[0]
     pic = _Picture(image, corners.mean(axis=0), half=70)
@@ -238,7 +242,7 @@ def near_end(frames, xy, yaw_deg, up_m, intrinsics, T_cam_to_base):
     line = left[:, None] + np.linspace(0.15, 0.85, 16)[None, :, None] * (right - left)[:, None]
     out = left - ends[:, 0]
     out = (out / np.linalg.norm(out, axis=1, keepdims=True))[:, None]
-    clear = (pic.at(pic.arm, line) < 0.3) & (pic.at(pic.arm, line + 3 * out) < 0.3)
+    clear = (pic.at(pic.arm, line) < 0.3) & (pic.at(pic.arm, line + 3 * out) < 0.3) | (not by_arm)
     step = np.clip(np.abs(pic.at(pic.crop, line - BAND_PX * out) - pic.at(pic.crop, line + BAND_PX * out)).max(-1) / WALL_EDGE_FULL, 0, 1)
     inside = np.minimum(_own(pic.at(pic.lab, line - 2.5 * out), ref), _own(pic.at(pic.lab, line - 8 * out), ref))       # a tile's, not a thin green line's
     outside = _own(pic.at(pic.lab, line + 2.5 * out), ref)
@@ -253,7 +257,7 @@ def near_end(frames, xy, yaw_deg, up_m, intrinsics, T_cam_to_base):
     ahead = off[i] - config.TILE_FACE_M[0]          # one tile nearer the robot than the one whose end that is: a back there is the nearest stack, pushed too far
     centre = _outlines([(xy[0] + ahead * math.cos(a), xy[1] + ahead * math.sin(a), yaw_deg)], up_m, intrinsics, T_cam_to_base)[0]
     inner = centre.mean(axis=0) + np.array(NEARER_GRID)[None] @ np.stack([centre[1] - centre[0], centre[3] - centre[0]])
-    if float((_own(pic.at(pic.lab, inner), ref) > 0.5).mean()) > NEARER_GREEN:
+    if by_arm and float((_own(pic.at(pic.lab, inner), ref) > 0.5).mean()) > NEARER_GREEN:
         return {"why": "another stack stands nearer the robot", "score": round(float(score[i]), 3)}
     top = np.flatnonzero(score >= 0.9 * score[i])           # the middle of the peak
     top = top[np.abs(off[top] - off[i]) <= 0.003]
@@ -261,12 +265,13 @@ def near_end(frames, xy, yaw_deg, up_m, intrinsics, T_cam_to_base):
 
 
 def wall(frames, station, layer, intrinsics, T_cam_to_base):
-    """Where the wall's nearest stack stands against its station: {"xy": what to aim at, "across_m", "along_m": how far it strays across the wall and along it
+    """Where the wall's nearest stack stands against its station: {"xy": what to aim at (FLAT_NEARER_M in it), "across_m", "along_m": how far it strays across the wall and along it
     (+ away from the robot; None: not read, as at every station outside WALL_ALONG_AT), "far": too far to go for, "read": measure's, "near": near_end's}. Along is read off the near end, which the parked
-    arm hides: take the pictures with Arm.step_aside. measure's own place along the wall is a guess, up to 25 mm out with that end hidden. It can't tell a top tile from the one under it: which there is, the draw says."""
+    arm hides: take the pictures with Arm.step_aside at WALL_ASIDE_AT. measure's own place along the wall is a guess, up to 25 mm out with that end hidden. It can't tell a top tile from the one under it: which there is, the draw says."""
     top, x_y, yaw = layer == "top", station["xy"], station.get("yaw_deg") or 0.0
     a = math.radians(yaw)
-    side = np.array([-math.sin(a), math.cos(a)])
+    side, out = np.array([-math.sin(a), math.cos(a)]), np.array([math.cos(a), math.sin(a)])
+    base = np.array(x_y) - (FLAT_NEARER_M if layer == "flat" and station["id"] in FLAT_NEARER_AT else 0.0) * out
     first = None
     for look in WALL_LOOKS_M:
         read = measure(frames, [float(v) for v in np.array(x_y) + look * side], yaw, intrinsics, T_cam_to_base, up_m=config.TILE_THICKNESS_M if top else 0.0,
@@ -277,15 +282,16 @@ def wall(frames, station, layer, intrinsics, T_cam_to_base):
         if "xy" in read:
             break
     if "xy" not in read:
-        return {"xy": list(x_y), "across_m": None, "along_m": None, "far": False, "read": first}
+        return {"xy": [float(v) for v in base], "across_m": None, "along_m": None, "far": False, "read": first}
     across = float(side @ (np.array(read["xy"]) - x_y))
     far = across > WALL_LEFT_MOST_M.get(station["id"], WALL_MOST_M) or across < -WALL_MOST_M
     moved = across if WALL_ACTS_M <= abs(across) and not far else 0.0
-    near = {"why": "not read at this station"} if station["id"] not in WALL_ALONG_AT else near_end(frames, [float(v) for v in np.array(x_y) + across * side], yaw, config.TILE_THICKNESS_M if top else 0.0, intrinsics, T_cam_to_base)
+    near = {"why": "not read at this station"} if station["id"] not in WALL_ALONG_AT else near_end(frames, [float(v) for v in np.array(x_y) + across * side], yaw, config.TILE_THICKNESS_M if top else 0.0, intrinsics, T_cam_to_base,
+                                                                                                       by_arm=station["id"] in WALL_ASIDE_AT)
     along = near.get("along_m")
     far = far or along is not None and abs(along) > WALL_ALONG_MOST_M
     on = along if along is not None and abs(along) >= WALL_ALONG_ACTS_M else 0.0
-    aim = np.array(x_y) + (0.0 if far else moved) * side + (0.0 if far else on) * np.array([math.cos(a), math.sin(a)])
+    aim = base + (0.0 if far else moved) * side + (0.0 if far else on) * out
     return {"xy": [float(v) for v in aim], "across_m": across, "along_m": along, "far": far, "read": read, "near": near}
 
 

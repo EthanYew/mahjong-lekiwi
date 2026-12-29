@@ -1,4 +1,5 @@
 """How a tile lies, read off the overhead picture (mahjong/lay.py): drawn tiles at known places, and what the scripts do with a reading."""
+import json
 import math
 
 import cv2
@@ -99,19 +100,19 @@ def test_a_strayed_stack_is_aimed_at_and_a_far_one_is_for_a_person(layer, stray_
     assert abs(float(side @ (np.array(got["xy"]) - STATION["xy"])) * 1000 - (stray_mm if moved else 0)) < 2
 
 
-def stack(along_mm, layer="top", hidden=False):
+def stack(along_mm, layer="top", hidden=False, station=STATION):
     """A wall two high (its front stack one, for a bottom tile) with its near end along_mm further out than the station's, drawn as blocks: green
     over white, so the end's own side shows under the top, as it does to the camera."""
-    a = math.radians(STATION["yaw_deg"])
+    a = math.radians(station["yaw_deg"])
     f = np.array([math.cos(a), math.sin(a)])
     image, up = mat(), config.TILE_THICKNESS_M
     for n in (3, 2, 1, 0):
-        xy = np.array(STATION["xy"]) + (along_mm / 1000 + n * 0.0353) * f
+        xy = np.array(station["xy"]) + (along_mm / 1000 + n * 0.0353) * f
         for level in (0, 1) if n or layer == "top" else (0,):
             for height, colour in ((level - 0.4, (170, 172, 170)), (level, tuple(int(c * (1 - 0.05 * (n % 2))) for c in GREEN))):
-                image = put(image, xy, STATION["yaw_deg"], height * up, colour)
+                image = put(image, xy, station["yaw_deg"], height * up, colour)
     if hidden:
-        u, v = lay._outlines([(*STATION["xy"], STATION["yaw_deg"])], 0.0, K, T)[0][1:3].mean(axis=0).astype(int)
+        u, v = lay._outlines([(*station["xy"], station["yaw_deg"])], 0.0, K, T)[0][1:3].mean(axis=0).astype(int)
         image[v - 14:v + 50, u - 45:u + 45] = ARM
     return image
 
@@ -143,11 +144,21 @@ def test_a_wall_pushed_a_tile_too_near_isnt_read_by_the_next_stacks_end(layer, a
     assert got["along_m"] is None or got["far"], got
 
 
-def test_only_l2_and_l3_are_read_along_the_wall():
-    """Nothing has checked the reading at the stations beyond the hand: there a stack is gone for by the station that way."""
-    for name, read in (("L2", True), ("L3", True), ("F7", False), ("R2", False)):
-        got = lay.wall([stack(7)], {**STATION, "id": name}, "top", K, T)
-        assert got["across_m"] is not None and (got["along_m"] is not None) == read, name
+@pytest.mark.parametrize("name", ["F4", "F7", "F3", "R2"])
+@pytest.mark.parametrize("layer", ["top", "flat"])
+@pytest.mark.parametrize("along_mm", [-7, 0, 6])
+def test_the_stations_around_the_hand_are_read_along_too_beside_a_hand_of_backs(name, layer, along_mm):
+    """The hand's own back is 50 mm nearer the robot: it isn't taken for a stack pushed too far. A flat tile is aimed at 5 mm nearer than it lies."""
+    station = next(s for s in json.loads(config.LAYOUTS.read_text())["wall-alone-fwd"]["spots"] if s["id"] == name)
+    a = math.radians(station["yaw_deg"])
+    out = np.array([math.cos(a), math.sin(a)])
+    image = stack(along_mm, layer, station=station)
+    if name != "R2":
+        image = put(image, np.array(station["xy"]) - 0.05 * out, station["yaw_deg"])
+    got = lay.wall([image], station, layer, K, T)
+    assert abs(got["along_m"] * 1000 - along_mm) < 2.5 and not got["far"]
+    aimed = float(out @ (np.array(got["xy"]) - station["xy"])) * 1000
+    assert abs(aimed - along_mm + (5 if layer == "flat" else 0)) < 2.5
 
 
 @pytest.mark.parametrize("answer", ["", "g", "q"])
@@ -172,8 +183,29 @@ def test_a_stack_not_read_along_the_wall_is_looked_at_again_then_asked_about(mon
     assert look([unread, read]) == read and not said            # the second look read it
     assert look([unread, unread, unread, read]) == {"": read, "g": unread, "q": None}[answer]        # Enter: two more looks before asking again
     assert len(said) == len(folded) == 1 and "forward or back" in said[0]
-    assert look([unread], {**STATION, "id": "F7"}) == unread and not said          # never read along there
     assert look([unread], sim=True) == unread and not said
+
+
+def test_stripes_that_look_like_the_arm_dont_hide_a_stack_around_the_hand():
+    """Blue and teal side by side are wide enough for it: 7 of 20 tries of 20261229_221602_wall weren't read for that. At L2 it may well be the arm."""
+    for name, read in (("F3", True), ("L2", False)):
+        image = stack(0, "flat")
+        u, v = lay._outlines([(*STATION["xy"], STATION["yaw_deg"])], 0.0, K, T)[0][1:3].mean(axis=0).astype(int)
+        image[v + 4:v + 60, u - 45:u + 45] = ARM
+        got = lay.wall([image], {**STATION, "id": name}, "flat", K, T)
+        assert (got["along_m"] is not None) == read, got
+
+
+def test_a_stacks_window_outlines_its_top_tile_where_the_camera_sees_it():
+    """Lined up by its top on a one-high outline, a stack at the front row stood 5 mm too near the robot (20261229_221602_wall)."""
+    from mahjong import base_cam_collect
+    image, station = np.zeros((480, 848, 3), np.uint8), {"id": "F6", "xy": [0.1995, 0.0425], "yaw_deg": 2.7}
+    out = base_cam_collect.guide_frame(image, station, K, T, "x", None, stacked=True)
+    yellow = np.argwhere((out[60:440] == base_cam_collect.TOP_TILE_COLOUR).all(2))[:, ::-1] + [0, 60]
+    top = lay._outlines([(*station["xy"], 2.7)], config.TILE_THICKNESS_M, K, T)[0]
+    assert np.abs(yellow.min(0) - top.min(0)).max() < 1.5 and np.abs(yellow.max(0) - top.max(0)).max() < 1.5
+    flat = base_cam_collect.guide_frame(image, station, K, T, "x", None)
+    assert not (flat[60:440] == base_cam_collect.TOP_TILE_COLOUR).all(2).any()
 
 
 def test_the_arms_ring_hides_what_it_covers_and_a_stripe_doesnt():

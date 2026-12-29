@@ -191,15 +191,23 @@ def top_end_sign(laying, layout_top="far"):
     return 1 if far == (laying == "as_layout") else -1
 
 
-def guide_frame(image, spot, intrinsics, T_cam_to_base, text, sign):
+TOP_TILE_COLOUR = (0, 220, 255)
+
+
+def guide_frame(image, spot, intrinsics, T_cam_to_base, text, sign, stacked=False):
     """The RealSense frame with the target spot's outline (green), the short end where the top of the picture goes drawn
     thick and labelled TOP (sign 1 or -1; None when which way up doesn't matter: no mark), and `text` along the top, one
     line per newline: what a person lines the tile up with. The detector can't see a face-down
-    tile, so nothing here says whether it is placed: it is by eye, as the layout script says when it has no yaw."""
+    tile, so nothing here says whether it is placed: it is by eye, as the layout script says when it has no yaw.
+    stacked: the top tile of two is outlined too, in yellow. To the camera it stands several mm from the one under it, and a stack lined up by its top
+    on the bottom tile's outline stood 5 mm too near the robot (20261229_221602_wall)."""
     import cv2
     import numpy as np
     from . import layout
     out = layout.draw(image, [spot], intrinsics, T_cam_to_base, states={spot["id"]: "ok"})
+    if stacked:
+        layout.outline(out, spot, intrinsics, T_cam_to_base, TOP_TILE_COLOUR, up_m=config.TILE_THICKNESS_M)
+        cv2.putText(out, "green: the bottom tile    yellow: the top tile", (10, out.shape[0] - 28), cv2.FONT_HERSHEY_SIMPLEX, 0.45, TOP_TILE_COLOUR, 1)
     if sign is not None:
         corners = layout.table_to_pixel(layout.tile_corners(*spot["xy"], spot.get("yaw_deg", 0.0)), intrinsics, T_cam_to_base)
         a, b = (corners[0], corners[3]) if sign > 0 else (corners[1], corners[2])       # tile_corners: +x end is 0 -> 3

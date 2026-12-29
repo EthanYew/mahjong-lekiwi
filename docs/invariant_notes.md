@@ -615,3 +615,15 @@ before the jaws' own width; at pan -30 (`Arm.step_aside`) no part of the arm's l
 at each reading sat on the tile in the saved photo. Draw 5's score was 0.39 against the 0.45 it needs, so it went by the station; by its photo the stack stood about 9 mm nearer the
 robot, the tile hung about 6 mm further off in the jaws than in draws 1-4 (which were within 1 mm of each other), and the next stack moved. So an unread stack is looked at again, then a
 person is asked. The limit wasn't lowered: at 0.35 that photo reads -12 mm, 3 mm out.
+
+**The stations around the hand** (`20261229_221602_wall`, F4-F9, F3, R2, a stack's top tile and a flat one at each, F3 and R2 twice, on `main`: no forward and back reading). 18 of 20 clean; the
+flat tiles at F6 and F7 moved the next stack. Replayed on each try's saved photo:
+- **The reading** works in all 20, its outline on the tile in each, once the mat's stripes aren't taken for the arm: blue beside teal is wide enough to be, and 7 tries weren't read for that, 6 of
+  8 at F3 and R2. The folded arm is nowhere near these stations. The tiles stood -7.9 to +5.0 mm from the station.
+- **Laying them**: the window drew one outline, a flat tile's. Filled by a stack's top, the stack stands 5.2 mm too near the robot at the front row (3 at L2 and R2). F5 to F7's stacks stood 2.5-5.7 mm too near; from F8 the
+  owner laid the bottom tile by the outline first, and they stood 1.0-5.0 mm the other way.
+- **The grip**, by how far the tile's lower end hung in the base camera's photo, against where it stood less the aim (26 picks with L2's 6): 4.0 px a mm, 8 px of scatter (2 mm). The flat tiles were gripped
+  5.9 mm (standard error 0.9) further out than the others; being at the front row made no difference (1.0, standard error 0.9). By the joints the jaws ended 1.6 mm past their aim on flat tiles and 0.4 short on tops, so
+  most of it isn't the arm missing its aim. A flat tile with nothing near it (F3, try 19) was as far out as those with a stack behind. The cause isn't known. Zero is L2's good picks, not a measured middle. The
+  aim moves 5 mm, a little less than measured.
+- `above_own_level_m` reads 13-15 mm at the front row and 0 at R2. It's that measure: the scripted pick's own height was 2-3 mm over the grasp point on flat tiles, as at L2.

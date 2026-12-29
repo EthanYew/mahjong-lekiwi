@@ -68,10 +68,13 @@ Face-down tiles: drawing from the wall station, the base camera's reader, the cr
   behind, 4.8mm beside flat tiles, and a raised hover starts ~4mm further out. Top tiles 0/3, closing at a fine height: the error is forward, not height. A hover 10mm nearer the robot fixed the top tile (8/8) and broke the bottom one (0/2, closing early and shallow, against 10/10 at the regular hover), so
   only top tiles got it (`--top-back-mm`). **No script shifts by default since 2026-12-27**: it was for v8 at F; v18 stopped short with it at L2, and v20 was clean on 5/5 top tiles there without it. Evidence: `docs/face_down_plan.md`.
 - **The wall is read along as well as across, off its near end, with the arm swung aside** (`lay.near_end`, `Arm.step_aside`, scripted pick only, 2026-12-29).
-  Only at L2 and L3 (`lay.WALL_ALONG_AT`): nothing has checked it elsewhere, and aside, the arm is over the stations beyond the hand, which it's clear of when folded. At rest it covers L2's end, and then the outline's place along the wall is up to 25 mm out: never aim by `read`'s. The next stack's near end looks the same 35 mm on, so with anything
+  At every station (`lay.WALL_ALONG_AT`), but the arm swings aside only at L2 and L3 (`WALL_ASIDE_AT`): aside, it's over the stations beyond the hand, which it's clear of when folded. At rest it covers L2's end, and then the outline's place along the wall is up to 25 mm out: never aim by `read`'s. The next stack's near end looks the same 35 mm on, so with anything
   hidden before it nothing is read. After the picture the arm goes back to `RAISED_REST`, so the hover comes in from the side away from the hand, as ever.
   **Not read, it looks once more, then asks a person**: gone for by the station, a stack 9 mm nearer the robot was gripped off its middle and the next one moved
-  (`20261229_201014_wall`, draw 5; the other 5 were read and clean). The asking is unconfirmed on the arm, and so is L3.
+  (`20261229_201014_wall`, draw 5; the other 5 were read and clean). The asking is unconfirmed on the arm, and so is aiming by it anywhere but L2.
+- **A flat tile around the hand is aimed at 5 mm nearer than it lies** (`lay.FLAT_NEARER_M`, 2026-12-29): on 10 of them the jaws closed about 6 mm too far out, and not on tiles from stacks, so it isn't
+  the front row's reach, and one with nothing near it was as far out, so it isn't a neighbour. The cause isn't known. A stack's bottom tile isn't shifted: L2's three were 1 mm out, none has been tried around the hand. Unconfirmed on the arm.
+- **A stack is laid by two outlines, the bottom tile's and the top one's** (`guide_frame(stacked=True)`). The camera sees the top tile of two 5 mm off at the front row: lined up on a one-high outline, stacks stood that much too near the robot.
 - **The base camera sees the room, so what it saves is face-blurred.** A pose model (`assets/yolo11n-pose.pt`), not Haar cascades,
   which blurred the tile's printing; the held tile close to the camera is seen as a person, so a "person" over 65% of the frame is
   ignored (`mahjong/privacy.py`). The blur lowers the chance of a face in a photo; it doesn't rule it out.
