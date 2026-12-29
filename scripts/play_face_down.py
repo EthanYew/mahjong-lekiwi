@@ -374,6 +374,8 @@ class Player(crude_run.Run):
             self.save_hold(frames, from_pose, name, guess, where, "reader")
             return name
         if self.unattended:     # no read to take: the camera never saw it, the photos had no tile box, or it's still unsure
+            if not self.onto_zone():        # still held if its photos had no tile box: a gripped tile can't wait on a person (HELD_WAIT_S)
+                return None
             name = self.name_from_photos(frames, "the drawn tile") if frames and not self.args.no_view else "X"
             hidden = bool(frames) and name == "X" and not self.args.no_view
             if hidden:

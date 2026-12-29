@@ -570,6 +570,17 @@ def test_an_attended_unsure_draw_is_named_from_its_photos_which_are_kept(monkeyp
     assert (shot["tile"], shot["filed_by"], shot["guess"]) == ("8B", "person", None)
 
 
+def test_an_unattended_draw_isnt_held_while_a_person_names_it_from_its_photos(monkeypatch, tmp_path):
+    """Photos, but none at a pose with a tile box: no read and no regrip, so the tile was still in the jaws."""
+    p, asked = player(monkeypatch, tmp_path), []
+    p.unattended, p.in_jaws = True, ({}, "top")
+    monkeypatch.setattr(p, "guess", lambda *a, **k: None)
+    monkeypatch.setattr(p, "onto_zone", lambda: (setattr(p, "in_jaws", None), True)[1])
+    monkeypatch.setattr(p, "name_from_photos", lambda *a: (asked.append(p.in_jaws), "5C")[1])
+    monkeypatch.setattr(p, "save_hold", lambda *a: None)
+    assert p.read(["photo"], ["base_view_9"]) == "5C" and asked == [None]
+
+
 def test_a_tile_not_picked_up_again_is_named_from_the_look_before(monkeypatch, tmp_path):
     p = player(monkeypatch, tmp_path)
     monkeypatch.setattr(p, "guess", lambda *a, **k: setattr(p, "unsure", {"name": "2B", "confidence": 0.12}))
