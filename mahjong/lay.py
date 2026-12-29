@@ -175,6 +175,8 @@ WALL_ALONG_ACTS_M, WALL_ALONG_MOST_M = 0.003, 0.010        # along it: the jaws 
                                                           # up to 2 mm. Both ways are in the scripted pick's reach at every stray across that's gone for
 
 
+WALL_ALONG_AT = ("L2", "L3")            # the stations read along the wall (near_end), checked nowhere else. The folded arm hides their near end, so it swings aside for the
+                                        # picture; it's clear of the ones beyond the hand, which Arm.step_aside would cover
 WALL_LEFT_MOST_M = {"L3": 0.004}        # stations with less room than that to the left, away from the hand: the scripted pick can't lift further out
 WALL_ROW, WALL_ROW_LOOK_M = ("F4", "F5", "F6", "F7", "F8", "F9", "F3"), 0.025     # stations 51 mm apart: a tile read further off than this is the next one's
 
@@ -254,7 +256,7 @@ def near_end(frames, xy, yaw_deg, up_m, intrinsics, T_cam_to_base):
 
 def wall(frames, station, layer, intrinsics, T_cam_to_base):
     """Where the wall's nearest stack stands against its station: {"xy": what to aim at, "across_m", "along_m": how far it strays across the wall and along it
-    (+ away from the robot; None: not read), "far": too far to go for, "read": measure's, "near": near_end's}. Along is read off the near end, which the parked
+    (+ away from the robot; None: not read, as at every station outside WALL_ALONG_AT), "far": too far to go for, "read": measure's, "near": near_end's}. Along is read off the near end, which the parked
     arm hides: take the pictures with Arm.step_aside. measure's own place along the wall is a guess, up to 25 mm out with that end hidden. It can't tell a top tile from the one under it: which there is, the draw says."""
     top, x_y, yaw = layer == "top", station["xy"], station.get("yaw_deg") or 0.0
     a = math.radians(yaw)
@@ -273,7 +275,7 @@ def wall(frames, station, layer, intrinsics, T_cam_to_base):
     across = float(side @ (np.array(read["xy"]) - x_y))
     far = across > WALL_LEFT_MOST_M.get(station["id"], WALL_MOST_M) or across < -WALL_MOST_M
     moved = across if WALL_ACTS_M <= abs(across) and not far else 0.0
-    near = near_end(frames, [float(v) for v in np.array(x_y) + across * side], yaw, config.TILE_THICKNESS_M if top else 0.0, intrinsics, T_cam_to_base)
+    near = {"why": "not read at this station"} if station["id"] not in WALL_ALONG_AT else near_end(frames, [float(v) for v in np.array(x_y) + across * side], yaw, config.TILE_THICKNESS_M if top else 0.0, intrinsics, T_cam_to_base)
     along = near.get("along_m")
     far = far or along is not None and abs(along) > WALL_ALONG_MOST_M
     on = along if along is not None and abs(along) >= WALL_ALONG_ACTS_M else 0.0

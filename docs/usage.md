@@ -1834,9 +1834,9 @@ python scripts/wall_test.py --report                                      # ever
 python scripts/wall_test.py --sim --cases flat --trials 2  # simulated arm and cameras
 ```
 
-With `--policy scripted_pick` the overhead camera looks where a face-down stack or tile stands before each draw, and prints it. The arm swings aside for the picture (about 4 seconds), as folded at rest it covers the stack's near end.
+With `--policy scripted_pick` the overhead camera looks where a face-down stack or tile stands before each draw, and prints it. At `L2` and `L3` the arm swings aside for the picture (about 4 seconds), as folded at rest it covers the stack's near end.
 - **Sideways**: up to 4 mm off `L2` it goes to `L2`, from 4 to 8 mm it aims at the stack.
-- **Forward and back**: up to 3 mm it goes to `L2`, from 3 to 10 mm it aims at the stack, to keep the jaws off the next column. If it can't see the near end it says "forward and back not read" and goes by the station that way.
+- **Forward and back**: up to 3 mm it goes to `L2`, from 3 to 10 mm it aims at the stack, to keep the jaws off the next column. If it can't read the stack's near end it looks once more, then asks (Enter looks again, `g` goes by the station that way, `q` quits). Only at `L2` and `L3`: at the other stations it says "forward and back not read" and goes by the station that way.
 - **Further off, or a stack it can't read**: it says how far to move the wall and which way, and asks (Enter looks again, `g` goes anyway, `q` quits). It looks up to about 45 mm to each side, and 22 mm forward and back.
 
 It can't tell whether the top tile is already gone. `--no-look` turns it off.

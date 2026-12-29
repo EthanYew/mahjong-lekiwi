@@ -609,4 +609,9 @@ up to 7.2 mm from where they usually land (push check, 2026-11). Only the stray 
 | Under the arm | up to 25 mm out | never read (0 of 80) |
 
 The steady 1-1.5 mm toward the robot is the end's own green side showing under the top. It's left in: it leans away from the next column. By FK the folded arm's jaw tips are about 40 px from L2's near corner,
-before the jaws' own width; at pan -30 (`Arm.step_aside`) no part of the arm's line is within 70 px of it. No picture of a real wall was at hand (sessions are on the owner's machine), nor has the swing run on the arm.
+before the jaws' own width; at pan -30 (`Arm.step_aside`) no part of the arm's line is within 70 px of it. 
+
+**On the arm the same evening** (`20261229_201014_wall`, 6 draws at L2, two high, lamp off): the near end was read in 5 (+8.3, +5.7, 0.0, -5.0, -9.5 mm), all clean, and the outline drawn
+at each reading sat on the tile in the saved photo. Draw 5's score was 0.39 against the 0.45 it needs, so it went by the station; by its photo the stack stood about 9 mm nearer the
+robot, the tile hung about 6 mm further off in the jaws than in draws 1-4 (which were within 1 mm of each other), and the next stack moved. So an unread stack is looked at again, then a
+person is asked. The limit wasn't lowered: at 0.35 that photo reads -12 mm, 3 mm out.

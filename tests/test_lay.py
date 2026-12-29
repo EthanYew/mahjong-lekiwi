@@ -135,6 +135,39 @@ def test_with_the_near_end_under_the_arm_nothing_is_said_along_the_wall(layer, a
     assert got["along_m"] is None and abs(float(np.array([math.cos(a), math.sin(a)]) @ (np.array(got["xy"]) - STATION["xy"]))) < 1e-6
 
 
+def test_only_l2_and_l3_are_read_along_the_wall():
+    """Nothing has checked the reading at the stations beyond the hand: there a stack is gone for by the station that way."""
+    for name, read in (("L2", True), ("L3", True), ("F7", False), ("R2", False)):
+        got = lay.wall([stack(7)], {**STATION, "id": name}, "top", K, T)
+        assert got["across_m"] is not None and (got["along_m"] is not None) == read, name
+
+
+@pytest.mark.parametrize("answer", ["", "g", "q"])
+def test_a_stack_not_read_along_the_wall_is_looked_at_again_then_asked_about(monkeypatch, answer):
+    """Draw 5 of 20261229_201014_wall went by the station, 9 mm off, and moved the next stack."""
+    from types import SimpleNamespace
+
+    from mahjong import face_down_rig
+    unread = {"xy": list(STATION["xy"]), "across_m": -0.005, "along_m": None, "far": False, "read": {}, "near": {"why": "its near end is hidden or unclear"}}
+    read = {**unread, "along_m": -0.009, "near": {"along_m": -0.009, "score": 0.5}}
+    monkeypatch.setattr(face_down_rig, "wall_pictures", lambda *_: [])
+    said, folded = [], []
+
+    def look(readings, station=STATION, sim=False):
+        said.clear()
+        folded.clear()
+        left = iter(readings)
+        monkeypatch.setattr(lay, "wall", lambda *_: next(left))
+        rig = SimpleNamespace(args=SimpleNamespace(sim=sim), realsense=SimpleNamespace(intrinsics=K, T_cam_to_base=T), arm=SimpleNamespace(rest=lambda: folded.append(1)),
+                              session=SimpleNamespace(event=lambda *a, **k: None))
+        return face_down_rig.look_at_wall(rig, station, "top", lambda text: (said.append(text), answer)[1])
+    assert look([unread, read]) == read and not said            # the second look read it
+    assert look([unread, unread, unread, read]) == {"": read, "g": unread, "q": None}[answer]        # Enter: two more looks before asking again
+    assert len(said) == len(folded) == 1 and "forward or back" in said[0]
+    assert look([unread], {**STATION, "id": "F7"}) == unread and not said          # never read along there
+    assert look([unread], sim=True) == unread and not said
+
+
 def test_the_arms_ring_hides_what_it_covers_and_a_stripe_doesnt():
     image = mat()
     cv2.rectangle(image, (400, 300), (440, 340), (180, 180, 30), 9)

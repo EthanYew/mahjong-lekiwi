@@ -269,7 +269,6 @@ class Rig:
         return placed, asked, return_place.fields(place, to)
 
 
-COVERED_AT_REST = ("L2", "L3")          # wall stations whose near end the folded arm hides; it's clear of the ones beyond the hand, which Arm.step_aside would cover
 SETTLE_S = 0.5          # the arm still before a picture
 GUIDE_WINDOW = "lay the tile (RealSense view)"
 
@@ -339,13 +338,13 @@ def table_of(rig):
 
 
 def wall_pictures(rig, station):
-    """The table with the stack's near end in view: the arm swung aside for it at COVERED_AT_REST's stations, then back at the raised rest."""
+    """The table with the stack's near end in view: the arm swung aside for it at lay.WALL_ALONG_AT's stations, then back at the raised rest."""
     table, arm = table_of(rig), rig.arm
     if not arm.is_at_rest():
         arm.rest()
     if rig.direct or rig.beside:        # Rig.pick's look for the hand's tiles, which it takes only with the arm at rest
         rig.look()
-    if station["id"] not in COVERED_AT_REST:
+    if station["id"] not in lay.WALL_ALONG_AT:
         frames = lay.pictures(table)
         rig.wall_frame = frames[-1]
         return frames
@@ -370,8 +369,11 @@ def wall_moves(seen, station_id):
 
 
 def look_at_wall(rig, station, layer, ask):
-    """Where the overhead camera has the stack (lay.wall), a person asked about one that's strayed too far or can't be read; None: quit."""
+    """Where the overhead camera has the stack (lay.wall), a person asked about one that's strayed too far or can't be read; None: quit.
+    One not read along the wall where it should be (lay.WALL_ALONG_AT) is looked at once more, then asked about: gone for by the station, a stack
+    9 mm nearer the robot had its next column moved (20261229_201014_wall, draw 5)."""
     table, name = table_of(rig), station["id"]
+    looked_again = False
 
     def person(text):       # they reach in: the arm folded first
         rig.arm.rest()
@@ -386,10 +388,22 @@ def look_at_wall(rig, station, layer, ask):
                             "(g = go to the station anyway, q = quit): ")
             if answer in ("q", "g"):
                 return seen if answer == "g" else None
+            looked_again = False
             continue
         across, along = seen["across_m"], seen.get("along_m")
         where = f"{abs(across) * 1000:.0f} mm to the {'left' if across > 0 else 'right'} of {name}"
-        where += " (forward and back not read: going by the station)" if along is None else f" and {abs(along) * 1000:.0f} mm {'further from' if along > 0 else 'nearer'} the robot"
+        where += " (forward and back not read)" if along is None else f" and {abs(along) * 1000:.0f} mm {'further from' if along > 0 else 'nearer'} the robot"
+        if not seen["far"] and along is None and name in lay.WALL_ALONG_AT and not rig.args.sim:
+            if not looked_again:
+                print("  The camera can't read how far forward or back the stack stands: looking again.")
+                looked_again = True
+                continue
+            answer = person(f"The camera can't read how far forward or back the stack stands ({seen['near']['why']}). Check the nearest stack is on {name}, "
+                            "then Enter to look again (g = go by the station that way, q = quit): ")
+            if answer in ("q", "g"):
+                return seen if answer == "g" else None
+            looked_again = False
+            continue
         if not seen["far"]:
             print(f"  The stack stands {where}" + (": aiming there." if seen["xy"] != list(station["xy"]) else ", near enough."))
             return seen
