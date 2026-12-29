@@ -26,6 +26,7 @@ from .session import read_events
 # before the arm was moved ~110mm forward on its base (2026-12-10) and no longer face the camera from there; they stay saved
 # because the reader's older photos are cropped by their tile boxes. After the arm moves again: teach a pose, name it here.
 READ_POSES = ("base_view_5",)
+LOWER = "_lower"        # a reading pose's second look: the tile held lower in the picture, so one gripped toward its far end shows whole (teleop_view.py --lower-mm)
 DEFAULT_TARGET_HOLDS = 6        # holds per tile and way up the shortfall is measured against
 DEFAULT_TILES = tuple(detector.TILE_NAMES)      # every tile, flowers too (the owner's choice, 2026-11-11): the short ones first
 JITTER_JOINTS = ("shoulder_pan", "wrist_flex", "wrist_roll")     # nudged between holds; lift and elbow set the distance
@@ -147,6 +148,22 @@ def read_poses():
     for name in READ_POSES:
         camera_poses.get(name)
     return list(READ_POSES)
+
+
+def second_looks(poses, boxes):
+    """The poses an unsure tile is shown at before it's picked up again: each of `poses`' lower one, once it's taught and has its tile box."""
+    return [name + LOWER for name in poses if name + LOWER in boxes]
+
+
+def second_look_problem(poses, boxes):
+    """What a person does to get one, or ""."""
+    if second_looks(poses, boxes):
+        return ""
+    name = poses[0] + LOWER
+    if name in camera_poses.load():
+        return (f"{name} has no tile box, so an unsure tile gets no second look there: base_cam_collect.py --poses {name} --tiles 1B,EW,7C --rounds 1 --target-holds 99, "
+                "then base_cam_train.py --mark-boxes --sessions sessions/<that session>")
+    return f"No second look is taught for an unsure tile: teleop_view.py --go {poses[0]} --lower-mm 10, then s"
 
 
 def no_box_problem(poses, boxes):

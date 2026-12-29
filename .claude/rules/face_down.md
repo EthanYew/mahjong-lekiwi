@@ -31,7 +31,15 @@ Face-down tiles: drawing from the wall station, the base camera's reader, the cr
   end check matched. One wrong name found there is a silent error: it stops play, as play.md says. An end check taken on the owner's word
   (`--end-check --on-my-word`, their call, 2026-11-25) stands in for a matched one, and the tally says so; the review still applies. **The face-down target is 8 of 10
   consecutive hands clean, 0 silent errors** (clean allows up to 3 fixes since 2026-11-20; the tally doesn't count that yet) (`docs/autonomy_plan.md`, "Face-down hands"). A hand not yet reviewed counts for nothing.
-  A low read gets a second hold (`--reshow-below` 0.6, a guess from 6 reads). Unconfirmed on the arm.
+- **An unsure read is no name** (`--reshow-below` 0.6, the owner's ask, 2026-12-29). The reader always answers with some tile: one that had swung round
+  in the jaws, its back to the camera, was taken as a 2B at 12% (S10, `20261120_071428_play_fd`), and the jaws read a normal 9.5. So the tile is set down,
+  picked up and shown again, attended too (`Player.read_or_regrip`, `crude_run.REGRIPS`), then a person names it. A second look in the same grip never
+  changed an answer (4 of 4). Of 185 reviewed holds the 178 right were 0.64 up; 3 of the 7 wrong were over 0.6 (a 7D read 6D at 89%), so this doesn't
+  catch every wrong name. Unconfirmed on the arm.
+- **An unsure tile is first shown once more, 10 mm or so lower in the picture** (`Player.second_look`, `base_cam_collect.second_looks`, 2026-12-29), then set down and picked up
+  again. By the arm's geometry a tile gripped toward its far end, by the wall's next column, stands out of the top of the picture; a grip the other way isn't helped. Off until a person
+  teaches `<pose>_lower` and draws its box. The arm goes back to the reading pose before it swings over the hand: from the lower one the swing would dip further into the 1 mm margin
+  below. Log: `fd_second_look`. Unconfirmed on the arm.
 - **`--reveal`: the starting 13 are named from above, face up, and a person checks them even with `--unattended`** (2026-12-27, the owner's ask: less time a test
   hand). They're there to turn the tiles over, so the check costs one Enter and no starting name is only the detector's, which misreads some tiles
   steadily (`identity.ALWAYS_ASK_READS`). Then every slot has to show a back in a scan (`not_flipped`) before the arm goes near. Nothing sees two tiles
@@ -61,7 +69,7 @@ Face-down tiles: drawing from the wall station, the base camera's reader, the cr
   behind, 4.8mm beside flat tiles, and a raised hover starts ~4mm further out. Top tiles 0/3, closing at a fine height: the error is forward, not height. A hover 10mm nearer the robot fixed the top tile (8/8) and broke the bottom one (0/2, closing early and shallow, against 10/10 at the regular hover), so
   only top tiles got it (`--top-back-mm`). **No script shifts by default since 2026-12-27**: it was for v8 at F; v18 stopped short with it at L2, and v20 was clean on 5/5 top tiles there without it. Evidence: `docs/face_down_plan.md`.
 - **The wall is read along as well as across, off its near end, with the arm swung aside** (`lay.near_end`, `Arm.step_aside`, scripted pick only, 2026-12-29).
-  The folded arm covers that end, and then the outline's place along the wall is up to 25 mm out: never aim by `read`'s. The next stack's near end looks the same 35 mm on, so with anything
+  Only at L2 and L3 (`COVERED_AT_REST`): aside, the arm is over the stations beyond the hand, which it's clear of when folded. At rest it covers L2's end, and then the outline's place along the wall is up to 25 mm out: never aim by `read`'s. The next stack's near end looks the same 35 mm on, so with anything
   hidden before it nothing is read. After the picture the arm goes back to `RAISED_REST`, so the hover comes in from the side away from the hand, as ever. Unconfirmed on the arm; on drawn walls only.
 - **The base camera sees the room, so what it saves is face-blurred.** A pose model (`assets/yolo11n-pose.pt`), not Haar cascades,
   which blurred the tile's printing; the held tile close to the camera is seen as a person, so a "person" over 65% of the frame is

@@ -176,6 +176,7 @@ WALL_ALONG_ACTS_M, WALL_ALONG_MOST_M = 0.003, 0.010        # along it: the jaws 
 
 
 WALL_LEFT_MOST_M = {"L3": 0.004}        # stations with less room than that to the left, away from the hand: the scripted pick can't lift further out
+WALL_ROW, WALL_ROW_LOOK_M = ("F4", "F5", "F6", "F7", "F8", "F9", "F3"), 0.025     # stations 51 mm apart: a tile read further off than this is the next one's
 
 
 def flat(frames, tile_xy, yaw_deg, back, intrinsics, T_cam_to_base, saved=False):
@@ -262,6 +263,8 @@ def wall(frames, station, layer, intrinsics, T_cam_to_base):
     for look in WALL_LOOKS_M:
         read = measure(frames, [float(v) for v in np.array(x_y) + look * side], yaw, intrinsics, T_cam_to_base, up_m=config.TILE_THICKNESS_M if top else 0.0,
                        sides=(1, 0.6, 1, 0.6 if top else 0), most_turn_deg=5.0, edge_full=WALL_EDGE_FULL)
+        if "xy" in read and station["id"] in WALL_ROW and abs(float(side @ (np.array(read["xy"]) - x_y))) > WALL_ROW_LOOK_M:
+            read = {"why": "the nearest tile it finds is at the next station"}
         first = first or read
         if "xy" in read:
             break

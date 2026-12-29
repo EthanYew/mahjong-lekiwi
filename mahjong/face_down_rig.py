@@ -215,20 +215,20 @@ class Rig:
         return {"hover": hover, "picked_xy": [float(v) for v in aim_xy or at], "run": run, "attempt": attempt, "holding": holding, "squeezed_from": squeezed,
                 "gripper_command": command, "gripper_measured": measured, "offset_m": h["offset_m"], "arm_lost": arm_lost}
 
-    def show(self, rng, still_held=None):
-        """Visit every pose with the tile in the jaws; returns (frames, which pose each is from, "" or why it stopped).
+    def show(self, rng, still_held=None, poses=None):
+        """Visit every pose (or `poses`) with the tile in the jaws; returns (frames, which pose each is from, "" or why it stopped).
         Between poses the arm is checked: a tile that slipped ends the hold. still_held: that check, for a grip Arm.holding can't see.
         With `direct`, the swing in from the mat and the next move out (the drop zone, the container) go straight. The poses
         are in front of the LeKiwi base (jaws ~200mm out, 85mm+ over the table), as the wall, the zone and the container are:
         until 2026-11-26 both swings passed RAISED_REST, which turned the pan to the rest's -91 degrees and back, past the
         base's side, and so further from the poses and nearer the base than the straight swing ever goes."""
-        return self._show(rng, still_held)
+        return self._show(rng, still_held, poses or self.pose_list)
 
-    def _show(self, rng, still_held):
+    def _show(self, rng, still_held, poses):
         still_held = still_held or (lambda: self.arm.holding()[0])
         frames, from_pose = [], []
         limits = self.arm.joint_limits()
-        for name in self.pose_list:
+        for name in poses:
             pose = base_cam_collect.jitter(camera_poses.get(name)["pose"], rng, self.args.jitter_deg)
             pose = {j: min(max(v, limits[j][0]), limits[j][1]) for j, v in pose.items()}     # a nudge never passes a joint's limit
             self.arm.go_to_pose(pose, direct=self.direct)
@@ -269,6 +269,7 @@ class Rig:
         return placed, asked, return_place.fields(place, to)
 
 
+COVERED_AT_REST = ("L2", "L3")          # wall stations whose near end the folded arm hides; it's clear of the ones beyond the hand, which Arm.step_aside would cover
 SETTLE_S = 0.5          # the arm still before a picture
 GUIDE_WINDOW = "lay the tile (RealSense view)"
 
@@ -337,13 +338,17 @@ def table_of(rig):
     return rig.realsense if rig.realsense is not None else rig.desk_camera
 
 
-def wall_pictures(rig):
-    """The table with the arm swung aside, so the stack's near end shows, then back at the raised rest."""
+def wall_pictures(rig, station):
+    """The table with the stack's near end in view: the arm swung aside for it at COVERED_AT_REST's stations, then back at the raised rest."""
     table, arm = table_of(rig), rig.arm
     if not arm.is_at_rest():
         arm.rest()
     if rig.direct or rig.beside:        # Rig.pick's look for the hand's tiles, which it takes only with the arm at rest
         rig.look()
+    if station["id"] not in COVERED_AT_REST:
+        frames = lay.pictures(table)
+        rig.wall_frame = frames[-1]
+        return frames
     arm.step_aside()
     arm.sleep(SETTLE_S)
     for _ in range(2):          # one may have been waiting since before the arm was out of it
@@ -372,7 +377,7 @@ def look_at_wall(rig, station, layer, ask):
         rig.arm.rest()
         return ask(text).strip().lower()
     while True:
-        seen = lay.wall(wall_pictures(rig), station, layer, table.intrinsics, table.T_cam_to_base)
+        seen = lay.wall(wall_pictures(rig, station), station, layer, table.intrinsics, table.T_cam_to_base)
         rig.session.event("wall_look", station=name, layer=layer, **seen)
         if seen["across_m"] is None:        # unclear, or so far off that there's no tile where it looks
             if rig.args.sim:                # the drawn tiles have no green backs

@@ -26,8 +26,7 @@ class Reader:
 
 
 def script_in(monkeypatch, tmp_path, reads, unattended_reader=True):
-    """The script with a sim's sessions in tmp_path and the reader's names in order, one per hold: a second look at the same
-    hold (the same first frame) gets the same name, surer. reads: names, or (name, confidence)."""
+    """The script with a sim's sessions in tmp_path and the reader's names in order, one per hold. reads: names, or (name, confidence)."""
     import play_face_down as script
     monkeypatch.setattr(config, "SESSIONS", tmp_path)
     monkeypatch.setattr(config, "CAMERA_POSES", tmp_path / "poses.json")
@@ -40,20 +39,14 @@ def script_in(monkeypatch, tmp_path, reads, unattended_reader=True):
         return script
     monkeypatch.setattr(base_cam, "load_reader", lambda: Reader())
     queue = [r if isinstance(r, tuple) or r is None else (r, 0.9) for r in reads]       # None: a hold the reader has no name for
-    by_hold = {}
 
     def read_held(reader, frames, from_pose, boxes):
         if not frames:
             return None
-        key = id(frames[0])         # the frame is kept below, so its id can't be reused by a later hold's
-        if key not in by_hold:
-            by_hold[key] = (queue.pop(0) if queue else ("9B", 0.9), len(frames), frames[0])
-        read, first_look, _ = by_hold[key]
+        read = queue.pop(0) if queue else ("9B", 0.9)
         if read is None:
             return None
         name, confidence = read
-        if len(frames) > first_look:        # a second look's photos added: surer
-            confidence = 0.95
         return {"name": name, "confidence": confidence, "votes": {name: confidence}}
     monkeypatch.setattr(base_cam, "read_held", read_held)
     return script
@@ -144,7 +137,7 @@ def test_the_hand_check_refuses_five_of_a_tile_and_a_name_that_isnt_one(monkeypa
 
 
 def test_unattended_asks_only_for_the_hand_the_wall_and_the_end_check(monkeypatch, tmp_path):
-    reads = HAND[:4] + [("5C", 0.4)] + HAND[5:] + ["4D", "8B"]        # S5 read unsure: shown again
+    reads = HAND[:4] + [("2B", 0.12)] + HAND[4:] + ["4D", "8B"]        # S5's face hidden: picked up again, and read
     script = script_in(monkeypatch, tmp_path, reads)
     answers = [*LIGHT, "",                  # lighting, the hand and the wall laid
                "e",                         # turn 3's feed: the wall's empty
@@ -152,12 +145,12 @@ def test_unattended_asks_only_for_the_hand_the_wall_and_the_end_check(monkeypatc
     folder, prompts = run(script, ["--unattended"], answers)
     assert len(prompts) == len(answers)
     assert "GREEN side up" in prompts[3] and "Feed the wall" in prompts[4] and "Turn the 13 over" in prompts[5]     # no name asked
-    (reshow,) = events_of(folder, "fd_reshow")
-    assert reshow["first"]["name"] == "5C" and reshow["first"]["confidence"] == 0.4
+    (regrip,) = events_of(folder, "crude_regrip")
+    assert regrip["spot"] == "S5" and events_of(folder, "fd_hand_confirmed")[0]["hand"] == dict(zip(SLOTS, HAND))
     shots = events_of(folder, "holdup_shot")
     assert len(shots) == 15 and all(s["filed_by"] == "reader" and s["review_first"] for s in shots)
     s5 = next(s for s in shots if s["spot"] == "S5")
-    assert len(s5["files"]) == 4                                            # both holds' photos
+    assert len(s5["files"]) == 2 and s5["tile"] == HAND[4]                  # the second grip's photos only
     (end,) = events_of(folder, "hand_end")
     assert end["mode"] == "unattended" and end["grade"] == "silent error" and end["silent_errors"] == 1
 
@@ -168,10 +161,39 @@ def test_unattended_asks_only_for_the_hand_the_wall_and_the_end_check(monkeypatc
     s1 = [p["key"] for p in photos if p["spot"] == "S1"]
     photo_review.record(s1, "wrong", "9B", base_cam.REVIEW)
     photo_review.record([p["key"] for p in photos if p["spot"] != "S1"], "ok", None, base_cam.REVIEW)
-    assert {r["truth"] for r in base_cam.rows(folder) if r["spot"] == "S1"} == {"9B"} and len(base_cam.rows(folder)) == 32
+    assert {r["truth"] for r in base_cam.rows(folder) if r["spot"] == "S1"} == {"9B"} and len(base_cam.rows(folder)) == 30
     result = script.main(["--report"])
     wrong = [r for r in result["reads"] if r["guess"] != r["truth"]]
     assert [(r["where"], r["guess"], r["truth"]) for r in wrong] == [("S1", "1C", "9B")]
+
+
+def with_second_look(monkeypatch):
+    """The lower pose taught and boxed, one reading pose, and every hold noted: (pose shown at, where the arm was left)."""
+    monkeypatch.setattr(base_cam_collect, "READ_POSES", ("base_view_1",))
+    lower = "base_view_1" + base_cam_collect.LOWER
+    camera_poses.save(lower, {**POSE, "shoulder_lift": POSE["shoulder_lift"] + 5}, "test")
+    camera_poses.set_tile_box(lower, [0, 0, 100, 100], "test")
+    return lower
+
+
+@pytest.mark.parametrize("surer", [True, False])
+def test_an_unsure_tile_is_shown_lower_before_its_picked_up_again(monkeypatch, tmp_path, surer):
+    """S5's first look is unsure. Named at the lower pose, it isn't picked up again and its photos there are the ones kept; else it is, as before."""
+    second = ("2D", 0.9) if surer else ("9B", 0.2)
+    # the reader is asked at the first look, at the second, then again for the look that's kept
+    reads = [r for t in HAND[:4] for r in (t, t)] + [("2B", 0.3), second, second if surer else ("2B", 0.3)] + ([] if surer else ["2D", "2D"]) + ["1C"] * 40
+    script = script_in(monkeypatch, tmp_path, reads)
+    lower = with_second_look(monkeypatch)
+    from mahjong.arm import Arm
+    went, go = [], Arm.go_to_pose
+    monkeypatch.setattr(Arm, "go_to_pose", lambda self, pose, *a, **k: (went.append(round(pose["shoulder_lift"])), go(self, pose, *a, **k))[1])
+    folder, _ = run(script, ["--unattended"], [*LIGHT, "", "q"])
+    (look,) = events_of(folder, "fd_second_look")
+    assert look["poses"] == [lower] and look["first"]["name"] == "2B" and look["second"]["name"] == second[0] and look["used"] == surer
+    assert len(events_of(folder, "crude_regrip")) == (0 if surer else 1)
+    s5 = next(e for e in events_of(folder, "holdup_shot") if e["spot"] == "S5")
+    assert s5["tile"] == "2D" and set(s5["frame_poses"]) == {lower if surer else "base_view_1"}
+    assert went.count(5) == 1 and went[went.index(5) + 1] == 0        # back at the reading pose before the swing over the hand
 
 
 def test_a_wrong_drawn_read_is_listed_with_the_discard_it_changed(monkeypatch, tmp_path):
@@ -527,6 +549,46 @@ def test_x_at_a_draw_has_the_arm_pick_it_off_the_zone_again_and_files_the_second
     draw = [s for s in events_of(folder, "holdup_shot") if s["spot"] == "draw t1"]
     assert len(draw) == 1 and draw[0]["tile"] == "8B" and draw[0]["guess"] == "8B"
     assert [c["drawn"] for c in events_of(folder, "discard_chosen")] == ["8B"]
+
+
+@pytest.mark.parametrize("argv, answers", [(["--unattended"], ["", "e", ""]), ([], ["", "", "", "end", ""])])
+def test_an_unsure_draw_is_set_down_and_picked_up_again_not_named(monkeypatch, tmp_path, argv, answers):
+    """The reader says 2B at 12% of a tile whose back faces the camera (`20261120_071428_play_fd`, S10): that's no name."""
+    script = script_in(monkeypatch, tmp_path, HAND + [("2B", 0.12), "8B"])
+    folder, _ = run(script, argv, [*LIGHT, *answers])
+    (regrip,) = events_of(folder, "crude_regrip")
+    assert regrip["spot"] == "zone" and regrip["turn"] == 1
+    assert events_of(folder, "crude_read")[0]["name"] == "8B" and events_of(folder, "discard_chosen")[0]["drawn"] == "8B"
+    assert [s["tile"] for s in events_of(folder, "holdup_shot") if s["spot"] == "draw t1"] == ["8B"]
+    assert events_of(folder, "hand_end")[0]["grade"] == "clean"
+
+
+@pytest.mark.parametrize("where", ["draw t1", "S5"])
+def test_a_tile_unsure_after_every_regrip_is_named_by_a_person(monkeypatch, tmp_path, where):
+    unsure = [("2B", 0.12)] * 3
+    reads = HAND + unsure if where == "draw t1" else HAND[:4] + unsure + HAND[5:] + ["4D"]
+    script = script_in(monkeypatch, tmp_path, reads)
+    folder, prompts = run(script, ["--unattended"], [*LIGHT, "", "5C", "e", ""])
+    assert "has no name" in prompts[4] and len(events_of(folder, "crude_regrip")) == 2
+    named = [i for i in events_of(folder, "intervention") if i["kind"] == "name_corrected"]
+    assert [(i["slot"], i["read"], i["name"]) for i in named] == [(where, None, "5C")]
+    assert not [s for s in events_of(folder, "holdup_shot") if s["spot"] == where]          # faceless photos aren't kept
+
+
+def test_x_after_the_unsure_regrips_gets_no_more_of_them(monkeypatch, tmp_path):
+    script = script_in(monkeypatch, tmp_path, HAND + [("2B", 0.12), ("2B", 0.12), "7C"])     # sure at last, and still a hidden face
+    folder, _ = run(script, [], [*LIGHT, "", "", "x", "8B", "end", ""])
+    (read,) = events_of(folder, "crude_read")
+    assert len(events_of(folder, "crude_regrip")) == 2 and read["name"] == "8B" and read["regrips"] == 2
+
+
+def test_a_slot_a_person_named_by_looking_is_back_on_its_outline(monkeypatch, tmp_path):
+    p = player(monkeypatch, tmp_path, ask=lambda text: "5C" if "S5" in text else "")
+    p.unattended, p.view = True, object()
+    p.rig.beside["S5"] = [0.2, 0.0]         # the last regrip left it beside its spot
+    seen = {s: ([], [], None if s == "S5" else {"name": n, "confidence": 0.9}) for s, n in zip(SLOTS, HAND)}
+    assert p.name_the_hand(seen) and p.hand["S5"] == "5C"
+    assert "S5" not in p.rig.beside and p.view is None
 
 
 def test_a_face_still_hidden_after_every_regrip_is_named_by_looking_and_its_photos_are_not_kept(monkeypatch, tmp_path):

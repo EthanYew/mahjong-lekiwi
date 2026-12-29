@@ -84,7 +84,23 @@ def test_the_moved_station_sits_beside_the_moved_hand_as_the_original_did():
     assert beside_s1("wall-stations-fwd", "even-hand14-fwd") == pytest.approx(beside_s1("wall-stations", "even-hand14"), abs=0.2)
 
 
-@pytest.mark.parametrize("station, out_m", [("L3", lay.WALL_LEFT_MOST_M["L3"]), ("F3", lay.WALL_MOST_M), ("F4", lay.WALL_MOST_M)])
+def test_the_stations_around_the_hand_run_straight_with_it():
+    """A row 50 mm beyond S1, S3 ... S13, and R2 as far right of S14 as L2 is left of S2: all in the hand's own frame, turned as it is."""
+    layouts = json.loads((config.DATA / "layouts.json").read_text())
+    hand, wall, l2 = ({s["id"]: s for s in layouts[name]["spots"]} for name in ("even-hand14-fwd", "wall-alone-fwd", "wall-stations-fwd"))
+    a = math.radians(hand["S1"]["yaw_deg"])
+
+    def from_slot(spot, slot):
+        dx, dy = (1000 * (p - q) for p, q in zip(spot["xy"], hand[slot]["xy"]))
+        return [dx * math.cos(a) + dy * math.sin(a), dy * math.cos(a) - dx * math.sin(a)]
+    assert {s["yaw_deg"] for s in wall.values()} == {hand["S1"]["yaw_deg"]}
+    for station, slot in zip(("F4", "F5", "F6", "F7", "F8", "F9", "F3"), range(1, 14, 2)):
+        assert from_slot(wall[station], f"S{slot}") == pytest.approx([50, 0], abs=0.2), station
+    along, left = from_slot(l2["L2"], "S2")
+    assert from_slot(wall["R2"], "S14") == pytest.approx([along, -left], abs=0.2)
+
+
+@pytest.mark.parametrize("station, out_m", [("L3", lay.WALL_LEFT_MOST_M["L3"]), *((s, lay.WALL_MOST_M) for s in ("F4", "F5", "F6", "F7", "F8", "F9", "F3", "R2"))])
 def test_the_scripted_pick_reaches_a_stack_at_every_station_and_one_that_strayed(station, out_m, monkeypatch):
     """The stations for a stack standing alone (2026-12-29). On L2's own line the next stack out can't be
     lifted: L3 is 8 mm nearer the hand, and still only 4 mm from where that starts (out_m: how far away from the hand it may stray)."""
@@ -351,14 +367,17 @@ def test_the_scripted_pick_draws_from_the_wall_on_the_simulated_arm(monkeypatch,
     assert (row["policy"], row["held"], row["outcome"], row["layer"]) == ("scripted_pick", True, wall_test.CLEAN, layer)
 
 
-@pytest.mark.parametrize("case", ["alone", "flat"])
-def test_the_scripted_pick_draws_from_a_stack_alone_at_each_new_station(monkeypatch, tmp_path, case):
+@pytest.mark.parametrize("stations", [["F4", "F6", "F8", "F3"], ["F5", "F7", "F9", "L3"]])       # not R2: out of the simulated arm's reach, which takes the scan's
+# place for its own, not of the real one's (the test above). No two side by side: the simulated picture has
+@pytest.mark.parametrize("case", ["alone", "flat"])         # white faces, and the overhead look, which wants green backs, takes the gap between two for a tile
+def test_the_scripted_pick_draws_from_a_stack_alone_at_each_new_station(monkeypatch, tmp_path, case, stations):
     monkeypatch.setattr(config, "LAYOUTS", config.DATA / "layouts.json")        # the tests' copy is from before these stations
     monkeypatch.setattr(config, "TABLE_Z0", -0.0713)
     script = script_in(monkeypatch, tmp_path)
-    folder = run(script, ["--policy", "scripted_pick", "--layout", "wall-alone-fwd", "--stations", "F4,F3,L3", "--cases", case, "--trials", "1"], [*LIGHT, *["n"] * 3, *["", "c"] * 3])
+    folder = run(script, ["--policy", "scripted_pick", "--layout", "wall-alone-fwd", "--stations", ",".join(stations), "--cases", case, "--trials", "1"],
+                 [*LIGHT, *["n"] * len(stations), *["", "c"] * len(stations)])
     rows = [e for e in read_events(folder) if e["type"] == "wall_attempt"]
-    assert [(r["station"], r["held"], r["outcome"]) for r in rows] == [(s, True, wall_test.CLEAN) for s in ("F4", "F3", "L3")]
+    assert [(r["station"], r["held"], r["outcome"]) for r in rows] == [(s, True, wall_test.CLEAN) for s in stations]
 
 
 def test_s_after_a_refused_pick_goes_on_to_the_next_station(monkeypatch, tmp_path):

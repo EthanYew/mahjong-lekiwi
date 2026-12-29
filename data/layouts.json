@@ -1203,7 +1203,7 @@
   },
   "wall-alone-fwd": {
     "created": "2026-12-29T00:00:00",
-    "note": "L3, F3, F4 (2026-12-29, to draw without pushing the wall): each for one stack two high with nothing touching it. L3: the next stack out from L2, on a line 8mm nearer the hand, since on L2's own line the scripted pick can't lift there; a stack over 4mm further out than L3 is out of its reach. F3, F4: a row beyond the hand, 50mm past S13 and S1, its two ends. In reach by the scripted pick's own path (F3, F4 up to 8mm to either side); not run on the arm. A layout of their own because L3's stack and one on wall-stations-fwd's L2 touch end to end",
+    "note": "L3, F3, F4, and F5-F9, R2 the same day (2026-12-29, to draw without pushing the wall): each for one stack two high with nothing touching it. L3: the next stack out from L2, on a line 8mm nearer the hand, since on L2's own line the scripted pick can't lift there; a stack over 4mm further out than L3 is out of its reach. F4, F5, F6, F7, F8, F9, F3 (left to right): a row beyond the hand, 50mm past S1, S3, S5, S7, S9, S11, S13. R2: right of S14, L2's mirror image across the hand's middle. All parallel to the hand's rows. In reach by the scripted pick's own path, up to 8mm to either side (L3: 4mm outward); not run on the arm. A layout of their own because L3's stack and one on wall-stations-fwd's L2 touch end to end",
     "ghost": null,
     "spots": [
       {
@@ -1216,6 +1216,60 @@
         "label": "L3"
       },
       {
+        "id": "F4",
+        "xy": [
+          0.1947,
+          0.1444
+        ],
+        "yaw_deg": 2.7,
+        "label": "F4"
+      },
+      {
+        "id": "F5",
+        "xy": [
+          0.1971,
+          0.0935
+        ],
+        "yaw_deg": 2.7,
+        "label": "F5"
+      },
+      {
+        "id": "F6",
+        "xy": [
+          0.1995,
+          0.0425
+        ],
+        "yaw_deg": 2.7,
+        "label": "F6"
+      },
+      {
+        "id": "F7",
+        "xy": [
+          0.2019,
+          -0.0084
+        ],
+        "yaw_deg": 2.7,
+        "label": "F7"
+      },
+      {
+        "id": "F8",
+        "xy": [
+          0.2043,
+          -0.0594
+        ],
+        "yaw_deg": 2.7,
+        "label": "F8"
+      },
+      {
+        "id": "F9",
+        "xy": [
+          0.2067,
+          -0.1103
+        ],
+        "yaw_deg": 2.7,
+        "label": "F9"
+      },
+      {
         "id": "F3",
         "xy": [
           0.2091,
@@ -1225,13 +1279,13 @@
         "label": "F3"
       },
       {
-        "id": "F4",
+        "id": "R2",
         "xy": [
-          0.1947,
-          0.1444
+          0.1101,
+          -0.227
         ],
         "yaw_deg": 2.7,
-        "label": "F4"
+        "label": "R2"
       }
     ]
   }

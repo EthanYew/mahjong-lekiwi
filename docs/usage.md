@@ -1664,6 +1664,20 @@ python scripts/base_cam_train.py --mark-boxes --sessions sessions/<time>_holdup 
 
 The reader was trained on photos from the older poses, so check its names at a new one before relying on them.
 
+### A second look, held lower
+
+A tile gripped toward its far end stands out of the top of the picture. `play_face_down.py` shows a tile it can't read once more at the reading
+pose's lower one (`base_view_5_lower`), before it sets it down and picks it up again. It says at the start if that pose isn't ready. To make it, put a
+tile in the jaws, gripped as badly as the arm does it, then:
+
+```
+python scripts/teleop_view.py --go base_view_5 --lower-mm 10                          # (arm) starts 10 mm lower; adjust, s saves base_view_5_lower
+python scripts/base_cam_collect.py --poses base_view_5_lower --tiles 1B,EW,7C --rounds 1 --target-holds 99     # (arm)
+python scripts/base_cam_train.py --mark-boxes --sessions sessions/<time>_holdup       # drag the box, Enter saves
+```
+
+`--lower-mm` (0 to 25) goes with `--go`: `s` then saves that pose's lower one, over any before (its box goes too: draw it again).
+
 `base_cam_train.py`: `--sessions A,B` (default: every real holdup session, and face-down play's reviewed holds; simulated ones never count), `--by auto|session|hold`
 (auto holds out the newest session when every tile in it is also in an older one, else the last `--test-holds` 2 holds of each
 tile and way up, which is optimistic: the same light and hands are on both sides), `--test-session NAME` (hold out that
@@ -1687,7 +1701,7 @@ have a clean control and which of those were on a session never trained on, whic
 window shows the wrist and base cameras side by side with the commanded pose, the tool point and its distance from the
 shoulder. Keys in the window: `s` saves the commanded pose as the next `--name` (default `base_view_`) in
 `data/camera_poses.json`, `c` saves both frames to the session's `captures/` with a `NNN_pose.json` beside them (the commanded and the measured joints, and whether the 9x6-corner checkerboard is whole in the wrist view: what a wrist-camera calibration check needs), `g` returns to `--go`'s pose, `q` rests and
-quits. Options: `--go POSE`, `--name PREFIX`, `--device PATH` (gamepad), `--sim`. `data/camera_poses.json` starts with the two
+quits. Options: `--go POSE`, `--lower-mm MM` (with `--go`), `--name PREFIX`, `--device PATH` (gamepad), `--sim`. `data/camera_poses.json` starts with the two
 poses placed by hand on 2026-11-05 (`manual_1`, `manual_2`: measured, not commanded).
 
 `joint_check.py` (moves the arm: asks a person to run it): tests whether the arm model's joint zeros are off, as the sim twin's wrist camera fit suggests (`sim_twin/README.md`, "Wrist camera"). First, `python scripts/joint_check.py --make-marker marker.png` writes an ArUco marker (4X4_50, id 7; no hardware): print it with the black square about 30mm, keep the white border, and measure the square with a ruler. Mount it on a stiff flag fixed to the fixed jaw (not the moving one): with the jaws pointing straight down, as at a hover, the flag sticks out away from the arm, about 10cm, level, marker face up. The RealSense looks down from behind the arm, so the jaws' own faces are edge-on or turned away from it, and a flag pointing back toward the arm puts the marker under the wrist, which hides a corner (2026-12-03: 5 of 34 poses read). It must not flex or shift during the run. Take tiles and rulers off the mat in front of the arm, every other print of the marker out of the RealSense's view, and don't move the RealSense. Then `python scripts/joint_check.py --marker-mm N` (N: what the ruler says) rests the arm, asks for Enter, and hovers at 36 poses (3 distances, 4 across, 40, 90 and 140mm above the grasp point, wrist roll -45, 0 or +45 degrees), reading the marker at each. It stops if the first 5 never see it, if it sees two copies of the marker, or if its first 5 sightings sit at the same pixels (a print lying in view, not the gripper's), and ends at rest. A run cut short later (Ctrl-C, or a second marker coming into view) still fits the poses it had read, if there are 12. It then fits (about a minute) the marker's place, the RealSense's pose and the marker's size against four arm models: as it is, with the servo calibration's offsets on shoulder lift, elbow and wrist flex, with the wrist camera fit's, and with fitted ones, each also scored on poses held out of the fit, and prints a one-line verdict. Pan and roll offsets can't be seen this way. It changes nothing on the arm or in the bench. Saved to `sessions/<time>_jointcheck/` (frames in `realsense/`, `joint_pose` and `joint_fit` events). Other options: `--analyze SESSION` (fit a saved run again, no hardware), `--poses` (up to 36), `--marker-id`, `--sim`.
@@ -1781,9 +1795,14 @@ turned up to 45 degrees. A tile it can't place is asked about before the arm goe
 straight and press Enter, `g` goes to its saved place anyway, `h` you do it, `q` quits. A miss on the mat is looked for again and tried
 once more without asking; at the wall, or after Esc, you're asked. `--no-look` goes by the saved places. No `--dagger-dataset` or `--top-back-mm`.
 
-`--unattended` asks no names. A read under `--reshow-below` (0.6) gets a second hold at the poses, with both holds' votes added. The
-reader's name is taken, even when it makes a fifth copy (logged as `fd_conflict`). It still asks for the wall's feed and for a step
-the arm couldn't do (a pick missed twice, a tile lost), since only a person can put a tile right. It needs a reader. Wrong names
+**A read the reader isn't sure of is no name**, with or without `--unattended`: under `--reshow-below` (0.6) the arm shows the tile once more, held lower
+in the picture, if you've taught that pose ("A second look, held lower" below); it goes by whichever look the reader is surer of. Still under 0.6, it sets the tile down
+(its slot, or the drop zone for a drawn one), picks it up again and shows it again, up to twice. A tile gripped badly can have its back to
+the camera, and the reader still answers with some tile. Still unsure after that, you're asked to look at the tile and type its name.
+Those photos aren't saved for training; they stay in the session's pickup folders (`base_*.jpg`).
+
+`--unattended` takes the reader's name otherwise, even when it makes a fifth copy (logged as `fd_conflict`). It still asks for the wall's feed,
+for a tile it can't read after two more tries, and for a step the arm couldn't do (a pick missed twice, a tile lost), since only a person can put a tile right. It needs a reader. Wrong names
 can get in silently by design, so they are caught after the hand: an unattended hand counts toward play-ready (target: 8 of 10
 consecutive hands clean, 0 silent errors; clean allows up to 3 fixes by hand, which `status.py` doesn't count yet; `docs/autonomy_plan.md`) once every hold is reviewed (`base_cam_review.py --play`, then
 `--report`) and the end check matched. A wrong name found there is a silent error and stops play.
@@ -1814,8 +1833,8 @@ you feed the wall by hand. The default is `L2` of the layout `wall-stations-fwd`
 `layout.py --name wall-stations-fwd`, tape around it, then flip it, and start with `--hover-check`. `record.py --wall-station`, `crude_run.py` and `play_face_down.py` use the same layout (`--wall-layout`); for flat face-down
 picks there, `record.py --layout wall-stations-fwd --face-down`. The stations from before the arm moved (2026-12-10) are in `wall-stations`: `F` in front of the hand, `F2` 5mm further out, `L` on its left, `L2` 10mm further
 left. Name both to use one: `--layout wall-stations --stations F`. `--report` keeps the two layouts' `L2`s apart.
-The layout `wall-alone-fwd` has three places for one stack standing alone, to draw more without pushing the wall (2026-12-29, not yet run on the arm): `L3`, the next stack out from `L2` and 8mm nearer the hand, and `F3` and
-`F4`, 50mm beyond S13 and S1. Lay the hand too: the tiles beside them are what the jaws have to miss. `L3` has little room: a stack over 4mm further out than its outline is for you to move. Clear `L2` when testing `L3`: their stacks would touch. A pick the arm refuses (out of reach) isn't scored: it asks you to straighten the stack and runs it again (`s`: no more of these at that station).
+The layout `wall-alone-fwd` has nine places for one stack each, to draw more without pushing the wall (2026-12-29, not yet run on the arm): `L3`, the next stack out from `L2` and 8mm nearer the hand, `R2`, right of S14 as
+`L2` is left of S2, and a row 50mm beyond S1, S3 ... S13, left to right `F4`, `F5`, `F6`, `F7`, `F8`, `F9`, `F3`. All run parallel to the hand's rows. `--sim` refuses `R2` as out of reach (its arm places tiles further out than the real one). Lay the hand too: the tiles beside them are what the jaws have to miss. `L3` has little room: a stack over 4mm further out than its outline is for you to move. Clear `L2` when testing `L3`: their stacks would touch. A pick the arm refuses (out of reach) isn't scored: it asks you to straighten the stack and runs it again (`s`: no more of these at that station).
 
 ```
 python scripts/wall_test.py --hover-check                  # 1. no policy: is the hover centred on a face-up tile?
@@ -1825,7 +1844,7 @@ python scripts/wall_test.py --cases strip --trials 10        # 4. tiles touching
 python scripts/wall_test.py --cases cycle --trials 12        # 7. the real thing: top, bottom, you feed, and so on
 python scripts/wall_test.py --policy scripted_pick --cases top --trials 5     # the scripted pick, no learning: a top tile, then --cases bottom
 python scripts/wall_test.py --policy scripted_pick --cases cycle --trials 12  # the same, top, bottom, you feed
-python scripts/wall_test.py --policy scripted_pick --layout wall-alone-fwd --stations F4,F3,L3 --cases alone,flat --trials 5  # one stack standing alone: its top tile, then a tile by itself (30 picks)
+python scripts/wall_test.py --policy scripted_pick --layout wall-alone-fwd --stations F4,F5,F6,F7,F8,F9,F3,R2 --cases alone,flat --trials 2  # one stack at each place around the hand: its top tile, then a tile by itself (32 picks)
 python scripts/wall_test.py --report                                      # every real session so far, scored
 python scripts/wall_test.py --sim --cases flat --trials 2  # simulated arm and cameras
 ```
