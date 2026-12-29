@@ -689,3 +689,55 @@ def test_the_report_reads_a_session_with_no_layout(monkeypatch, tmp_path, capsys
     monkeypatch.setattr("sys.argv", ["session_report.py", str(folder)])
     session_report.main()
     assert "T1" in capsys.readouterr().out
+
+
+def free_bench(monkeypatch, tmp_path, tiles):
+    import bench
+    import run_scripted
+    monkeypatch.setattr(config, "SESSIONS", tmp_path)
+    monkeypatch.setattr("builtins.input", lambda *_: "s")
+    b = run_scripted.make_bench(bench.parse_args(["--sim", "--policy", "scripted_pick", "--face-down"]))
+    b.realsense.tiles = [{"tile_name": config.BACK, "xy": list(xy), "yaw_deg": yaw, "back_up_m": 0.0} for xy, yaw in tiles]
+    return b
+
+
+def test_a_tile_that_landed_off_its_spot_is_not_its_own_neighbour(monkeypatch, tmp_path):
+    b = free_bench(monkeypatch, tmp_path, [((0.125, 0.0), 0.0)])
+    try:
+        assert b.find_spots()
+        b.realsense.tiles[0]["xy"] = [0.125, 0.014]
+        tile, = b.scan("choose")
+        assert b.no_room(tile, 0.0) is None
+        b.realsense.tiles.append({"tile_name": config.BACK, "xy": [0.125, 0.036], "yaw_deg": 0.0, "back_up_m": 0.0})        # one put there since the spots were found
+        tile = min(b.scan("choose"), key=lambda t: t["xy"][1])
+        assert b.no_room(tile, 0.0)
+    finally:
+        b.close()
+
+
+def test_a_tile_set_back_straight_is_no_longer_taken_for_turned(monkeypatch, tmp_path):
+    b = free_bench(monkeypatch, tmp_path, [((0.125, -0.05), 60.0)])
+    try:
+        assert b.find_spots() and b.spots[0]["yaw_deg"] == pytest.approx(60, abs=4)
+        b.batch = True
+        assert b.pickup(ask=False, spot=b.spots[0])
+        b.return_tile()
+        assert b.held is None and abs(b.spots[0]["yaw_deg"]) <= 15
+    finally:
+        b.close()
+
+
+def test_a_name_one_scan_misread_is_looked_for_again(monkeypatch, tmp_path):
+    import run_scripted
+    find, looks = run_scripted.Scripted.find_spots, []
+
+    def misread_once(self):
+        found = find(self)
+        looks.append(1)
+        if len(looks) == 1:
+            for spot in self.spots:
+                spot["tile"] = "6D"
+        return found
+    monkeypatch.setattr(run_scripted.Scripted, "find_spots", misread_once)
+    _, events = bench_run(monkeypatch, tmp_path, ["--policy", "scripted_pick", "--trials", "1", "--tile", "8D"])
+    assert [e["tile"] for e in events if e["type"] == "attempt"] == ["8D"] and len(looks) == 2

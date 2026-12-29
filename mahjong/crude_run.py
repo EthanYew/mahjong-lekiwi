@@ -533,6 +533,7 @@ class Run(Aims):
         print(f"\n=== Turn {self.turn_no} of {turns}: {hand_text(self.slots, self.hand, self.empty)}")
         if not self.feed(plan, turns):
             return False
+        self.reached_in()       # a person may have set something right since the last turn, or as they fed the wall
         got = self.draw(plan)
         if got is None:
             return False

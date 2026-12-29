@@ -34,6 +34,7 @@ from mahjong.sim import SimPolicy  # noqa: E402
 LAYOUT = bench.SCRIPT_LAYOUT        # where the arm is now
 
 
+NAME_LOOKS = 3                  # scans for --tile's name before a person is asked
 TURN_BACK_DEG = 82.0            # a tile looks the same turned round: past this the jaws take it the other way about, where the wrist has more roll left
 
 
@@ -110,11 +111,20 @@ class Scripted:
 
     def trials(self, n=None, tile_name=None):
         if self.anywhere and not self.held:
-            if not self.find_spots():
-                return print("No tiles on the mat: nothing to try.")
-            self.only = tile_name
-            if tile_name and not self.trial_spots:
-                return print(f"No {tile_name} on the mat: nothing to try.")
+            self.only, looks = tile_name, 0
+            while True:
+                if not self.find_spots():
+                    return print("No tiles on the mat: nothing to try.")
+                if not tile_name or self.trial_spots:
+                    break
+                looks += 1
+                if looks % NAME_LOOKS:          # one scan can misread a name
+                    continue
+                if self.args.unattended:
+                    return print(f"No {tile_name} on the mat: nothing to try.")
+                drain_stdin()
+                if input(f"  {tile_name} not seen. Put it anywhere the arm reaches, then Enter to look again (s = stop): ").strip().lower() == "s":
+                    return None
         return super().trials(n, tile_name)
 
     def hover(self):
@@ -132,9 +142,17 @@ class Scripted:
 
     def no_room(self, tile, yaw):
         """Which tile lies too close beside this one for the jaws to go down round it, or None."""
-        others = [s for s in self.spots if math.dist(s["xy"], tile["xy"]) > config.TILE_MERGE_RADIUS_M / 2]
-        room, which = return_place.jaw_room(tile["xy"], yaw, [(s["xy"], s["yaw_deg"]) for s in others])
-        return others[which] if room < -lay.JAWS_INTO_M else None
+        others = [t for t in (self.mat.previous or {"tiles": []})["tiles"] if math.dist(t["xy"], tile["xy"]) > config.TILE_MERGE_RADIUS_M / 2]     # as the last scan has them
+        near = [self.spot_under(t) or {"id": t["tile_name"], "yaw_deg": 0.0} for t in others]
+        room, which = return_place.jaw_room(tile["xy"], yaw, [(t["xy"], s["yaw_deg"]) for t, s in zip(others, near)])
+        return near[which] if room < -lay.JAWS_INTO_M else None
+
+    def return_tile(self):
+        """A return turns the jaws only so far (layout.jaw_heading), so a tile picked turned further goes down straighter: its spot says so from here on."""
+        spot = next((s for s in self.spots or [] if s["id"] == self.held["spot"]), None) if self.anywhere and self.held else None
+        if spot:
+            spot["yaw_deg"] = self.held["heading_deg"] - config.JAW_OFFSET_DEG
+        super().return_tile()
 
     def leave_alone(self, tile, why, reason):
         print(f"  Left alone: {why}.")

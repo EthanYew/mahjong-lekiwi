@@ -630,3 +630,13 @@ def test_the_scripted_pick_is_refused_where_it_wasnt_measured(argv):
     import crude_run as script
     with pytest.raises(SystemExit):
         script.parse_args(["--hand", HAND, "--policy", "scripted_pick", *argv])
+
+
+def test_the_scripted_pick_takes_new_pictures_every_turn(monkeypatch, tmp_path):
+    """A tile straightened between turns was gone for where it had lain."""
+    keeping(monkeypatch)
+    script, views = script_in(monkeypatch, tmp_path), []
+    draw = crude_run.Run.draw
+    monkeypatch.setattr(crude_run.Run, "draw", lambda self, plan: (views.append(self.view), draw(self, plan))[1])
+    run(script, ["--policy", "scripted_pick", "--turns", "2"], [*LIGHT, "", "", "9C", "", "", "9C", ""])
+    assert views == [None, None]
