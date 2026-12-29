@@ -207,7 +207,7 @@ def guide_frame(image, spot, intrinsics, T_cam_to_base, text, sign, stacked=Fals
     out = layout.draw(image, [spot], intrinsics, T_cam_to_base, states={spot["id"]: "ok"})
     if stacked:
         layout.outline(out, spot, intrinsics, T_cam_to_base, TOP_TILE_COLOUR, up_m=config.TILE_THICKNESS_M)
-        cv2.putText(out, "green: the bottom tile    yellow: the top tile", (10, out.shape[0] - 28), cv2.FONT_HERSHEY_SIMPLEX, 0.45, TOP_TILE_COLOUR, 1)
+        text += "\nGreen outline: the bottom tile. Yellow: the top tile"          # up here: the side view covers the bottom left
     if sign is not None:
         corners = layout.table_to_pixel(layout.tile_corners(*spot["xy"], spot.get("yaw_deg", 0.0)), intrinsics, T_cam_to_base)
         a, b = (corners[0], corners[3]) if sign > 0 else (corners[1], corners[2])       # tile_corners: +x end is 0 -> 3

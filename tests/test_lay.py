@@ -186,6 +186,20 @@ def test_a_stack_not_read_along_the_wall_is_looked_at_again_then_asked_about(mon
     assert look([unread], sim=True) == unread and not said
 
 
+@pytest.mark.parametrize("name", ["F4", "F7", "F3", "R2"])
+@pytest.mark.parametrize("along_mm", [-41, -38, -35, -32, -28])
+def test_a_wall_a_tile_too_near_isnt_read_by_the_next_stacks_end_around_the_hand(name, along_mm):
+    station = next(s for s in json.loads(config.LAYOUTS.read_text())["wall-alone-fwd"]["spots"] if s["id"] == name)
+    got = lay.wall([stack(along_mm, "flat", station=station)], station, "flat", K, T)
+    assert got["along_m"] is None or got["far"], got
+
+
+def test_a_flat_tile_is_aimed_at_nearer_without_a_look_too():
+    f7 = {"id": "F7", "xy": [0.2, 0.0], "yaw_deg": 0.0}
+    assert lay.station_aim(f7, "flat") == [0.2 - lay.FLAT_NEARER_M, 0.0]
+    assert lay.station_aim(f7, "bottom") == lay.station_aim({**f7, "id": "L2"}, "flat") == [0.2, 0.0]
+
+
 def test_stripes_that_look_like_the_arm_dont_hide_a_stack_around_the_hand():
     """Blue and teal side by side are wide enough for it: 7 of 20 tries of 20261229_221602_wall weren't read for that. At L2 it may well be the arm."""
     for name, read in (("F3", True), ("L2", False)):

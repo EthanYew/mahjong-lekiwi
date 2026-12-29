@@ -222,14 +222,15 @@ def flat(frames, tile_xy, yaw_deg, back, intrinsics, T_cam_to_base, saved=False)
 
 NEAR_LOOK_M, NEAR_STEP_M = 0.022, 0.0005         # the near end is looked for this far each way along the wall: the next stack's looks the same, 35 mm on
 NEAR_SEEN, NEAR_SCORE = 0.8, 0.45       # so much of it has to be off the arm, and this clear
-NEARER_GRID, NEARER_GREEN = [(u, v) for u in np.linspace(-0.25, 0.25, 7) for v in np.linspace(-0.3, 0.3, 7)], 0.5      # the middle of the place one tile nearer: a back there covers over half of it
+NEARER_GREEN = 0.5                      # a back one tile nearer covers over half of the middle of its place
+HAND_END_M = 0.029                      # the hand's own tiles end 32 mm nearer the robot than a station of WALL_ROW: a back past this may be one of them
 
 
-def near_end(frames, xy, yaw_deg, up_m, intrinsics, T_cam_to_base, by_arm=True):
+def near_end(frames, xy, yaw_deg, up_m, intrinsics, T_cam_to_base, by_arm=True, by_hand=False):
     """How far along the wall (m, + away from the robot) its nearest stack stands from xy: {"along_m", "score"} or {"why"}. By its near end alone,
     where the back's green stops and the mat, or the stack's own white, starts. The other ends touch the next tile, green to green, and say little.
-    by_arm: a wall is pushed toward the robot here, beside the folded arm. Elsewhere the arm hides nothing (two of the mat's stripes side by side are taken for
-    it: 7 of 20 tries at 20261229_221602_wall), and what's one tile nearer is the hand, not a stack pushed too far."""
+    by_arm: the folded arm may hide it. Elsewhere it hides nothing: two of the mat's stripes side by side are taken for it (7 of 20 tries of 20261229_221602_wall).
+    by_hand: the hand's tiles lie just nearer the robot, and aren't a stack pushed too far."""
     image = np.mean(np.array(frames, np.float32), axis=0).astype(np.uint8)
     corners = _outlines([(*xy, yaw_deg)], up_m, intrinsics, T_cam_to_base)[0]
     pic = _Picture(image, corners.mean(axis=0), half=70)
@@ -254,14 +255,24 @@ def near_end(frames, xy, yaw_deg, up_m, intrinsics, T_cam_to_base, by_arm=True):
     i = int(good[0] + np.argmax(score[good[0]:good[0] + 6])) if len(good) else int(np.argmax(score))
     if not len(good):
         return {"why": "its near end is hidden or unclear", "score": round(float(score[i]), 3)}
-    ahead = off[i] - config.TILE_FACE_M[0]          # one tile nearer the robot than the one whose end that is: a back there is the nearest stack, pushed too far
-    centre = _outlines([(xy[0] + ahead * math.cos(a), xy[1] + ahead * math.sin(a), yaw_deg)], up_m, intrinsics, T_cam_to_base)[0]
-    inner = centre.mean(axis=0) + np.array(NEARER_GRID)[None] @ np.stack([centre[1] - centre[0], centre[3] - centre[0]])
-    if by_arm and float((_own(pic.at(pic.lab, inner), ref) > 0.5).mean()) > NEARER_GREEN:
-        return {"why": "another stack stands nearer the robot", "score": round(float(score[i]), 3)}
+    length = config.TILE_FACE_M[0]           # a back one tile nearer the robot than the one whose end that is: that's the nearest stack, pushed too far
+    last = off[i] - 0.75 * length           # the middle half of its place, from the found end less a quarter tile (a stack's own side shows there)
+    first = max(last - 0.5 * length, -HAND_END_M if by_hand else -1.0)
+    if last - first > 0.002:
+        place = _outlines([((xy[0] + at * math.cos(a)), (xy[1] + at * math.sin(a)), yaw_deg) for at in np.linspace(first, last, 7)], up_m, intrinsics, T_cam_to_base)
+        middle, wide = place.mean(axis=1), place[:, 0] - place[:, 3]
+        inner = middle[:, None] + np.linspace(-0.3, 0.3, 7)[None, :, None] * wide[:, None]
+        if float((_own(pic.at(pic.lab, inner), ref) > 0.5).mean()) > NEARER_GREEN:
+            return {"why": "another stack stands nearer the robot", "score": round(float(score[i]), 3)}
     top = np.flatnonzero(score >= 0.9 * score[i])           # the middle of the peak
     top = top[np.abs(off[top] - off[i]) <= 0.003]
     return {"along_m": float(np.average(off[top], weights=score[top])), "score": round(float(score[i]), 3)}
+
+
+def station_aim(station, layer):
+    """Where the scripted pick goes for a tile standing right on its station: a flat one FLAT_NEARER_M nearer the robot."""
+    a, nearer = math.radians(station.get("yaw_deg") or 0.0), FLAT_NEARER_M if layer == "flat" and station["id"] in FLAT_NEARER_AT else 0.0
+    return [float(station["xy"][0] - nearer * math.cos(a)), float(station["xy"][1] - nearer * math.sin(a))]
 
 
 def wall(frames, station, layer, intrinsics, T_cam_to_base):
@@ -271,7 +282,7 @@ def wall(frames, station, layer, intrinsics, T_cam_to_base):
     top, x_y, yaw = layer == "top", station["xy"], station.get("yaw_deg") or 0.0
     a = math.radians(yaw)
     side, out = np.array([-math.sin(a), math.cos(a)]), np.array([math.cos(a), math.sin(a)])
-    base = np.array(x_y) - (FLAT_NEARER_M if layer == "flat" and station["id"] in FLAT_NEARER_AT else 0.0) * out
+    base = np.array(station_aim(station, layer))
     first = None
     for look in WALL_LOOKS_M:
         read = measure(frames, [float(v) for v in np.array(x_y) + look * side], yaw, intrinsics, T_cam_to_base, up_m=config.TILE_THICKNESS_M if top else 0.0,
@@ -287,7 +298,7 @@ def wall(frames, station, layer, intrinsics, T_cam_to_base):
     far = across > WALL_LEFT_MOST_M.get(station["id"], WALL_MOST_M) or across < -WALL_MOST_M
     moved = across if WALL_ACTS_M <= abs(across) and not far else 0.0
     near = {"why": "not read at this station"} if station["id"] not in WALL_ALONG_AT else near_end(frames, [float(v) for v in np.array(x_y) + across * side], yaw, config.TILE_THICKNESS_M if top else 0.0, intrinsics, T_cam_to_base,
-                                                                                                       by_arm=station["id"] in WALL_ASIDE_AT)
+                                                                                                       by_arm=station["id"] in WALL_ASIDE_AT, by_hand=station["id"] in WALL_ROW)
     along = near.get("along_m")
     far = far or along is not None and abs(along) > WALL_ALONG_MOST_M
     on = along if along is not None and abs(along) >= WALL_ALONG_ACTS_M else 0.0
