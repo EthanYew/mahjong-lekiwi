@@ -60,9 +60,9 @@ def station(name=STATION):
     return R @ np.array(s["xy"]) + t, s["yaw_deg"] + turn
 
 
-def wall(which, n, rng, name=STATION, stacks=WALL_STACKS):
+def wall(which, n, rng, name=STATION, stacks=WALL_STACKS, beside=()):
     """(tiles n x 14 x 3, present, level) of a wall at the station, the target first: the top of its first stack, or the bottom with its top drawn.
-    The hand's tiles nearest it fill the rest of the 14."""
+    beside: other stations that hold a stack two high too. The hand's tiles nearest it fill the rest of the 14."""
     xy, deg = station(name)
     a = np.radians(deg)
     out, level = np.zeros((n, 14, 3)), np.zeros((n, 14))
@@ -75,8 +75,15 @@ def wall(which, n, rng, name=STATION, stacks=WALL_STACKS):
         out[:, j] = np.column_stack([xy[0] + far[:, k] * np.cos(a) - side * np.sin(a), xy[1] + far[:, k] * np.sin(a) + side * np.cos(a),
                                      deg + rng.uniform(-0.5, 0.5, n)])
         level[:, j] = z
-    hand = sorted(spec.spots(), key=lambda s: np.hypot(*(np.array(s["base_xy"]) - xy)))[:14 - len(slots)]
-    for j, s in enumerate(hand, len(slots)):
+    used = len(slots)
+    for other in beside:
+        there, turn = station(other)
+        for z in (0, 1):
+            out[:, used] = np.column_stack([there + rng.uniform(-0.0015, 0.0015, (n, 2)), turn + rng.uniform(-2, 2, n)])
+            level[:, used] = z
+            used += 1
+    hand = sorted(spec.spots(), key=lambda s: np.hypot(*(np.array(s["base_xy"]) - xy)))[:14 - used]
+    for j, s in enumerate(hand, used):
         out[:, j] = np.column_stack([np.tile(s["base_xy"], (n, 1)) + rng.uniform(-0.0015, 0.0015, (n, 2)), s["yaw_deg"] + rng.uniform(-2, 2, n)])
     return out, np.ones((n, 14), dtype=bool), level
 
@@ -155,6 +162,7 @@ def main():
     parser.add_argument("--wall", choices=("top", "bottom"))
     parser.add_argument("--station", default=STATION, help=f"--wall: which station of {' or '.join(STATION_LAYOUTS)} (default %(default)s)")
     parser.add_argument("--stacks", type=int, default=WALL_STACKS, help="--wall: how many stand end to end from the station (default %(default)s; 1: alone)")
+    parser.add_argument("--beside", nargs="+", default=[], metavar="ID", help="--wall: other stations that hold a stack two high too, such as F5 F7")
     parser.add_argument("--offset-deg", type=float, help="how far off each joint's reading may be, drawn for every pick (default: the evaluation's)")
     parser.add_argument("--map-mm", type=float, help="--wall top: the jaws are this much higher over the mat than the script thinks, in every pick, "
                         "and the mat isn't drawn (default: each pick's mat is drawn, up to 4 mm out there)")
@@ -201,7 +209,7 @@ def main():
 
         scene, redrawn = None, 0
         if args.wall:
-            tiles, there, levels = wall(args.wall, n, rng, args.station, args.stacks)
+            tiles, there, levels = wall(args.wall, n, rng, args.station, args.stacks, args.beside)
             hovers, redrawn = [None] * n, 0
             with ProcessPoolExecutor(10, mp_context=get_context("spawn")) as workers:
                 for _ in range(HOVER_DRAWS):            # L2's spread, drawn again where another station has no room for it
@@ -280,7 +288,7 @@ def main():
                 break
             read = mdp.readings(env).cpu().numpy().astype(float)
     rows = [r for r in rows if r]
-    report = {**summarize(rows), "seed": args.seed, "scan_mm": args.scan_mm, "close_mm": args.close_mm, "fault": args.fault, "wall": args.wall, "station": args.station if args.wall else None, "stacks": args.stacks if args.wall else None, "hovers_redrawn": redrawn, "map_mm": args.map_mm, "turn_deg": args.turn_deg, "told_deg": args.told, "off_mm": [args.off_along_mm, args.off_across_mm], "hovers": spec.HOVERS, "stick": spec.STICK or None,
+    report = {**summarize(rows), "seed": args.seed, "scan_mm": args.scan_mm, "close_mm": args.close_mm, "fault": args.fault, "wall": args.wall, "station": args.station if args.wall else None, "stacks": args.stacks if args.wall else None, "beside": args.beside if args.wall else None, "hovers_redrawn": redrawn, "map_mm": args.map_mm, "turn_deg": args.turn_deg, "told_deg": args.told, "off_mm": [args.off_along_mm, args.off_across_mm], "hovers": spec.HOVERS, "stick": spec.STICK or None,
               "high_stop_pct": round(100 * float(np.mean([any(s > 0.005 for s in r["stops_m"]) for r in rows])), 1),      # by the readings, 5 mm up or more
               "gave_up_pct": round(100 * float(np.mean([r["phase"] == "gave up" for r in rows])), 1),
               "missed_mm": [round(1000 * float(v), 1) for v in np.nanpercentile([r["missed_m"] for r in rows], (50, 95, 100))],
