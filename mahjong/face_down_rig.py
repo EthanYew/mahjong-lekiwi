@@ -266,6 +266,8 @@ class Rig:
             self.where[to["id"]] = place["xy"]
             if place["off_spot_m"]:
                 self.beside[to["id"]] = place["xy"]
+            else:
+                self.beside.pop(to["id"], None)         # the last tile's there, if a person took it
         return placed, asked, return_place.fields(place, to)
 
 

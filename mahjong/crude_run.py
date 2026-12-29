@@ -151,6 +151,7 @@ class Run:
         self.rig, self.args, self.slots, self.hand = rig, args, slots, hand
         self.ask = self.resting(ask)
         self.station, self.zone_spot, self.reader, self.boxes, self.empty = station, zone_spot, reader, boxes, empty
+        self.emptied = None         # the slot whose tile went this turn, while the drawn one waits on the zone for it
         self.shallow = 0
         self.rng = base_cam_collect.rng_for(0)
         self.pose = config.discard_pose()
@@ -475,6 +476,7 @@ class Run:
             self.discards.append(best["tile_name"])
             play_log.turn_done(self.rig.session, self.turn_no, best["tile_name"], slot, self.slots, self.hand, self.discards)
             return "ok"
+        self.emptied = None
         if not self.onto_zone():        # kept: it waits on the zone while its slot is emptied
             return "quit"
         if from_hand:
@@ -485,7 +487,9 @@ class Run:
                     return "quit"
             else:
                 self.to_container("discard", best["tile_name"])
+            self.emptied = slot
         pick = self.pick("pick_from_zone", self.zone_spot, f"t{self.turn_no}_zone", tile=name)
+        self.emptied = None         # it's filled next, by the arm or a person: a regrip off the zone in a later turn has to mind its tile
         if pick is None:
             what = f"the drawn {name} wasn't picked off the zone"
             done = self.by_hand("pick_from_zone", what, spot=self.spot_of[slot], where=slot) if from_hand \

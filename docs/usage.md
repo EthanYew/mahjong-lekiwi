@@ -1780,7 +1780,8 @@ too. `crude_run.py` and `base_cam_collect.py` do the same. With `--no-view` ther
 **`--policy scripted_pick`** picks with the [script](#the-scripted-pick-on-the-arm-scriptsrun_scriptedpy) instead of a policy, on the default layouts only. It can't see, so the
 overhead camera finds each tile first, with the arm parked: once for the whole hand before it's read, then at the start of each turn
 (the wall's stack and the hand), and again for a tile just set on the drop zone. It goes where the tile lies, up to 16 mm off its place and
-turned up to 45 degrees. A tile it can't place is asked about before the arm goes: lay it
+turned up to 45 degrees. The drop zone's tile is looked for up to 28 mm off, so one that landed close to S5's or S9's is still found, and looked for twice before you're asked. If the tile beside
+it leaves the jaws no room (they need about 9 mm on the S5 side, 19 mm on the S9 side), it says which one is in the way. The picture it asked you about is kept in the session folder (`unread_*.jpg`). A tile it can't place is asked about before the arm goes: lay it
 straight and press Enter, `g` goes to its saved place anyway, `h` you do it, `q` quits. A miss on the mat is looked for again and tried
 once more without asking; at the wall, or after Esc, you're asked. `--no-look` goes by the saved places. No `--dagger-dataset` or `--top-back-mm`.
 
