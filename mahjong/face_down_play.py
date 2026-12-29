@@ -49,7 +49,7 @@ def wall_left_after(turn):
 def unfinished_turn(events, done, wall_left=None):
     """The turn after `done` (the checkpoint's) if it began moving tiles and stopped before its checkpoint: a quit at its
     read, at a step done by hand, or Ctrl-C. {turn, layer, choice (its play_log.choice, or None before one), drawn (the tile
-    left the wall: a draw that held it, or a read, which only follows a tile drawn)}, or None if it never started or
+    left the wall: a draw that held it, one done by hand, or a read, which only follows a tile drawn)}, or None if it never started or
     only reached the feed. A resume can't redo it as it stands once the tile has left the wall, and from the choice on the
     discard may be half done. A draw that only missed left the tile where it was: the turn is redone, the feed not asked again.
     wall_left: the checkpoint's tiles on the station (None: an older one, by the turn). A stack found one high is "bottom": its one tile lies on the mat."""
@@ -60,10 +60,14 @@ def unfinished_turn(events, done, wall_left=None):
     if not any(e["type"] in ("crude_pick", "crude_break", "fd_wall_look") for e in of_turn):     # the look at the wall comes after its feed
         return None
     choice = next((play_log.choice(e) for e in reversed(of_turn) if e["type"] in play_log.CHOICES), None)
-    drawn = any((e["type"] == "crude_pick" and e.get("step") == "draw" and e.get("held")) or e["type"] == "crude_read"
+    drawn = any((e["type"] == "crude_pick" and e.get("step") == "draw" and e.get("held")) or e["type"] in ("crude_read", "crude_drawn_by_hand")
                 for e in of_turn)
-    one_high = any(e["type"] == "fd_one_high" for e in of_turn)
-    layer = "bottom" if one_high else next_draw(turn, wall_left_after(done) if wall_left is None else wall_left)["layer"]
+    layer = next_draw(turn, wall_left_after(done) if wall_left is None else wall_left)["layer"]
+    for e in of_turn:               # what was found out about the stack since, the last word standing
+        if e["type"] == "fd_one_high":
+            layer = "bottom"
+        elif e["type"] == "fd_wall_left":
+            layer = "top" if e["left"] else "bottom"
     return {"turn": turn, "layer": layer, "choice": choice, "drawn": drawn}
 
 

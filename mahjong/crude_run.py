@@ -337,7 +337,10 @@ class Run:
         self.in_jaws = None
         pick = self.pick("draw", self.station, f"t{self.turn_no}_draw_{layer}", raise_m, back_m, layer=layer)
         if pick is None:
-            return ([], []) if self.by_hand("draw", "the wall's tile wasn't drawn", spot=self.zone_spot, where="the drop zone") else None
+            if not self.by_hand("draw", "the wall's tile wasn't drawn", spot=self.zone_spot, where="the drop zone"):
+                return None
+            self.rig.session.event("crude_drawn_by_hand", turn=self.turn_no)        # it's off the wall: a resume has to know (face_down_play.unfinished_turn)
+            return [], []
         layer = pick["layer"]           # "bottom" if the stack turned out one tile high
         frames, from_pose = self.show_held(pick, "show")
         if not self.rig.direct:

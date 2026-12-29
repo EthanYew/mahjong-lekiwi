@@ -796,12 +796,12 @@ class Player(crude_run.Run):
         got = self.draw(plan)
         if got is None:
             return "quit"
-        if plan["layer"] == "top" and self.wall_left == 2 and self.in_jaws is None and not got[0]:         # by hand, and never known to be two high
+        if plan["layer"] == "top" and self.in_jaws is None and not got[0]:         # by hand: how high it was is a person's word, whatever the misses said
             left = self.left_on_station()
             if left is None:
                 return "quit"
-            if left == 0:
-                self.found_one_high("a person said so")         # logged, for a resume of this turn
+            self.rig.session.event("fd_wall_left", turn=self.turn_no, left=left)           # for a resume of this turn
+            self.wall_left = left + 1
         self.wall_left -= 1         # drawn, by the arm or by hand
         name = self.read(*got)
         if name is None:

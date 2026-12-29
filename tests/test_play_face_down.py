@@ -918,8 +918,31 @@ def test_a_top_tile_drawn_by_hand_asks_what_is_left_on_the_station(monkeypatch, 
     folder, prompts = run(script, [], [*LIGHT, "", "", "", answer, "4D", "", "q"])
     assert sum("Is there a tile left on F?" in p for p in prompts) == 1
     assert json.loads((folder / "checkpoint.json").read_text())["wall_left"] == left
-    assert len(events_of(folder, "fd_one_high")) == (left == 0)
+    assert [e["left"] for e in events_of(folder, "fd_wall_left")] == [left]
     assert face_down_play.unfinished_turn(read_events(folder), 0, 2)["layer"] == ("top" if left else "bottom")       # had it stopped in that turn
+
+
+def test_a_stack_wrongly_found_one_high_is_put_right_by_the_person_who_draws_by_hand(monkeypatch, tmp_path):
+    """The jaws shut beside a real top tile: with one tile taken to be all there was, the next stack was fed onto the one left (code review)."""
+    from mahjong import crude_run
+    script = script_in(monkeypatch, tmp_path, HAND)
+    real = crude_run.Run.pick
+    monkeypatch.setattr(crude_run.Run, "pick", lambda self, step, *a, **k: self.found_one_high("the jaws closed on nothing") if step == "draw" else real(self, step, *a, **k))
+    folder, _ = run(script, [], [*LIGHT, "", "", "", "", "4D", "", "q"])           # by hand, and yes, one is left
+    assert json.loads((folder / "checkpoint.json").read_text())["wall_left"] == 1
+    assert face_down_play.unfinished_turn(read_events(folder), 0, 2)["layer"] == "top"
+
+
+def test_a_quit_after_a_draw_by_hand_has_its_tile_put_back_first(monkeypatch, tmp_path):
+    """Neither a held pick nor a read was logged, so the resume left the tile on the drop zone and drew another onto it (code review)."""
+    from mahjong import crude_run
+    script = script_in(monkeypatch, tmp_path, HAND)
+    real = crude_run.Run.pick
+    monkeypatch.setattr(crude_run.Run, "pick", lambda self, step, *a, **k: None if step == "draw" else real(self, step, *a, **k))
+    folder, prompts = run(script, [], [*LIGHT, "", "", "", "q"])
+    assert "Is there a tile left on F?" in prompts[-1]
+    left = face_down_play.unfinished_turn(read_events(folder), 0, 2)
+    assert left["drawn"] and "on top of the stack on station F" in face_down_play.unfinished_lines(left, "F")[0]
 
 
 @pytest.mark.parametrize("why, change", [("a policy", {}), ("not read", {}), ("esc", {"run": {"stop_reason": "aborted"}}),
