@@ -15,7 +15,6 @@ top of its picture at the same end, flipped sideways about its long edge) or `ro
 and says once per session what the first photo shows. `upright` and `turned` then mean what the camera sees (the picture reads
 right way up, or upside down in the frame), which is what base_cam_train.py and the reader mean by them.
 """
-import math
 import random
 from collections import defaultdict
 
@@ -123,25 +122,23 @@ def tile_groups(wanted_rows, tiles, size):
     return groups
 
 
-def arrangements(wanted_rows, tiles, n_spots, max_rounds):
-    """What to lay, in order: [{"tiles": one per spot, "laying", "rounds"}]. Collected one tile at a time, a tile's holds came in a
-    row from one spot, and the light, the spot and whoever was in view named it better than its face did (2026-11-06: 99% with
-    the tile blacked out). So a group of tiles is laid one per spot, and each round picks every spot once: holds of different
-    tiles alternate. Between arrangements every tile moves one spot along and the laying alternates, so each tile is held from
-    every spot, both ways up, through the whole session. `rounds` is what the group's furthest-short tile still needs, at most
-    `max_rounds` (each pickup sets the tile down by memory, so its error compounds; a next run carries on from what's short)."""
-    size = min(n_spots, len(tiles))
-    missing = {}
-    for w in wanted_rows:
-        missing[w["tile"]] = max(missing.get(w["tile"], 0), w["missing"])
-    out = []
-    for group in tile_groups(wanted_rows, tiles, size):
-        need = max(missing.get(t, 0) for t in group)
-        rounds = min(max(1, math.ceil(need / size)), max_rounds)
-        for shift in range(size):
-            for laying in LAYINGS:
-                out.append({"tiles": group[shift:] + group[:shift], "laying": laying, "rounds": rounds})
-    return out
+def arrangements(wanted_rows, tiles, n_spots):
+    """What to lay, in order: [{"tiles": one per spot, "missing": {way up: holds the group's furthest-short tile still needs}}]. Collected one
+    tile at a time, a tile's holds came in a row, and the light and whoever was in view named it better than its face did (2026-11-06: 99%
+    with the tile blacked out). So a group is laid one per spot and each round picks every spot once: holds of different tiles alternate.
+    A group stays where it's laid, and is turned round once. Until 2026-12-30 every tile was also moved to every spot, but the crop the
+    reader sees at the poses in READ_POSES ends above the mat, and with the tile greyed out it named the spot no better than a guess
+    (22 of 54 holds, 18 by chance). Poses that see the mat would need the moving back."""
+    missing = {(w["tile"], w["kind"]): w["missing"] for w in wanted_rows}
+    return [{"tiles": group, "missing": {k: max(missing.get((t, k), 0) for t in group) for k in base_cam.KINDS}}
+            for group in tile_groups(wanted_rows, tiles, min(n_spots, len(tiles)))]
+
+
+def rounds_for(missing, laying, view_map=None, most=None):
+    """How many times each of a group's tiles is picked up laid this way, at most `most`. Until the session's first photo says which way up
+    a laying shows (view_map), it's what the way up furthest short needs."""
+    need = missing[view_map[laying]] if view_map else max(missing.values())
+    return need if most is None else min(need, most)
 
 
 def read_poses():
@@ -165,7 +162,7 @@ def unused_poses(poses, boxes):
 
 def _no_box(poses):
     return (f"{', '.join(poses)} has no tile box, so the reader can't read a tile held there. Photograph a few tiles there "
-            "(base_cam_collect.py --tiles 1B,EW,7C --rounds 1 --target-holds 99), then draw the box: "
+            "(base_cam_collect.py --tiles 1B,EW,7C --rounds 3 --target-holds 99), then draw the box: "
             "base_cam_train.py --mark-boxes --sessions sessions/<that session>")
 
 
@@ -194,6 +191,19 @@ def top_end_sign(laying, layout_top="far"):
 TOP_TILE_COLOUR = (0, 220, 255)
 
 
+def mark_top(out, spot, intrinsics, T_cam_to_base, sign):
+    """Draws the end of `spot` where the top of the tile's picture goes, thick and labelled TOP (sign 1 the far end, -1 the near one)."""
+    import cv2
+    import numpy as np
+    from . import layout
+    corners = layout.table_to_pixel(layout.tile_corners(*spot["xy"], spot.get("yaw_deg", 0.0)), intrinsics, T_cam_to_base)
+    a, b = (corners[0], corners[3]) if sign > 0 else (corners[1], corners[2])       # tile_corners: +x end is 0 -> 3
+    cv2.line(out, tuple(np.round(a).astype(int)), tuple(np.round(b).astype(int)), (0, 220, 255), 4)
+    mid = (a + b) / 2
+    label = mid + (mid - corners.mean(axis=0)) * 0.9
+    cv2.putText(out, "TOP", (int(label[0]) - 14, int(label[1]) + 5), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (0, 220, 255), 2)
+
+
 def guide_frame(image, spot, intrinsics, T_cam_to_base, text, sign, stacked=False):
     """The RealSense frame with the target spot's outline (green), the short end where the top of the picture goes drawn
     thick and labelled TOP (sign 1 or -1; None when which way up doesn't matter: no mark), and `text` along the top, one
@@ -202,20 +212,13 @@ def guide_frame(image, spot, intrinsics, T_cam_to_base, text, sign, stacked=Fals
     stacked: the top tile of two is outlined too, in yellow. To the camera it stands several mm from the one under it, and a stack lined up by its top
     on the bottom tile's outline stood 5 mm too near the robot (20261229_221602_wall)."""
     import cv2
-    import numpy as np
     from . import layout
     out = layout.draw(image, [spot], intrinsics, T_cam_to_base, states={spot["id"]: "ok"})
     if stacked:
         layout.outline(out, spot, intrinsics, T_cam_to_base, TOP_TILE_COLOUR, up_m=config.TILE_THICKNESS_M)
         text += "\nGreen outline: the bottom tile. Yellow: the top tile"          # up here: the side view covers the bottom left
     if sign is not None:
-        corners = layout.table_to_pixel(layout.tile_corners(*spot["xy"], spot.get("yaw_deg", 0.0)), intrinsics, T_cam_to_base)
-        a, b = (corners[0], corners[3]) if sign > 0 else (corners[1], corners[2])       # tile_corners: +x end is 0 -> 3
-        cv2.line(out, tuple(np.round(a).astype(int)), tuple(np.round(b).astype(int)), (0, 220, 255), 4)
-        mid = (a + b) / 2
-        away = mid - corners.mean(axis=0)
-        label = mid + away * 0.9
-        cv2.putText(out, "TOP", (int(label[0]) - 14, int(label[1]) + 5), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (0, 220, 255), 2)
+        mark_top(out, spot, intrinsics, T_cam_to_base, sign)
     lines = text.split("\n")
     cv2.rectangle(out, (0, 0), (out.shape[1], 10 + 26 * len(lines)), (0, 0, 0), -1)         # the mat is pale and striped: white text needs a ground
     for i, line in enumerate(lines):

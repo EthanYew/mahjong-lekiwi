@@ -15,9 +15,11 @@ The collecting run reads what the interleaved hold-up sessions already hold (ear
 don't count), works out which tiles are furthest short
 of `--target-holds`, and lays them in groups, one tile per `--spots` spot. Each round the arm picks every spot once (pick, rest,
 every pose with a small random nudge, rest, set it back down, `--frames` frames at each pose), so holds of different tiles
-alternate; after `--rounds` rounds every tile moves one spot along and is laid the other way. Collected a tile at a time, its
-holds came in a row from one spot, and the scene named the tile better than its face did (2026-11-06: 99% with the tile
-blacked out; `base_cam_train.py`'s control). A tile is laid one of two ways: as the layout's face-up tile would lie (flipped
+alternate. A group is laid once: when one way up has its holds, one window asks you to turn every tile round where it lies, and
+the arm goes on. Collected a tile at a time, its holds came in a row, and the scene named the tile better than its face did
+(2026-11-06: 99% with the tile blacked out; `base_cam_train.py`'s control), so never collect one tile alone. Before each pickup the
+overhead camera reads where the tile lies, so returns don't drift, and you're asked to straighten one only when it has strayed or
+can't be read. A tile is laid one of two ways: as the layout's face-up tile would lie (flipped
 sideways about its long edge, so the top of its picture stays at the same end), or that turned 180 degrees on the mat. The arm
 can't turn a tile, so that is what decides the way up the camera sees, and which is which depends on the poses: after the first
 hold of the session it shows you the photo and asks whether the picture reads right way up (`upright`) or upside down
@@ -29,6 +31,7 @@ see where a face-down tile is. Esc during a pickup stops the policy. Photos go t
 Run `setup_check.py` first, and from the main checkout (sessions are per-checkout).
 """
 import argparse
+import math
 import sys
 from pathlib import Path
 
@@ -38,11 +41,13 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import cv2
 import numpy as np
 
-from mahjong import camera, camera_poses, config, base_cam, base_cam_collect, kinematics, layout, markers, privacy, takeover
+from mahjong import camera, camera_poses, config, base_cam, base_cam_collect, kinematics, lay, layout, markers, privacy, takeover
 from mahjong.camera import grab_frames
 from mahjong.face_down_rig import Rig, close_windows, guide
 
-PLAN_SHOWN = 6               # arrangements listed at the start; every tile at once is 60+ of them
+PLAN_SHOWN = 6               # groups listed at the start
+STRAYED_M, STRAYED_DEG = 0.008, 10.0         # a tile further off its outline than this is a person's to straighten. Guesses: returns land about 3mm off
+BLIND_PICKUPS = 2           # pickups going by memory (no RealSense, or it can't read the tile) before a person is asked: each return adds its error
 LOW_POSE_M = 0.030          # the plan's floor for a pose's tip above the table (docs/face_down_plan.md, "What the base camera sees")
 
 
@@ -54,9 +59,8 @@ def parse_args(argv=None):
                         "--target-holds are laid, furthest short first)")
     p.add_argument("--target-holds", type=int, default=base_cam_collect.DEFAULT_TARGET_HOLDS,
                    help="holds per tile and way up to reach, counting every hold-up session (default %(default)s)")
-    p.add_argument("--rounds", type=int, default=2,
-                   help="at most this many pickups of each tile before the tiles move one spot along (default %(default)s): "
-                        "each sets the tile down by memory")
+    p.add_argument("--rounds", type=int, default=None,
+                   help="at most this many pickups of each tile each way up in this run (default: all that are short)")
     p.add_argument("--layout", default=markers.ZONE_TEST_LAYOUT + markers.MOVED_SUFFIX,
                    help="the layout whose spots you lay tiles on (default %(default)s, where the arm is now)")
     p.add_argument("--spots", default="S5,S7,S9",
@@ -139,6 +143,40 @@ def save_hold(rig, counters, pick, spot, tile, kind, frames, from_pose):
     print(f"{tile} {kind} hold {hold}: {len(frames)} frames from {len(set(from_pose))} pose(s) saved.")
 
 
+def find_tile(rig, placement, spot, ask, counters):
+    """Where the tile lies before a pickup, by the overhead camera with the arm at rest, so the return is aimed from there and errors don't add up.
+    A person straightens one that has strayed, or that BLIND_PICKUPS pickups in a row have gone by memory. Returns (xy, or None to go by
+    memory; "" to go on, "s" or "q")."""
+    blind, name = counters.setdefault("blind", {}), spot["id"]
+    for asked in (False, True):
+        xy = why = None
+        if rig.realsense is not None:
+            try:
+                seen = lay.flat(lay.pictures(rig.realsense), rig.beside.get(name, spot["xy"]), spot.get("yaw_deg") or 0.0, True,
+                                rig.realsense.intrinsics, rig.realsense.T_cam_to_base, saved=True)
+            except RuntimeError as exc:         # frames that didn't come: by memory, as Rig.look
+                print(f"  The RealSense gave no picture ({exc}).")
+            else:
+                rig.session.event("holdup_look", tile=placement["tile"], spot=name, **seen)
+                xy = seen["xy"]
+                off = 0.0 if xy is None else math.dist(xy, spot["xy"])
+                if seen["read"].get("past"):
+                    xy, why = None, seen["read"]["why"]
+                elif off > STRAYED_M or abs(seen["turned_deg"]) > STRAYED_DEG:
+                    why = f"it lies {off * 1000:.0f} mm off, turned {seen['turned_deg']:+.0f} degrees"
+        if why is None and xy is None and blind.get(name, 0) >= BLIND_PICKUPS:
+            why = f"{BLIND_PICKUPS} pickups by memory"
+        if asked or why is None:
+            blind[name] = 0 if xy is not None else blind.get(name, 0) + 1
+            return xy, ""
+        why = f"{placement['tile']} may have strayed ({why})"
+        answer = put_back_by_hand(rig, placement, spot, ask, why,
+                                  f"{why}. Straighten it on {name}, face down, the same way round, then Enter (s = skip this tile, q = quit): ")
+        if answer in ("s", "q"):
+            return None, answer
+        blind[name] = 0
+
+
 def do_placement(rig, rng, placement, spot, ask, counters):
     """Pick the laid tile up `holds` times, showing it each time. Returns "ok", "skip" or "quit"."""
     tile, laying = placement["tile"], placement["laying"]
@@ -146,7 +184,10 @@ def do_placement(rig, rng, placement, spot, ask, counters):
     done = misses = 0
     camera_reruns = camera.RERUNS
     while done < placement["holds"]:
-        pick = rig.pick(tile, spot)
+        xy, answer = find_tile(rig, placement, spot, ask, counters)
+        if answer:
+            return "quit" if answer == "q" else "skip"
+        pick = rig.pick(tile, spot, aim_xy=xy)
         if pick.get("unreachable"):
             session.event("holdup_pick", tile=tile, spot=spot["id"], success=False, reason="unreachable")
             print(f"{spot['id']} is out of the hover's reach: skipping this tile.")
@@ -218,14 +259,12 @@ def do_placement(rig, rng, placement, spot, ask, counters):
     return "ok"
 
 
-def lay(rig, arrangement, spots, where, ask):
-    """Asks for the arrangement's tiles to be laid face down, a spot at a time (the RealSense window, or the terminal).
-    Returns [(spot, tile)] for the spots laid (s leaves a spot out of this arrangement), or None to quit."""
-    laying = arrangement["laying"]
-    print(f"[{where}] Lay these, {laying.replace('_', ' ')}: " + ", ".join(f"{t} on {s['id']}" for s, t in zip(spots, arrangement["tiles"]))
-          + " (moving any tile already there)")
+def lay_group(rig, group, laying, spots, where, ask):
+    """Asks for the group's tiles to be laid face down, a spot at a time (the RealSense window, or the terminal).
+    Returns [(spot, tile)] for the spots laid (s leaves a tile out), or None to quit."""
+    print(f"[{where}] Lay these, {laying.replace('_', ' ')}: " + ", ".join(f"{t} on {s['id']}" for s, t in zip(spots, group["tiles"])))
     laid = []
-    for spot, tile in zip(spots, arrangement["tiles"]):
+    for spot, tile in zip(spots, group["tiles"]):
         text = f"[{where}] {base_cam_collect.lay_text(tile, laying, spot)}"
         if rig.realsense is not None:
             print(text + "\n  (the RealSense window shows where: Space/Enter when laid, s skip, q quit)")
@@ -243,20 +282,69 @@ def lay(rig, arrangement, spots, where, ask):
     return laid
 
 
-def run_rounds(rig, rng, arrangement, laid, ask, counters):
-    """Each round picks every laid spot once, so holds of different tiles alternate. A spot given up (misses, out of reach,
-    skipped) sits out the rest of this arrangement. Returns "ok" or "quit"."""
-    out = set()
-    for _ in range(arrangement["rounds"]):
-        for spot, tile in laid:
-            if spot["id"] in out:
-                continue
-            result = do_placement(rig, rng, {"tile": tile, "laying": arrangement["laying"], "holds": 1}, spot, ask, counters)
+def turn_group(rig, laid, laying, where, ask):
+    """Asks once for every tile to be turned round where it lies, all in one window. Returns "" (go on), "s" (leave this way up out) or "q"."""
+    names = ", ".join(f"{tile} on {spot['id']}" for spot, tile in laid)
+    text = f"[{where}] Turn each tile 180 degrees where it is, still FACE DOWN: {names}"
+    if rig.realsense is None:
+        answer = ask(text + ", then Enter (s = leave this way up out, q = quit): ").strip().lower()
+    else:
+        print(text + "\n  (the RealSense window shows them: Space/Enter when all are turned, s leave this way up out, q quit)")
+        rs, sign, (first, tile) = rig.realsense, base_cam_collect.top_end_sign(laying, rig.args.layout_top), laid[0]
+
+        def others(frame):
+            for spot, _ in laid[1:]:
+                layout.outline(frame, spot, rs.intrinsics, rs.T_cam_to_base, (0, 200, 0))
+                base_cam_collect.mark_top(frame, spot, rs.intrinsics, rs.T_cam_to_base, sign)
+        answer = guide(rs, {"tile": tile, "laying": laying}, first, sign, overlay=others,
+                       text=f"[{where}] Turn each tile 180 where it is, still FACE DOWN:\n{names}")
+        close_windows()
+    if answer not in ("s", "q"):
+        for spot, _ in laid:
+            rig.laid(spot["id"])
+        return ""
+    return answer
+
+
+def run_rounds(rig, rng, group, laying, laid, ask, counters):
+    """Each round picks every laid spot once, so holds of different tiles alternate, until this way up has what it's short of. A tile given
+    up (misses, out of reach, skipped) is out for good. Returns the (spot, tile)s still on the mat, or None to quit."""
+    counters["blind"] = {}          # just laid, or turned, on their outlines
+    done = 0
+    while laid and done < base_cam_collect.rounds_for(group["missing"], laying, rig.view_map, rig.args.rounds):
+        for spot, tile in list(laid):
+            result = do_placement(rig, rng, {"tile": tile, "laying": laying, "holds": 1}, spot, ask, counters)
             if result == "quit":
-                return "quit"
+                return None
             if result == "skip":
-                out.add(spot["id"])
-    return "ok"
+                laid = [at for at in laid if at[0] is not spot]
+        done += 1
+    return laid
+
+
+def collect_group(rig, rng, group, spots, where, ask, counters):
+    """One group of tiles, laid once: every hold one way up, then turned round once for the other. False if a person quit."""
+    laid = None
+    for laying in base_cam_collect.LAYINGS:
+        rounds = base_cam_collect.rounds_for(group["missing"], laying, rig.view_map, rig.args.rounds)
+        if not rounds:              # this way up isn't short
+            continue
+        if laid is None:
+            laid = lay_group(rig, group, laying, spots, where, ask)
+            if laid is None:
+                return False
+        elif laid:
+            answer = turn_group(rig, laid, laying, where, ask)
+            if answer:
+                return answer != "q"
+        if not laid:
+            return True
+        counters["laid"] = counters.get("laid", 0) + 1
+        rig.session.event("holdup_arrangement", n=counters["laid"], laying=laying, rounds=rounds, tiles={spot["id"]: tile for spot, tile in laid})
+        laid = run_rounds(rig, rng, group, laying, laid, ask, counters)
+        if laid is None:
+            return False
+    return True
 
 
 def empty_pass(rig, ask):
@@ -317,10 +405,12 @@ def main(argv=None, ask=input):
     unknown = [t for t in tiles if t not in base_cam_collect.DEFAULT_TILES]
     if unknown:
         raise SystemExit(f"not a tile name: {', '.join(unknown)} (names: {', '.join(base_cam_collect.DEFAULT_TILES)})")
+    if args.rounds is not None and args.rounds < 1:
+        raise SystemExit("--rounds has to be at least 1")
     if not args.empty and len(tiles) > 1 and len(spots) < 2:
-        raise SystemExit("--spots needs two or more spots: with one, each tile's holds come in a row, and the scene names the tile")
+        raise SystemExit("--spots needs two or more spots: with one, each tile's holds come in a row, and the light and the room name the tile")
     plan = [] if args.empty else base_cam_collect.arrangements(
-        base_cam_collect.wanted(tiles, base_cam_collect.hold_counts(), args.target_holds), tiles, len(spots), args.rounds)
+        base_cam_collect.wanted(tiles, base_cam_collect.hold_counts(), args.target_holds), tiles, len(spots))
     if not args.empty and not plan:
         return print(f"Every tile in {', '.join(tiles)} already has {args.target_holds} holds each way up: nothing to collect.")
     rig = Rig(args, spots, names)
@@ -334,25 +424,20 @@ def main(argv=None, ask=input):
         conditions = base_cam.ask_lighting(ask)
         rig.open_session("holdup")
         rig.session.conditions = conditions
-        rig.session.event("holdup_conditions", conditions=conditions, shots=sum(len(a["tiles"]) * a["rounds"] for a in plan),
+        most = {i: [base_cam_collect.rounds_for({k: n}, None, None, args.rounds) for k, n in g["missing"].items()] for i, g in enumerate(plan)}
+        rig.session.event("holdup_conditions", conditions=conditions, shots=sum(len(g["tiles"]) * sum(most[i]) for i, g in enumerate(plan)),
                           source="arm", poses=names, jitter_deg=args.jitter_deg, target_holds=args.target_holds,
                           spots=spot_ids, order="interleaved")
-        print(f"To collect: {len(plan)} arrangements, the tiles one per spot ({', '.join(spot_ids)}), each picked in turn; "
-              "between arrangements every tile moves one spot along and is laid the other way:")
-        for i, a in enumerate(plan[:PLAN_SHOWN], 1):
-            print(f"  {i}. {a['laying']}: " + ", ".join(f"{s} {t}" for s, t in zip(spot_ids, a["tiles"])) + f", {a['rounds']} round(s)")
+        print(f"To collect: {len(plan)} group(s) of tiles, one per spot ({', '.join(spot_ids)}), each picked in turn. You lay a group once, "
+              "and turn its tiles round once:")
+        for i, g in enumerate(plan[:PLAN_SHOWN]):
+            print(f"  {i + 1}. " + ", ".join(f"{s} {t}" for s, t in zip(spot_ids, g["tiles"]))
+                  + ": " + " + ".join(f"{n} {k}" for k, n in zip(g["missing"], most[i])) + " pickups each")
         if len(plan) > PLAN_SHOWN:
-            short = sorted({t for a in plan for t in a["tiles"]})
-            print(f"  ... and {len(plan) - PLAN_SHOWN} more ({len(short)} tiles: {', '.join(short)}). Quit any time (q): "
-                  "the next run counts what's saved and carries on")
+            print(f"  ... and {len(plan) - PLAN_SHOWN} more. Quit any time (q): the next run counts what's saved and carries on")
         rig.arm.rest()
-        for i, arrangement in enumerate(plan, 1):
-            laid = lay(rig, arrangement, spots, f"{i}/{len(plan)}", ask)
-            if laid is None:
-                break
-            rig.session.event("holdup_arrangement", n=i, laying=arrangement["laying"], rounds=arrangement["rounds"],
-                              tiles={spot["id"]: tile for spot, tile in laid})
-            if run_rounds(rig, rng, arrangement, laid, ask, counters) == "quit":
+        for i, group in enumerate(plan, 1):
+            if not collect_group(rig, rng, group, spots, f"{i}/{len(plan)}", ask, counters):
                 break
     except KeyboardInterrupt:
         print("Interrupted.")

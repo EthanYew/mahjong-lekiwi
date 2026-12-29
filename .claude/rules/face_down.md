@@ -80,9 +80,12 @@ Face-down tiles: drawing from the wall station, the base camera's reader, the cr
   which blurred the tile's printing; the held tile close to the camera is seen as a person, so a "person" over 65% of the frame is
   ignored (`mahjong/privacy.py`). The blur lowers the chance of a face in a photo; it doesn't rule it out.
 - **A classifier learns whatever separates the tiles, the scene included.** Each tile's base-camera holds taken in a row, a classifier with the tile
-  blacked out still scored 99% (2026-11-06). So tiles are collected interleaved and moved between spots, `base_cam_train.py` runs a greyed-out control,
+  blacked out still scored 99% (2026-11-06). So tiles are collected interleaved, never one alone, `base_cam_train.py` runs a greyed-out control,
   and a score counts on a session never trained on. Collected that way and cropped to the tile, a reader trained on either the cluttered room or a blank white
   background read the other at 97% (6 tiles, 2026-11-09). Another room is untested.
+  They aren't moved between spots since 2026-12-30: the crops at `READ_POSES` end above the mat, and with the tile greyed out named the spot 22 times of 54 (18 by chance).
+  A pose that sees the mat needs the moving back. So a tile is picked from one spot many times in a row, and each return is aimed from where the overhead camera reads it
+  (`base_cam_collect.py`'s `find_tile`): by memory the errors would add up. Unconfirmed on the arm.
 - **The photo review asks nothing in the terminal.** A right-click rename asked there, and the window looked frozen while it waited;
   with OpenCV's Qt build a right-click also opened Qt's own menu, which held the window until closed (2026-11-26). So the name is typed
   in the window (`photo_review.Reviewer.type_key`) and it opens with `WINDOW_GUI_NORMAL`. `X` there is no tile visible (`NO_TILE`): such
