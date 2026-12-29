@@ -111,23 +111,24 @@ REGRIPS = 2     # X (face not visible), or a read play_face_down won't take: the
                 # many times before a person names it
 
 
-def photos_with_guess(frames, guess, typed):
-    """The held tile's photos side by side, the reader's guess, and what's been typed so far."""
+def photos_with_guess(frames, guess, typed, about=""):
+    """The held tile's photos side by side, the reader's guess, and what's been typed so far. `about`: which tile it is, where that isn't plain."""
     row = np.hstack([cv2.resize(f, (320, 240)) for f in frames[:4]])
     said = f"Reader: {guess['name']} ({guess['confidence']:.0%}).  Enter accepts, or type the name" if guess else "No reader guess: type the name"
+    said = f"{about}: {said}" if about else said
     cv2.putText(row, f"{said}, X = face not visible", (8, 22), cv2.FONT_HERSHEY_SIMPLEX, 0.55, (0, 255, 255), 2)
     cv2.putText(row, f"> {typed}", (8, row.shape[0] - 12), cv2.FONT_HERSHEY_SIMPLEX, 0.8, (0, 255, 255), 2)
     return row
 
 
-def type_in_window(frames, guess, show=None, wait_key=None, give_up_s=None, clock=time.monotonic):
+def type_in_window(frames, guess, show=None, wait_key=None, give_up_s=None, clock=time.monotonic, about=""):
     """What a person types over the photos (kept in the window: nothing else would pump it). "" = Enter, None = Esc,
     TIMED_OUT after give_up_s with nothing typed yet."""
     show = show or (lambda image: cv2.imshow(WINDOW, image))
     wait_key = wait_key or (lambda: cv2.waitKey(50) & 0xFF)
     typed, start = "", clock()
     while True:
-        show(photos_with_guess(frames, guess, typed))
+        show(photos_with_guess(frames, guess, typed, about))
         key = wait_key()
         if key == 255:          # no key this time round
             if give_up_s is not None and not typed and clock() - start > give_up_s:
