@@ -381,3 +381,16 @@ def test_which_of_the_two_fits_is_believed(monkeypatch, near, crosswise, turned,
     monkeypatch.setattr(lay, "measure", lambda *a, **k: next(fits))
     got = lay.flat([], SPOT["xy"], 3.0, False, K, T)
     assert got["turned_deg"] == pytest.approx(turned) and bool(got["read"].get("past")) == past
+
+
+@pytest.mark.parametrize("colour", [GREEN, WHITE])
+@pytest.mark.parametrize("turn", [0, 20, 44, 46, 60, 88, -30, -47, -75])
+def test_with_no_layout_any_turn_is_read(colour, turn):
+    got = lay.any_turn([put(mat(), SPOT["xy"], turn, colour=colour)], SPOT["xy"], colour == GREEN, K, T)
+    assert abs(layout.wrap_yaw(got["yaw_deg"] - turn)) < 5 and "why" not in got["read"]
+
+
+def test_a_tile_that_could_lie_either_way_is_not_guessed_at(monkeypatch):
+    reads = iter([{"xy": SPOT["xy"], "yaw_deg": 2.0, "score": 0.84, "seen": 1.0}, {"xy": SPOT["xy"], "yaw_deg": 90.0, "score": 0.80, "seen": 1.0}])
+    monkeypatch.setattr(lay, "measure", lambda *a, **k: next(reads))
+    assert lay.any_turn([], SPOT["xy"], False, K, T)["read"]["past"]

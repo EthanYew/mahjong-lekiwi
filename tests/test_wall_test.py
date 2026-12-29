@@ -455,12 +455,12 @@ def test_the_scripted_pick_takes_no_hover_shift_corrections_or_other_layout(monk
         run(script, ["--policy", "scripted_pick", *argv], [])
 
 
-def test_only_the_wall_test_draws_with_the_script(monkeypatch, tmp_path):
+def test_the_script_runs_only_where_it_is_told_where_the_tile_lies(monkeypatch, tmp_path):
     from mahjong import face_down_rig
     script = script_in(monkeypatch, tmp_path)
     args = script.parse_args(["--sim", "--policy", "scripted_pick"])
     args.script_ok = False
-    with pytest.raises(SystemExit, match="play_face_down.py only"):
+    with pytest.raises(SystemExit, match="doesn't run here"):
         face_down_rig.Rig(args, [{"id": "L2", "xy": [0.09, 0.2]}], ["base_view_1"])
 
 

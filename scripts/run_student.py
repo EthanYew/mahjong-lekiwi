@@ -73,7 +73,11 @@ def parse_args(argv=None):
 
 def main(argv=None):
     args, student = parse_args(argv)
-    bench.main(args=args, make=lambda a: StudentBench(a, student))
+    kind = StudentBench
+    if bench.runs_script(args):
+        from run_scripted import Scripted
+        kind = type("ScriptedStudentBench", (Scripted, StudentBench), {})
+    bench.main(args=args, make=lambda a: kind(a, student))
 
 
 if __name__ == "__main__":

@@ -81,6 +81,8 @@ moving the arm. `setup_check.py` grades and saves nothing if the arm didn't clos
 | Measure how fast and how exactly the jaws and joints answer commands, for the simulator (about 7 min by itself, then one tile by gamepad) | `python scripts/response_test.py` ([Response test](#response-test-scriptsresponse_testpy)) |
 | Run the sim-trained student on the arm (or `--sim`) | `python scripts/run_student.py --student <export>.student.pt --layout even-hand14-fwd --face-down --spots S6 --trials 1` ([The sim-trained student on the arm](#the-sim-trained-student-on-the-arm-scriptsrun_studentpy)) |
 | Run the scripted pick (no policy) on the arm (or `--sim`) | `python scripts/run_scripted.py --layout even-hand14-fwd --face-down --spots S6,S7,S8,S10 --trials 2` ([The scripted pick on the arm](#the-scripted-pick-on-the-arm-scriptsrun_scriptedpy)) |
+| Test the scripted pick on tiles laid anywhere, turned any way (no layout) | `python scripts/bench.py --policy scripted_pick --face-down --trials 2` (face up: leave out `--face-down`) |
+| Compare the scripted pick with a policy, paired | `python scripts/bench.py --policy scripted_pick,<id> --layout even-hand14-fwd --face-down --trials 1` |
 | Make another policy the default | `python scripts/status.py --set-default <id> --evidence "sessions/<bench session>: <scores>" --why "..."` |
 | Check the workspace is set up as before (after packing up / moving things) | `python scripts/setup_check.py` (once, on a good setup: `--save-reference`) |
 | Run the bench without the robot | `python scripts/bench.py --sim --trials 3 --tile 8D` |
@@ -351,7 +353,8 @@ python scripts/bench.py --layout even-hand14 --trials 2 --dagger-dataset Yewy/ma
 
 | Option | What it does |
 |---|---|
-| `--policy ID` | policy from `data/policies.json` (default: the registry's default). `a,b` compares two, paired: rounds alternate a b / b a from the same hover |
+| `--policy ID` | policy from `data/policies.json` (default: the registry's default). `a,b` compares two, paired: rounds alternate a b / b a from the same hover. `scripted_pick` is [the pick with no learning](#the-scripted-pick-on-the-arm-scriptsrun_scriptedpy), alone or in a pair, on `--layout even-hand14-fwd` or with no layout |
+| `--no-look` | `scripted_pick`: don't read from the overhead camera how each tile is turned: go by the layout's angle (with no layout: square to the robot) |
 | `--unattended` | with `--trials` and `--tile` or `--layout`: run with no one watching (see below) |
 | `--layout NAME` | trials walk this layout's spots (`scripts/layout.py`); the report shows success by spot and policy |
 | `--trials N` | run N rounds of pickup/return trials, then quit. A round is one attempt per policy, at every spot with `--layout`: pickups = N × policies × spots. Without `--tile` or `--layout`, it asks which tile. Every return aims the tile at its home (see below), so it doesn't walk off |
@@ -616,7 +619,22 @@ python scripts/run_scripted.py --sim --trials 2 --tile 8D                       
 python scripts/run_scripted.py --layout even-hand14-fwd --face-down --spots S6,S7,S8,S10 --trials 2         # a hand on Esc
 python scripts/run_scripted.py --layout even-hand14-fwd --face-down --trials 2                                # all 14 spots
 python scripts/run_scripted.py --layout even-hand14-fwd --face-down --spots S3,S13,S14 --trials 4            # the spots it missed on 2026-12-27
+python scripts/run_scripted.py --face-down --trials 2                                                        # no layout: tiles anywhere, turned any way
+python scripts/run_scripted.py --face-down                                                                    # the same from the menu: `trials`, move the tiles, `trials` again
+python scripts/bench.py --policy scripted_pick,<id> --layout even-hand14-fwd --face-down --trials 1           # paired with a policy
 ```
+
+`bench.py --policy scripted_pick` is the same run. It's also a `--policy` of `play.py`, `play_face_down.py`, `crude_run.py`, `wall_test.py`, `base_cam_collect.py`
+and `run_student.py` (`--policy student,scripted_pick`). Not of `record.py` or `rl_train.py`: they collect corrections and rewards for a policy to learn from, and it learns nothing.
+
+**With no `--layout`**, lay tiles anywhere in reach, at any angle, one or several. The scan finds them and names each a spot (`T1`, `T2` ... from the left), and it prints where
+each lies and how it's turned; `--trials N` picks each N times (`--tile 8D`: only that one). At the menu, every `trials`, `pickup` and `hover` looks again, so move the tiles and go again:
+one that hasn't moved keeps its name. Leave out `--face-down` for tiles lying face up. What to know:
+- The camera has to read the angle, as there's no layout to go by. A tile it can't read, or one that could lie either of two ways, is left alone and it says why. So is one
+  with another tile too close for the jaws, or one the arm or the wrist can't reach: on the left side of the mat, not much past 15 to 30 degrees clockwise.
+- A return turns the jaws at most 15 degrees, so a tile picked turned further goes back lying straight, and its next round is of a straight tile. For another try at that angle, turn it again and run `trials` again.
+- Where the arm goes was measured on `even-hand14-fwd`'s area. A tile outside it is gone for all the same, and the line about it says how far out it lies (`outside_m` in the log): expect more misses there.
+- For `--unattended` it needs `--trials` and at least one tile on the mat.
 
 Before the arm goes over a tile, the overhead camera reads how it's turned (`mahjong/lay.py`), and the jaws turn with it if it's 7 degrees or more off the
 layout's angle (8 face up); it prints when they do, and when it can't read the tile and goes by the layout. A tile turned more than about 45 degrees is left alone: straighten it. At S1, S2 and S4 the wrist runs out of roll sooner for
@@ -625,7 +643,7 @@ as laid is aimed at as before). Where the tile is still comes from the scan,
 unless the scan missed it (`--face-down`): then the arm goes where this check has it, up to 16 mm from the spot's saved place, and it says so. After a return it looks the same way for a back the scan doesn't show near its home, before the landing is judged.
 
 The jaws never open again once they close. If they close on nothing, or it can't get low enough to close, it says so, lifts and the
-attempt ends. On the arm `--layout` has to be `even-hand14-fwd`: where the arm must go for a scanned tile was measured
+attempt ends. On the arm a `--layout` has to be `even-hand14-fwd`: where the arm must go for a scanned tile was measured
 there, on 2026-12-21 to 26. If the arm or the mat has moved since, run `touch_test.py` first. Every other option but `--twin`, the menu and the keys are
 the bench's. The session is `sessions/<time>_scripted/`: it counts as no bench result, and its grasps stay out of the hover and return corrections.
 
@@ -883,7 +901,7 @@ holds a tile).
 | Option | What it does |
 |---|---|
 | `--layout NAME` | **required** (except `--sim`): the 13 hand slots |
-| `--policy ID` | policy from `data/policies.json` (default: the registry's default) |
+| `--policy ID` | policy from `data/policies.json` (default: the registry's default), or `scripted_pick`: [the pick with no learning](#the-scripted-pick-on-the-arm-scriptsrun_scriptedpy), with `--layout even-hand13-fwd` only (`--no-look`: go by the layout's angles) |
 | `--teach-zone` | move the drop zone: read the marker for its new position, which later hands carry over; it must be uncovered |
 | `--resume [FOLDER]` | carry on a play session's hand (default: the latest) |
 | `--skip-zone-test` | play even if the bench hasn't picked up and returned a tile on the drop zone (logged) |
@@ -1707,6 +1725,7 @@ poses placed by hand on 2026-11-05 (`manual_1`, `manual_2`: measured, not comman
 python scripts/base_cam_train.py --sessions sessions/20261106_195636_holdup,sessions/20261109_100829_holdup,sessions/20261109_122910_holdup --save-reader   # once: train the reader (GPU, minutes)
 python scripts/crude_run.py --hand 1C,2C,3C,5C,5C,7C,7C,9C,9C,1B,1B,2C,3C --turns 6        # a wall one tile high
 python scripts/crude_run.py --hand ... --turns 6 --stacked                                   # two high: top, bottom, feed
+python scripts/crude_run.py --hand ... --policy scripted_pick                                # the pick with no learning: the overhead camera looks before each pick (--no-look: it doesn't)
 python scripts/crude_run.py --hand ... --sim                                                # simulated arm and cameras
 ```
 
@@ -1868,6 +1887,7 @@ on a layout spot, holds it up to the base camera at the [reading pose](#the-pose
 python scripts/base_cam_collect.py --empty                       # first: visit the reading pose with nothing in the jaws, one Enter each
 python scripts/base_cam_collect.py                               # collect what is short: every tile name, 6 holds per way up
 python scripts/base_cam_collect.py --tiles 1B,EW,7C --spots S5,S9 --rounds 3
+python scripts/base_cam_collect.py --policy scripted_pick        # the pick with no learning, on the default layout; it asks about a tile the camera can't place
 python scripts/base_cam_collect.py --sim                         # simulated arm and cameras
 python scripts/base_cam_collect.py --dagger-dataset Yewy/mahjong_facedown_dagger_v10   # A on the gamepad takes over a pick going wrong
 ```

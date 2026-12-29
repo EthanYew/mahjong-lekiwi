@@ -1,6 +1,7 @@
 ---
 paths:
   - "mahjong/face_down_rig.py"
+  - "mahjong/scripted_aim.py"
   - "mahjong/wall_test.py"
   - "scripts/wall_test.py"
   - "mahjong/crude_run.py"
@@ -91,9 +92,9 @@ Face-down tiles: drawing from the wall station, the base camera's reader, the cr
 - **`X` at an attended draw has the arm pick the tile off the drop zone again** and show it again (`crude_run.REGRIPS`), and the
   hold saved is the new look's: a faceless hold teaches the reader nothing. After the last regrip, `X` drops the photos and the
   person names the tile by looking; no hold is saved. Unconfirmed on the arm.
-- **The scripted pick in face-down play is told where each tile lies by a look with the arm parked** (`Player.aim`, `--policy scripted_pick`, 2026-12-27):
+- **The scripted pick in face-down play is told where each tile lies by a look with the arm parked** (`scripted_aim.Aims`, `crude_run.py`'s too; `--policy scripted_pick`, 2026-12-27):
   the arm hides the mat, and a tile it set down itself lies up to 9mm off, where the script, which can't see, starts to miss (6mm across: 85% in the simulator).
-  A picture is good only for tiles not touched since (`Player.moved`, `view`), so anything new that moves a tile there has to say so. Of 2,600 saved
+  A picture is good only for tiles not touched since (`Aims.view`, `moved`), so anything new that moves a tile there has to say so. Of 2,600 saved
   readings of backs in the hand's slots 1 wasn't placed, so an unread tile is asked about, not gone for blind. Never retried by itself after an Esc, or at the
   wall, where the camera can't tell a top tile that's gone. Unconfirmed on the arm.
 - **The drop zone's tile is looked for further out than a slot's, never on top of the tiles beside it** (`lay.ZONE_REACH_M` with `taken`, 2026-12-29). A tile

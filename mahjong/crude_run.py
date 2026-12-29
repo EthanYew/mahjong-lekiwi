@@ -10,6 +10,7 @@ import numpy as np
 
 from . import base_cam, base_cam_collect, camera, config, face_down_rig, game, layout, play_log, privacy, takeover, wall_test
 from .perception import drain_stdin
+from .scripted_aim import Aims
 
 SHALLOW_MIN_READING = 2.0   # jaws shut on nothing read 0.6-0.9. A held tile's reading fell from 9.5 to 3.0 over 2026-11-09, under holds_tile's margin (not a shallow grip, as first thought)
 FLOW = ("Each turn: you feed the wall, the arm draws a tile and shows it to the base camera, you confirm its name with the tile still in the jaws,\n"
@@ -144,7 +145,7 @@ def type_in_window(frames, guess, show=None, wait_key=None, give_up_s=None, cloc
             typed += chr(key).upper()
 
 
-class Run:
+class Run(Aims):
     """One crude run: the hand by memory, the wall's station, the drop zone, and everything that went wrong."""
 
     def __init__(self, rig, args, ask, slots, hand, station, zone_spot, reader, boxes, empty=()):
@@ -152,6 +153,7 @@ class Run:
         self.ask = self.resting(ask)
         self.station, self.zone_spot, self.reader, self.boxes, self.empty = station, zone_spot, reader, boxes, empty
         self.emptied = None         # the slot whose tile went this turn, while the drawn one waits on the zone for it
+        self.moved = set()          # the spots with a tile set down since the overhead pictures the scripted pick goes by (Aims.view)
         self.shallow = 0
         self.rng = base_cam_collect.rng_for(0)
         self.pose = config.discard_pose()
@@ -176,7 +178,11 @@ class Run:
         print(f"  Noted for the list: {step}: {what}" + (" (by hand)" if by_hand else ""))
 
     def by_hand(self, step, what, instruction=None, spot=None, where=None):
-        """A person does what the arm couldn't: to `spot` (`where`, in words), outlined in the window, or as `instruction` says. False if they quit."""
+        """A person does what the arm couldn't: to `spot` (`where`, in words), outlined in the window, or as `instruction` says. False if they quit,
+        also at a question `aim` asked just before."""
+        if self.quitting:
+            return False
+        self.reached_in()
         self.broke(step, what, by_hand=True)
         drain_stdin()
         if spot is not None:
@@ -196,18 +202,6 @@ class Run:
             answer = self.ask(f"The jaws read {pick['gripper_measured']:.1f}, too low for the held check. Is there a tile in the jaws? y/n: ").strip().lower()
             if answer in ("y", "n", "q"):       # q: treated as no, and the next prompt can quit
                 return answer == "y"
-
-    def aim(self, step, spot, layer, again):
-        """What Rig.pick has to be told besides the spot, worked out before each try (again: not the first). None: a person does this
-        one. Nothing for a policy, which sees the tile; play_face_down's looks from above for the scripted pick."""
-        return {}
-
-    def reached_in(self):
-        """A person moved tiles: what was seen of the mat before is no longer so (play_face_down's pictures)."""
-
-    def goes_again(self, pick, layer):
-        """Whether a missed pick is tried again without asking a person first."""
-        return False
 
     def pick(self, step, spot, label, raise_m=0.0, back_m=0.0, tile=None, layer="flat"):
         """The pick at `spot`, tried twice unless a person says otherwise. Its result with the tile held at rest, else None.
@@ -274,6 +268,7 @@ class Run:
             self.in_jaws = None
             self.reached_in()
             return answer
+        self.moved.add(spot["id"])
         placed, asked, where = self.rig.set_down(pick, picked_from, spot, layer, ask=straighten if ask else None)
         self.rig.session.event("crude_set_down", turn=self.turn_no, step=step, asked_xy=list(asked), reachable=placed is not None, **where)
         if placed is None:

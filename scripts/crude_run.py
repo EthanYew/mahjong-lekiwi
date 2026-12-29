@@ -3,6 +3,7 @@ the read, then the arm plays the discard. Crude on purpose: the point is a list 
 
     python scripts/crude_run.py --hand 1C,2C,3C,5C,5C,7C,7C,9C,9C,1B,1B,2C,3C --turns 6     # a wall one tile high (where picks have worked)
     python scripts/crude_run.py --hand ... --turns 6 --stacked                               # two high: top, bottom, feed
+    python scripts/crude_run.py --hand ... --policy scripted_pick                            # the pick with no learning: the overhead camera looks before each pick
     python scripts/crude_run.py --hand ... --sim                                            # simulated arm and cameras, no hardware
 
 --hand is the 13 names you lay GREEN side up on the layout's slots, in the layout's order: the robot goes by memory after that. The wall's tiles can be anything
@@ -23,9 +24,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from mahjong import face_down_rig
-from mahjong import config, crude_run, base_cam, hardware, base_cam_collect, layout, markers, privacy, takeover, wall_test
+from mahjong import config, crude_run, base_cam, hardware, base_cam_collect, layout, markers, privacy, scripted_aim, takeover, wall_test
 from mahjong.crude_run import Run, photos_with_guess, type_in_window  # noqa: F401  (the window's helpers, here as they were)
 from mahjong.perception import drain_stdin
+from mahjong.scripted_pick import ScriptedPick
 
 
 def parse_args(argv=None):
@@ -38,12 +40,16 @@ def parse_args(argv=None):
     p.add_argument("--stacked", action="store_true", help="a wall two high: top, bottom, then feed. Default: one tile high")
     p.add_argument("--top-back-mm", type=float, default=0.0, help="with --stacked: a top tile's hover starts this much nearer the robot (default %(default)s)")
     p.add_argument("--leave-empty", default="", metavar="SLOTS", help="hand slots with no tile on the mat, comma separated, e.g. S7 (its tile right behind the wall throws the draw off): still named in --hand, never chosen as a discard")
-    p.add_argument("--policy", default=None, help="policy id (default: the registry's default)")
+    p.add_argument("--policy", default=None, help="policy id (default: the registry's default), or scripted_pick: the pick with no learning, with the default layouts only")
+    p.add_argument("--no-look", dest="look", action="store_false", help=scripted_aim.NO_LOOK_HELP)
     p.add_argument("--via-rest", action="store_true", help=crude_run.VIA_REST_HELP)
     p.add_argument("--sim", action="store_true", help="simulated arm, cameras and policy: no hardware")
     takeover.add_argument(p)
-    p.set_defaults(empty=False, no_view=False, hover_lower_mm=None, frames=1, settle_s=1.0, gap_s=0.25, jitter_deg=0.0)       # what base_cam_collect's Rig reads
-    return p.parse_args(argv)
+    p.set_defaults(script_ok=True, empty=False, no_view=False, hover_lower_mm=None, frames=1, settle_s=1.0, gap_s=0.25, jitter_deg=0.0)       # what base_cam_collect's Rig reads
+    args = p.parse_args(argv)
+    if args.policy == ScriptedPick.id and (problem := scripted_aim.hand_problem(args)):
+        p.error(problem)
+    return args
 
 
 def main(argv=None, ask=input):

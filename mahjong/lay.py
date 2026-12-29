@@ -199,6 +199,8 @@ ZONE_REACH_M = 0.028                    # the drop zone's tile, set down from th
 FAR_SCORE = 0.7                         # and past REACH_M the outline has to fit this well: seven strayed tiles fitted 0.74 up, an erased one's empty place once 0.60
 HOVER_OVER_M = 0.008                    # further off than this, the hover starts over the tile itself
 JAWS_INTO_M = 0.003                     # the jaws' box may lie this far into a tile beside it before a person is asked: it's off the meshes, not measured
+EITHER_WAY = 0.05                       # any_turn: the two ways a tile could lie have to fit this much apart. On 154 backs and 64 faces of 2026-12-10 to 12-27 it never
+                                        # took a back for crosswise, and a face twice, by 0.02 and 0.04
 FLAT_AGREES_M = 0.008                   # a reading further than this from where the scan saw the tile is of something else
 FACE_REACH_M = 0.005                    # a white face on white stripes: looked for only right where the detector's box is
 WALL_LOOKS_M = (0.0, 0.015, -0.015, 0.03, -0.03)         # across the wall, where it's looked for: past the first only to tell a person how far to move it
@@ -261,6 +263,24 @@ def flat(frames, tile_xy, yaw_deg, back, intrinsics, T_cam_to_base, saved=False,
     turned = layout.wrap_yaw(read["yaw_deg"] - yaw_deg) if "xy" in read else 0.0
     turned = turned if abs(turned) >= TURN_ACTS_DEG[back] else 0.0
     return {"yaw_deg": yaw_deg + turned, "turned_deg": turned, "xy": place, "read": read}
+
+
+def any_turn(frames, tile_xy, back, intrinsics, T_cam_to_base, saved=False):
+    """flat, for a tile laid with no layout to say how: every turn is looked for, and its "yaw_deg" is the tile's own, within 90 degrees either way ("turned_deg" the same,
+    off square to the robot). One that can't be read, or could lie either of two ways, has "past": there's nothing to go by instead."""
+    reach_m, agrees_m = REACH_M if back else FACE_REACH_M, REACH_M + 0.002 if saved else FLAT_AGREES_M
+    reads = [measure(frames, tile_xy, yaw, intrinsics, T_cam_to_base, back=back, reach_m=reach_m, most_turn_deg=turn) for yaw, turn in ((0.0, TURN_DEG), (90.0, 90.0 - TURN_DEG))]
+    best, other = sorted(reads, key=lambda r: -r.get("score", 0.0))
+    why = best.get("why")
+    if why is None and math.dist(best["xy"], tile_xy) > agrees_m:
+        why = "the outline found is of something beside it"
+    elif why is None and best["seen"] < TURN_SEEN:
+        why = "too much of it is hidden"
+    elif why is None and best["score"] - other.get("score", 0.0) < EITHER_WAY and not ("xy" in other and abs(layout.wrap_yaw(best["yaw_deg"] - other["yaw_deg"])) < 10):
+        why = "it could lie either of two ways"         # not where both searches end, on the same turn
+    if why:
+        return {"yaw_deg": 0.0, "turned_deg": 0.0, "xy": None, "read": {"why": why, "past": True}}
+    return {"yaw_deg": best["yaw_deg"], "turned_deg": best["yaw_deg"], "xy": best["xy"] if saved else None, "read": best}
 
 
 NEAR_LOOK_M, NEAR_STEP_M = 0.022, 0.0005         # the near end is looked for this far each way along the wall: the next stack's looks the same, 35 mm on

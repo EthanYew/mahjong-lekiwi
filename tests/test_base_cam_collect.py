@@ -324,3 +324,32 @@ def test_a_camera_that_keeps_tearing_is_rerun_once_then_counts_as_a_miss(monkeyp
     gave_up = [e["misses"] for e in read_events(folder) if e["type"] == "holdup_gave_up"]
     assert gave_up and set(gave_up) == {2}
     assert len(calls) == 4 * len(gave_up)          # per laying: a pick and its rerun, twice, for the two misses
+
+
+def test_the_scripted_pick_collects_and_asks_about_a_tile_it_cant_place(monkeypatch, tmp_path):
+    from mahjong import lay
+    from mahjong.scripted_pick import ScriptedPick
+    script = script_in(monkeypatch, tmp_path, poses=1)
+    aimed, aim, looks, flat = [], ScriptedPick.aim, [], lay.flat
+    monkeypatch.setattr(ScriptedPick, "aim", lambda self, xy, yaw, **k: (aimed.append(list(xy)), aim(self, xy, yaw, **k))[1])
+
+    def looked(*a, **k):
+        looks.append(1)
+        return {"yaw_deg": 0.0, "turned_deg": 0.0, "xy": None, "read": {"why": "no clear outline there"}} if len(looks) == 1 else flat(*a, **k)
+    monkeypatch.setattr(lay, "flat", looked)
+    folder = run_script(script, ["--policy", "scripted_pick", "--tiles", "5C", "--target-holds", "1", "--rounds", "1", "--frames", "1"], ["", "", "", "", "", "d", ""])
+    picks = [e for e in read_events(folder) if e["type"] == "holdup_pick"]
+    assert picks and all(p["success"] and p["policy"] == "scripted_pick" for p in picks)
+    assert len(looks) == len(picks) + 1 == len(aimed) + 1        # looked at again once it was laid straight
+
+
+def test_the_scripted_pick_is_never_sent_without_being_told_where():
+    import base_cam_collect as script
+    from mahjong import face_down_rig
+    args = script.parse_args(["--sim", "--policy", "scripted_pick"])
+    rig = face_down_rig.Rig(args, [{"id": "S7", "xy": [0.152, -0.011]}], ["base_view_1"])
+    with pytest.raises(ValueError, match="told where"):
+        rig.pick("5C", {"id": "S7", "xy": [0.152, -0.011]})
+    for argv in (["--layout", "even-hand14"], ["--hover-lower-mm", "3"]):
+        with pytest.raises(SystemExit):
+            script.parse_args(["--policy", "scripted_pick", *argv])

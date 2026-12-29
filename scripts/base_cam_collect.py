@@ -38,9 +38,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import cv2
 import numpy as np
 
-from mahjong import camera, camera_poses, config, base_cam, base_cam_collect, kinematics, layout, markers, privacy, takeover
+from mahjong import camera, camera_poses, config, base_cam, base_cam_collect, kinematics, layout, markers, privacy, scripted_aim, takeover
 from mahjong.camera import grab_frames
 from mahjong.face_down_rig import Rig, close_windows, guide
+from mahjong.scripted_pick import ScriptedPick
 
 PLAN_SHOWN = 6               # arrangements listed at the start; every tile at once is 60+ of them
 LOW_POSE_M = 0.030          # the plan's floor for a pose's tip above the table (docs/face_down_plan.md, "What the base camera sees")
@@ -77,10 +78,18 @@ def parse_args(argv=None):
     p.add_argument("--no-view", action="store_true", help="no RealSense window: the terminal prompt only (--sim never opens one)")
     p.add_argument("--hover-lower-mm", type=float, default=None,
                    help="hover this many mm lower than the policy's own, as bench.py --hover-lower-mm (for a spot where it closes high)")
-    p.add_argument("--policy", default=None, help="policy id (default: the registry's default)")
+    p.add_argument("--policy", default=None, help="policy id (default: the registry's default), or scripted_pick: the pick with no learning, with the default layout only")
+    p.add_argument("--no-look", dest="look", action="store_false", help=scripted_aim.NO_LOOK_HELP)
     p.add_argument("--sim", action="store_true", help="simulated arm, cameras and policy: no hardware")
     takeover.add_argument(p)
-    return p.parse_args(argv)
+    p.set_defaults(script_ok=True)
+    args = p.parse_args(argv)
+    if args.policy == ScriptedPick.id:
+        if not args.sim and args.layout != p.get_default("layout"):
+            p.error(f"--policy {ScriptedPick.id} needs --layout {p.get_default('layout')}: where the arm goes for a place on the mat was measured there")
+        if args.dagger_dataset or args.hover_lower_mm:
+            p.error(f"--policy {ScriptedPick.id} goes to the tile itself: no --dagger-dataset or --hover-lower-mm")
+    return args
 
 
 def put_back_by_hand(rig, placement, spot, ask, why, prompt):
@@ -146,7 +155,10 @@ def do_placement(rig, rng, placement, spot, ask, counters):
     done = misses = 0
     camera_reruns = camera.RERUNS
     while done < placement["holds"]:
-        pick = rig.pick(tile, spot)
+        aim = scripted_aim.spot_aim(rig, spot, ask)
+        if aim in ("s", "q"):
+            return "skip" if aim == "s" else "quit"
+        pick = rig.pick(tile, spot, **aim)
         if pick.get("unreachable"):
             session.event("holdup_pick", tile=tile, spot=spot["id"], success=False, reason="unreachable")
             print(f"{spot['id']} is out of the hover's reach: skipping this tile.")

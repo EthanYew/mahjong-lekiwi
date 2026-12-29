@@ -149,7 +149,7 @@ def test_room_is_worked_out_for_the_turn_the_jaws_really_take():
 def test_a_stop_at_the_straighten_question_still_sets_the_tile_down():
     from mahjong import crude_run
     run = crude_run.Run.__new__(crude_run.Run)
-    run.turn_no, run.in_jaws, run.broke = 1, None, lambda *a, **k: None
+    run.turn_no, run.in_jaws, run.broke, run.moved = 1, None, lambda *a, **k: None, set()
     run.ask = lambda q: (_ for _ in ()).throw(KeyboardInterrupt)
     run.rig = types.SimpleNamespace(set_down=lambda pick, frm, spot, layer, ask: ask("?"))
     with pytest.raises(KeyboardInterrupt):
@@ -181,7 +181,7 @@ def test_a_miss_says_the_tile_was_left_beside_its_spot(monkeypatch):
     run.ask = lambda q: asked.append(q) or "h"
     missed = {"holding": False, "picked_xy": [0, 0], "gripper_command": 0.0, "gripper_measured": 0.5, "attempt": types.SimpleNamespace(name="a"),
               "run": {"stop_reason": "done"}, "hover": {"hover_xy": [0, 0], "clearance_m": 0.03}, "offset_m": 0.05}
-    run.rig = types.SimpleNamespace(pick=lambda *a, **k: missed, beside={"S9": [SPOT["S9"]["xy"][0], SPOT["S9"]["xy"][1] + 0.012]},
+    run.rig = types.SimpleNamespace(scripted=False, pick=lambda *a, **k: missed, beside={"S9": [SPOT["S9"]["xy"][0], SPOT["S9"]["xy"][1] + 0.012]},
                                     session=types.SimpleNamespace(event=lambda *a, **k: None),
                                     policy=types.SimpleNamespace(id="p"), correction=types.SimpleNamespace(name="none"))
     monkeypatch.setattr(crude_run, "drain_stdin", lambda: None)

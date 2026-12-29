@@ -42,6 +42,9 @@ Running and counting the bench, what a person did, what a session records.
 - **A script that runs the bench with something else driving** (`scripts/rl_train.py`, sessions `*_rl`, never counted as a
   bench) overrides `Bench.load_policies` / `sim_policies`; whatever it drives returns `policy.run`'s summary and saves
   `wrist.mp4` with the lifted frame last. Its reward reads the same events the reports do (`mahjong/rl_reward.py`).
+- **The scripted pick can't see, so whatever runs it says where the tile lies** (`run_scripted.Scripted`; the face-down rig refuses a pick it wasn't told about).
+  With no `--layout` the scan's tiles are the spots and `lay.any_turn` reads their turn: with no layout's angle behind it a near tie is left alone, never guessed (on saved
+  pictures of 2026-12-10 to 12-27, 154 backs and 64 faces, it took 2 faces for lying crosswise, both near ties). Unconfirmed on the arm.
 - Unattended: `bench.py --unattended --layout NAME --trials N` asks nothing once the trials start. A neighbour the scans
   see move is a self-reported bump (settled by later scans; counts as a knock); a person checks them afterwards with
   `python scripts/bump_report.py`, whose verdicts (`scan_verdict` events) `interventions.derive` applies. `docs/usage.md` has what

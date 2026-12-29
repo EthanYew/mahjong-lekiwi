@@ -56,6 +56,7 @@ from mahjong import config, desk_video, game, hand_view, hardware, interventions
 from mahjong.camera import grab_frames
 from mahjong.identity import ALWAYS_ASK_READS, DRAWN_MIN_SHARE, Votes, parse_fixes
 from mahjong.perception import drain_stdin
+from mahjong.scripted_pick import ScriptedPick
 
 import bench
 
@@ -72,6 +73,7 @@ SIM_SLOTS = ([{"id": f"H{i + 1}", "xy": [0.15, round(-0.171 + 0.057 * i, 4)]} fo
              + [{"id": f"H{i + 8}", "xy": [0.21, round(-0.1425 + 0.057 * i, 4)]} for i in range(6)])
 SIM_ZONE = [0.25, 0.0]
 SIM_HAND = ["1D", "2D", "3D", "4D", "5D", "6D", "7B", "8B", "SW", "SW", "SW", "RD", "NW"]     # none in ALWAYS_ASK_READS
+SCRIPT_LAYOUT = markers.PLAY_LAYOUT + markers.MOVED_SUFFIX       # the scripted pick's: where the arm is now
 SIM_DRAWS = ["GD", "9B", "NW"]
 
 
@@ -96,8 +98,24 @@ class PlayBench(bench.Bench):
     def ask_room(self, prompt):
         return self.player.question(prompt)
 
+    def look_over(self, tile, spot):
+        """The hover for a wrist read of a tile, with no pickup to follow."""
+        return self.hover_over(tile, spot=spot)
+
     def at_hover(self, spot, attempt):
         return self.player.second_read(spot["id"], attempt) if spot else True
+
+
+def scripted_bench():
+    """PlayBench with the scripted pick for a policy."""
+    from run_scripted import Scripted
+
+    class ScriptedPlayBench(Scripted, PlayBench):
+        finds_spots = False
+
+        def look_over(self, tile, spot):        # to read a tile, not to pick it: the arm may be out over the mat, so nothing's looked up from above
+            return PlayBench.hover_over(self, tile, spot=spot)
+    return ScriptedPlayBench
 
 
 class Player:
@@ -121,7 +139,7 @@ class Player:
         self.reader = None if args.sim or args.no_name_check else name_check.load_reader()
         if not args.sim and self.reader is None:
             print("No wrist name check: " + ("--no-name-check" if args.no_name_check else f"no weights at {name_check.WEIGHTS}"))
-        self.bench = PlayBench(bench.parse_args(bench_argv(args)), self)
+        self.bench = (scripted_bench() if args.policy == ScriptedPick.id else PlayBench)(bench.parse_args(bench_argv(args)), self)
         self.session = self.bench.session
         self.placements = self.bench.placements
         self.bench.batch = self.bench.defer = True      # questions wait for the end of the step
@@ -366,7 +384,7 @@ class Player:
         """Hover over the tile at `slot` and read it with the wrist camera, before a person is asked about it. The read, or None
         if there's no reader, no reach or no frame. Leaves the arm there: the caller rests it once it's done asking."""
         tile = self.latest.get(slot)
-        if self.reader is None or tile is None or self.bench.hover_over(tile, spot=self.spot(slot)) is None:
+        if self.reader is None or tile is None or self.bench.look_over(tile, self.spot(slot)) is None:
             return None
         self.hovering = True
         return self.read_wrist(slot, name, self.look_folder(name or config.UNNAMED), keep_as="wrist_0000.jpg")
@@ -403,7 +421,7 @@ class Player:
         print("Reading the hand with the wrist camera...")
         for s in self.slots:
             slot, tile = s["id"], self.latest.get(s["id"])
-            if slot in self.looked_at or tile is None or self.bench.hover_over(tile, spot=self.spot(slot)) is None:
+            if slot in self.looked_at or tile is None or self.bench.look_over(tile, self.spot(slot)) is None:
                 continue
             name = self.state["hand"][slot]
             read = self.read_wrist(slot, name, self.look_folder(name), keep_as="wrist_0000.jpg")
@@ -896,7 +914,7 @@ class Player:
 
 
 def bench_argv(args):
-    return (["--sim"] if args.sim else []) + (["--policy", args.policy] if args.policy else [])
+    return (["--sim"] if args.sim else []) + (["--policy", args.policy] if args.policy else []) + ([] if args.look else ["--no-look"])
 
 
 def latest_play_session():
@@ -909,7 +927,10 @@ def latest_play_session():
 def parse_args(argv=None):
     p = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     p.add_argument("--layout", default=None, help="the 13 hand slots (a layout taught with scripts/layout.py)")
-    p.add_argument("--policy", default=None, help="policy id from data/policies.json (default: its 'default')")
+    p.add_argument("--policy", default=None, help="policy id from data/policies.json (default: its 'default'), or scripted_pick: the pick with no learning, with "
+                                                  f"--layout {SCRIPT_LAYOUT} only")
+    p.add_argument("--no-look", dest="look", action="store_false",
+                   help="scripted_pick: don't read from the overhead camera how each tile is turned: go by the layout's angle")
     p.add_argument("--teach-zone", action="store_true", help="move the drop zone: read the marker for its new position (it must be uncovered); otherwise the last zone carries over")
     p.add_argument("--resume", nargs="?", const="latest", default=None,
                    help="carry on a play session's hand from its checkpoint (default: the latest)")
@@ -929,6 +950,8 @@ def parse_args(argv=None):
     args = p.parse_args(argv)
     if not args.sim and not args.layout:
         p.error("--layout is required (the hand slots), except with --sim")
+    if args.policy == ScriptedPick.id and not args.sim and args.layout != SCRIPT_LAYOUT:
+        p.error(f"--policy {ScriptedPick.id} needs --layout {SCRIPT_LAYOUT}: where the arm goes for a place on the mat was measured there")
     return args
 
 
