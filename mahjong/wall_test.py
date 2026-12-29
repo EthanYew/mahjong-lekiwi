@@ -14,6 +14,7 @@ from .session import append_jsonl, read_events
 
 LAYOUT = "wall-stations"      # the stations placed before the arm moved forward (2026-12-10)
 MOVED_LAYOUT = LAYOUT + markers.MOVED_SUFFIX   # L2 moved with even-hand14-fwd: every script's default
+ALONE_LAYOUT = "wall-alone" + markers.MOVED_SUFFIX     # L3, F3, F4: each for one stack standing alone. L3 touches a stack on L2, so never both in one layout
 LAYOUT_HELP = f"the layout holding the station (default %(default)s; {LAYOUT}: the stations from before the arm moved)"
 PUSH_LIMIT_MM = 3.0         # half the jaws' ~6mm tolerance (a judgement, not a measurement): what a push may stray from where it usually lands
 PUSH_RADIUS_M = 0.030       # the lead tile is the one read this close to the station

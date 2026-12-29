@@ -36,7 +36,7 @@ PUSH_N = 66.0            # on the mat, at most. Training ends an episode at 12 N
                         # they push 46 N (median), 66 N (90th percentile). So this fails only what pushes harder than they did
 CLOSE_LIMIT_M, MOVED_M, TURNED_DEG, NEIGHBOUR_M = 0.005, 0.005, 10.0, 0.005
 SECONDS = 12
-STATION, STATION_LAYOUT = "L2", "wall-stations-fwd"
+STATION, STATION_LAYOUTS = "L2", ("wall-stations-fwd", "wall-alone-fwd")
 WALL_STACKS = 4                 # two-high, end to end from the station away from the robot
 WALL_GAP_M = (0.0003, 0.0012)   # between them: pushed together, their edges rounded
 # the arm's hovers there, v18-v20's of 2026-12-25/26 (22 draws): the jaws' centre off the tile along and across it, and over its grasp point
@@ -54,7 +54,8 @@ def plan(job):
 
 def station(name=STATION):
     """(the station's xy, its turn): the layout's, by the map the arm aims by."""
-    s = next(s for s in json.loads(config.LAYOUTS.read_text())[STATION_LAYOUT]["spots"] if s["id"] == name)
+    layouts = json.loads(config.LAYOUTS.read_text())
+    s = next(s for layout in STATION_LAYOUTS for s in layouts.get(layout, {"spots": []})["spots"] if s["id"] == name)
     R, t, turn = scripted_pick.scan_map()
     return R @ np.array(s["xy"]) + t, s["yaw_deg"] + turn
 
@@ -152,7 +153,7 @@ def main():
     parser.add_argument("--narrow", type=float, default=scripted_pick.NARROW)
     parser.add_argument("--fault", choices=FAULTS)
     parser.add_argument("--wall", choices=("top", "bottom"))
-    parser.add_argument("--station", default=STATION, help=f"--wall: which of {STATION_LAYOUT}'s (default %(default)s)")
+    parser.add_argument("--station", default=STATION, help=f"--wall: which station of {' or '.join(STATION_LAYOUTS)} (default %(default)s)")
     parser.add_argument("--stacks", type=int, default=WALL_STACKS, help="--wall: how many stand end to end from the station (default %(default)s; 1: alone)")
     parser.add_argument("--offset-deg", type=float, help="how far off each joint's reading may be, drawn for every pick (default: the evaluation's)")
     parser.add_argument("--map-mm", type=float, help="--wall top: the jaws are this much higher over the mat than the script thinks, in every pick, "

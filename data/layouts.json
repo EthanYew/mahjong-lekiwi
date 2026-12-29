@@ -1187,7 +1187,7 @@
   },
   "wall-stations-fwd": {
     "created": "2026-12-25T00:00:00",
-    "note": "wall-stations' L2 (left of the hand, 30mm beside S1/S2) for the arm's position since 2026-12-10, moved exactly as even-hand14-fwd was: 40mm closer to the arm, then turned +2.7 deg about (0.127, -0.012), so the wall runs parallel to the hand's rows and the mat's stripes. Computed, not run on the arm; the hover correction was measured inside the hand's area, so start with wall_test.py --hover-check. L3, F3, F4 (2026-12-29, to draw without pushing the wall): each for one stack two high with nothing touching it. L3: the next stack out from L2, on a line 8mm nearer the hand, since on L2's own line the scripted pick can't lift there; a stack over 4mm further out than L3 is out of its reach. F3, F4: a row beyond the hand, 50mm past S13 and S1, its two ends. In reach by the scripted pick's own path (F3, F4 up to 8mm to either side); not run on the arm",
+    "note": "wall-stations' L2 (left of the hand, 30mm beside S1/S2) for the arm's position since 2026-12-10, moved exactly as even-hand14-fwd was: 40mm closer to the arm, then turned +2.7 deg about (0.127, -0.012), so the wall runs parallel to the hand's rows and the mat's stripes. Computed, not run on the arm; the hover correction was measured inside the hand's area, so start with wall_test.py --hover-check",
     "ghost": null,
     "spots": [
       {
@@ -1198,7 +1198,14 @@
         ],
         "yaw_deg": 2.7,
         "label": "L2"
-      },
+      }
+    ]
+  },
+  "wall-alone-fwd": {
+    "created": "2026-12-29T00:00:00",
+    "note": "L3, F3, F4 (2026-12-29, to draw without pushing the wall): each for one stack two high with nothing touching it. L3: the next stack out from L2, on a line 8mm nearer the hand, since on L2's own line the scripted pick can't lift there; a stack over 4mm further out than L3 is out of its reach. F3, F4: a row beyond the hand, 50mm past S13 and S1, its two ends. In reach by the scripted pick's own path (F3, F4 up to 8mm to either side); not run on the arm. A layout of their own because L3's stack and one on wall-stations-fwd's L2 touch end to end",
+    "ghost": null,
+    "spots": [
       {
         "id": "L3",
         "xy": [
