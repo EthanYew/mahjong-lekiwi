@@ -741,3 +741,14 @@ def test_a_name_one_scan_misread_is_looked_for_again(monkeypatch, tmp_path):
     monkeypatch.setattr(run_scripted.Scripted, "find_spots", misread_once)
     _, events = bench_run(monkeypatch, tmp_path, ["--policy", "scripted_pick", "--trials", "1", "--tile", "8D"])
     assert [e["tile"] for e in events if e["type"] == "attempt"] == ["8D"] and len(looks) == 2
+
+
+def test_a_neighbour_the_last_scan_missed_still_counts(monkeypatch, tmp_path):
+    b = free_bench(monkeypatch, tmp_path, [((0.125, 0.0), 0.0), ((0.125, 0.022), 0.0)])
+    try:
+        assert b.find_spots() and len(b.spots) == 2
+        b.realsense.hidden_at = [[[0.125, 0.022], 5]]
+        tile, = b.scan("choose")
+        assert b.no_room(tile, 0.0)["id"] == "T1"
+    finally:
+        b.close()

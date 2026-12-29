@@ -144,6 +144,9 @@ class Scripted:
         """Which tile lies too close beside this one for the jaws to go down round it, or None."""
         others = [t for t in (self.mat.previous or {"tiles": []})["tiles"] if math.dist(t["xy"], tile["xy"]) > config.TILE_MERGE_RADIUS_M / 2]     # as the last scan has them
         near = [self.spot_under(t) or {"id": t["tile_name"], "yaw_deg": 0.0} for t in others]
+        own = self.spot_under(tile)
+        missed = [s for s in self.spots if s is not own and all(math.dist(t["xy"], s["xy"]) > config.TILE_MERGE_RADIUS_M for t in others)]     # one scan can miss a tile: still there
+        others, near = others + missed, near + missed
         room, which = return_place.jaw_room(tile["xy"], yaw, [(t["xy"], s["yaw_deg"]) for t, s in zip(others, near)])
         return near[which] if room < -lay.JAWS_INTO_M else None
 
