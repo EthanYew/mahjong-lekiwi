@@ -1789,8 +1789,9 @@ once more without asking; after Esc you're asked, and at the wall too unless the
 
 **A read the reader isn't sure of is no name**, with or without `--unattended`: under `--reshow-below` (0.6) the arm sets the tile down
 (its slot, or the drop zone for a drawn one), picks it up again and shows it again, up to twice. A tile gripped badly can have its back to
-the camera, and the reader still answers with some tile. Still unsure after that, you're asked to look at the tile and type its name.
-Those photos aren't saved for training; they stay in the session's pickup folders (`base_*.jpg`).
+the camera, and the reader still answers with some tile. Still unsure after that, a window shows you the last look's photos: type the name there (for the starting 13, once all are
+read), and leave the tile where it is. Those photos are saved for training like any other hold's, once you've reviewed them. If they don't show the face, `X`: they're dropped, and
+you're asked to lift the tile and look, as you are with `--no-view`. The earlier looks stay in the session's pickup folders (`base_*.jpg`).
 
 `--unattended` takes the reader's name otherwise, even when it makes a fifth copy (logged as `fd_conflict`). It still asks for the wall's feed,
 for a tile it can't read after two more tries, and for a step the arm couldn't do (a pick missed twice, a tile lost), since only a person can put a tile right. It needs a reader. Wrong names
