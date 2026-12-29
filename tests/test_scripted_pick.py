@@ -210,6 +210,9 @@ def test_after_a_takeover_the_correction_goes_with_whoever_gripped(monkeypatch, 
     monkeypatch.setattr(policy, "run", lambda *a, **k: {"grasp_xy": [0.16, -0.01], "takeover_step": 3})
     p.aim([0.152, -0.0108], 2.7 + 45)
     assert bool(np.hypot(*p.run(None, None, tmp_path)["turned_shift_xy"])) is mine
+    np.savez(tmp_path / "act_trace.npz", action=np.array([]))          # taken over before a frame came: policy.run saves this
+    monkeypatch.setattr(policy, "run", lambda *a, **k: {"grasp_xy": None, "takeover_step": 0})
+    assert p.run(None, None, tmp_path)["turned_shift_xy"] == [0.0, 0.0]
 
 
 H = config.TILE_THICKNESS_M

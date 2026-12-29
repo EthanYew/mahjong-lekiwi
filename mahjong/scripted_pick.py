@@ -422,5 +422,5 @@ class ScriptedPick:
     def kept_grip(trace_dir, taken):
         """Whether the grip is still the script's after a person took over at row `taken`: it had closed, and they never opened the jaws again."""
         with np.load(Path(trace_dir) / "act_trace.npz") as z:
-            shut = z["action"][:, 5] < config.GRIP_CLOSED_BELOW
+            shut = z["action"].reshape(-1, 6)[:, 5] < config.GRIP_CLOSED_BELOW         # nothing recorded yet: a flat, empty array
         return bool(shut[:taken].any() and shut[taken:].all())
