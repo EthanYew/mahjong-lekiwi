@@ -77,6 +77,15 @@ def return_record(detection_xy, grasp_xy, target_xy, landed_xy, **provenance):
             "target_xy": [float(v) for v in target_xy], "landed_xy": [float(v) for v in landed_xy], **provenance}
 
 
+def grip_for_return(run, hover_xy):
+    """Where a pickup (policy.run's summary, or its attempt event) closed, as a return aims from it; the hover if it never closed. The scripted pick
+    moves its aim for a turned tile (scripted_pick.turned_shift), and a return lays the tile unturned: that move is taken out, or the tile lands
+    off by it. Not from a person's own close, after a takeover."""
+    x, y = run.get("grasp_xy") or hover_xy
+    dx, dy = (run.get("turned_shift_xy") if run.get("grasp_xy") and run.get("takeover_step") is None else None) or (0.0, 0.0)
+    return [float(x - dx), float(y - dy)]
+
+
 def landed_tile(tiles, tile_name, home_xy):
     """The returned tile in a scan: the detection named `tile_name` nearest its home (any name if none is),
     within LANDED_WITHIN_M; None if there's none. A back is only ever a back: with S6's not seen, the 7C beside it
@@ -106,7 +115,7 @@ def landings(events):
             landed = list(tile["xy"]) if tile else None
             out.append({"tile": attempt["tile"], "attempt_dir": attempt["attempt_dir"], "policy": attempt.get("policy"),
                         "spot": attempt.get("spot"), "detection_xy": attempt["detection_xy"],
-                        "grasp_xy": attempt.get("grasp_xy") or attempt["hover_xy"], "target_xy": ret["xy"],
+                        "grasp_xy": grip_for_return(attempt, attempt["hover_xy"]), "target_xy": ret["xy"],
                         "home_xy": home, "landed_xy": landed, "error_m": math.dist(landed, home) if landed else None,
                         "by_hand": by_hand})
             attempt = ret = None

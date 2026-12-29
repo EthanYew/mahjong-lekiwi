@@ -184,6 +184,24 @@ def test_the_turned_correction_moves_the_jaws_the_way_the_saved_picks_were_off()
     assert 1000 * np.hypot(*(aimed(45)[0] - aimed(0)[0])) < 2.4
 
 
+def test_a_return_takes_the_turned_correction_back_out(monkeypatch, tmp_path):
+    """The tile is laid as the layout has it, not as it was picked: the set-down must land where it would have without the correction."""
+    from mahjong import policy
+    from mahjong.return_correction import ReturnCorrection, grip_for_return
+    spot, p = [0.152, -0.0108], sp.ScriptedPick()
+    monkeypatch.setattr(policy, "run", lambda *a, **k: {"grasp_xy": list(np.add([0.16, -0.01], p.shift)), "takeover_step": None})
+    p.aim(spot, 2.7 + 45)
+    run = p.run(None, None, tmp_path)
+    assert 1000 * np.hypot(*run["turned_shift_xy"]) == pytest.approx(2.3, abs=0.05)
+    assert grip_for_return(run, spot) == pytest.approx([0.16, -0.01])
+    assert ReturnCorrection([]).target(spot, spot, grip_for_return(run, spot)) == pytest.approx([0.16, -0.01])
+    person = {**run, "takeover_step": 40}
+    assert grip_for_return(person, spot) == person["grasp_xy"] and grip_for_return({**run, "grasp_xy": None}, spot) == spot
+    assert grip_for_return({"grasp_xy": [0.1, 0.2]}, spot) == [0.1, 0.2]           # a policy's: nothing to take out
+    p.aim(spot, 2.7)
+    assert np.hypot(*p.run(None, None, tmp_path)["turned_shift_xy"]) < 1e-5
+
+
 H = config.TILE_THICKNESS_M
 
 
