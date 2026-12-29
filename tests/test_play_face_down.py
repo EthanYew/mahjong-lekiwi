@@ -66,11 +66,9 @@ def events_of(folder, kind):
 
 
 def test_the_turns_come_from_a_wall_two_high_with_no_end():
-    plan = face_down_play.turn_plan()
-    first = [next(plan) for _ in range(5)]
+    first = [face_down_play.next_draw(turn, face_down_play.wall_left_after(turn - 1)) for turn in range(1, 6)]
     assert [(p["turn"], p["layer"], p["feed_before"]) for p in first] == [
         (1, "top", False), (2, "bottom", False), (3, "top", True), (4, "bottom", False), (5, "top", True)]
-    assert next(face_down_play.turn_plan(4))["layer"] == "bottom"
 
 
 def test_the_hand_sheet_and_the_laying_window_draw():
@@ -292,6 +290,9 @@ def test_an_unfinished_turn_is_found_from_the_log_and_a_chosen_discard_is_kept()
     assert face_down_play.unfinished_turn([start, missed, pick], 2) == {"turn": 3, "layer": "top", "choice": None, "drawn": True}
     by_hand = {"type": "crude_read", "turn": 3, "name": "4D"}           # the draw done by hand: the tile reached the zone
     assert face_down_play.unfinished_turn([start, missed, by_hand], 2)["drawn"]
+    one = {"type": "fd_one_high", "turn": 3}                            # its tile goes back on the mat, not on a stack
+    assert face_down_play.unfinished_turn([start, missed, one, pick], 2, 0)["layer"] == "bottom"
+    assert face_down_play.unfinished_turn([start, pick], 2, 1)["layer"] == "bottom" and face_down_play.unfinished_turn([start, pick], 2, 0)["layer"] == "top"
     left = face_down_play.unfinished_turn([start, pick, choice], 2)              # an older log's crude_choice
     assert left["choice"] == {"turn": 3, "drawn": "4D", "discard": "9C", "slot": "S8"}
     chosen = {"type": "discard_chosen", "turn": 3, "drawn": "4D", "tile_name": "9C", "slot": "S8"}
@@ -856,6 +857,111 @@ def test_a_quit_at_the_wall_look_doesnt_have_the_wall_fed_again(monkeypatch, tmp
     assert "too far to go for" in prompts[-1] and events_of(folder, "hand_end")[0]["result"] == "quit"
     left = face_down_play.unfinished_turn(read_events(folder), 2)
     assert left == {"turn": 3, "layer": "top", "choice": None, "drawn": False}          # so --resume draws again and asks for no feed
+
+
+def one_high_wall(monkeypatch, *stacks):
+    """The sim's wall with these stacks (0: the first) only one tile high: nothing for the jaws at the top tile's height there."""
+    import play_face_down as script
+    from mahjong.sim import SimRobot
+    grasp, feed, fed = SimRobot._grasp, script.Player.feed_wall, [0]
+    monkeypatch.setattr(script.Player, "feed_wall", lambda self: (fed.append(1), feed(self))[1])
+    monkeypatch.setattr(SimRobot, "_grasp", lambda self: None if self.level_m and sum(fed) in stacks else grasp(self))
+
+
+def test_a_stack_one_tile_high_is_found_out_by_the_draw_and_the_next_one_is_taken_as_two_again(monkeypatch, tmp_path):
+    """20261229_231039_play_fd: the wall was laid one high, and turn 1 closed on nothing and asked."""
+    script, aimed, _ = scripted_hand(monkeypatch, tmp_path, reads=HAND + ["4D", "8B", "9B"])
+    one_high_wall(monkeypatch, 0)
+    folder, prompts = run(script, [*FWD, "--unattended"], [*LIGHT, "", "", "e", ""])
+    assert len(prompts) == 7            # light, the hand laid, two feeds, the end check: nothing about the miss
+    draws = [(p["turn"], p["held"], bool(p["hover_raise_m"])) for p in events_of(folder, "crude_pick") if p["step"] == "draw"]
+    assert draws == [(1, False, True), (1, True, False), (2, True, True), (3, True, False)]
+    wall = [a[2]["level_m"] > 0 for a in aimed if a[2]["level_m"] or a[2]["beside_m"]]
+    assert wall == [True, False, True, False] and [e["turn"] for e in events_of(folder, "fd_one_high")] == [1]
+    assert not events_of(folder, "crude_break") and events_of(folder, "hand_end")[0]["result"] == "end"
+
+
+def test_a_resume_knows_what_is_left_on_a_wall_that_was_one_high(monkeypatch, tmp_path):
+    script, _, _ = scripted_hand(monkeypatch, tmp_path, reads=HAND + ["4D", "8B", "9B"])
+    one_high_wall(monkeypatch, 0)
+    first, _ = run(script, FWD, [*LIGHT, "", "", "", "q"])              # turn 1's only tile, then quit after it
+    assert json.loads((first / "checkpoint.json").read_text())["wall_left"] == 0
+    second, prompts = run(script, [*FWD, "--resume"], [*LIGHT, "", "", "end", ""])
+    assert any("Feed the wall" in p for p in prompts)       # turn 2 is another stack's top tile, not the bottom one of turn 1's
+    assert [bool(p["hover_raise_m"]) for p in events_of(second, "crude_pick") if p["step"] == "draw"] == [True]
+
+
+def test_a_policys_miss_at_the_top_asks_and_a_person_can_say_the_stack_is_one_high(monkeypatch, tmp_path):
+    from mahjong import face_down_rig
+    script, real = script_in(monkeypatch, tmp_path, HAND + ["4D"]), face_down_rig.Rig.pick
+
+    def pick(self, name, spot, **k):
+        out = real(self, name, spot, **k)
+        if name.endswith("_top"):
+            self.arm.robot.holding = False
+            out["holding"] = False
+        return out
+    monkeypatch.setattr(face_down_rig.Rig, "pick", pick)
+    folder, prompts = run(script, [], [*LIGHT, "", "", "1", "", "end", ""])
+    assert sum("1 = the stack is only one tile high" in p for p in prompts) == 1
+    assert events_of(folder, "fd_one_high")[0]["by"] == "a person said so"
+    assert json.loads((folder / "checkpoint.json").read_text())["wall_left"] == 0
+
+
+@pytest.mark.parametrize("answer, left", [("0", 0), ("", 1)])
+def test_a_top_tile_drawn_by_hand_asks_what_is_left_on_the_station(monkeypatch, tmp_path, answer, left):
+    """Counted as one of two, a one-high stack's tile left the robot going low for a tile that wasn't there (code review)."""
+    from mahjong import crude_run
+    script = script_in(monkeypatch, tmp_path, HAND)
+    real = crude_run.Run.pick
+    monkeypatch.setattr(crude_run.Run, "pick", lambda self, step, *a, **k: None if step == "draw" else real(self, step, *a, **k))
+    folder, prompts = run(script, [], [*LIGHT, "", "", "", answer, "4D", "", "q"])
+    assert sum("Is there a tile left on F?" in p for p in prompts) == 1
+    assert json.loads((folder / "checkpoint.json").read_text())["wall_left"] == left
+    assert [e["left"] for e in events_of(folder, "fd_wall_left")] == [left]
+    assert face_down_play.unfinished_turn(read_events(folder), 0, 2)["layer"] == ("top" if left else "bottom")       # had it stopped in that turn
+
+
+def test_a_stack_wrongly_found_one_high_is_put_right_by_the_person_who_draws_by_hand(monkeypatch, tmp_path):
+    """The jaws shut beside a real top tile: with one tile taken to be all there was, the next stack was fed onto the one left (code review)."""
+    from mahjong import crude_run
+    script = script_in(monkeypatch, tmp_path, HAND)
+    real = crude_run.Run.pick
+    monkeypatch.setattr(crude_run.Run, "pick", lambda self, step, *a, **k: self.found_one_high("the jaws closed on nothing") if step == "draw" else real(self, step, *a, **k))
+    folder, _ = run(script, [], [*LIGHT, "", "", "", "", "4D", "", "q"])           # by hand, and yes, one is left
+    assert json.loads((folder / "checkpoint.json").read_text())["wall_left"] == 1
+    assert face_down_play.unfinished_turn(read_events(folder), 0, 2)["layer"] == "top"
+
+
+def test_a_quit_after_a_draw_by_hand_has_its_tile_put_back_first(monkeypatch, tmp_path):
+    """Neither a held pick nor a read was logged, so the resume left the tile on the drop zone and drew another onto it (code review)."""
+    from mahjong import crude_run
+    script = script_in(monkeypatch, tmp_path, HAND)
+    real = crude_run.Run.pick
+    monkeypatch.setattr(crude_run.Run, "pick", lambda self, step, *a, **k: None if step == "draw" else real(self, step, *a, **k))
+    folder, prompts = run(script, [], [*LIGHT, "", "", "", "q"])
+    assert "Is there a tile left on F?" in prompts[-1]
+    left = face_down_play.unfinished_turn(read_events(folder), 0, 2)
+    assert left["drawn"] and "on top of the stack on station F" in face_down_play.unfinished_lines(left, "F")[0]
+
+
+@pytest.mark.parametrize("why, change", [("a policy", {}), ("not read", {}), ("esc", {"run": {"stop_reason": "aborted"}}),
+                                         ("never closed", {"gripper_command": 18.5}), ("something in the jaws", {"gripper_measured": 6.0}), ("squeezed out", {})])
+def test_only_an_empty_close_where_the_camera_had_the_stack_shows_one_high(monkeypatch, tmp_path, why, change):
+    p = player(monkeypatch, tmp_path)
+    empty = [18.7, 18.7, 17.9, 16.1, 14.3, 12.7, 10.6, 8.8, 6.8, 4.6, 2.8, 1.4, 1.0, 0.3]            # 20261229_231039_play_fd's turn 1
+    slipped = [18.7, 18.7, 18.0, 16.3, 14.6, 12.7, 11.1, 9.8, 8.8, 7.9, 7.2, 7.2, 5.0, 3.0, 1.0, 0.3]
+
+    def trace(readings):
+        np.savez(tmp_path / "act_trace.npz", state=np.array([[0.0] * 5 + [r] for r in readings]))
+    trace(empty)
+    missed = {"run": {"stop_reason": "gave up"}, "gripper_command": 0.0, "gripper_measured": 0.3, "attempt": tmp_path}
+    p.wall_read = True
+    assert p.shows_one_high(missed)
+    p.wall_read = why != "not read"
+    p.rig.scripted = why != "a policy"
+    trace(slipped if why == "squeezed out" else empty)
+    assert not p.shows_one_high({**missed, **change})
 
 
 def player(monkeypatch, tmp_path, ask=lambda _: ""):

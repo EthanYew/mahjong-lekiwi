@@ -16,8 +16,8 @@ runs out. Built on the crude run's turn (mahjong/crude_run.py), with every tile 
    --reveal instead: lay the 13 FACE UP. The overhead camera names them all at once, you check the names against the table (step 3,
    --unattended too), then turn them over where they lie, and a scan checks every slot shows a back. The arm picks none of them up.
 3. You check the 13 names in one window (Enter, or the wrong ones as S3=5C S9=EW). A hand with five of a tile isn't taken.
-4. Each turn: you push the wall's next stack onto the station when asked (every other turn; e there = the wall's empty, end
-   the hand). The arm draws the top tile, then the bottom one, shows it, and you confirm its name with the tile still in the
+4. Each turn: you push the wall's next stack onto the station when asked (once the station is empty; e there = the wall's empty, end
+   the hand). The arm draws the top tile, then the bottom one (a stack is taken to be two high; one that's only one high it finds out and goes lower), shows it, and you confirm its name with the tile still in the
    jaws. game.py chooses the discard: the drawn tile goes from the base camera straight to the container, or it's set on the
    drop zone, a hand tile goes and the drawn tile takes its slot. Where the photos can't name it for you (X, --no-view, no
    read), it's set on the drop zone for you to look at. After the turn: Enter, a correction (S3=5C), `end`, or a note of what went wrong.
@@ -42,6 +42,7 @@ fd_* events, holdup_shot events and photos/, checkpoint.json, play_fd_summary.js
 main checkout.
 """
 import argparse
+import itertools
 import json
 import math
 import sys
@@ -51,12 +52,13 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import cv2
+import numpy as np
 
 from mahjong import (base_cam, base_cam_collect, config, crude_run, desk_video, drift_guard, hardware, face_down_play, face_down_rig, game, hand_view,
                      interventions, lay, layout, markers, play_log, privacy, return_place, takeover, wall_test)
 from mahjong.identity import Votes, parse_fixes
 from mahjong.perception import drain_stdin, sees_backs
-from mahjong.scripted_pick import ScriptedPick
+from mahjong.scripted_pick import ScriptedPick, met_nothing
 from mahjong.session import Session, is_sim, read_events
 
 LAY_WINDOW = "lay the hand and the wall (RealSense view)"
@@ -171,7 +173,8 @@ class Player(crude_run.Run):
         super().__init__(rig, args, ask, slots, {}, station, zone_spot, reader, boxes)
         self.unattended, self.window = args.unattended, window
         self.shots, self.holds, self.corrected, self.registered = 0, {}, 0, 0
-        self.fed_already = None     # a resumed turn whose feed was done before the stop: not asked again
+        self.wall_left = 2          # tiles on the station: a stack is taken to be two high until a draw finds it isn't
+        self.wall_read = False      # whether the camera placed the stack the last wall pick went for
         self.phase = "register"
         self.unsure = None          # the reader's last answer, when it was too unsure to be a name
         self.regrips = 0            # how often the tile being read has been picked up again for another look
@@ -209,6 +212,7 @@ class Player(crude_run.Run):
         if self.args.sim:
             self.sim_table(layer)
         if layer != "flat":
+            self.wall_read = False
             stack = {"level_m": wall_test.LEVEL_M[layer], "beside_m": config.TILE_THICKNESS_M if layer == "bottom" else 0.0}
             if not self.args.look:
                 return {"stack": stack}
@@ -221,6 +225,8 @@ class Player(crude_run.Run):
             if seen is None:
                 self.quitting = True
                 return None
+            placed = seen["across_m"] is not None and not seen["far"]
+            self.wall_read = placed and (self.args.sim or seen.get("along_m") is not None or spot["id"] not in lay.WALL_ALONG_AT)       # not a "g"
             return {"stack": stack, "aim_xy": seen["xy"]}
         flat = {"stack": {"level_m": 0.0, "beside_m": 0.0}}
         if not self.args.look:
@@ -311,8 +317,24 @@ class Player(crude_run.Run):
 
     def goes_again(self, pick, layer):
         """The scripted pick's miss on the mat: looked for again and tried once more. A person is asked after an Esc or a lost camera, for a tile it wouldn't
-        go down on, and at the wall, where the camera can't tell a top tile that's gone."""
+        go down on, and at the wall, but for a stack that shows itself one tile high (shows_one_high)."""
         return self.rig.scripted and self.args.look and layer == "flat" and pick["run"]["stop_reason"] not in ("aborted", "camera") and not self.rig.policy.refused
+
+    KNOWS_ONE_HIGH = True
+
+    def shows_one_high(self, pick):
+        """The script went down to the top tile's height right where the camera had the stack, shut its jaws and they met, with nothing
+        between them on the way: no tile stands that high. A policy's miss doesn't say so, nor a pick that never closed or squeezed a tile out, nor one sent
+        to the station without a reading: then a person is asked."""
+        if not (self.rig.scripted and self.wall_read and pick["run"]["stop_reason"] == "gave up" and not self.rig.policy.refused
+                    and pick["gripper_command"] < config.GRIP_CLOSED_BELOW and pick["gripper_measured"] <= config.HOLDING_MARGIN):
+            return False
+        with np.load(pick["attempt"] / "act_trace.npz") as trace:
+            return met_nothing(trace["state"][:, config.JOINTS.index("gripper")])
+
+    def found_one_high(self, by):
+        self.wall_left = 1
+        self.rig.session.event("fd_one_high", turn=self.turn_no, station=self.station["id"], by=by)
 
     def set_down(self, step, pick, picked_from, spot, layer="flat", ask=True):
         self.moved.add(spot["id"])
@@ -702,7 +724,7 @@ class Player(crude_run.Run):
     def checkpoint(self, phase="play"):
         self.phase = phase
         state = {"phase": phase, "hand": self.hand, "discards": self.discards, "turn": self.turn_no, "unattended": self.unattended,
-                 "beside": self.rig.beside}        # tiles set down beside their spots: a resume picks them from there
+                 "wall_left": self.wall_left, "beside": self.rig.beside}        # tiles set down beside their spots: a resume picks them from there
         path = self.rig.session.dir / "checkpoint.json"
         path.with_suffix(".tmp").write_text(json.dumps(state, indent=2) + "\n")
         path.with_suffix(".tmp").replace(path)
@@ -762,19 +784,35 @@ class Player(crude_run.Run):
             self.rig.session.event("fd_hand_fixed", turn=self.turn_no, fixes=fixes)
             self.checkpoint()
 
+    def left_on_station(self):
+        """After a top tile drawn by hand: how many are left there, which only a person has seen. None: quit."""
+        drain_stdin()
+        while True:
+            answer = self.ask(f"Is there a tile left on {self.station['id']}? Enter = yes, one; 0 = none (the stack was one tile high); q = quit: ").strip().lower()
+            if answer in ("", "1", "0", "q"):
+                return None if answer == "q" else 0 if answer == "0" else 1
+
     def turn(self, plan):
         """One draw to its discard. Returns None to go on, or "win", "end" or "quit"."""
         self.turn_no = plan["turn"]
         print(f"\n=== Turn {self.turn_no}: {crude_run.hand_text(self.slots, self.hand)}")
         self.rig.session.event("fd_turn_start", turn=self.turn_no, slots=self.slots, hand=dict(self.hand), discards=list(self.discards))
-        if plan["feed_before"] and self.turn_no != self.fed_already:
+        if plan["feed_before"]:
             answer = self.feed_wall()
             if answer:
                 return {"e": "end", "q": "quit"}[answer]
+            self.wall_left = 2
         self.view = None        # a new picture each turn: a person fed the wall, or set something right
         got = self.draw(plan)
         if got is None:
             return "quit"
+        if plan["layer"] == "top" and self.in_jaws is None and not got[0]:         # by hand: how high it was is a person's word, whatever the misses said
+            left = self.left_on_station()
+            if left is None:
+                return "quit"
+            self.rig.session.event("fd_wall_left", turn=self.turn_no, left=left)           # for a resume of this turn
+            self.wall_left = left + 1
+        self.wall_left -= 1         # drawn, by the arm or by hand
         name = self.read(*got)
         if name is None:
             return "quit"
@@ -808,19 +846,20 @@ class Player(crude_run.Run):
                 known.update(state.get("beside", {}))
             start = state["turn"] + 1
             self.rig.session.event("fd_resumed", from_session=folder.name, turn=state["turn"], hand=self.hand)
-            left = face_down_play.unfinished_turn(read_events(folder), state["turn"])
+            self.wall_left = state.get("wall_left", face_down_play.wall_left_after(state["turn"]))
+            left = face_down_play.unfinished_turn(read_events(folder), state["turn"], self.wall_left)
             if left is not None:
                 if not self.tidy_unfinished(left):
                     return "quit"
+                self.wall_left = 1 if left["layer"] == "bottom" else 2         # its feed was done before the stop: not asked again
                 if left["choice"] is not None:      # the table now matches the choice: on to the next turn
                     start += 1
-                else:
-                    self.fed_already = left["turn"]
+                    self.wall_left -= 1
             print(f"Resuming {folder.name} at turn {start}: {crude_run.hand_text(self.slots, self.hand)}")
             self.turn_no = start - 1        # the checkpoint's turn is the last one finished: a stop in the next resumes from here
             self.checkpoint()
-        for plan in face_down_play.turn_plan(start):
-            result = self.turn(plan)
+        for turn in itertools.count(start):
+            result = self.turn(face_down_play.next_draw(turn, self.wall_left))
             if result is not None:
                 if result == "end":
                     self.checkpoint("end")
