@@ -25,6 +25,7 @@ ARM_HOLE_PX = 900
 EDGE_FULL, WALL_EDGE_FULL = 30.0, 22.0         # a change of this much (grey levels, the largest channel) counts in full; the wall stands in shade
 MIN_SEEN = 0.45                         # of the outline, off the arm
 MIN_SCORE = 0.6
+INTO_M = 0.003                          # two tiles never share more than this of the mat: a reading is out by up to 2 mm
 
 
 def _outlines(poses, up_m, intrinsics, T):
@@ -102,20 +103,46 @@ def _score(pic, poses, up_m, intrinsics, T, ref, sides, edge_full):
     return total / np.maximum(weight, 1e-6), seen / n_side
 
 
+def overlaps(poses, taken):
+    """Whether a tile at each of poses (n x 3: x, y, yaw_deg) would lie INTO_M or more into one of `taken` [(xy, yaw_deg)]: two can't. By the axis that parts them best."""
+    poses, into = np.atleast_2d(np.asarray(poses, float)), np.zeros(len(np.atleast_2d(poses)), bool)
+    half = np.array(config.TILE_FACE_M) / 2
+
+    def sides_of(deg):
+        a = np.radians(deg)
+        return np.stack([np.stack([np.cos(a), np.sin(a)], -1), np.stack([-np.sin(a), np.cos(a)], -1)], -2)         # along, across
+    own = sides_of(poses[:, 2])
+    for xy, yaw_deg in taken:
+        its = np.broadcast_to(sides_of(yaw_deg), own.shape)
+        axes = np.concatenate([own, its], axis=1)
+        reach = sum(np.abs(axes @ np.swapaxes(box, 1, 2)) @ half for box in (own, its))
+        gap = np.abs(np.einsum("nij,nj->ni", axes, poses[:, :2] - np.asarray(xy, float))) - reach
+        into |= gap.max(axis=1) < -INTO_M
+    return into
+
+
 def measure(image_bgr, xy, yaw_deg, intrinsics, T_cam_to_base, up_m=0.0, back=True, sides=(1, 1, 1, 1), reach_m=REACH_M, most_turn_deg=TURN_DEG,
-            edge_full=EDGE_FULL):
+            edge_full=EDGE_FULL, taken=()):
     """The tile that should lie at xy turned yaw_deg, its top up_m higher than a tile's on the mat: {"xy", "yaw_deg", "score", "seen"} as it does lie,
-    or {"why"} (with the "score" of the best fit, if any) if the picture doesn't say. sides: how much each counts (its +y long side, near end, -y long side, far end)."""
+    or {"why"} (with the "score" of the best fit, if any) if the picture doesn't say. sides: how much each counts (its +y long side, near end, -y long side, far end).
+    taken: where other tiles are known to lie, [(xy, yaw_deg)]: it isn't looked for on top of them, and its colour can be read off them."""
     frames = image_bgr if isinstance(image_bgr, list) else [image_bgr]
     image = np.mean(np.array(frames, np.float32), axis=0).astype(np.uint8) if len(frames) > 1 else frames[0]
     corners = _outlines([(*xy, yaw_deg)], up_m, intrinsics, T_cam_to_base)[0]
     pic = _Picture(image, corners.mean(axis=0))
-    ref = _colour(pic, corners, BACK_LAB if back else FACE_LAB)
+    span = BACK_LAB if back else FACE_LAB
+    ref = _colour(pic, corners, span)
+    for other in taken:         # strayed off its place, there's little of it there: the backs beside it are the same green
+        ref = ref if ref is not None else _colour(pic, _outlines([(*other[0], other[1])], up_m, intrinsics, T_cam_to_base)[0], span)
     if ref is None:
         return {"why": "no tile back's green there" if back else "no white face there"}
     xs, ys = (np.arange(-reach_m, reach_m + 1e-9, 0.002) for _ in range(2))
     turns = np.linspace(-most_turn_deg, most_turn_deg, 2 * math.ceil(most_turn_deg / 4) + 1)
     grid = np.array([(xy[0] + dx, xy[1] + dy, yaw_deg + d) for dx in xs for dy in ys for d in turns if math.hypot(dx, dy) <= reach_m])
+    if len(taken):
+        grid = grid[~overlaps(grid, taken)]
+        if not len(grid):
+            return {"why": "the tiles beside it leave no room for one there"}
     score, seen = _score(pic, grid, up_m, intrinsics, T_cam_to_base, ref, sides, edge_full)
     score = np.where(seen >= MIN_SEEN, score, 0)
     top = []
@@ -131,6 +158,8 @@ def measure(image_bgr, xy, yaw_deg, intrinsics, T_cam_to_base, up_m=0.0, back=Tr
             near = at + np.array([(i, j, k) for i in (-1, 0, 1) for j in (-1, 0, 1) for k in (-1, 0, 1)]) * size
             near[:, 2] = np.clip(near[:, 2], yaw_deg - most_turn_deg, yaw_deg + most_turn_deg)
             s, seen = _score(pic, near, up_m, intrinsics, T_cam_to_base, ref, sides, edge_full)
+            if len(taken):
+                s = np.where(overlaps(near, taken), 0, s)
             i = int(np.argmax(np.where(seen >= MIN_SEEN, s, 0)))
             if i == 13:
                 size = size / 2
@@ -165,6 +194,11 @@ FRAMES = 5                              # pictures averaged for one reading
 TURN_ACTS_DEG = {True: 7.0, False: 8.0}         # face down, face up: a turn under this is within what a reading is out by, and costs the pick nothing
 CLEARLY = 0.12                          # a crosswise fit has to beat the one near the layout's turn by this: straight tiles have fitted crosswise by up to 0.11 more
 TURN_SEEN = 0.7                         # of the outline has to show for its turn to be believed
+ZONE_REACH_M = 0.028                    # the drop zone's tile, set down from the wall's stations, landed an estimated 14-18 mm off: past REACH_M, and all 5 the camera couldn't
+                                        # place in face-down play were there (to 2026-12-29). Safe this far only with the tiles beside it ruled out (measure's taken)
+FAR_SCORE = 0.7                         # and past REACH_M the outline has to fit this well: seven strayed tiles fitted 0.74 up, an erased one's empty place once 0.60
+HOVER_OVER_M = 0.008                    # further off than this, the hover starts over the tile itself
+JAWS_INTO_M = 0.003                     # the jaws' box may lie this far into a tile beside it before a person is asked: it's off the meshes, not measured
 FLAT_AGREES_M = 0.008                   # a reading further than this from where the scan saw the tile is of something else
 FACE_REACH_M = 0.005                    # a white face on white stripes: looked for only right where the detector's box is
 WALL_LOOKS_M = (0.0, 0.015, -0.015, 0.03, -0.03)         # across the wall, where it's looked for: past the first only to tell a person how far to move it
@@ -183,20 +217,29 @@ FLAT_NEARER_M, FLAT_NEARER_AT = 0.005, (*WALL_ROW, "R2")     # a flat tile there
                                         # far out on the 10 flat tiles of 20261229_221602_wall by how they hung in the jaws, and about right on tiles from stacks
 
 
-def flat(frames, tile_xy, yaw_deg, back, intrinsics, T_cam_to_base, saved=False):
+def flat(frames, tile_xy, yaw_deg, back, intrinsics, T_cam_to_base, saved=False, reach_m=None, taken=()):
     """How a tile lies flat on the mat where the scan saw it (tile_xy), the layout having it at yaw_deg: {"yaw_deg": what to aim by, "turned_deg": how far that
     is off the layout's, "read": measure's, with "past" for one turned further than is looked for: not to be picked by the layout}. Only its turn is used: where it is comes from the scan, which the arm's map was fitted to.
-    saved: the scan didn't see it, and tile_xy is only its spot's saved place: then where it's read is "xy" too, up to REACH_M off (None: not read)."""
-    agrees_m = REACH_M + 0.002 if saved else FLAT_AGREES_M
-    read = measure(frames, tile_xy, yaw_deg, intrinsics, T_cam_to_base, back=back, reach_m=REACH_M if back else FACE_REACH_M)
+    saved: the scan didn't see it, and tile_xy is only its spot's saved place: then where it's read is "xy" too, up to REACH_M off (None: not read).
+    reach_m: look this far instead; taken: where the tiles beside it lie (measure)."""
+    reach_m = reach_m or (REACH_M if back else FACE_REACH_M)
+    agrees_m = max(reach_m, REACH_M) + 0.002 if saved else FLAT_AGREES_M
+    read = measure(frames, tile_xy, yaw_deg, intrinsics, T_cam_to_base, back=back, reach_m=reach_m, taken=taken)
     # the other ways it could lie, crosswise say, always asked too: one can pass for a tile near the layout's turn, only not as well
-    other = measure(frames, tile_xy, yaw_deg + 90.0, intrinsics, T_cam_to_base, back=back, reach_m=REACH_M if back else FACE_REACH_M, most_turn_deg=90.0 - TURN_DEG)
+    other = measure(frames, tile_xy, yaw_deg + 90.0, intrinsics, T_cam_to_base, back=back, reach_m=reach_m, taken=taken, most_turn_deg=90.0 - TURN_DEG)
 
     def off(r):
         return abs(layout.wrap_yaw(r["yaw_deg"] - yaw_deg))
     why, near = read.get("why", "the outline found is of something beside it"), read.get("score", 0.0)       # near: one too poor to read, or half hidden, still counts against crosswise
     beside = "xy" in read and math.dist(read["xy"], tile_xy) > agrees_m
     read, other = (r if "xy" in r and math.dist(r["xy"], tile_xy) <= agrees_m else None for r in (read, other))
+    if reach_m > REACH_M:
+        weak = [r is not None and math.dist(r["xy"], tile_xy) > REACH_M and r["score"] < FAR_SCORE for r in (read, other)]
+        if beside or weak[0]:           # not to be believed that far off: one nearer may fit nearly as well. At the edge of that look it's only the far one, cut short
+            got = flat(frames, tile_xy, yaw_deg, back, intrinsics, T_cam_to_base, saved, REACH_M, taken)
+            edge = got["xy"] is not None and math.dist(got["xy"], tile_xy) > REACH_M - 0.002
+            return {"yaw_deg": yaw_deg, "turned_deg": 0.0, "xy": None, "read": {"why": "no clear outline there"}} if edge else got
+        other = None if weak[1] else other
     if beside:              # but not another tile's
         near = 0.0
     hidden = [r is not None and r["seen"] < TURN_SEEN for r in (read, other)]

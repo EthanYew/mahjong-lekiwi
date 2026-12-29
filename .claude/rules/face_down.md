@@ -33,7 +33,7 @@ Face-down tiles: drawing from the wall station, the base camera's reader, the cr
   consecutive hands clean, 0 silent errors** (clean allows up to 3 fixes since 2026-11-20; the tally doesn't count that yet) (`docs/autonomy_plan.md`, "Face-down hands"). A hand not yet reviewed counts for nothing.
 - **An unsure read is no name** (`--reshow-below` 0.6, the owner's ask, 2026-12-29). The reader always answers with some tile: one that had swung round
   in the jaws, its back to the camera, was taken as a 2B at 12% (S10, `20261120_071428_play_fd`), and the jaws read a normal 9.5. So the tile is set down,
-  picked up and shown again, attended too (`Player.read_or_regrip`, `crude_run.REGRIPS`), then a person names it from the last look's photos, which are kept as a hold: unsure isn't faceless
+  picked up and shown again once, attended too (`Player.read_or_regrip`, `crude_run.REGRIPS`: 1 since 2026-12-30, the owner's call), then a person names it from the last look's photos, which are kept as a hold: unsure isn't faceless
   (`20261229_224836_play_fd`, S10: a 6C plain in all 9 photos, dropped, and the person had to lift it), and only `X` drops them. A second look in the same grip never
   changed an answer (4 of 4). Of 185 reviewed holds the 178 right were 0.64 up; 3 of the 7 wrong were over 0.6 (a 7D read 6D at 89%), so this doesn't
   catch every wrong name. Unconfirmed on the arm.
@@ -88,7 +88,7 @@ Face-down tiles: drawing from the wall station, the base camera's reader, the cr
   in the window (`photo_review.Reviewer.type_key`) and it opens with `WINDOW_GUI_NORMAL`. `X` there is no tile visible (`NO_TILE`): such
   a hold can't be named, so its hand is not verified (`hand_tally.blind`): never clean, since whether its name was right is unknown,
   and not waiting, since no review can ever settle it.
-- **`X` at an attended draw has the arm pick the tile off the drop zone again** and show it again (`crude_run.REGRIPS`, 2), and the
+- **`X` at an attended draw has the arm pick the tile off the drop zone again** and show it again (`crude_run.REGRIPS`), and the
   hold saved is the new look's: a faceless hold teaches the reader nothing. After the last regrip, `X` drops the photos and the
   person names the tile by looking; no hold is saved. Unconfirmed on the arm.
 - **The scripted pick in face-down play is told where each tile lies by a look with the arm parked** (`Player.aim`, `--policy scripted_pick`, 2026-12-27):
@@ -104,3 +104,10 @@ Face-down tiles: drawing from the wall station, the base camera's reader, the cr
   What's fed next goes by the tiles left on the station (`Player.wall_left`, in the checkpoint), never the turn's number. **Never start low on a guess**: a wrong "two" costs one
   empty close, a wrong "one" can lift two tiles. The camera's depth isn't used: at L2 stacks read 6-19 mm over the hand's tiles (17 scans, 12-27) and single tiles -2 to 4
   (10 scans, 12-29), too near each other with one tile misread. Unconfirmed on the arm.
+- **The drop zone's tile is looked for further out than a slot's, never on top of the tiles beside it** (`lay.ZONE_REACH_M` with `taken`, 2026-12-29). A tile
+  carried there from the wall landed an estimated 14-18 mm off, past the 16 mm looked for, and all 5 looks that placed nothing were there. On cases cut from real scans: 20-25 mm off,
+  1 of 96 read before and 95 now; 10-15 mm clear of the tile beside it (pasted there), 57 of 99 and 92; no wrong place in 456, and nothing found on 179 empty ones. At `lay.FAR_SCORE` 0.6 all
+  were read, but a tile was found once where there was none. The wide look needs `taken`: without it a neighbour is in reach.
+  The slot just emptied isn't in it once a later picture is taken (`Player.view_emptied`), and is again once it's filled.
+  The jaws need about 9 mm on the S5 side and 19 on the S9 side (`return_place.JAWS`, off the meshes): with less, a person is asked, named the tile in the way
+  (`Player.no_room_for_jaws`). Unconfirmed on the arm.

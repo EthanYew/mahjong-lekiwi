@@ -24,8 +24,8 @@ runs out. Built on the crude run's turn (mahjong/crude_run.py), with every tile 
 5. At the end, turn the 13 over and check them against the robot's hand: a tile it had wrong is a silent error.
 
 A read under --reshow-below is no name, attended or not: a tile gripped badly can have its back to the camera, and the reader
-still says something. The arm sets the tile down (a drawn one on the drop zone), picks it up again and shows it again, up to
-twice, and then a person names it from the last look's photos, which are saved as any hold's are. X there says the face isn't
+still says something. The arm sets the tile down (a drawn one on the drop zone), picks it up again and shows it again,
+once, and then a person names it from the last look's photos, which are saved as any hold's are. X there says the face isn't
 visible: they're dropped, and the person looks at the tile itself (--no-view too).
 
 --unattended: the reader's name is taken, and none is asked but for a tile it still can't read after that. Play goes on with a
@@ -46,6 +46,7 @@ import itertools
 import json
 import math
 import sys
+import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -54,7 +55,7 @@ import cv2
 import numpy as np
 
 from mahjong import (base_cam, base_cam_collect, config, crude_run, desk_video, hardware, face_down_play, face_down_rig, game, hand_view,
-                     interventions, lay, layout, markers, play_log, privacy, takeover, wall_test)
+                     interventions, lay, layout, markers, play_log, privacy, return_place, takeover, wall_test)
 from mahjong.identity import Votes, parse_fixes
 from mahjong.perception import drain_stdin, sees_backs
 from mahjong.scripted_pick import ScriptedPick, met_nothing
@@ -72,7 +73,7 @@ def parse_args(argv=None):
     p.add_argument("--wall-stacks", type=int, default=4, help="stacks of 2 to lay the wall with at the start (default %(default)s)")
     p.add_argument("--top-back-mm", type=float, default=0.0, help="a top tile's hover starts this much nearer the robot (default %(default)s)")
     p.add_argument("--unattended", action="store_true", help="take the reader's names: what's asked is the wall's feed, steps the arm couldn't do, and tiles it "
-                                                                   "can't read after two more tries")
+                                                                   "can't read after another try")
     p.add_argument("--reveal", action="store_true",
                    help="lay the starting hand FACE UP: the overhead camera names all 13 at once, you check them and turn them over, and the "
                         "arm doesn't pick each one up to read it (works with --unattended)")
@@ -177,6 +178,7 @@ class Player(crude_run.Run):
         self.phase = "register"
         self.unsure = None          # the reader's last answer, when it was too unsure to be a name
         self.regrips = 0            # how often the tile being read has been picked up again for another look
+        self.view_emptied = None    # the slot already empty (`emptied`) when they were taken
         self.view, self.moved = None, set()     # the overhead pictures the scripted pick goes by, and the spots with a tile set down since
 
     # --- where the scripted pick is told to go ---
@@ -187,7 +189,7 @@ class Player(crude_run.Run):
         table = face_down_rig.table_of(self.rig)
         for _ in range(2):          # one may have been waiting since before the arm was out of it
             table.snapshot()
-        self.view, self.moved = lay.pictures(table), set()
+        self.view, self.moved, self.view_emptied = lay.pictures(table), set(), self.emptied
 
     def sim_table(self, layer):
         """The sim's mat has one tile to a spot, face up: turned over for the look to find, with another on the wall for each draw."""
@@ -225,22 +227,38 @@ class Player(crude_run.Run):
         flat = {"stack": {"level_m": 0.0, "beside_m": 0.0}}
         if not self.args.look:
             return flat
-        table = face_down_rig.table_of(self.rig)
+        table, looked_again = face_down_rig.table_of(self.rig), False
         while True:
             if again or self.view is None or spot["id"] in self.moved:
                 self.look_over()
             left = self.rig.beside.get(spot["id"], spot["xy"])          # looked for where it was set down
-            seen = lay.flat(self.view, left, spot.get("yaw_deg") or 0.0, True, table.intrinsics, table.T_cam_to_base, saved=True)
+            zone = spot["id"] == markers.ZONE_ID
+            taken = self.beside_zone(table) if zone else []
+            seen = lay.flat(self.view, left, spot.get("yaw_deg") or 0.0, True, table.intrinsics, table.T_cam_to_base, saved=True,
+                            **({"reach_m": lay.ZONE_REACH_M, "taken": [at for _, at in taken]} if zone else {}))
+            tight = self.no_room_for_jaws(seen, taken) if zone and seen["xy"] and not seen["read"].get("past") else None
             self.rig.session.event("lay_check", turn=self.turn_no, step=step, spot=spot["id"], layout_yaw_deg=spot.get("yaw_deg") or 0.0, **seen)
             why = seen["read"].get("why")
-            if seen["xy"] and not seen["read"].get("past"):
+            if seen["xy"] and not seen["read"].get("past") and not tight:
+                self.hover_over(spot, seen, left)
                 off = math.dist(seen["xy"], spot["xy"]) * 1000
                 print(f"  {spot['id']}'s tile lies {off:.0f} mm off its place" + (f", turned {seen['turned_deg']:+.0f} degrees" if seen["turned_deg"] else ""))
                 return {**flat, "aim_xy": seen["xy"], "yaw_deg": seen["yaw_deg"]}
+            if zone and not tight and not looked_again:         # one more picture before a person is called
+                looked_again = again = True
+                continue
+            if zone:
+                self.keep_view(spot["id"])
             # 1 of 2,600 saved readings of a back in a slot (2026-12-27): something is likely wrong there, so not gone for blind
             drain_stdin()
-            answer = self.ask(f"The camera can't tell where {spot['id']}'s tile lies ({why}). Lay it straight on its place, then Enter to look again "
-                              "(g = go to its saved place anyway, h = do this one by hand, q = quit): ").strip().lower()
+            why = tight or why
+            answer = self.ask((f"The arm can't get its jaws round the tile on the {spot['id']}: {tight}. " if tight else f"The camera can't tell where {spot['id']}'s tile lies ({why}). ")
+                              + "Lay it straight on its place, then Enter to look again "
+                              f"(g = go to {'it' if tight else 'its saved place'} anyway, h = do this one by hand, q = quit): ").strip().lower()
+            if answer == "g" and tight:         # it's known where it lies
+                self.broke(step, f"{spot['id']} gone to with little room ({tight})")
+                self.hover_over(spot, seen, left)
+                return {**flat, "aim_xy": seen["xy"], "yaw_deg": seen["yaw_deg"]}
             if answer == "g":
                 self.broke(step, f"{spot['id']} not read from above ({why}): gone to by its saved place")
                 return flat
@@ -250,6 +268,42 @@ class Player(crude_run.Run):
             self.broke(step, f"{spot['id']}'s tile straightened ({why})", by_hand=True)
             self.rig.laid(spot["id"])
             again = True
+
+    def hover_over(self, spot, seen, left):
+        """The hover starts over the zone's tile, not over where it was meant to land (`left`), when that's far off it."""
+        if spot["id"] == markers.ZONE_ID and math.dist(seen["xy"], left) > lay.HOVER_OVER_M:
+            self.rig.beside[spot["id"]] = list(seen["xy"])
+
+    def beside_zone(self, table):
+        """How the hand's tiles near the drop zone lie in this look: [(slot, (xy, yaw_deg))]. One the look can't place is taken to lie where it was last
+        put, and one turned too far to say how counts lying both ways (as return_place.read_turns). The slot emptied for the zone's tile counts only in a
+        picture from before that, and only if it's read: in a later one, a tile near it is the zone's own."""
+        out = []
+        for spot in self.spot_of.values():
+            emptied = spot["id"] == self.emptied
+            if math.dist(spot["xy"], self.zone_spot["xy"]) > return_place.NEAR_M or emptied and self.view_emptied == self.emptied:
+                continue
+            yaw = spot.get("yaw_deg") or 0.0
+            at = self.rig.beside.get(spot["id"]) or self.rig.where.get(spot["id"]) or spot["xy"]
+            seen = lay.flat(self.view, at, yaw, True, table.intrinsics, table.T_cam_to_base, saved=True)
+            if seen["xy"] or not emptied:
+                at = list(seen["xy"] or at)
+                out += [(spot["id"], (at, seen["yaw_deg"]))] + ([(spot["id"], (at, seen["yaw_deg"] + 90.0))] if seen["read"].get("past") else [])
+        return out
+
+    def no_room_for_jaws(self, seen, taken):
+        """Why the jaws don't go down round the zone's tile without landing on one beside it, or None. A near thing is gone for: the script feels
+        what it comes down on, and lifts without closing."""
+        there = [(slot, at) for slot, at in taken if slot != self.emptied]
+        room, which = return_place.jaw_room(seen["xy"], seen["yaw_deg"], [at for _, at in there])
+        slot = None if which is None else there[which][0]
+        self.rig.session.event("zone_room", turn=self.turn_no, room_m=None if which is None else room, beside=slot)
+        return f"{slot}'s tile is about {-room * 1000:.0f} mm too close" if room < -lay.JAWS_INTO_M else None
+
+    def keep_view(self, name):
+        """The picture a person was asked about, for finding out why."""
+        if self.view:
+            cv2.imwrite(str(self.rig.session.dir / f"unread_t{self.turn_no}_{name}_{time.strftime('%H%M%S')}.jpg"), self.view[-1])
 
     def goes_again(self, pick, layer):
         """The scripted pick's miss on the mat: looked for again and tried once more. A person is asked after an Esc or a lost camera, for a tile it wouldn't
@@ -308,7 +362,7 @@ class Player(crude_run.Run):
 
     def read_or_regrip(self, frames, from_pose, spot, **fields):
         """The held tile's name. While the reader is too unsure for one, the tile goes down on `spot` (a slot's is back there already),
-        and is picked up and shown again, up to REGRIPS times: the same grip shown twice never changed an answer (4 of 4). Returns
+        and is picked up and shown again, REGRIPS times at most: the same grip shown twice never changed an answer (4 of 4). Returns
         (frames, poses, guess) of the last look that has photos, for a person to name it from when there's no guess (--no-view: no frames,
         they look at the tile), or None if one quit."""
         self.regrips = 0
