@@ -2053,7 +2053,13 @@ v4 (2026-10-27: the July frames + 21 of the current scene, split by Roboflow) lo
 on the exam, 52.4% vs 66.7% right overall: it named 93% of what it found right but found only 56%,
 less sure of the current scene the longer it trained (95% of its frames were July ones).
 
-backs_v3 (2026-11-16, live since: `tile_detector@f4392437`): v8's start + the face-down captures of 2026-11-14 (Roboflow training
+backs_v4 (2026-12-29, live since: `tile_detector@a2d607bd`): backs_v3's start + 62 frames of turned backs (38 from the scripted runs of
+2026-12-27, 24 captured in daylight, dim daylight and lamp light; Roboflow training v11, split with `--seed 3` so the three captures
+stay in train). On the exam (test project v10, 141 frames): turned backs called back **95.0% under the lamp (backs_v3: 20.0%) and 98.4%
+in daylight (60.3%)**, all backs 98.8% (80.9%), 0.01 false backs per face-up frame. Face tiles 96.7% right overall (95.7%), without
+flowers **98.0%** (97.2%); 1F read as 3F more often (7 vs 2). It names some tiles in the discard container. Not yet run on the arm.
+
+backs_v3 (2026-11-16, live until backs_v4: `tile_detector@f4392437`): v8's start + the face-down captures of 2026-11-14 (Roboflow training
 v10), with the `back` class. On the exam (test project v9): backs called back 98.9% on the standard mat and 97.4% on green paper, 0
 false backs, back centres within 1mm of face centres. Face tiles **96.1% right overall vs v8's 97.1%** (without flowers 97.7% vs
 98.7%): the owner took that drop to see backs (2026-11-16), to be won back with hard examples from play. Worst: 7C, 1F, 3C, 5C, 3D, 7D.
@@ -2123,8 +2129,8 @@ tile (play and the name ledger give it no votes). With it, `bench.py --face-down
    to `assets/tile_detector.pt`. `detector_eval.py` prints both numbers per group with pass/FAIL (`backs`: labelled, boxed,
    called back, false backs per frame), the face tiles scored alone (`faces only`, so the live weights compare fairly), and,
    for tiles scanned face up and then flipped in place a scan apart, how far the back box's centre sits from the face box's
-   on the table (median within 2mm along x and y, as seen and with the hand's own move taken out, and 90% of tiles within 4mm once that move,
-   read from the labels, is taken out, over at least 8 tiles; each tile counted once). From a worktree, pass
+   on the table (median within 2mm along x and y, as seen in the exam sessions not marked `"tiles_moved": true` in `data/detector_exam.json` (mark one whose tiles you moved between scans), and over all of them with the hand's own move taken out, and 90% of tiles within 4mm once that move,
+   read from the labels, is taken out, over at least 8 tiles in unmarked sessions; each tile counted once). From a worktree, pass
    `--sessions-dir` (the main checkout's `sessions/`): the check needs each scan's saved camera. Passing that last check is what lets the bench
    fit face-down hover and return samples (saved as `data/detector_eval/weights@<hash>_back_centres.json`).
    ```

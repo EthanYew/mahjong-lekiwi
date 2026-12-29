@@ -508,6 +508,53 @@ def test_a_hand_that_nudged_every_tile_does_not_hide_a_bias(tmp_path):
     assert abs(result["median_dy_mm"]) < 0.01 and abs(result["less_hand_median_dy_mm"]) > 2 and not result["passes"]
 
 
+def moved_on(images, px):
+    """The hand moved every tile px along u before the second scan, and both the labels and the detector saw it."""
+    for t in images[1]["truth"] + images[1]["said"]:
+        t["xyxy"] = [t["xyxy"][0] + px, t["xyxy"][1], t["xyxy"][2] + px, t["xyxy"][3]]
+    return images
+
+
+MOVED = "20261229_110000_capture"
+
+
+def test_a_session_marked_moved_does_not_fail_a_good_detector(tmp_path):
+    images = flipped_scans(tmp_path, 0) + moved_on(flipped_scans(tmp_path, 0, tiles=12, session=MOVED), 6)
+    assert not detector.back_centres(images, sessions_dir=tmp_path)["passes"]       # not marked: all tiles count as seen
+    result = detector.back_centres(images, sessions_dir=tmp_path, moved={MOVED})
+    assert result["measured"] == 20 and result["in_place"] == 8 and result["passes"]
+    assert abs(result["median_dy_mm"]) > 2 and abs(result["in_place_median_dy_mm"]) < 0.01
+    old = {k: v for k, v in result.items() if not k.startswith("in_place")}         # saved before in_place: all tiles as seen
+    assert not detector.centre_verdict(old)["passes"]
+    exam = {"sessions": {MOVED: {"tiles_moved": True}, "20261116_090000_capture": {}}}
+    assert detector.moved_sessions(exam) == {MOVED}
+
+
+def test_a_bias_the_labels_share_still_fails_and_moved_sessions_alone_never_pass(tmp_path):
+    shared = flipped_scans(tmp_path / "a", 0) + moved_on(
+        flipped_scans(tmp_path / "a", 0, tiles=30, session="20261116_100000_capture"), 6)    # labels and detector both off
+    assert not detector.back_centres(shared, sessions_dir=tmp_path / "a", moved={MOVED})["passes"]
+    alone = detector.back_centres(flipped_scans(tmp_path / "b", 0, tiles=12, session=MOVED), sessions_dir=tmp_path / "b",
+                                  moved={MOVED})
+    assert alone["measured"] == 12 and alone["in_place"] == 0 and not alone["passes"]
+    import detector_eval
+    detector_eval.report_centres(alone)                  # prints with nothing in place
+
+
+def test_a_check_with_more_tiles_in_place_replaces_one_of_moved_tiles(tmp_path, monkeypatch):
+    import detector_eval
+    weights = tmp_path / "w.pt"
+    weights.write_bytes(b"weights")
+    monkeypatch.setattr(config, "DETECTOR_EVAL", tmp_path / "eval")
+    moved = detector.back_centres(flipped_scans(tmp_path / "a", 0, tiles=14, session=MOVED), sessions_dir=tmp_path / "a",
+                                  moved={MOVED})
+    still = detector.back_centres(flipped_scans(tmp_path / "b", 0, tiles=9), sessions_dir=tmp_path / "b")
+    assert detector_eval.save_centres(weights, moved, "exam_a") and detector_eval.save_centres(weights, still, "exam_b")
+    assert detector.backs_checked(weights)
+    assert detector_eval.save_centres(weights, moved, "exam_a") is None
+    assert detector.backs_checked(weights)
+
+
 def test_flips_take_a_scans_lowest_frame_and_skip_a_scan_not_exported(tmp_path):
     images = flipped_scans(tmp_path, 0, tiles=3)
     images[1]["frame"] = Path(str(images[1]["frame"]).replace("002_capture", "004_capture"))     # 002-003 not exported
