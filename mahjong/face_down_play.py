@@ -19,7 +19,8 @@ from . import base_cam, base_cam_collect, config, game, hand_view, layout, perce
 from .session import read_events
 
 PLAY_KIND = base_cam_collect.PLAY_KIND
-RESHOW_BELOW = 0.6      # unattended: a read under this gets a second hold at the poses. From 6 reads on 2026-11-17: wrong at 0.41 and 0.61, right at 0.85-0.95
+RESHOW_BELOW = 0.6      # a read under this is no name: the tile is set down, picked up again and shown again. Of 185 reviewed play holds
+                        # (to 2026-12-29) the 178 right were 0.64 and up, 4 of the 7 wrong under it: one with its back to the camera at 0.12
 REVEAL_SCANS = 3        # --reveal: scans of the 13 lying face up, each config.DETECTION_FRAMES frames, voted together (play.py's REGISTER_SCANS)
 OFF_OUTLINE_M = 0.012   # --reveal: a tile turned over further than this from its place is put back first. A judgment: a policy goes to the
                         # saved place, not the tile, and the scripted pick starts to miss between 6 and 16mm

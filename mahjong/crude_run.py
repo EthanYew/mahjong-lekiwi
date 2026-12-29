@@ -107,7 +107,8 @@ WINDOW = "what the base camera saw"
 HELD_WAIT_S = 20.0      # the photo window with the drawn tile still gripped: past this with nothing typed, it's set on the zone.
                         # The gripper stalls on a held tile (motion.md), so a person's open-ended wait isn't spent holding. Unconfirmed on the arm
 TIMED_OUT = object()    # type_in_window gave up waiting
-REGRIPS = 2     # X (face not visible): the arm picks the tile up again and shows it again, this many times before a person names it
+REGRIPS = 2     # X (face not visible), or a read play_face_down won't take: the arm picks the tile up again and shows it again, this
+                # many times before a person names it
 
 
 def photos_with_guess(frames, guess, typed):
@@ -286,20 +287,13 @@ class Run:
             self.broke(step, f"lost {what} before the container")
 
     def show_held(self, pick, step):
-        """The held tile at every saved pose (Rig.show), more looks if `more_looks` wants them, each photo face-blurred into the
+        """The held tile at every saved pose (Rig.show), each photo face-blurred into the
         pick's attempt folder. Returns (frames, which pose each is from); a hold that stopped early is noted under `step`."""
         frames, from_pose, problem = self.rig.show(self.rng, still_held=self.jaws_have_tile)
         if problem:
             self.broke(step, problem)
-        else:
-            frames, from_pose = self.more_looks(frames, from_pose)
         for i, (frame, pose) in enumerate(zip(frames, from_pose)):
             cv2.imwrite(str(pick["attempt"] / f"base_{pose}_{i}.jpg"), privacy.blur_faces(frame)[0])
-        return frames, from_pose
-
-    def more_looks(self, frames, from_pose):
-        """A second hold at the poses, while the tile is still held: none here (a person reads every tile); play_face_down's
-        unattended mode takes one when the reader isn't sure."""
         return frames, from_pose
 
     def draw(self, plan):
@@ -363,8 +357,8 @@ class Run:
         return got and got[0]
 
     def regrip(self, spot, tries):
-        """X said the face wasn't visible (a tile held badly, out of view): pick the tile up again from `spot`, where it lies
-        face down, show it again and set it back. Returns (frames, poses): none if it couldn't be picked (a person then names it
+        """X said the face wasn't visible (a tile held badly, out of view), or play_face_down's reader couldn't name it: pick the
+        tile up again from `spot`, where it lies face down, show it again and set it back. Returns (frames, poses): none if it couldn't be picked (a person then names it
         by looking). None if a person quit."""
         print(f"  Picking it up again from {spot['id']} for another look ({tries} of {REGRIPS}).")
         self.rig.session.event("crude_regrip", turn=self.turn_no, spot=spot["id"], tries=tries)
