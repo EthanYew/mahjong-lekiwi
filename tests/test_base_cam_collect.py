@@ -229,7 +229,7 @@ def looking(monkeypatch, script, *reads):
     monkeypatch.setattr(script.lay, "flat", lambda *a, **k: {"yaw_deg": 0.0, "turned_deg": 0.0, "read": {}, **next(reads)})
     monkeypatch.setattr(script, "put_back_by_hand", lambda rig, placement, spot, ask, why, prompt: asked.append(why) or "")
     session = SimpleNamespace(event=lambda *a, **k: None)
-    return SimpleNamespace(realsense=SimpleNamespace(intrinsics=None, T_cam_to_base=None, snapshot=lambda: fresh.append(1)), beside={}, session=session), asked
+    return SimpleNamespace(scripted=False, realsense=SimpleNamespace(intrinsics=None, T_cam_to_base=None, snapshot=lambda: fresh.append(1)), beside={}, session=session), asked
 
 
 SPOT = {"id": "S7", "xy": [0.19, 0.0]}
@@ -239,7 +239,7 @@ def test_a_tile_the_camera_reads_is_picked_from_there_without_asking(monkeypatch
     script = script_in(monkeypatch, tmp_path)
     rig, asked = looking(monkeypatch, script, *[{"xy": [0.194, 0.002]}] * 5)
     counters = {}
-    assert [script.find_tile(rig, {"tile": "5C"}, SPOT, None, counters) for _ in range(5)] == [([0.194, 0.002], "")] * 5 and not asked
+    assert [script.find_tile(rig, {"tile": "5C"}, SPOT, None, counters) for _ in range(5)] == [({"aim_xy": [0.194, 0.002]}, "")] * 5 and not asked
 
 
 @pytest.mark.parametrize("read", [{"xy": [0.200, 0.0]}, {"xy": [0.19, 0.0], "turned_deg": 14.0},
@@ -247,14 +247,14 @@ def test_a_tile_the_camera_reads_is_picked_from_there_without_asking(monkeypatch
 def test_a_strayed_tile_is_straightened_by_a_person_and_looked_at_again(monkeypatch, tmp_path, read):
     script = script_in(monkeypatch, tmp_path)
     rig, asked = looking(monkeypatch, script, read, {"xy": [0.191, 0.0]})
-    assert script.find_tile(rig, {"tile": "5C"}, SPOT, None, {}) == ([0.191, 0.0], "") and len(asked) == 1
+    assert script.find_tile(rig, {"tile": "5C"}, SPOT, None, {}) == ({"aim_xy": [0.191, 0.0]}, "") and len(asked) == 1
 
 
 def test_a_tile_still_strayed_after_a_person_is_asked_about_again_never_gone_for(monkeypatch, tmp_path):
     script = script_in(monkeypatch, tmp_path)
     crosswise = {"xy": None, "read": {"why": "it's turned about 90 degrees", "past": True}}
     rig, asked = looking(monkeypatch, script, crosswise, crosswise, {"xy": [0.19, 0.0]})
-    assert script.find_tile(rig, {"tile": "5C"}, SPOT, None, {}) == ([0.19, 0.0], "") and len(asked) == 2
+    assert script.find_tile(rig, {"tile": "5C"}, SPOT, None, {}) == ({"aim_xy": [0.19, 0.0]}, "") and len(asked) == 2
 
 
 def test_a_tile_the_camera_cant_find_is_taken_to_be_there_only_when_a_person_just_put_it_there(monkeypatch, tmp_path):
@@ -262,7 +262,7 @@ def test_a_tile_the_camera_cant_find_is_taken_to_be_there_only_when_a_person_jus
     rig, asked = looking(monkeypatch, script, *[{"xy": None, "read": {"why": "no tile back's green there"}}] * 9)
     counters, seen = {}, []
     for _ in range(3):
-        assert script.find_tile(rig, {"tile": "5C"}, SPOT, None, counters) == (None, "")
+        assert script.find_tile(rig, {"tile": "5C"}, SPOT, None, counters) == ({}, "")
         seen.append(len(asked))
     assert seen == [0, 1, 2]
 
@@ -271,7 +271,7 @@ def test_a_tile_set_down_beside_its_spot_on_purpose_hasnt_strayed(monkeypatch, t
     script = script_in(monkeypatch, tmp_path)
     rig, asked = looking(monkeypatch, script, {"xy": [0.201, 0.0]})
     rig.beside["S7"] = [0.200, 0.0]
-    assert script.find_tile(rig, {"tile": "5C"}, SPOT, None, {}) == ([0.201, 0.0], "") and not asked
+    assert script.find_tile(rig, {"tile": "5C"}, SPOT, None, {}) == ({"aim_xy": [0.201, 0.0]}, "") and not asked
 
 
 @pytest.mark.parametrize("answers, shots", [(["", "s"], []), (["", "", "d"], ["1B"])])       # EW left out at the laying; EW skipped before its first pickup
@@ -279,7 +279,7 @@ def test_a_tile_left_alone_in_its_group_isnt_collected(monkeypatch, tmp_path, an
     script = script_in(monkeypatch, tmp_path, poses=1)
     real = script.find_tile
     if len(answers) > 2:
-        monkeypatch.setattr(script, "find_tile", lambda rig, placement, *a: (None, "s") if placement["tile"] == "EW" else real(rig, placement, *a))
+        monkeypatch.setattr(script, "find_tile", lambda rig, placement, *a: ({}, "s") if placement["tile"] == "EW" else real(rig, placement, *a))
     folder, _ = collect(script, ["--spots", "S5,S9", "--tiles", "1B,EW", "--target-holds", "3", "--frames", "1"], ["", "", "", *answers])
     assert [e["tile"] for e in read_events(folder) if e["type"] == "holdup_shot"] == shots
 
@@ -287,7 +287,7 @@ def test_a_tile_left_alone_in_its_group_isnt_collected(monkeypatch, tmp_path, an
 def test_a_return_is_aimed_from_where_the_camera_saw_the_tile(monkeypatch, tmp_path):
     from mahjong import face_down_rig
     script, real, picked = script_in(monkeypatch, tmp_path, poses=1), face_down_rig.Rig.set_down, []
-    monkeypatch.setattr(script, "find_tile", lambda rig, placement, spot, ask, counters: ([spot["xy"][0] + 0.003, spot["xy"][1]], ""))
+    monkeypatch.setattr(script, "find_tile", lambda rig, placement, spot, ask, counters: ({"aim_xy": [spot["xy"][0] + 0.003, spot["xy"][1]]}, ""))
     monkeypatch.setattr(face_down_rig.Rig, "set_down", lambda self, pick, at, **k: (picked.append((pick["picked_xy"], at["xy"])), real(self, pick, at, **k))[1])
     collect(script, ["--spots", "S7", "--tiles", "5C", "--target-holds", "1", "--frames", "1"], ["", "", "", "", "d", ""])
     assert len(picked) == 2 and all(xy[0] == pytest.approx(home[0] + 0.003) for xy, home in picked)
@@ -448,3 +448,42 @@ def test_a_camera_that_keeps_tearing_is_rerun_once_then_counts_as_a_miss(monkeyp
     gave_up = [e["misses"] for e in read_events(folder) if e["type"] == "holdup_gave_up"]
     assert gave_up and set(gave_up) == {2}
     assert len(calls) == 4 and len(gave_up) == 1          # a pick and its rerun, twice, for the two misses; a tile given up isn't turned round
+
+
+def test_the_scripted_pick_collects_and_asks_about_a_tile_it_cant_place(monkeypatch, tmp_path):
+    from mahjong import lay
+    from mahjong.scripted_pick import ScriptedPick
+    script = script_in(monkeypatch, tmp_path, poses=1)
+    aimed, aim, looks, flat = [], ScriptedPick.aim, [], lay.flat
+    monkeypatch.setattr(ScriptedPick, "aim", lambda self, xy, yaw, **k: (aimed.append(list(xy)), aim(self, xy, yaw, **k))[1])
+
+    def looked(*a, **k):
+        looks.append(1)
+        return {"yaw_deg": 0.0, "turned_deg": 0.0, "xy": None, "read": {"why": "no clear outline there"}} if len(looks) == 1 else flat(*a, **k)
+    monkeypatch.setattr(lay, "flat", looked)
+    folder = run_script(script, ["--policy", "scripted_pick", "--tiles", "5C", "--target-holds", "1", "--rounds", "1", "--frames", "1"], ["", "", "", "", "", "d", ""])
+    picks = [e for e in read_events(folder) if e["type"] == "holdup_pick"]
+    assert picks and all(p["success"] and p["policy"] == "scripted_pick" for p in picks)
+    assert len(looks) == len(picks) + 1 == len(aimed) + 1        # looked at again once it was laid straight
+
+
+def test_the_scripted_pick_is_never_sent_without_being_told_where():
+    import base_cam_collect as script
+    from mahjong import face_down_rig
+    args = script.parse_args(["--sim", "--policy", "scripted_pick"])
+    rig = face_down_rig.Rig(args, [{"id": "S7", "xy": [0.152, -0.011]}], ["base_view_1"])
+    with pytest.raises(ValueError, match="told where"):
+        rig.pick("5C", {"id": "S7", "xy": [0.152, -0.011]})
+    for argv in (["--layout", "even-hand14"], ["--hover-lower-mm", "3"]):
+        with pytest.raises(SystemExit):
+            script.parse_args(["--policy", "scripted_pick", *argv])
+
+
+def test_a_run_of_scripted_grips_off_the_same_way_stops_to_ask(monkeypatch, tmp_path):
+    from mahjong import wrist_shadow
+    monkeypatch.setattr(wrist_shadow, "log", lambda *a, **k: {"would": "shift", "along_mm": -6.0, "across_mm": 0.0, "crooked_deg": 0.0})
+    script = script_in(monkeypatch, tmp_path, poses=1)
+    asked, answers = [], iter(["", "", "", "", "", "", "d", "q"])
+    folder = script.main(["--sim", "--policy", "scripted_pick", "--spots", "S5,S7,S9", "--tiles", "1B,EW,7C", "--target-holds", "2", "--frames", "1"],
+                         ask=lambda prompt: asked.append(prompt) or next(answers, "q"))
+    assert "too far out" in asked[-1] and sum(e["type"] == "holdup_pick" for e in read_events(folder)) == 3

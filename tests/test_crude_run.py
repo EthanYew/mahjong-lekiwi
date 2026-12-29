@@ -600,3 +600,51 @@ def test_a_camera_that_keeps_tearing_is_rerun_once_then_a_miss_not_retried_forev
     first = events_of(folder, "crude_break")[0]
     assert first["step"] == "draw" and "camera" in first["what"]
     assert any("Enter = try again, h = do this one by hand" in p for p in prompts)
+
+
+# --- the pick with no learning ---
+
+def test_the_scripted_pick_draws_from_a_wall_one_high_and_plays(monkeypatch, tmp_path):
+    from mahjong.scripted_pick import ScriptedPick
+    script = script_in(monkeypatch, tmp_path)
+    aimed, aim = [], ScriptedPick.aim
+    monkeypatch.setattr(ScriptedPick, "aim", lambda self, xy, yaw, **k: (aimed.append((list(xy), k)), aim(self, xy, yaw, **k))[1])
+    folder, _ = run(script, ["--policy", "scripted_pick", "--turns", "1"], [*LIGHT, "", "", "EW", ""])       # thrown
+    picks = events_of(folder, "crude_pick")
+    assert [p["step"] for p in picks] == ["draw"]
+    assert all(p["held"] for p in picks) and len(aimed) == len(picks) and not events_of(folder, "crude_break")
+    assert aimed[0][1] == {"level_m": 0.0, "beside_m": 0.0} and events_of(folder, "wall_look")[0]["layer"] == "flat"
+    assert {a["policy"] for a in events_of(folder, "attempt")} == {"scripted_pick"}
+
+
+def test_the_scripted_picks_place_in_the_hand_is_filled_from_the_zone(monkeypatch, tmp_path):
+    keeping(monkeypatch)
+    script = script_in(monkeypatch, tmp_path)
+    folder, _ = run(script, ["--policy", "scripted_pick", "--turns", "1", "--stacked"], [*LIGHT, "", "", "9C", ""])
+    assert [p["step"] for p in events_of(folder, "crude_pick")] == ["draw", "pick_from_hand", "pick_from_zone"]
+    assert all(p["held"] for p in events_of(folder, "crude_pick")) and events_of(folder, "wall_look")[0]["layer"] == "top"
+
+
+@pytest.mark.parametrize("argv", [["--layout", "even-hand13"], ["--wall-layout", "wall-stations"], ["--top-back-mm", "5"], ["--dagger-dataset", "Yewy/d"]])
+def test_the_scripted_pick_is_refused_where_it_wasnt_measured(argv):
+    import crude_run as script
+    with pytest.raises(SystemExit):
+        script.parse_args(["--hand", HAND, "--policy", "scripted_pick", *argv])
+
+
+def test_the_scripted_pick_takes_new_pictures_every_turn(monkeypatch, tmp_path):
+    """A tile straightened between turns was gone for where it had lain."""
+    keeping(monkeypatch)
+    script, views = script_in(monkeypatch, tmp_path), []
+    draw = crude_run.Run.draw
+    monkeypatch.setattr(crude_run.Run, "draw", lambda self, plan: (views.append(self.view), draw(self, plan))[1])
+    run(script, ["--policy", "scripted_pick", "--turns", "2"], [*LIGHT, "", "", "9C", "", "", "9C", ""])
+    assert views == [None, None]
+
+
+def test_a_run_of_scripted_grips_off_the_same_way_stops_to_ask(monkeypatch, tmp_path):
+    from mahjong import wrist_shadow
+    monkeypatch.setattr(wrist_shadow, "log", lambda *a, **k: {"would": "shift", "along_mm": -6.0, "across_mm": 0.0, "crooked_deg": 0.0})
+    script, asked = script_in(monkeypatch, tmp_path), []
+    script.main(["--sim", "--hand", HAND, "--policy", "scripted_pick", "--turns", "4"], ask=lambda prompt: asked.append(prompt) or ("q" if "too far out" in prompt else "9C" if "name" in prompt.lower() else ""))
+    assert "too far out" in "".join(asked)

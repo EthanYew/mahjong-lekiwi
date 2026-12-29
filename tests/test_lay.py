@@ -384,6 +384,19 @@ def test_which_of_the_two_fits_is_believed(monkeypatch, near, crosswise, turned,
     assert got["turned_deg"] == pytest.approx(turned) and bool(got["read"].get("past")) == past
 
 
+@pytest.mark.parametrize("colour", [GREEN, WHITE])
+@pytest.mark.parametrize("turn", [0, 20, 44, 46, 60, 88, -30, -47, -75])
+def test_with_no_layout_any_turn_is_read(colour, turn):
+    got = lay.any_turn([put(mat(), SPOT["xy"], turn, colour=colour)], SPOT["xy"], colour == GREEN, K, T)
+    assert abs(layout.wrap_yaw(got["yaw_deg"] - turn)) < 5 and "why" not in got["read"]
+
+
+def test_a_tile_that_could_lie_either_way_is_not_guessed_at(monkeypatch):
+    reads = iter([{"xy": SPOT["xy"], "yaw_deg": 2.0, "score": 0.84, "seen": 1.0}, {"xy": SPOT["xy"], "yaw_deg": 90.0, "score": 0.80, "seen": 1.0}])
+    monkeypatch.setattr(lay, "measure", lambda *a, **k: next(reads))
+    assert lay.any_turn([], SPOT["xy"], False, K, T)["read"]["past"]
+
+
 def test_a_back_is_aimed_at_where_its_outline_lies_in_every_script_and_a_face_where_the_scan_has_it():
     """run_scripted.py (a scan's place) and play_face_down.py (saved) aim at the same spot for the same tile."""
     xy = [SPOT["xy"][0] + 0.005, SPOT["xy"][1] - 0.003]
@@ -392,3 +405,10 @@ def test_a_back_is_aimed_at_where_its_outline_lies_in_every_script_and_a_face_wh
     assert scanned["aim_xy"] == saved["aim_xy"] and math.dist(scanned["aim_xy"], xy) < 0.002 and scanned["xy"] is None
     assert lay.flat([put(mat(), xy, 3.0, colour=WHITE)], SPOT["xy"], 3.0, False, K, T)["aim_xy"] == SPOT["xy"]
     assert lay.flat([mat()], SPOT["xy"], 3.0, True, K, T)["aim_xy"] == SPOT["xy"]       # nothing read
+
+
+def test_with_no_layout_a_tile_the_scan_missed_is_aimed_at_where_its_outline_lies_face_or_back():
+    xy = [SPOT["xy"][0] + 0.004, SPOT["xy"][1] - 0.002]
+    for colour, saved, outline in ((WHITE, True, True), (GREEN, True, True), (GREEN, False, True), (WHITE, False, False)):
+        got = lay.any_turn([put(mat(), xy, 3.0, colour=colour)], SPOT["xy"], colour == GREEN, K, T, saved=saved)
+        assert math.dist(got["aim_xy"], xy if outline else SPOT["xy"]) < 0.002

@@ -235,6 +235,9 @@ def main(argv=None):
         if args.slice != "train":
             raise SystemExit("--policy records DAgger corrections, which are training data: leave --slice at train")
         from mahjong.policy import Policy, next_command
+        from mahjong.scripted_pick import ScriptedPick
+        if args.policy == ScriptedPick.id:
+            raise SystemExit(f"--policy records corrections for a policy to train on, and {ScriptedPick.id} learns nothing: run it with bench.py")
         policy = Policy(args.policy)
         hover = dict(policy.hover)
         print(f"DAgger: {policy.id} drives from its hover {hover}; press A on the gamepad to take over")

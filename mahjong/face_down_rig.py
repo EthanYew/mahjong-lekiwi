@@ -29,7 +29,7 @@ class Rig:
         from mahjong.scripted_pick import ScriptedPick
         self.scripted = scripted = args.policy == ScriptedPick.id
         if scripted and not getattr(args, "script_ok", False):
-            raise SystemExit(f"{ScriptedPick.id} runs in scripts/wall_test.py and scripts/play_face_down.py only: it has to be told what lies under and around the tile")
+            raise SystemExit(f"{ScriptedPick.id} doesn't run here: it can't see, so a script has to tell it what lies under and around the tile (mahjong/scripted_aim.py)")
         self.desk_camera = None         # the RealSense, whatever it was opened for: the above, a desk video (--record-desk) or the scripted pick's look: what look() sees with
         if args.sim:
             from mahjong import sim
@@ -166,6 +166,8 @@ class Rig:
         aim_xy, yaw_deg: where the camera has it and how it's turned there, if not as the spot has it (lay.wall, lay.flat).
         Returns {"hover", "run", "attempt", "holding", ...} or {"unreachable": True}. The arm is left holding at rest, or with
         `direct` lifted clear over the spot (a miss, an abort or a takeover still rests: a person is asked next)."""
+        if self.scripted and stack is None:         # it would go where the last tile was
+            raise ValueError("the scripted pick has to be told where the tile lies: give stack (mahjong/scripted_aim.py)")
         if (self.direct or self.beside) and self.arm.is_at_rest():       # the arm's out of the picture now, and won't be at the set-down
             self.look()
         x, y = at = [float(v) for v in self.beside.get(spot["id"], spot["xy"])]

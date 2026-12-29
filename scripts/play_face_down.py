@@ -44,9 +44,7 @@ main checkout.
 import argparse
 import itertools
 import json
-import math
 import sys
-import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -55,7 +53,7 @@ import cv2
 import numpy as np
 
 from mahjong import (base_cam, base_cam_collect, config, crude_run, desk_video, drift_guard, hardware, face_down_play, face_down_rig, game, hand_view,
-                     interventions, lay, layout, markers, play_log, privacy, return_place, takeover, wall_test)
+                     interventions, layout, markers, play_log, privacy, scripted_aim, takeover, wall_test)
 from mahjong.identity import Votes, parse_fixes
 from mahjong.perception import drain_stdin, sees_backs
 from mahjong.scripted_pick import ScriptedPick, met_nothing
@@ -90,7 +88,7 @@ def parse_args(argv=None):
     p.add_argument("--policy", default=None, help="policy id (default: the registry's default), or scripted_pick: the pick with no learning, "
                    "with the default layouts only")
     p.add_argument("--no-look", dest="look", action="store_false",
-                   help="scripted_pick: don't look with the overhead camera where each tile lies before its pick: go by its saved place")
+                   help=scripted_aim.NO_LOOK_HELP)
     p.add_argument("--no-view", action="store_true", help="no windows: the hand to lay and the hand check in the terminal only")
     p.add_argument("--record-desk", action="store_true",
                    help="keep a slow video of the desk from the RealSense (desk.mp4, 2 fps) for scripts/game_video.py")
@@ -103,12 +101,8 @@ def parse_args(argv=None):
         p.error("--on-my-word goes with --end-check and says why")
     if args.reveal and any(a is not None for a in (args.resume, args.end_check, args.report)):
         p.error("--reveal starts a new hand: not with --resume, --end-check or --report")
-    if args.policy == ScriptedPick.id:
-        fwd = markers.PLAY_LAYOUT + markers.MOVED_SUFFIX, wall_test.MOVED_LAYOUT
-        if (args.layout, args.wall_layout) != fwd:
-            p.error(f"--policy {ScriptedPick.id} needs --layout {fwd[0]} --wall-layout {fwd[1]}: where the arm goes for a place on the mat was measured there")
-        if args.dagger_dataset or args.top_back_mm:
-            p.error(f"--policy {ScriptedPick.id} goes to the tile itself: no --dagger-dataset or --top-back-mm")
+    if args.policy == ScriptedPick.id and (problem := scripted_aim.hand_problem(args)):
+        p.error(problem)
     return args
 
 
@@ -174,151 +168,11 @@ class Player(crude_run.Run):
         self.unattended, self.window = args.unattended, window
         self.shots, self.holds, self.corrected, self.registered = 0, {}, 0, 0
         self.wall_left = 2          # tiles on the station: a stack is taken to be two high until a draw finds it isn't
-        self.wall_read = False      # whether the camera placed the stack the last wall pick went for
         self.phase = "register"
         self.unsure = None          # the reader's last answer, when it was too unsure to be a name
         self.regrips = 0            # how often the tile being read has been picked up again for another look
-        self.view_emptied = None    # the slot already empty (`emptied`) when they were taken
-        self.view, self.moved = None, set()     # the overhead pictures the scripted pick goes by, and the spots with a tile set down since
 
-    # --- where the scripted pick is told to go ---
-
-    def look_over(self):
-        """Pictures of the whole table, with the arm parked out of the way: good for every tile not touched since."""
-        self.rig.arm.rest()
-        table = face_down_rig.table_of(self.rig)
-        for _ in range(2):          # one may have been waiting since before the arm was out of it
-            table.snapshot()
-        self.view, self.moved, self.view_emptied = lay.pictures(table), set(), self.emptied
-
-    def sim_table(self, layer):
-        """The sim's mat has one tile to a spot, face up: turned over for the look to find, with another on the wall for each draw."""
-        mat, at = self.rig.mat, tuple(self.station["xy"])
-        if mat.nearest(*at, within_m=0.03) is None:
-            mat.tiles.append({"tile_name": "5C", "xy": list(at), "yaw_deg": self.station.get("yaw_deg") or 0.0})
-        wall = mat.nearest(*at, within_m=0.03)
-        for tile in mat.tiles:
-            tile["back_up_m"] = wall_test.LEVEL_M[layer] if tile is wall else 0.0
-
-    def aim(self, step, spot, layer, again):
-        """For the scripted pick, which can't see: what the tile lies on, and where and how it lies. A policy is told nothing."""
-        if not self.rig.scripted:
-            return {}
-        if layer != "flat" and self.args.look:
-            self.rig.session.event("fd_wall_look", turn=self.turn_no, step=step, layer=layer)     # a stop from here on: the wall's been fed
-        if not drift_guard.grips_ok(self.rig.policy, self.rig.arm, face_down_rig.table_of(self.rig), self.asked_about_the_camera, self.rig.session, self.args.sim):
-            self.quitting = True
-            return None
-        if self.args.sim:
-            self.sim_table(layer)
-        if layer != "flat":
-            self.wall_read = False
-            stack = {"level_m": wall_test.LEVEL_M[layer], "beside_m": config.TILE_THICKNESS_M if layer == "bottom" else 0.0}
-            if not self.args.look:
-                return {"stack": stack}
-            if self.view is None or again:
-                self.look_over()
-            asked = []
-            seen = face_down_rig.look_at_wall(self.rig, spot, layer, lambda text: (asked.append(text), self.ask(text))[1])
-            if asked:
-                self.view = None        # a person moved the wall, beside S1 and S2
-            if seen is None:
-                self.quitting = True
-                return None
-            placed = seen["across_m"] is not None and not seen["far"]
-            self.wall_read = placed and (self.args.sim or seen.get("along_m") is not None or spot["id"] not in lay.WALL_ALONG_AT)       # not a "g"
-            return {"stack": stack, "aim_xy": seen["xy"]}
-        flat = {"stack": {"level_m": 0.0, "beside_m": 0.0}}
-        if not self.args.look:
-            return flat
-        table, looked_again = face_down_rig.table_of(self.rig), False
-        while True:
-            if again or self.view is None or spot["id"] in self.moved:
-                self.look_over()
-            left = self.rig.beside.get(spot["id"], spot["xy"])          # looked for where it was set down
-            zone = spot["id"] == markers.ZONE_ID
-            taken = self.beside_zone(table) if zone else []
-            seen = lay.flat(self.view, left, spot.get("yaw_deg") or 0.0, True, table.intrinsics, table.T_cam_to_base, saved=True,
-                            **({"reach_m": lay.ZONE_REACH_M, "taken": [at for _, at in taken]} if zone else {}))
-            tight = self.no_room_for_jaws(seen, taken) if zone and seen["xy"] and not seen["read"].get("past") else None
-            self.rig.session.event("lay_check", turn=self.turn_no, step=step, spot=spot["id"], layout_yaw_deg=spot.get("yaw_deg") or 0.0, **seen)
-            why = seen["read"].get("why")
-            if seen["xy"] and not seen["read"].get("past") and not tight:
-                self.hover_over(spot, seen, left)
-                off = math.dist(seen["xy"], spot["xy"]) * 1000
-                print(f"  {spot['id']}'s tile lies {off:.0f} mm off its place" + (f", turned {seen['turned_deg']:+.0f} degrees" if seen["turned_deg"] else ""))
-                return {**flat, "aim_xy": seen["aim_xy"], "yaw_deg": seen["yaw_deg"]}
-            if zone and not tight and not looked_again:         # one more picture before a person is called
-                looked_again = again = True
-                continue
-            if zone:
-                self.keep_view(spot["id"])
-            # 1 of 2,600 saved readings of a back in a slot (2026-12-27): something is likely wrong there, so not gone for blind
-            drain_stdin()
-            why = tight or why
-            answer = self.ask((f"The arm can't get its jaws round the tile on the {spot['id']}: {tight}. " if tight else f"The camera can't tell where {spot['id']}'s tile lies ({why}). ")
-                              + "Lay it straight on its place, then Enter to look again "
-                              f"(g = go to {'it' if tight else 'its saved place'} anyway, h = do this one by hand, q = quit): ").strip().lower()
-            if answer == "g" and tight:         # it's known where it lies
-                self.broke(step, f"{spot['id']} gone to with little room ({tight})")
-                self.hover_over(spot, seen, left)
-                return {**flat, "aim_xy": seen["aim_xy"], "yaw_deg": seen["yaw_deg"]}
-            if answer == "g":
-                self.broke(step, f"{spot['id']} not read from above ({why}): gone to by its saved place")
-                return flat
-            if answer in ("h", "q"):
-                self.quitting = answer == "q"
-                return None
-            self.broke(step, f"{spot['id']}'s tile straightened ({why})", by_hand=True)
-            self.rig.laid(spot["id"])
-            again = True
-
-    def asked_about_the_camera(self, text):
-        """ask, for drift_guard: whatever they moved, the pictures from before it are no good."""
-        answer = self.ask(text)
-        self.reached_in()
-        return answer
-
-    def hover_over(self, spot, seen, left):
-        """The hover starts over the zone's tile, not over where it was meant to land (`left`), when that's far off it."""
-        if spot["id"] == markers.ZONE_ID and math.dist(seen["xy"], left) > lay.HOVER_OVER_M:
-            self.rig.beside[spot["id"]] = list(seen["xy"])
-
-    def beside_zone(self, table):
-        """How the hand's tiles near the drop zone lie in this look: [(slot, (xy, yaw_deg))]. One the look can't place is taken to lie where it was last
-        put, and one turned too far to say how counts lying both ways (as return_place.read_turns). The slot emptied for the zone's tile counts only in a
-        picture from before that, and only if it's read: in a later one, a tile near it is the zone's own."""
-        out = []
-        for spot in self.spot_of.values():
-            emptied = spot["id"] == self.emptied
-            if math.dist(spot["xy"], self.zone_spot["xy"]) > return_place.NEAR_M or emptied and self.view_emptied == self.emptied:
-                continue
-            yaw = spot.get("yaw_deg") or 0.0
-            at = self.rig.beside.get(spot["id"]) or self.rig.where.get(spot["id"]) or spot["xy"]
-            seen = lay.flat(self.view, at, yaw, True, table.intrinsics, table.T_cam_to_base, saved=True)
-            if seen["xy"] or not emptied:
-                at = list(seen["xy"] or at)
-                out += [(spot["id"], (at, seen["yaw_deg"]))] + ([(spot["id"], (at, seen["yaw_deg"] + 90.0))] if seen["read"].get("past") else [])
-        return out
-
-    def no_room_for_jaws(self, seen, taken):
-        """Why the jaws don't go down round the zone's tile without landing on one beside it, or None. A near thing is gone for: the script feels
-        what it comes down on, and lifts without closing."""
-        there = [(slot, at) for slot, at in taken if slot != self.emptied]
-        room, which = return_place.jaw_room(seen["xy"], seen["yaw_deg"], [at for _, at in there])
-        slot = None if which is None else there[which][0]
-        self.rig.session.event("zone_room", turn=self.turn_no, room_m=None if which is None else room, beside=slot)
-        return f"{slot}'s tile is about {-room * 1000:.0f} mm too close" if room < -lay.JAWS_INTO_M else None
-
-    def keep_view(self, name):
-        """The picture a person was asked about, for finding out why."""
-        if self.view:
-            cv2.imwrite(str(self.rig.session.dir / f"unread_t{self.turn_no}_{name}_{time.strftime('%H%M%S')}.jpg"), self.view[-1])
-
-    def goes_again(self, pick, layer):
-        """The scripted pick's miss on the mat: looked for again and tried once more. A person is asked after an Esc or a lost camera, for a tile it wouldn't
-        go down on, and at the wall, but for a stack that shows itself one tile high (shows_one_high)."""
-        return self.rig.scripted and self.args.look and layer == "flat" and pick["run"]["stop_reason"] not in ("aborted", "camera") and not self.rig.policy.refused
+    # --- a wall one tile high ---
 
     KNOWS_ONE_HIGH = True
 
@@ -335,19 +189,6 @@ class Player(crude_run.Run):
     def found_one_high(self, by):
         self.wall_left = 1
         self.rig.session.event("fd_one_high", turn=self.turn_no, station=self.station["id"], by=by)
-
-    def set_down(self, step, pick, picked_from, spot, layer="flat", ask=True):
-        self.moved.add(spot["id"])
-        return super().set_down(step, pick, picked_from, spot, layer, ask)
-
-    def reached_in(self):
-        self.view = None
-
-    def by_hand(self, step, what, instruction=None, spot=None, where=None):
-        if self.quitting:
-            return False
-        self.reached_in()
-        return super().by_hand(step, what, instruction, spot, where)
 
     # --- what a person did, for the grade ---
 

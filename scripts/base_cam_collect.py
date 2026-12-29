@@ -41,9 +41,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import cv2
 import numpy as np
 
-from mahjong import camera, camera_poses, config, base_cam, base_cam_collect, kinematics, lay, layout, markers, privacy, takeover
+from mahjong import camera, camera_poses, config, base_cam, base_cam_collect, drift_guard, kinematics, lay, layout, markers, privacy, scripted_aim, takeover
 from mahjong.camera import grab_frames
-from mahjong.face_down_rig import Rig, close_windows, guide
+from mahjong.face_down_rig import Rig, close_windows, guide, table_of
+from mahjong.scripted_pick import ScriptedPick
 
 PLAN_SHOWN = 6               # groups listed at the start
 STRAYED_M, STRAYED_DEG = 0.008, 10.0         # a tile further off its outline than this is a person's to straighten. Guesses: returns land about 3mm off
@@ -81,10 +82,18 @@ def parse_args(argv=None):
     p.add_argument("--no-view", action="store_true", help="no RealSense window: the terminal prompt only (--sim never opens one)")
     p.add_argument("--hover-lower-mm", type=float, default=None,
                    help="hover this many mm lower than the policy's own, as bench.py --hover-lower-mm (for a spot where it closes high)")
-    p.add_argument("--policy", default=None, help="policy id (default: the registry's default)")
+    p.add_argument("--policy", default=None, help="policy id (default: the registry's default), or scripted_pick: the pick with no learning, with the default layout only")
+    p.add_argument("--no-look", dest="look", action="store_false", help=scripted_aim.NO_LOOK_HELP)
     p.add_argument("--sim", action="store_true", help="simulated arm, cameras and policy: no hardware")
     takeover.add_argument(p)
-    return p.parse_args(argv)
+    p.set_defaults(script_ok=True)
+    args = p.parse_args(argv)
+    if args.policy == ScriptedPick.id:
+        if not args.sim and args.layout != p.get_default("layout"):
+            p.error(f"--policy {ScriptedPick.id} needs --layout {p.get_default('layout')}: where the arm goes for a place on the mat was measured there")
+        if args.dagger_dataset or args.hover_lower_mm:
+            p.error(f"--policy {ScriptedPick.id} goes to the tile itself: no --dagger-dataset or --hover-lower-mm")
+    return args
 
 
 def put_back_by_hand(rig, placement, spot, ask, why, prompt):
@@ -146,7 +155,12 @@ def save_hold(rig, counters, pick, spot, tile, kind, frames, from_pose):
 def find_tile(rig, placement, spot, ask, counters):
     """Where the tile lies before a pickup, by the overhead camera with the arm at rest, so the return is aimed from there and errors don't add up.
     A person straightens one that has strayed or can't be found, until it's right; with no picture to go by, every BLIND_PICKUPS pickups. One a
-    person has just put on its outline is taken to be there if the camera can't find it. Returns (xy, or None to go by memory; "" to go on, "s" or "q")."""
+    person has just put on its outline is taken to be there if the camera can't find it, but for the scripted pick, which can't see: that asks until it's read
+    (--no-look: by memory). Returns (what Rig.pick is told of it, {} to go by memory; "" to go on, "s" or "q")."""
+    flat = {"stack": {"level_m": 0.0, "beside_m": 0.0}} if rig.scripted else {}
+    blind = rig.scripted and rig.args.look          # the script goes just where it's told
+    if rig.scripted and not drift_guard.grips_ok(rig.policy, rig.arm, table_of(rig), ask, rig.session, rig.args.sim):
+        return {}, "q"
     unseen, name = counters.setdefault("unseen", {}), spot["id"]        # pickups since a person or the camera last had each tile in place
     while True:
         xy, why, since = None, None, unseen.get(name, 0)
@@ -154,10 +168,12 @@ def find_tile(rig, placement, spot, ask, counters):
         if seen is None:
             if since >= BLIND_PICKUPS:
                 why = f"{since} pickups by memory"
+            elif blind:
+                why = "the camera gave no picture"
         elif seen["read"].get("past"):
             why = seen["read"]["why"]
         elif seen["xy"] is None:
-            if since:
+            if since or blind:
                 why = f"the camera can't find it: {seen['read'].get('why', 'not read')}"
         else:
             xy = seen["xy"]
@@ -166,24 +182,28 @@ def find_tile(rig, placement, spot, ask, counters):
                 why = f"it lies {off * 1000:.0f} mm off, turned {seen['turned_deg']:+.0f} degrees"
         if why is None:
             unseen[name] = 1 if xy is not None else since + 1
-            return xy, ""
+            return flat if xy is None else {**flat, "aim_xy": xy, **({"yaw_deg": seen["yaw_deg"]} if rig.scripted else {})}, ""
         why = f"{placement['tile']} may have strayed ({why})"
         answer = put_back_by_hand(rig, placement, spot, ask, why,
                                   f"{why}. Straighten it on {name}, face down, the same way round, then Enter (s = skip this tile, q = quit): ")
         if answer in ("s", "q"):
-            return None, answer
+            return {}, answer
         unseen[name] = 0
 
 
 def overhead_look(rig, placement, spot):
     """How the spot's tile lies in a picture taken now (lay.flat), or None with no RealSense or no frames."""
-    if rig.realsense is None:
+    table = None if rig.scripted and not rig.args.look else table_of(rig) if rig.scripted else rig.realsense       # the script's look doesn't need the window
+    if table is None:
         return None
+    if rig.scripted and rig.args.sim:           # the sim's tiles lie face up: turned over for the look to find
+        for tile in rig.mat.tiles:
+            tile["back_up_m"] = 0.0
     try:
         for _ in range(2):          # one may have been waiting since before the arm was out of it
-            rig.realsense.snapshot()
-        seen = lay.flat(lay.pictures(rig.realsense), rig.beside.get(spot["id"], spot["xy"]), spot.get("yaw_deg") or 0.0, True,
-                        rig.realsense.intrinsics, rig.realsense.T_cam_to_base, saved=True)
+            table.snapshot()
+        seen = lay.flat(lay.pictures(table), rig.beside.get(spot["id"], spot["xy"]), spot.get("yaw_deg") or 0.0, True,
+                        table.intrinsics, table.T_cam_to_base, saved=True)
     except RuntimeError as exc:         # frames that didn't come: by memory, as Rig.look
         print(f"  The RealSense gave no picture ({exc}).")
         return None
@@ -198,10 +218,10 @@ def do_placement(rig, rng, placement, spot, ask, counters):
     done = misses = 0
     camera_reruns = camera.RERUNS
     while done < placement["holds"]:
-        xy, answer = find_tile(rig, placement, spot, ask, counters)
+        aim, answer = find_tile(rig, placement, spot, ask, counters)
         if answer:
             return "quit" if answer == "q" else "skip"
-        pick = rig.pick(tile, spot, aim_xy=xy)
+        pick = rig.pick(tile, spot, **aim)
         if pick.get("unreachable"):
             session.event("holdup_pick", tile=tile, spot=spot["id"], success=False, reason="unreachable")
             print(f"{spot['id']} is out of the hover's reach: skipping this tile.")
@@ -464,6 +484,8 @@ def main(argv=None, ask=input):
         if len(plan) > PLAN_SHOWN:
             print(f"  ... and {len(plan) - PLAN_SHOWN} more. Quit any time (q): the next run counts what's saved and carries on")
         rig.arm.rest()
+        if rig.scripted and drift_guard.camera_ok(rig.arm, table_of(rig), ask, rig.session, args.sim) == "quit":       # it goes just where the camera says
+            plan = []
         for i, group in enumerate(plan, 1):
             if not collect_group(rig, rng, group, spots, f"{i}/{len(plan)}", ask, counters):
                 break

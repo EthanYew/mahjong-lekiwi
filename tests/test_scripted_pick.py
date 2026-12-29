@@ -331,7 +331,7 @@ def test_run_scripted_picks_up_on_the_simulated_arm(tmp_path, monkeypatch):
     import run_scripted
     monkeypatch.setattr(config, "SESSIONS", tmp_path)
     monkeypatch.setattr("builtins.input", lambda *_: "")        # the toy arm's return lands off home: "put it back, then Enter"
-    run_scripted.main(["--sim", "--trials", "1", "--tile", "8D"])
+    run_scripted.main(["--sim", "--trials", "1", "--layout", run_scripted.LAYOUT, "--face-down", "--spots", "S7"])
     folder, = tmp_path.glob("*_scripted")
     attempt = next(e for e in map(json.loads, (folder / "events.jsonl").read_text().splitlines()) if e["type"] == "attempt")
     assert attempt["success"] and attempt["stop_reason"] == "done" and attempt["policy"] == "scripted_pick"
@@ -349,8 +349,8 @@ def test_run_scripted_turns_the_jaws_with_a_turned_tile(tmp_path, monkeypatch):
     monkeypatch.setattr(sp.ScriptedPick, "aim", lambda self, xy, yaw, **k: (aimed.append(yaw), aim(self, xy, yaw, **k))[1])
     for name, extra in (("looks", []), ("doesnt", ["--no-look"])):          # a folder each: a session is named by the second
         monkeypatch.setattr(config, "SESSIONS", tmp_path / name)
-        run_scripted.main(["--sim", "--trials", "1", "--tile", "8D", *extra])
-    assert aimed == [12.0, 0.0]
+        run_scripted.main(["--sim", "--trials", "1", "--layout", run_scripted.LAYOUT, "--face-down", "--spots", "S7", *extra])
+    assert aimed == pytest.approx([14.7, 2.7], abs=0.1)
 
 
 def test_run_scripted_goes_where_the_check_has_a_tile_the_scan_missed(tmp_path, monkeypatch):
@@ -418,7 +418,7 @@ def test_run_scripted_leaves_a_tile_turned_too_far(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "SESSIONS", tmp_path)
     monkeypatch.setattr("builtins.input", lambda *_: "")
     monkeypatch.setattr(lay, "flat", lambda frames, xy, yaw, back, *_, **k: {"yaw_deg": yaw, "turned_deg": 0.0, "xy": None, "read": {"why": "it's turned", "past": True}})
-    run_scripted.main(["--sim", "--trials", "1", "--tile", "8D"])
+    run_scripted.main(["--sim", "--trials", "1", "--layout", run_scripted.LAYOUT, "--face-down", "--spots", "S7"])
     folder, = tmp_path.glob("*_scripted")
     events = [json.loads(x) for x in (folder / "events.jsonl").read_text().splitlines()]
     assert any(e["type"] == "attempt_skipped" and e["reason"] == "turned_too_far" for e in events) and not any(e["type"] == "attempt" for e in events)
@@ -560,6 +560,200 @@ def test_on_a_tiles_top_it_does_not_lean_harder_than_it_has_to(top):
     assert p.phase == "gave up" and max(under) < 0.0085 and sum(u > 0.004 for u in under) < 35
 
 
+# --- every script that picks can use it ---
+
+def events_in(folder):
+    return [json.loads(x) for x in (folder / "events.jsonl").read_text().splitlines()]
+
+
+def bench_run(monkeypatch, tmp_path, argv, tiles=None, main=None):
+    """bench.main on the simulated arm, its mat laid as `tiles` ({name: (xy, yaw_deg)}); (the session's folder, its events)."""
+    import bench
+    from mahjong import sim
+    monkeypatch.setattr(config, "SESSIONS", tmp_path)
+    monkeypatch.setattr("builtins.input", lambda *_: "")
+    if tiles:
+        connect = sim.connect
+
+        def laid(**k):
+            devices = connect(**k)
+            devices["realsense"].tiles = [{"tile_name": name, "xy": list(xy), "yaw_deg": yaw, **({"back_up_m": 0.0} if name == config.BACK else {})} for name, xy, yaw in tiles]
+            return devices
+        monkeypatch.setattr(sim, "connect", laid)
+    (main or bench.main)(["--sim", *argv])
+    folder, = tmp_path.iterdir()
+    return folder, events_in(folder)
+
+
+def test_the_bench_runs_the_script_as_a_policy_beside_another(monkeypatch, tmp_path):
+    folder, events = bench_run(monkeypatch, tmp_path, ["--policy", "scripted_pick,sim", "--layout", "even-hand14-fwd", "--face-down", "--spots", "S7", "--trials", "2"])
+    got = [(e["policy"], e["success"]) for e in events if e["type"] == "attempt"]
+    assert got == [("scripted_pick", True), ("sim", True), ("sim", True), ("scripted_pick", True)]
+    assert folder.name.endswith("_scripted")            # no counted bench result
+    assert (folder / "hover_corrections.jsonl").exists() or not any(e["type"] == "attempt" and e["grasp_xy"] for e in events)
+
+
+def test_with_no_layout_it_picks_tiles_wherever_they_lie(monkeypatch, tmp_path):
+    aimed, aim = [], sp.ScriptedPick.aim
+    monkeypatch.setattr(sp.ScriptedPick, "aim", lambda self, xy, yaw, **k: (aimed.append((tuple(xy), yaw)), aim(self, xy, yaw, **k))[1])
+    laid = [(config.BACK, (0.125, 0.065), 0.0), (config.BACK, (0.128, -0.045), 60.0), (config.BACK, (0.13, -0.14), -35.0)]
+    _, events = bench_run(monkeypatch, tmp_path, ["--policy", "scripted_pick", "--face-down", "--trials", "1"], laid)
+    found, = [e["spots"] for e in events if e["type"] == "spots_found"]
+    assert [s["id"] for s in found] == ["T1", "T2", "T3"]
+    assert [round(yaw) for _, yaw in aimed] == pytest.approx([0, 60, -35], abs=4)
+    assert [(e["spot"], e["success"]) for e in events if e["type"] == "attempt"] == [("T1", True), ("T2", True), ("T3", True)]
+
+
+def test_a_tile_moved_between_trials_is_a_new_spot_and_the_rest_keep_theirs(monkeypatch, tmp_path):
+    import bench
+    import run_scripted
+    monkeypatch.setattr(config, "SESSIONS", tmp_path)
+    b = run_scripted.make_bench(bench.parse_args(["--sim", "--policy", "scripted_pick"]))
+    assert b.find_spots()
+    before = {s["tile"]: s["id"] for s in b.spots}
+    next(t for t in b.realsense.tiles if t["tile_name"] == "3B")["xy"] = [0.11, 0.07]
+    assert b.find_spots()
+    after = {s["tile"]: s["id"] for s in b.spots}
+    assert after["3B"] == "T4" and {k: v for k, v in after.items() if k != "3B"} == {k: v for k, v in before.items() if k != "3B"}
+    b.close()
+
+
+def test_tiles_too_close_or_unread_are_left_alone_and_said(monkeypatch, tmp_path):
+    laid = [(config.BACK, (0.125, 0.065), 0.0), (config.BACK, (0.125, 0.0365), 0.0), (config.BACK, (0.13, -0.14), 0.0)]
+    from mahjong import lay
+    real = lay.any_turn
+    monkeypatch.setattr(lay, "any_turn", lambda frames, xy, *a, **k: real(frames, xy, *a, **k) if xy[1] > -0.1 else
+                        {"yaw_deg": 0.0, "turned_deg": 0.0, "xy": None, "read": {"why": "it could lie either of two ways", "past": True}})
+    monkeypatch.setattr("mahjong.return_place.jaw_room", lambda xy, yaw, others: (-0.005, 0) if any(abs(o[0][1] - xy[1]) < 0.04 for o in others) else (1.0, 0))
+    _, events = bench_run(monkeypatch, tmp_path, ["--policy", "scripted_pick", "--face-down", "--trials", "1"], laid)
+    assert [e["reason"] for e in events if e["type"] == "attempt_skipped"] == ["no_room_for_jaws", "no_room_for_jaws", "turn_unread"]
+    assert not any(e["type"] == "attempt" for e in events)
+
+
+def test_a_layout_not_measured_and_the_twin_are_refused_and_no_layout_is_not(tmp_path):
+    import bench
+    for argv in (["--layout", "even-hand14"], ["--sim", "--face-down", "--twin", str(tmp_path)]):
+        with pytest.raises(SystemExit):
+            bench.parse_args(["--policy", "scripted_pick", *argv])
+    assert bench.parse_args(["--policy", "scripted_pick", "--face-down", "--trials", "1", "--unattended"]).layout is None
+    with pytest.raises(SystemExit):         # a policy still needs its spots
+        bench.parse_args(["--face-down"])
+
+
+def test_the_area_the_map_was_measured_in(monkeypatch):
+    import run_scripted
+    assert run_scripted.outside_m([0.125, 0.0]) == 0 and run_scripted.outside_m([0.125, -0.20]) == pytest.approx(0.035, abs=0.003)
+
+
+def test_play_picks_with_it(monkeypatch, tmp_path):
+    import play
+    monkeypatch.setattr(config, "SESSIONS", tmp_path)
+    monkeypatch.setattr("builtins.input", lambda *_: "")
+    player = play.Player(play.parse_args(["--sim", "--policy", "scripted_pick", "--no-view"]), ask=lambda *_: "")
+    try:
+        slot = player.slots[4]["id"]
+        assert player.bench.policy.id == "scripted_pick" and player.bench.samples_path.parent == player.session.dir
+        assert player.bench.pickup(ask=False, spot=player.spot(slot))
+    finally:
+        player.close()
+    with pytest.raises(SystemExit):
+        play.parse_args(["--layout", "even-hand13", "--policy", "scripted_pick"])
+
+
+def test_record_says_the_script_learns_nothing():
+    import record
+    with pytest.raises(SystemExit, match="learns nothing"):
+        record.main(["--dataset", "Yewy/x", "--policy", "scripted_pick"])
+
+
+def test_a_pickup_voided_with_no_layout_runs_again(monkeypatch, tmp_path):
+    from mahjong import hardware
+    runs, run_it = [], sp.ScriptedPick.run
+
+    def torn_once(self, *a, **k):
+        runs.append(1)
+        if len(runs) == 1:          # it stopped short of the tile
+            return {"steps": 40, "duration_s": 1.3, "stop_reason": "camera", "camera_problem": "torn", "torn_frames": 5, "aborted": False, "held_at_s": None, "slipped": False,
+                    "stall_warning": False, "descended": False, "floored_steps": 0, "grasp_step": None, "grasp_xy": None, "grasp_clearance_m": None, "marks_s": []}
+        return run_it(self, *a, **k)
+    monkeypatch.setattr(sp.ScriptedPick, "run", torn_once)
+    monkeypatch.setattr(hardware, "reopen_wrist_camera", lambda camera, **_: camera)
+    _, events = bench_run(monkeypatch, tmp_path, ["--policy", "scripted_pick", "--face-down", "--trials", "1"], [(config.BACK, (0.125, 0.065), 20.0)])
+    assert [e["type"] for e in events if e["type"].startswith("attempt")] == ["attempt_void", "attempt"] and len(runs) == 2
+
+
+def test_the_report_reads_a_session_with_no_layout(monkeypatch, tmp_path, capsys):
+    import session_report
+    folder, _ = bench_run(monkeypatch, tmp_path, ["--policy", "scripted_pick", "--face-down", "--trials", "1"])
+    capsys.readouterr()
+    monkeypatch.setattr("sys.argv", ["session_report.py", str(folder)])
+    session_report.main()
+    assert "T1" in capsys.readouterr().out
+
+
+def free_bench(monkeypatch, tmp_path, tiles):
+    import bench
+    import run_scripted
+    monkeypatch.setattr(config, "SESSIONS", tmp_path)
+    monkeypatch.setattr("builtins.input", lambda *_: "s")
+    b = run_scripted.make_bench(bench.parse_args(["--sim", "--policy", "scripted_pick", "--face-down"]))
+    b.realsense.tiles = [{"tile_name": config.BACK, "xy": list(xy), "yaw_deg": yaw, "back_up_m": 0.0} for xy, yaw in tiles]
+    return b
+
+
+def test_a_tile_that_landed_off_its_spot_is_not_its_own_neighbour(monkeypatch, tmp_path):
+    b = free_bench(monkeypatch, tmp_path, [((0.125, 0.0), 0.0)])
+    try:
+        assert b.find_spots()
+        b.realsense.tiles[0]["xy"] = [0.125, 0.014]
+        tile, = b.scan("choose")
+        assert b.no_room(tile, 0.0) is None
+        b.realsense.tiles.append({"tile_name": config.BACK, "xy": [0.125, 0.036], "yaw_deg": 0.0, "back_up_m": 0.0})        # one put there since the spots were found
+        tile = min(b.scan("choose"), key=lambda t: t["xy"][1])
+        assert b.no_room(tile, 0.0)
+    finally:
+        b.close()
+
+
+def test_a_tile_set_back_straight_is_no_longer_taken_for_turned(monkeypatch, tmp_path):
+    b = free_bench(monkeypatch, tmp_path, [((0.125, -0.05), 60.0)])
+    try:
+        assert b.find_spots() and b.spots[0]["yaw_deg"] == pytest.approx(60, abs=4)
+        b.batch = True
+        assert b.pickup(ask=False, spot=b.spots[0])
+        b.return_tile()
+        assert b.held is None and abs(b.spots[0]["yaw_deg"]) <= 15
+    finally:
+        b.close()
+
+
+def test_a_name_one_scan_misread_is_looked_for_again(monkeypatch, tmp_path):
+    import run_scripted
+    find, looks = run_scripted.Scripted.find_spots, []
+
+    def misread_once(self):
+        found = find(self)
+        looks.append(1)
+        if len(looks) == 1:
+            for spot in self.spots:
+                spot["tile"] = "6D"
+        return found
+    monkeypatch.setattr(run_scripted.Scripted, "find_spots", misread_once)
+    _, events = bench_run(monkeypatch, tmp_path, ["--policy", "scripted_pick", "--trials", "1", "--tile", "8D"])
+    assert [e["tile"] for e in events if e["type"] == "attempt"] == ["8D"] and len(looks) == 2
+
+
+def test_a_neighbour_the_last_scan_missed_still_counts(monkeypatch, tmp_path):
+    b = free_bench(monkeypatch, tmp_path, [((0.125, 0.0), 0.0), ((0.125, 0.022), 0.0)])
+    try:
+        assert b.find_spots() and len(b.spots) == 2
+        b.realsense.hidden_at = [[[0.125, 0.022], 5]]
+        tile, = b.scan("choose")
+        assert b.no_room(tile, 0.0)["id"] == "T1"
+    finally:
+        b.close()
+
+
 @pytest.mark.parametrize("argv, answer, runs", [([], "q", False), ([], "g", True), (["--unattended"], None, True)])
 def test_run_scripted_asks_about_a_camera_that_moved_before_anything_runs(tmp_path, monkeypatch, argv, answer, runs):
     import bench
@@ -591,3 +785,25 @@ def test_run_scripted_closes_the_bench_on_ctrl_c_at_the_camera_question(tmp_path
         run_scripted.main(["--sim", "--trials", "1", "--tile", "8D"])
     folder, = tmp_path.glob("*_scripted")
     assert "session_end" in (folder / "events.jsonl").read_text()
+
+
+@pytest.mark.parametrize("name, argv", [("bench", ["--face-down", "--trials", "1"]), ("play", ["--no-view"]), ("crude_run", ["--hand", "1C,2C,3C,5C,5C,7C,7C,9C,9C,1B,1B,2C,3C", "--turns", "1"]), ("base_cam_collect", ["--tiles", "5C"])])
+def test_wherever_the_script_picks_a_camera_that_moved_stops_it_first(tmp_path, monkeypatch, name, argv):
+    import importlib
+
+    from mahjong import base_cam_collect, drift_guard, privacy
+    script = importlib.import_module(name)
+    monkeypatch.setattr(config, "SESSIONS", tmp_path)
+    monkeypatch.setattr("builtins.input", lambda *_: "")
+    monkeypatch.setattr(privacy, "require", lambda: None)
+    monkeypatch.setattr(base_cam_collect, "read_poses", lambda *a: ["base_view_1"])
+    monkeypatch.setattr(drift_guard, "camera_ok", lambda *a, **k: "quit")
+    picks = []
+    monkeypatch.setattr(sp.ScriptedPick, "run", lambda *a, **k: picks.append(1))
+    argv = ["--sim", "--policy", "scripted_pick", *argv]
+    if name in ("bench", "play"):
+        with pytest.raises(SystemExit, match="camera has moved"):
+            script.main(argv)
+    else:
+        script.main(argv, ask=lambda *_: "")
+    assert not picks and any(e["type"] == "session_end" for e in events_in(next(tmp_path.iterdir())))

@@ -106,7 +106,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import cv2
 
-from mahjong import (back_check, bump_report, config, detector, hardware, interventions, layout, perception, placements,
+from mahjong import (back_check, bump_report, config, detector, hardware, interventions, layout, markers, perception, placements,
                      play_log, return_place, takeover, wrist_check)
 from mahjong.camera import PROBLEMS as CAMERA_PROBLEMS, RERUNS as CAMERA_RERUNS, grab_frames
 from mahjong.gamepad import warn_off_centre
@@ -114,7 +114,10 @@ from mahjong.hover_correction import HoverCorrection, append_record, grasp_recor
 from mahjong.perception import choose_tile, drain_stdin
 from mahjong.terminal_keys import Abort, TerminalKeys, new_events
 from mahjong.return_correction import Homes, ReturnCorrection, carried, check_landing, grip_for_return
+from mahjong.scripted_pick import ScriptedPick
 from mahjong.session import Session, ask_conditions, ask_notes
+
+SCRIPT_LAYOUT = markers.ZONE_TEST_LAYOUT + markers.MOVED_SUFFIX     # the scripted pick's: where the arm is now
 
 
 class Mark:
@@ -203,7 +206,8 @@ class Bench:
             from mahjong import sim
             # face down: a simulated tile green side up on each spot, as a person lays them (boxed as backs, or by older
             # weights not at all: sim.SEES_BACKS)
-            tiles = [(config.BACK, *s["xy"]) for s in self.spots] if args.face_down else sim.SIM_TILES
+            tiles = [(config.BACK, *s["xy"]) for s in self.spots] if args.face_down and self.spots else \
+                [(config.BACK, x, y) for _, x, y in sim.SIM_TILES] if args.face_down else sim.SIM_TILES
             if args.twin:       # the Isaac Lab twin's arm, camera and mat, and the real policy (mahjong/isaac_twin.py)
                 from mahjong import isaac_twin
                 devices = isaac_twin.connect(args.twin)
@@ -1483,6 +1487,11 @@ def parse_names(text):
     return names
 
 
+def runs_script(args):
+    """Whether the scripted pick is among --policy's: then scripts/run_scripted.py's bench runs, and --layout is optional (it finds the tiles itself)."""
+    return ScriptedPick.id in parse_policies(args.policy)
+
+
 COMMANDS = ["hover", "pickup", "return", "discard", "teach-discard", "trials", "rest", "note", "setup", "quit"]
 
 
@@ -1495,7 +1504,10 @@ def parse_args(argv=None):
 def add_arguments(p):
     """The bench's options, on `p`: a script that runs the bench with something else driving takes them all (run_student.py)."""
     p.add_argument("--policy", default=None,
-                   help="policy id from data/policies.json (default: its 'default'); a,b compares them paired in trials")
+                   help="policy id from data/policies.json (default: its 'default'), or scripted_pick: the pick with no learning (scripts/run_scripted.py), "
+                        "with no --layout on tiles laid anywhere; a,b compares them paired in trials")
+    p.add_argument("--no-look", dest="look", action="store_false",
+                   help="scripted_pick: don't read from the overhead camera how each tile is turned: go by the layout's angle (with no --layout: square to the robot)")
     p.add_argument("--trials", type=int, default=None,
                    help="run this many rounds of pickup/return trials, then quit: a round is one attempt per policy, "
                         "at every spot with --layout")
@@ -1541,6 +1553,12 @@ def add_arguments(p):
 
 def check_args(p, args):
     """What add_arguments' options can't be together: p.error on any of it, else args."""
+    script = runs_script(args)
+    if script and args.twin:
+        p.error("--twin: its tiles lie by a map of their own, which the script doesn't aim by; sim_twin/rl/scripted.py is this pick's simulator")
+    if script and args.layout and not args.sim and args.layout != SCRIPT_LAYOUT:
+        p.error(f"--policy {ScriptedPick.id} takes --layout {SCRIPT_LAYOUT}: where the arm goes for a scanned tile was measured there. Or no --layout: "
+                "tiles anywhere")
     if args.tile and args.tiles:
         p.error("--tile and --tiles both name tiles: use --tiles A,B for several")
     if (args.spots or args.start_spot) and not args.layout:
@@ -1556,7 +1574,7 @@ def check_args(p, args):
         p.error(f"--tiles: not a tile name: {', '.join(bad)}")
     if args.twin and not (args.sim and args.face_down):
         p.error("--twin needs --sim and --face-down: the twin is a simulated run of the face-down bench")
-    if args.face_down and (not args.layout or args.tile or args.tiles):
+    if args.face_down and (not (args.layout or script) or args.tile or args.tiles):
         p.error("--face-down needs --layout (each tile has a spot, its home) and no --tile: every back has the same name")
     if args.hover_lower_mm is not None and not -15 <= args.hover_lower_mm <= 10:
         p.error("--hover-lower-mm is from -15 (higher) to 10 (lower): the settle only goes 10mm under the hover's offset")
@@ -1565,7 +1583,7 @@ def check_args(p, args):
     if args.turn_hover and args.dagger_dataset:
         p.error("--turn-hover can't record corrections: they are changes from the hover, and these would start from another one "
                 "(a policy trained on record.py --turn-hover episodes hovers turned by itself)")
-    if args.unattended and not (args.trials and (args.tile or args.tiles or args.layout)):
+    if args.unattended and not (args.trials and (args.tile or args.tiles or args.layout or script)):
         p.error("--unattended needs --trials and --tile, --tiles or --layout: at the menu, or asked which tile, it would wait for you")
     if args.carry and (len(args.carry) != 2 or len(set(args.carry)) != 2 or not args.layout or args.unattended
                        or args.spots or args.start_spot
@@ -1578,6 +1596,8 @@ def main(argv=None, args=None, make=None):
     """The bench's menu (or --trials, then quit). args: already parsed; make(args): the Bench to run, for a script that
     runs it with something else driving (scripts/run_student.py)."""
     args = args or parse_args(argv)
+    if make is None and runs_script(args):
+        from run_scripted import make_bench as make
     bench = (make or Bench)(args)
     actions = {"hover": bench.hover, "pickup": bench.pickup, "return": bench.return_tile, "discard": bench.discard,
                "teach-discard": bench.teach_discard, "trials": bench.trials, "rest": bench.arm.rest,
