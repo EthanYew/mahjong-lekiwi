@@ -95,3 +95,9 @@ Face-down tiles: drawing from the wall station, the base camera's reader, the cr
   A picture is good only for tiles not touched since (`Player.moved`, `view`), so anything new that moves a tile there has to say so. Of 2,600 saved
   readings of backs in the hand's slots 1 wasn't placed, so an unread tile is asked about, not gone for blind. Never retried by itself after an Esc, or at the
   wall, where the camera can't tell a top tile that's gone. Unconfirmed on the arm.
+- **The drop zone's tile is looked for further out than a slot's, never on top of the tiles beside it** (`lay.ZONE_REACH_M` with `taken`, 2026-12-29). A tile
+  carried there from the wall landed an estimated 14-18 mm off, past the 16 mm looked for, and all 5 looks that placed nothing were there. On cases cut from real scans: 20-25 mm off,
+  0 of 63 read before and 62 now; 10-15 mm clear of the tile beside it (pasted there), 38 of 65 and 61; no wrong place, and nothing found on 179 empty ones. At `lay.FAR_SCORE` 0.6 all
+  were read, but a tile was found once where there was none. The wide look needs `taken`: without it a neighbour is in reach.
+  The jaws need about 9 mm on the S5 side and 19 on the S9 side (`return_place.JAWS`, off the meshes): with less, a person is asked, named the tile in the way
+  (`Player.no_room_for_jaws`). Unconfirmed on the arm.

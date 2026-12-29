@@ -70,6 +70,33 @@ def test_a_tile_the_scan_missed_is_gone_for_where_its_read():
     assert lay.flat([mat()], SPOT["xy"], 3.0, True, K, T, saved=True)["xy"] is None
 
 
+@pytest.mark.parametrize("gap_mm", [25, 16, 10])
+@pytest.mark.parametrize("along_mm", [0, 14])
+def test_a_tile_set_down_close_to_its_neighbour_is_read_as_itself(gap_mm, along_mm):
+    """The drop zone's, 20261229_231039_play_fd: set down toward S5, it was taken for something beside it. The neighbour is never taken for it."""
+    beside = (SPOT["xy"][0], SPOT["xy"][1] + 0.051)
+    xy = (SPOT["xy"][0] + along_mm / 1000, beside[1] - 0.026 - gap_mm / 1000)
+    image, look = put(mat(), beside, 3.0), {"saved": True, "reach_m": lay.ZONE_REACH_M, "taken": [(beside, 3.0)]}
+    got = lay.flat([put(image.copy(), xy, 5.0)], SPOT["xy"], 3.0, True, K, T, **look)
+    assert math.dist(got["xy"], xy) < 0.002
+    assert lay.flat([image], SPOT["xy"], 3.0, True, K, T, **look)["xy"] is None          # nothing on the zone
+    near = (SPOT["xy"][0], SPOT["xy"][1] + 0.027)          # the neighbour itself strayed into reach
+    assert lay.flat([put(mat(), near, 3.0)], SPOT["xy"], 3.0, True, K, T, **{**look, "taken": [(near, 3.0)]})["xy"] is None
+
+
+def test_two_tiles_overlap_only_past_what_a_reading_is_out_by():
+    taken = [((0.1, 0.0), 0.0)]
+    assert list(lay.overlaps([(0.1, 0.026, 0.0), (0.1, 0.024, 0.0), (0.1, 0.020, 0.0), (0.136, 0.0, 0.0), (0.1, 0.027, 90.0)], taken)) == [False, False, True, False, True]
+
+
+@pytest.mark.parametrize("off_mm, score, found", [(20, 0.62, False), (20, 0.75, True), (10, 0.62, True)])
+def test_a_far_off_tile_has_to_fit_better(monkeypatch, off_mm, score, found):
+    xy = [SPOT["xy"][0] + off_mm / 1000, SPOT["xy"][1]]
+    fits = iter([{"xy": xy, "yaw_deg": 5.0, "score": score, "seen": 1.0}, {"why": "no clear outline there"}])
+    monkeypatch.setattr(lay, "measure", lambda *a, **k: next(fits))
+    assert (lay.flat([], SPOT["xy"], 3.0, True, K, T, saved=True, reach_m=lay.ZONE_REACH_M)["xy"] is not None) == found
+
+
 @pytest.mark.parametrize("near, crosswise, kept", [({"score": 0.7, "seen": 1.0}, {"score": 0.75, "seen": 1.0}, True), ({"score": 0.8, "seen": 0.55}, {"score": 0.6, "seen": 0.55}, False)])
 def test_a_missed_tiles_place_is_kept_when_only_its_turn_is_in_doubt(monkeypatch, near, crosswise, kept):
     xy = [SPOT["xy"][0] + 0.012, SPOT["xy"][1]]

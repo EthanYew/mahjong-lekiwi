@@ -831,6 +831,54 @@ def test_a_picture_is_dropped_once_a_person_has_reached_in(monkeypatch, tmp_path
     assert p.view is None               # on the drop zone, lifted to be named
 
 
+def zone_look(monkeypatch, p, *reads):
+    """p's looks at the zone give `reads` ((dx, dy) in mm off it, or None) one after another, the slots' their tiles; returns the pictures taken."""
+    from mahjong import lay
+    pictures, left = [], list(reads)
+    monkeypatch.setattr(lay, "pictures", lambda _: pictures.append(1) or [np.zeros((4, 4, 3), np.uint8)])
+
+    def flat(view, xy, yaw, *a, reach_m=None, **k):
+        off = (0, 0) if reach_m is None else left.pop(0)
+        at = None if off is None else [xy[0] + off[0] / 1000, xy[1] + off[1] / 1000]
+        return {"xy": at, "yaw_deg": yaw, "turned_deg": 0.0, "read": {"why": "no clear outline there"} if at is None else {}}
+    monkeypatch.setattr(lay, "flat", flat)
+    return pictures
+
+
+def test_a_zone_tile_toward_s5_is_gone_for_without_asking_and_hovered_over(monkeypatch, tmp_path):
+    p = player(monkeypatch, tmp_path, ask=lambda text: pytest.fail(text))
+    zone_look(monkeypatch, p, (8, 15))
+    aim = p.aim("pick_from_zone", p.zone_spot, "flat", False)
+    assert aim["aim_xy"] == p.rig.beside["zone"] == pytest.approx([0.160, 0.004])
+    assert events_of(p.rig.session.dir, "zone_room")[0]["beside"] == "S5"
+
+
+def test_an_unread_zone_tile_gets_a_second_picture_before_a_person(monkeypatch, tmp_path):
+    p = player(monkeypatch, tmp_path, ask=lambda text: pytest.fail(text))
+    pictures = zone_look(monkeypatch, p, None, (2, 2))
+    assert p.aim("pick_from_zone", p.zone_spot, "flat", False)["aim_xy"] and len(pictures) == 2
+
+
+def test_a_zone_tile_still_unread_asks_once_and_keeps_the_picture(monkeypatch, tmp_path):
+    asked = []
+    p = player(monkeypatch, tmp_path, ask=lambda text: asked.append(text) or "h")
+    pictures = zone_look(monkeypatch, p, None, None)
+    assert p.aim("pick_from_zone", p.zone_spot, "flat", False) is None and len(asked) == 1 and len(pictures) == 2
+    assert "can't tell where" in asked[0] and list(p.rig.session.dir.glob("unread_*zone*.jpg"))
+
+
+def test_jaws_with_no_room_ask_by_the_neighbours_name_unless_its_slot_was_just_emptied(monkeypatch, tmp_path):
+    asked = []
+    p = player(monkeypatch, tmp_path, ask=lambda text: asked.append(text) or "h")
+    zone_look(monkeypatch, p, (0, 23), (0, 23))
+    assert p.aim("pick_from_zone", p.zone_spot, "flat", False) is None and "S5's tile is about" in asked[0]
+    monkeypatch.setattr(p, "ask", lambda text: "g")
+    zone_look(monkeypatch, p, (0, 23), (0, 23))
+    assert p.aim("pick_from_zone", p.zone_spot, "flat", False)["aim_xy"] == pytest.approx([0.152, 0.012])
+    p.emptied = "S5"
+    assert p.aim("pick_from_zone", p.zone_spot, "flat", False)["aim_xy"] and len(asked) == 1
+
+
 def test_q_at_a_regrips_look_stops_the_hand(monkeypatch, tmp_path):
     p = player(monkeypatch, tmp_path, ask=lambda _: "q")          # nothing on the zone: it can't be placed
     assert p.regrip(p.zone_spot, 1) is None and p.quitting
