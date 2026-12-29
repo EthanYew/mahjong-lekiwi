@@ -203,6 +203,15 @@ class Run:
     def reached_in(self):
         """A person moved tiles: what was seen of the mat before is no longer so (play_face_down's pictures)."""
 
+    KNOWS_ONE_HIGH = False      # whether a draw may find the stack one tile high (play_face_down.py: its next draw goes by what's left on the station)
+
+    def shows_one_high(self, pick):
+        """Whether a missed top pick proves there was no top tile, without asking a person."""
+        return False
+
+    def found_one_high(self, by):
+        """The stack on the station is one tile high."""
+
     def goes_again(self, pick, layer):
         """Whether a missed pick is tried again without asking a person first."""
         return False
@@ -210,7 +219,8 @@ class Run:
     def pick(self, step, spot, label, raise_m=0.0, back_m=0.0, tile=None, layer="flat"):
         """The pick at `spot`, tried twice unless a person says otherwise. Its result with the tile held at rest, else None.
         layer: on the mat ("flat"), or the wall's "top" or "bottom". tile: its name where the hand knows it (None for a face-down tile not yet read). Each try is logged as an `attempt`, as
-        the bench's and face-up play's are (play_log.pickup_fields), and as a `crude_pick` with what's particular to it here."""
+        the bench's and face-up play's are (play_log.pickup_fields), and as a `crude_pick` with what's particular to it here.
+        A wall found one tile high at a "top" pick turns it into a "bottom" one, with its own two tries: "layer" in the result says which it was."""
         tries, camera_reruns, again = 0, camera.RERUNS, False
         while tries < 2:
             aim = self.aim(step, spot, layer, again)
@@ -236,20 +246,27 @@ class Run:
                     if camera_reruns:
                         camera_reruns -= 1
                         continue
+            one_high = layer == "top" and not pick["holding"] and not shallow and self.shows_one_high(pick)
+            noted = {"one_high": True} if one_high else {}
             self.rig.session.event("crude_pick", turn=self.turn_no, step=step, spot=spot["id"], held=bool(pick["holding"] or shallow), shallow=shallow, jaw_reading=pick["gripper_measured"],
                                    stop_reason=pick["run"]["stop_reason"], grasp_clearance_m=takeover.policy_view(pick["run"]).get("grasp_clearance_m"),
                                    takeover_s=pick["run"].get("takeover_s"), hover_raise_m=raise_m, hover_back_m=back_m, attempt_dir=pick["attempt"].name,
-                                   **({"arm_lost": True} if arm_lost else {}))
+                                   **({"arm_lost": True} if arm_lost else {}), **noted)
             self.rig.session.event("attempt", **play_log.pickup_fields(
                 policy=self.rig.policy.id, attempt_dir=pick["attempt"].name, tile=tile, hover=pick["hover"], offset_m=pick["offset_m"],
                 holding=pick["holding"], command=pick["gripper_command"], measured=pick["gripper_measured"], success=bool(pick["holding"] or shallow),
                 correction=self.rig.correction.name, layout=self.args.layout, spot=spot, squeezed_from=pick.get("squeezed_from")),
-                face_down=True, step=step, turn=self.turn_no, **({"picked_xy": pick["picked_xy"]} if pick["picked_xy"] != list(spot["xy"]) else {}), hover_raise_m=raise_m, hover_back_m=back_m, **takeover.policy_view(pick["run"]))
+                face_down=True, step=step, turn=self.turn_no, **({"picked_xy": pick["picked_xy"]} if pick["picked_xy"] != list(spot["xy"]) else {}), hover_raise_m=raise_m, hover_back_m=back_m, **noted, **takeover.policy_view(pick["run"]))
             if shallow:
                 self.shallow += 1
                 print("  A tile in the jaws, on a low reading: carrying on with it.")
             if pick["holding"] or shallow:
-                return pick
+                return {**pick, "layer": layer}
+            if one_high:
+                print(f"  Nothing at the top: the stack on {spot['id']} is one tile high. Going down for that tile.")
+                self.found_one_high("the jaws closed on nothing")
+                layer, label, raise_m, back_m, tries, camera_reruns = *self.one_high_pick(label), 0, camera.RERUNS
+                continue
             tries, camera_reruns = tries + 1, camera.RERUNS      # the next try gets its own rerun
             self.broke(step, f"missed at {spot['id']} (stop: {pick['run']['stop_reason']})")
             if tries < 2 and self.goes_again(pick, layer):
@@ -257,9 +274,21 @@ class Run:
             drain_stdin()
             beside = self.rig.beside.get(spot["id"])
             where = f"{math.dist(beside, spot['xy']) * 1000:.0f}mm off {spot['id']}, where the arm left it (don't square it)" if beside else "where it should be"
-            if tries < 2 and self.ask(f"Check the tile is {where}. Enter = try again, h = do this one by hand: ").strip().lower() == "h":
-                return None
+            may_be_one = layer == "top" and self.KNOWS_ONE_HIGH
+            if tries < 2:
+                answer = self.ask(f"Check the tile is {where}. Enter = try again, " + ("1 = the stack is only one tile high, " if may_be_one else "")
+                                  + "h = do this one by hand: ").strip().lower()
+                if answer == "h":
+                    return None
+                if answer == "1" and may_be_one:
+                    self.found_one_high("a person said so")
+                    layer, label, raise_m, back_m, tries = *self.one_high_pick(label), 0
         return None
+
+    @staticmethod
+    def one_high_pick(label):
+        """What a "top" pick goes on as once the stack is known to be one tile high: (layer, label, raise_m, back_m) of a tile lying on the mat."""
+        return "bottom", label.replace("_top", "_bottom"), wall_test.HOVER_RAISE_M["bottom"], 0.0
 
     def set_down(self, step, pick, picked_from, spot, layer="flat", ask=True):
         """Set the held tile on `spot`, as the bench does a return (Rig.set_down). `ask`: whether a person may be asked to straighten
@@ -307,6 +336,7 @@ class Run:
         pick = self.pick("draw", self.station, f"t{self.turn_no}_draw_{layer}", raise_m, back_m, layer=layer)
         if pick is None:
             return ([], []) if self.by_hand("draw", "the wall's tile wasn't drawn", spot=self.zone_spot, where="the drop zone") else None
+        layer = pick["layer"]           # "bottom" if the stack turned out one tile high
         frames, from_pose = self.show_held(pick, "show")
         if not self.rig.direct:
             self.rig.arm.rest()

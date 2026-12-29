@@ -35,21 +35,24 @@ REVEAL_FLOW = ("The hand: you lay 13 tiles FACE UP and the wall, the overhead ca
                "tiles over where they lie. The arm doesn't pick any of them up to read it.\n" + FLOW.split("\n", 1)[1])
 
 
-def turn_plan(start=1):
-    """Turn after turn from a wall two high, as wall_test.cycle_plan: top, bottom, then the next stack is pushed onto the station."""
-    turn = start
-    while True:
-        d = wall_test.cycle_plan(turn)[-1]
-        yield {"turn": d["draw"], "layer": d["layer"], "feed_before": d["feed_before"]}
-        turn += 1
+def next_draw(turn, wall_left):
+    """The turn's draw with `wall_left` tiles on the station: the top one of two, the only one, or with none, the next stack is fed onto it first
+    and is taken to be two high until the draw finds otherwise (crude_run.Run.pick)."""
+    return {"turn": turn, "layer": "bottom" if wall_left == 1 else "top", "feed_before": wall_left == 0}
 
 
-def unfinished_turn(events, done):
+def wall_left_after(turn):
+    """The tiles left on the station after `turn` turns from a wall two high all along: for a checkpoint from before it was saved."""
+    return 2 if turn == 0 else turn % 2
+
+
+def unfinished_turn(events, done, wall_left=None):
     """The turn after `done` (the checkpoint's) if it began moving tiles and stopped before its checkpoint: a quit at its
     read, at a step done by hand, or Ctrl-C. {turn, layer, choice (its play_log.choice, or None before one), drawn (the tile
     left the wall: a draw that held it, or a read, which only follows a tile drawn)}, or None if it never started or
     only reached the feed. A resume can't redo it as it stands once the tile has left the wall, and from the choice on the
-    discard may be half done. A draw that only missed left the tile where it was: the turn is redone, the feed not asked again."""
+    discard may be half done. A draw that only missed left the tile where it was: the turn is redone, the feed not asked again.
+    wall_left: the checkpoint's tiles on the station (None: an older one, by the turn). A stack found one high is "bottom": its one tile lies on the mat."""
     turn = done + 1
     if not any(e["type"] == "fd_turn_start" and e.get("turn") == turn for e in events):
         return None
@@ -59,7 +62,9 @@ def unfinished_turn(events, done):
     choice = next((play_log.choice(e) for e in reversed(of_turn) if e["type"] in play_log.CHOICES), None)
     drawn = any((e["type"] == "crude_pick" and e.get("step") == "draw" and e.get("held")) or e["type"] == "crude_read"
                 for e in of_turn)
-    return {"turn": turn, "layer": wall_test.cycle_plan(turn)[-1]["layer"], "choice": choice, "drawn": drawn}
+    one_high = any(e["type"] == "fd_one_high" for e in of_turn)
+    layer = "bottom" if one_high else next_draw(turn, wall_left_after(done) if wall_left is None else wall_left)["layer"]
+    return {"turn": turn, "layer": layer, "choice": choice, "drawn": drawn}
 
 
 def unfinished_lines(left, station_id):
