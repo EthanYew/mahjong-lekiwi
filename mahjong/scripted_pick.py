@@ -18,6 +18,7 @@ The servos stop short of their commands by an amount that depends on the joint a
 that gap: taken at the hover, corrected from the readings once over the tile; the feel goes on until the readings, not the command, are low.
 """
 import json
+from pathlib import Path
 
 import numpy as np
 
@@ -413,4 +414,13 @@ class ScriptedPick:
 
     def run(self, arm, camera, trace_dir, **kwargs):
         from .policy import run
-        return {**run(self, arm, camera, trace_dir, **kwargs), "turned_shift_xy": [float(v) for v in self.shift]}      # a return takes it out (grip_for_return)
+        result = run(self, arm, camera, trace_dir, **kwargs)
+        mine = result.get("takeover_step") is None or self.kept_grip(trace_dir, result["takeover_step"])
+        return {**result, "turned_shift_xy": [float(v) for v in self.shift] if mine else [0.0, 0.0]}      # a return takes it out (grip_for_return)
+
+    @staticmethod
+    def kept_grip(trace_dir, taken):
+        """Whether the grip is still the script's after a person took over at row `taken`: it had closed, and they never opened the jaws again."""
+        with np.load(Path(trace_dir) / "act_trace.npz") as z:
+            shut = z["action"][:, 5] < config.GRIP_CLOSED_BELOW
+        return bool(shut[:taken].any() and shut[taken:].all())

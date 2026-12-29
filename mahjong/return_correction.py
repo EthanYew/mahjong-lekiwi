@@ -79,10 +79,10 @@ def return_record(detection_xy, grasp_xy, target_xy, landed_xy, **provenance):
 
 def grip_for_return(run, hover_xy):
     """Where a pickup (policy.run's summary, or its attempt event) closed, as a return aims from it; the hover if it never closed. The scripted pick
-    moves its aim for a turned tile (scripted_pick.turned_shift), and a return lays the tile unturned: that move is taken out, or the tile lands
-    off by it. Not from a person's own close, after a takeover."""
+    moves its aim for a turned tile (scripted_pick.turned_shift), and a return lays the tile unturned: that move (turned_shift_xy, none for
+    a person's own close) is taken out, or the tile lands off by it."""
     x, y = run.get("grasp_xy") or hover_xy
-    dx, dy = (run.get("turned_shift_xy") if run.get("grasp_xy") and run.get("takeover_step") is None else None) or (0.0, 0.0)
+    dx, dy = (run.get("turned_shift_xy") if run.get("grasp_xy") else None) or (0.0, 0.0)
     return [float(x - dx), float(y - dy)]
 
 

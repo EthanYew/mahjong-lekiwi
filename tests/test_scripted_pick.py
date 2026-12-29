@@ -195,11 +195,21 @@ def test_a_return_takes_the_turned_correction_back_out(monkeypatch, tmp_path):
     assert 1000 * np.hypot(*run["turned_shift_xy"]) == pytest.approx(2.3, abs=0.05)
     assert grip_for_return(run, spot) == pytest.approx([0.16, -0.01])
     assert ReturnCorrection([]).target(spot, spot, grip_for_return(run, spot)) == pytest.approx([0.16, -0.01])
-    person = {**run, "takeover_step": 40}
-    assert grip_for_return(person, spot) == person["grasp_xy"] and grip_for_return({**run, "grasp_xy": None}, spot) == spot
+    assert grip_for_return({**run, "grasp_xy": None}, spot) == spot
     assert grip_for_return({"grasp_xy": [0.1, 0.2]}, spot) == [0.1, 0.2]           # a policy's: nothing to take out
     p.aim(spot, 2.7)
     assert np.hypot(*p.run(None, None, tmp_path)["turned_shift_xy"]) < 1e-5
+
+
+@pytest.mark.parametrize("jaws, mine", [([18, 18, 0, 0, 0, 0], True), ([18, 18, 0, 0, 18, 0], False), ([18, 18, 18, 18, 18, 0], False)],
+                         ids=["only lifted by hand", "opened and closed again by hand", "closed by hand"])
+def test_after_a_takeover_the_correction_goes_with_whoever_gripped(monkeypatch, tmp_path, jaws, mine):
+    from mahjong import policy
+    p = sp.ScriptedPick()
+    np.savez(tmp_path / "act_trace.npz", action=np.array([[0, 0, 0, 0, 0, j] for j in jaws], float))
+    monkeypatch.setattr(policy, "run", lambda *a, **k: {"grasp_xy": [0.16, -0.01], "takeover_step": 3})
+    p.aim([0.152, -0.0108], 2.7 + 45)
+    assert bool(np.hypot(*p.run(None, None, tmp_path)["turned_shift_xy"])) is mine
 
 
 H = config.TILE_THICKNESS_M
