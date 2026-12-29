@@ -75,6 +75,34 @@
         "surface": "green paper"
       },
       "note": ""
+    },
+    "20261229_110936_capture": {
+      "added": "2026-12-29T11:09:37",
+      "conditions": {
+        "daylight": "none",
+        "lamp": true,
+        "ceiling_lights": false,
+        "moved": "nothing",
+        "tiles": "few spread",
+        "battery": "full",
+        "surface": "standard mat"
+      },
+      "note": "lamp turned backs exam capture",
+      "tiles_moved": true
+    },
+    "20261229_111346_capture": {
+      "added": "2026-12-29T11:13:47",
+      "conditions": {
+        "daylight": "bright",
+        "lamp": false,
+        "ceiling_lights": false,
+        "moved": "nothing",
+        "tiles": "few spread",
+        "battery": "full",
+        "surface": "standard mat"
+      },
+      "note": "daylight turned backs capture",
+      "tiles_moved": true
     }
   }
 }
