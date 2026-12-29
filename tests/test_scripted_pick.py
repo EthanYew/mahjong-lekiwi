@@ -807,3 +807,23 @@ def test_wherever_the_script_picks_a_camera_that_moved_stops_it_first(tmp_path, 
     else:
         script.main(argv, ask=lambda *_: "")
     assert not picks and any(e["type"] == "session_end" for e in events_in(next(tmp_path.iterdir())))
+
+
+def test_a_pick_that_never_left_its_hover_says_why_in_the_log_and_the_report(monkeypatch, tmp_path, capsys):
+    """`20261230_103114_scripted`: 4 of 6 attempts were the script staying at its hover, and nothing on disk said so."""
+    import session_report
+    start = sp.Picker.start
+
+    def refuse(self, *a):
+        start(self, *a)
+        del self.points
+        self.phase, self.why = "gave up", "out of reach"
+        return False
+    monkeypatch.setattr(sp.Picker, "start", refuse)
+    folder, events = bench_run(monkeypatch, tmp_path, ["--policy", "scripted_pick", "--layout", "even-hand14-fwd", "--face-down", "--spots", "S7", "--trials", "1"])
+    attempt, = [e for e in events if e["type"] == "attempt"]
+    assert attempt["refused"] == "out of reach" and not attempt["success"]
+    capsys.readouterr()
+    monkeypatch.setattr(sys, "argv", ["session_report.py", str(folder)])
+    session_report.main()
+    assert "1 never left the hover (out of reach)" in capsys.readouterr().out

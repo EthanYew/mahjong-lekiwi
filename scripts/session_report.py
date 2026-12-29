@@ -418,6 +418,8 @@ def main():
     attempts =[e for e in events if e["type"] == "attempt"]
     if attempts:
         print(f"\n{len(attempts)} pickup attempt(s), {sum(a['success'] for a in attempts)} picked up")
+        for why, n in Counter(a["refused"] for a in attempts if a.get("refused")).items():      # scripted_pick only
+            print(f"  {n} never left the hover ({why})")
         by = defaultdict(list)
         for a in attempts:
             by[(a["policy"], where(a))].append(a)

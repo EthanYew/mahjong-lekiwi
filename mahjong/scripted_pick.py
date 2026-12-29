@@ -442,6 +442,8 @@ class ScriptedPick:
         if drifted:
             print(f"  WARNING: {drifted['text']}")
         mine = result.get("takeover_step") is None or self.kept_grip(trace_dir, result["takeover_step"])
+        if self.refused:        # logged with the attempt: a miss that never went down looks like any other without it
+            result = {**result, "refused": self.refusal}
         return {**result, "turned_shift_xy": [float(v) for v in self.shift] if mine else [0.0, 0.0]}      # a return takes it out (grip_for_return)
 
     @staticmethod
