@@ -261,7 +261,7 @@ def test_x_sets_the_held_tile_on_the_zone_for_the_regrip_to_pick_it_up_again(mon
 
 def test_x_past_the_last_regrip_sets_the_tile_down_to_be_looked_at(monkeypatch, tmp_path):
     asked = zone_before_the_question(monkeypatch)
-    folder, _ = run(script_in(monkeypatch, tmp_path), ["--turns", "1"], [*LIGHT, "", "", "x", "x", "x", "5C", ""])
+    folder, _ = run(script_in(monkeypatch, tmp_path), ["--turns", "1"], [*LIGHT, "", "", "x", "x", "5C", ""])
     assert [down for question, down in asked if "never saw this tile" in question] == [True], asked
     assert [e["step"] for e in events_of(folder, "crude_pick")].count("regrip") == crude_run.REGRIPS
 
@@ -480,11 +480,11 @@ def test_x_says_the_face_wasnt_visible_and_the_arm_picks_it_up_again_for_a_fresh
     assert [b["step"] for b in events_of(folder, "crude_break")] == ["read"]
 
 
-def test_after_two_more_looks_a_hidden_face_is_named_by_a_person_and_its_guess_isnt_scored(monkeypatch, tmp_path):
+def test_after_the_last_regrip_a_hidden_face_is_named_by_a_person_and_its_guess_isnt_scored(monkeypatch, tmp_path):
     script = script_in(monkeypatch, tmp_path)
     monkeypatch.setattr(base_cam, "load_reader", lambda: FakeReader())
     monkeypatch.setattr(base_cam, "read_held", lambda *a: {"name": "5C", "confidence": 0.9, "votes": {"5C": 0.9}})
-    folder, _ = run(script, ["--turns", "1"], [*LIGHT, "", "", "x", "x", "x", "2C", ""])
+    folder, _ = run(script, ["--turns", "1"], [*LIGHT, "", "", "x", "x", "2C", ""])
     (read,) = events_of(folder, "crude_read")
     assert read["name"] == "2C" and read["face_hidden"] is True and read["guess"] is None and read["regrips"] == crude_run.REGRIPS
     assert len(events_of(folder, "crude_regrip")) == crude_run.REGRIPS
@@ -495,7 +495,7 @@ def test_x_with_no_photos_left_asks_for_the_name_and_sends_the_arm_nowhere(monke
     script = script_in(monkeypatch, tmp_path)
     monkeypatch.setattr(base_cam, "load_reader", lambda: FakeReader())
     monkeypatch.setattr(base_cam, "read_held", lambda *a: {"name": "5C", "confidence": 0.9, "votes": {"5C": 0.9}})
-    folder, _ = run(script, ["--turns", "1"], [*LIGHT, "", "", "x", "x", "x", "x", "2C", ""])
+    folder, _ = run(script, ["--turns", "1"], [*LIGHT, "", "", "x", "x", "x", "2C", ""])
     (read,) = events_of(folder, "crude_read")
     assert read["name"] == "2C" and len(events_of(folder, "crude_regrip")) == crude_run.REGRIPS
 

@@ -1746,7 +1746,7 @@ python scripts/play_face_down.py --sim                    # simulated arm and ca
 4. **The turns.** Every other turn you're asked to push the wall's next stack onto the station (`e` in that window: the wall's
    empty, end the hand). The arm draws the top tile, then the bottom one, shows it, and you confirm its name in the photo window
    with the tile still in the jaws (Enter, a name, or `X` for a face it didn't see: the arm sets it on the drop zone, picks it up
-   again, shows it again and sets it back, and you're asked about the new photos; after 2 more looks you name it by lifting it).
+   again, shows it again and sets it back, and you're asked about the new photos; after that one more look you name it by lifting it).
    `game.py` chooses the discard: the drawn tile straight from the jaws to the container, or set on the drop zone while a hand
    tile goes to the container, then into its slot. If the photos can't name it for you (or with `--no-view`), it's set on the
    drop zone first, for you to look at. After each turn: Enter, a correction (`S3=5C`),
@@ -1785,13 +1785,13 @@ straight and press Enter, `g` goes to its saved place anyway, `h` you do it, `q`
 once more without asking; at the wall, or after Esc, you're asked. `--no-look` goes by the saved places. No `--dagger-dataset` or `--top-back-mm`.
 
 **A read the reader isn't sure of is no name**, with or without `--unattended`: under `--reshow-below` (0.6) the arm sets the tile down
-(its slot, or the drop zone for a drawn one), picks it up again and shows it again, up to twice. A tile gripped badly can have its back to
+(its slot, or the drop zone for a drawn one), picks it up again and shows it again, once. A tile gripped badly can have its back to
 the camera, and the reader still answers with some tile. Still unsure after that, a window shows you the last look's photos: type the name there (for the starting 13, once all are
 read), and leave the tile where it is. Those photos are saved for training like any other hold's, once you've reviewed them. If they don't show the face, `X`: they're dropped, and
 you're asked to lift the tile and look, as you are with `--no-view`. The earlier looks stay in the session's pickup folders (`base_*.jpg`).
 
 `--unattended` takes the reader's name otherwise, even when it makes a fifth copy (logged as `fd_conflict`). It still asks for the wall's feed,
-for a tile it can't read after two more tries, and for a step the arm couldn't do (a pick missed twice, a tile lost), since only a person can put a tile right. It needs a reader. Wrong names
+for a tile it can't read after another try, and for a step the arm couldn't do (a pick missed twice, a tile lost), since only a person can put a tile right. It needs a reader. Wrong names
 can get in silently by design, so they are caught after the hand: an unattended hand counts toward play-ready (target: 8 of 10
 consecutive hands clean, 0 silent errors; clean allows up to 3 fixes by hand, which `status.py` doesn't count yet; `docs/autonomy_plan.md`) once every hold is reviewed (`base_cam_review.py --play`, then
 `--report`) and the end check matched. A wrong name found there is a silent error and stops play.
