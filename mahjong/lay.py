@@ -262,7 +262,8 @@ def near_end(frames, xy, yaw_deg, up_m, intrinsics, T_cam_to_base, by_arm=True, 
         place = _outlines([((xy[0] + at * math.cos(a)), (xy[1] + at * math.sin(a)), yaw_deg) for at in np.linspace(first, last, 7)], up_m, intrinsics, T_cam_to_base)
         middle, wide = place.mean(axis=1), place[:, 0] - place[:, 3]
         inner = middle[:, None] + np.linspace(-0.3, 0.3, 7)[None, :, None] * wide[:, None]
-        if float((_own(pic.at(pic.lab, inner), ref) > 0.5).mean()) > NEARER_GREEN:
+        green = (_own(pic.at(pic.lab, inner), ref) > 0.5).mean(axis=1)
+        if green.mean() > NEARER_GREEN and green[-1] > NEARER_GREEN:           # up to the found end: one of the hand's that strayed out leaves a gap there
             return {"why": "another stack stands nearer the robot", "score": round(float(score[i]), 3)}
     top = np.flatnonzero(score >= 0.9 * score[i])           # the middle of the peak
     top = top[np.abs(off[top] - off[i]) <= 0.003]

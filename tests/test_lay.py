@@ -194,6 +194,15 @@ def test_a_wall_a_tile_too_near_isnt_read_by_the_next_stacks_end_around_the_hand
     assert got["along_m"] is None or got["far"], got
 
 
+@pytest.mark.parametrize("strayed_mm", [0, 3, 6])
+@pytest.mark.parametrize("along_mm", [0, 3, 6])
+def test_a_hand_tile_set_down_too_far_out_isnt_a_stack_pushed_too_far(strayed_mm, along_mm):
+    station = next(s for s in json.loads(config.LAYOUTS.read_text())["wall-alone-fwd"]["spots"] if s["id"] == "F7")
+    a = math.radians(station["yaw_deg"])
+    image = put(stack(along_mm, "flat", station=station), np.array(station["xy"]) - (0.05 - strayed_mm / 1000) * np.array([math.cos(a), math.sin(a)]), station["yaw_deg"])
+    assert abs(lay.wall([image], station, "flat", K, T)["along_m"] * 1000 - along_mm) < 2.5
+
+
 def test_a_flat_tile_is_aimed_at_nearer_without_a_look_too():
     f7 = {"id": "F7", "xy": [0.2, 0.0], "yaw_deg": 0.0}
     assert lay.station_aim(f7, "flat") == [0.2 - lay.FLAT_NEARER_M, 0.0]
