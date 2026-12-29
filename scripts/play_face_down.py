@@ -859,6 +859,8 @@ def main(argv=None, ask=input):
         if args.unattended:
             raise SystemExit(f"--unattended takes the reader's names: {problem}")
         print(f"You'll name every tile: {problem}")
+    if reader and (unused := base_cam_collect.unused_poses(poses, boxes)):
+        print(f"WARNING: tiles are shown there but named from the other pose(s) only: {unused}")
     resumed = load_checkpoint(args.resume, args.sim) if args.resume else None
     if resumed:
         check_same_table(resumed[0], args)

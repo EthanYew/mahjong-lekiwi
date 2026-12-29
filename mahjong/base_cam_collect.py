@@ -24,8 +24,10 @@ from .session import read_events
 
 # The saved poses a held tile is shown at, in order, by every script that reads or photographs one. base_view_1 to 4 were taught
 # before the arm was moved ~110mm forward on its base (2026-12-10) and no longer face the camera from there; they stay saved
-# because the reader's older photos are cropped by their tile boxes. After the arm moves again: teach a pose, name it here.
-READ_POSES = ("base_view_5",)
+# because the reader's older photos are cropped by their tile boxes. 5 is from 2026-12-27; 6 and 7 (2026-12-29) show the same tile
+# from two more angles, and base_cam.read_held adds up the reader's confidence over them. The first one is wall_test.py's.
+# After the arm moves again: teach poses, name them here.
+READ_POSES = ("base_view_5", "base_view_6", "base_view_7")
 DEFAULT_TARGET_HOLDS = 6        # holds per tile and way up the shortfall is measured against
 DEFAULT_TILES = tuple(detector.TILE_NAMES)      # every tile, flowers too (the owner's choice, 2026-11-11): the short ones first
 JITTER_JOINTS = ("shoulder_pan", "wrist_flex", "wrist_roll")     # nudged between holds; lift and elbow set the distance
@@ -151,8 +153,17 @@ def read_poses():
 
 def no_box_problem(poses, boxes):
     """Why the reader can't read a tile held at `poses`, or "" if it can: with no tile box at any of them it has nothing to crop."""
-    if any(name in boxes for name in poses):
-        return ""
+    return "" if any(name in boxes for name in poses) else _no_box(poses)
+
+
+def unused_poses(poses, boxes):
+    """Which of `poses` don't count toward a name though others do, or "": base_cam.read_held leaves out a photo with no tile box,
+    so without this a pose would be visited for every tile and never read."""
+    missing = [name for name in poses if name not in boxes]
+    return _no_box(missing) if missing and len(missing) < len(poses) else ""
+
+
+def _no_box(poses):
     return (f"{', '.join(poses)} has no tile box, so the reader can't read a tile held there. Photograph a few tiles there "
             "(base_cam_collect.py --tiles 1B,EW,7C --rounds 1 --target-holds 99), then draw the box: "
             "base_cam_train.py --mark-boxes --sessions sessions/<that session>")

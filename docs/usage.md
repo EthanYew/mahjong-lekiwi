@@ -1651,9 +1651,11 @@ python scripts/base_cam_train.py --history                        # every score 
 `play_face_down.py`, `crude_run.py`, `wall_test.py` and `base_cam_collect.py` hold a tile up at the poses named in
 `READ_POSES` (`mahjong/base_cam_collect.py`), not at every saved one. `base_view_1` to `base_view_4` were taught before the arm
 was moved forward and no longer suit it; they stay saved because the older photos are cropped by their boxes. A newly
-taught pose is used once it's named there.
+taught pose is used once it's named there. Each tile is shown at every pose in the list, and named by the reader's confidence added up
+over them; `wall_test.py`, which names nothing, uses only the first.
 
-A new pose has no tile box, and the reader can't read a tile without one: `play_face_down.py` and `crude_run.py` then say so
+A new pose has no tile box, and the reader can't read a tile without one. If some poses have one, the tile is named from those, and
+`play_face_down.py` and `crude_run.py` warn at the start which poses don't count yet. If none has, they say so
 and ask you for every name, and `--unattended` refuses to start. To give it one, photograph a few tiles there, then draw the box
 (`--target-holds 99` because holds at the older poses count toward the usual 6):
 

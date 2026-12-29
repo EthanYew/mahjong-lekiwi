@@ -69,6 +69,8 @@ def main(argv=None, ask=input):
     boxes = base_cam.tile_boxes()
     if reader and (problem := base_cam_collect.no_box_problem(poses, boxes)):
         print(f"You'll name every tile: {problem}")
+    if reader and (unused := base_cam_collect.unused_poses(poses, boxes)):
+        print(f"WARNING: tiles are shown there but named from the other pose(s) only: {unused}")
     rig = face_down_rig.Rig(args, all_spots, poses, sim_empty=[zone])   # the sim's zone starts clear, as the real one does
     rig.direct = not args.via_rest
     run = None
