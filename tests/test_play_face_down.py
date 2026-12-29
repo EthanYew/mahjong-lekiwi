@@ -977,8 +977,26 @@ def test_a_tile_left_beside_its_slot_is_looked_for_there_and_straightening_drops
     slot = p.spot_of["S9"]
     left = [slot["xy"][0] - 0.004, slot["xy"][1] + 0.013]          # 14mm off, out of the look's sight once the landing's own error is on it
     p.rig.beside["S9"], looked = left, []
-    monkeypatch.setattr(lay, "flat", lambda view, xy, yaw, *a, **k: (looked.append(xy), {"xy": list(xy), "yaw_deg": yaw, "turned_deg": 0.0, "read": {}})[1])
+    monkeypatch.setattr(lay, "flat", lambda view, xy, yaw, *a, **k: (looked.append(xy), {"xy": list(xy), "aim_xy": list(xy), "yaw_deg": yaw, "turned_deg": 0.0, "read": {}})[1])
     assert p.aim("pick_from_hand", slot, "flat", False)["aim_xy"] == left and looked == [left]
     assert p.view is not None
     monkeypatch.setattr(p.rig, "set_down", lambda pick, frm, spot, layer, ask: (ask("Straighten them"), ({"ok": True}, (0.0, 0.0), {"spot": "S9"}))[1])
     assert p.set_down("place_in_hand", {}, p.zone_spot, slot) and p.view is None
+
+
+def test_a_run_of_grips_off_the_same_way_stops_an_unattended_hand_to_ask(monkeypatch, tmp_path):
+    from mahjong import wrist_shadow
+    monkeypatch.setattr(wrist_shadow, "log", lambda *a, **k: {"would": "shift", "along_mm": -6.0, "across_mm": 0.0, "crooked_deg": 0.0})
+    script, _, _ = scripted_hand(monkeypatch, tmp_path)
+    folder, prompts = run(script, [*FWD, "--unattended"], [*LIGHT, "", "q"])
+    assert "too far out" in prompts[-1] and len(events_of(folder, "crude_pick")) == 3 and events_of(folder, "grip_drift")[0]["median_mm"] == -6.0
+    folder, prompts = run(script, [*FWD, "--unattended"], [*LIGHT, "", "", "", "e", ""])        # gone on: not asked again
+    assert sum("too far out" in p for p in prompts) == 1 and len(events_of(folder, "crude_pick")) > 13
+
+
+def test_a_camera_that_moved_can_stop_the_hand_before_it_is_laid(monkeypatch, tmp_path):
+    from mahjong import drift_guard
+    script, aimed, rigs = scripted_hand(monkeypatch, tmp_path)
+    monkeypatch.setattr(drift_guard, "camera_ok", lambda *a, **k: "quit")
+    folder, prompts = run(script, FWD, LIGHT)
+    assert not aimed and not rigs and len(prompts) == len(LIGHT) and events_of(folder, "session_end")

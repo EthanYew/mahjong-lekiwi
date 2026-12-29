@@ -27,6 +27,8 @@ TOP_M = 0.020                   # a flat tile's back over the mat
 USUAL_MM = (3.4, 5.6)           # along, across: the median of the straight, held picks of 2026-12-27
 SAID = ("level_m", "beside_m", "aimed_deg", "turned_aside_mm")     # what the pick adds to its log
 OFF_MM, CROOKED_DEG = 5.0, 8.0  # past these it would have moved or turned the jaws
+DRIFT_MM, DRIFT_PICKS = 4.0, 3  # this many looks running off by more than this the same way is something that moved, not scatter: it's said at the third pick of
+                                # 20261229_224836_play_fd (the camera had moved) and never on the 12 sessions with looks before it. At 3 mm it cried wolf once
 
 
 def far_edge(image_bgr):
@@ -121,6 +123,37 @@ def said(seen):
     """The line a run prints when the look would have acted."""
     place = "" if seen["along_mm"] is None else f"{seen['along_mm']:+.0f} mm along, {seen['across_mm']:+.0f} across, "
     return f"  wrist look (only a log, it moved nothing): the tile lay {place}{seen['crooked_deg']:+.0f} degrees from the usual: {seen['would']}"
+
+
+class Drift:
+    """The looks of one run, one after another: a run of them off the same way is something that moved. add() each look; take() what there is to say, once.
+    Said again only after a look came out right in between. A look that couldn't tell says nothing either way."""
+    WAYS = {("along_mm", -1): "too far out, near the end away from the robot (high)", ("along_mm", 1): "too near the robot (low)",
+            ("across_mm", -1): "off to the fixed jaw's side", ("across_mm", 1): "off to the moving jaw's side"}
+
+    def __init__(self):
+        self.runs, self.said, self.due = {"along_mm": [], "across_mm": []}, set(), None
+
+    def add(self, seen):
+        """The new warning, or None."""
+        new = None
+        for axis, run in self.runs.items():
+            off = seen.get(axis)
+            if off is None:
+                continue
+            run[:] = [*run, off][-DRIFT_PICKS:]
+            way = (axis, 1 if off > 0 else -1)
+            self.said = {w for w in self.said if w[0] != axis or w == way and abs(off) > DRIFT_MM}
+            if len(run) == DRIFT_PICKS and all(way[1] * v > DRIFT_MM for v in run) and way not in self.said:
+                self.said.add(way)
+                mm = float(np.median(run))
+                new = self.due = {"axis": axis, "median_mm": round(mm, 1), "looks_mm": list(run),
+                                  "text": f"The last {DRIFT_PICKS} tiles the wrist camera could read were all gripped about {abs(mm):.0f} mm {self.WAYS[way]}: something has moved."}
+        return new
+
+    def take(self):
+        due, self.due = self.due, None
+        return due
 
 
 def look(attempt_dir, stacked=False):

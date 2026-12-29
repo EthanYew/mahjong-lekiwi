@@ -50,7 +50,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import cv2
 
-from mahjong import (base_cam, base_cam_collect, config, crude_run, desk_video, hardware, face_down_play, face_down_rig, game, hand_view,
+from mahjong import (base_cam, base_cam_collect, config, crude_run, desk_video, drift_guard, hardware, face_down_play, face_down_rig, game, hand_view,
                      interventions, lay, layout, markers, play_log, privacy, takeover, wall_test)
 from mahjong.identity import Votes, parse_fixes
 from mahjong.perception import drain_stdin, sees_backs
@@ -198,6 +198,9 @@ class Player(crude_run.Run):
         """For the scripted pick, which can't see: what the tile lies on, and where and how it lies. A policy is told nothing."""
         if not self.rig.scripted:
             return {}
+        if not drift_guard.grips_ok(self.rig.policy, self.rig.arm, face_down_rig.table_of(self.rig), self.asked_about_the_camera, self.rig.session, self.args.sim):
+            self.quitting = True
+            return None
         if self.args.sim:
             self.sim_table(layer)
         if layer != "flat":
@@ -229,7 +232,7 @@ class Player(crude_run.Run):
             if seen["xy"] and not seen["read"].get("past"):
                 off = math.dist(seen["xy"], spot["xy"]) * 1000
                 print(f"  {spot['id']}'s tile lies {off:.0f} mm off its place" + (f", turned {seen['turned_deg']:+.0f} degrees" if seen["turned_deg"] else ""))
-                return {**flat, "aim_xy": seen["xy"], "yaw_deg": seen["yaw_deg"]}
+                return {**flat, "aim_xy": seen["aim_xy"], "yaw_deg": seen["yaw_deg"]}
             # 1 of 2,600 saved readings of a back in a slot (2026-12-27): something is likely wrong there, so not gone for blind
             drain_stdin()
             answer = self.ask(f"The camera can't tell where {spot['id']}'s tile lies ({why}). Lay it straight on its place, then Enter to look again "
@@ -243,6 +246,13 @@ class Player(crude_run.Run):
             self.broke(step, f"{spot['id']}'s tile straightened ({why})", by_hand=True)
             self.rig.laid(spot["id"])
             again = True
+
+    def asked_about_the_camera(self, text):
+        """ask, for drift_guard: whatever they moved, the pictures from before it are no good."""
+        drain_stdin()
+        answer = self.ask(text)
+        self.reached_in()
+        return answer
 
     def goes_again(self, pick, layer):
         """The scripted pick's miss on the mat: looked for again and tried once more. A person is asked after an Esc or a lost camera, for a tile it wouldn't
@@ -883,9 +893,11 @@ def main(argv=None, ask=input):
         if not (args.sim or args.no_view or args.unattended and not args.reveal):
             window = hand_view.Window()
         rig.arm.rest()
-        player = Player(rig, args, ask, slots, station, zone, reader, boxes, window)
-        print("\n" + (face_down_play.REVEAL_FLOW if args.reveal else face_down_play.FLOW) + "\n")
-        result = player.play(resumed)
+        # before the hand is laid by its outlines: they're drawn, and the tiles found, by where the camera was
+        if drift_guard.camera_ok(rig.arm, face_down_rig.table_of(rig), ask, rig.session, args.sim) != "quit":
+            player = Player(rig, args, ask, slots, station, zone, reader, boxes, window)
+            print("\n" + (face_down_play.REVEAL_FLOW if args.reveal else face_down_play.FLOW) + "\n")
+            result = player.play(resumed)
     except KeyboardInterrupt:
         print("Interrupted.")
         if rig.session:

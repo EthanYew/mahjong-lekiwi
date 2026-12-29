@@ -332,3 +332,13 @@ def test_which_of_the_two_fits_is_believed(monkeypatch, near, crosswise, turned,
     monkeypatch.setattr(lay, "measure", lambda *a, **k: next(fits))
     got = lay.flat([], SPOT["xy"], 3.0, False, K, T)
     assert got["turned_deg"] == pytest.approx(turned) and bool(got["read"].get("past")) == past
+
+
+def test_a_back_is_aimed_at_where_its_outline_lies_in_every_script_and_a_face_where_the_scan_has_it():
+    """run_scripted.py (a scan's place) and play_face_down.py (saved) aim at the same spot for the same tile."""
+    xy = [SPOT["xy"][0] + 0.005, SPOT["xy"][1] - 0.003]
+    back = put(mat(), xy, 3.0)
+    scanned, saved = (lay.flat([back], SPOT["xy"], 3.0, True, K, T, saved=s) for s in (False, True))
+    assert scanned["aim_xy"] == saved["aim_xy"] and math.dist(scanned["aim_xy"], xy) < 0.002 and scanned["xy"] is None
+    assert lay.flat([put(mat(), xy, 3.0, colour=WHITE)], SPOT["xy"], 3.0, False, K, T)["aim_xy"] == SPOT["xy"]
+    assert lay.flat([mat()], SPOT["xy"], 3.0, True, K, T)["aim_xy"] == SPOT["xy"]       # nothing read

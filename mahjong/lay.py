@@ -185,7 +185,9 @@ FLAT_NEARER_M, FLAT_NEARER_AT = 0.005, (*WALL_ROW, "R2")     # a flat tile there
 
 def flat(frames, tile_xy, yaw_deg, back, intrinsics, T_cam_to_base, saved=False):
     """How a tile lies flat on the mat where the scan saw it (tile_xy), the layout having it at yaw_deg: {"yaw_deg": what to aim by, "turned_deg": how far that
-    is off the layout's, "read": measure's, with "past" for one turned further than is looked for: not to be picked by the layout}. Only its turn is used: where it is comes from the scan, which the arm's map was fitted to.
+    is off the layout's, "aim_xy": the place to aim at, "read": measure's, with "past" for one turned further than is looked for: not to be picked by the layout}.
+    aim_xy is the outline's own place for a back that's clearly read, in every script (until 2026-12-29 the bench went by the scan's, 0.5-1.3 mm further from the robot, 83 tiles), else tile_xy. A face's
+    is tile_xy: white on white stripes, its outline isn't trusted for a place.
     saved: the scan didn't see it, and tile_xy is only its spot's saved place: then where it's read is "xy" too, up to REACH_M off (None: not read)."""
     agrees_m = REACH_M + 0.002 if saved else FLAT_AGREES_M
     read = measure(frames, tile_xy, yaw_deg, intrinsics, T_cam_to_base, back=back, reach_m=REACH_M if back else FACE_REACH_M)
@@ -203,6 +205,7 @@ def flat(frames, tile_xy, yaw_deg, back, intrinsics, T_cam_to_base, saved=False)
     if hidden[1]:           # an outline half under the arm is scored on what shows, so it never overrules
         other = None
     place = read["xy"] if saved and read is not None and not hidden[0] else None         # good even where the turn isn't; half hidden, it can slide along the side that is
+    aim_xy = [float(v) for v in (read["xy"] if back and read is not None and not hidden[0] else tile_xy)]
     crosswise = other is not None and other["score"] - near > CLEARLY
     close = other is not None and read is not None and not crosswise and other["score"] > read["score"]
     if crosswise:
@@ -217,7 +220,7 @@ def flat(frames, tile_xy, yaw_deg, back, intrinsics, T_cam_to_base, saved=False)
         read = {"why": "it could lie either of two ways", **({"past": True} if off(read) >= TURN_ACTS_DEG[back] else {})}
     turned = layout.wrap_yaw(read["yaw_deg"] - yaw_deg) if "xy" in read else 0.0
     turned = turned if abs(turned) >= TURN_ACTS_DEG[back] else 0.0
-    return {"yaw_deg": yaw_deg + turned, "turned_deg": turned, "xy": place, "read": read}
+    return {"yaw_deg": yaw_deg + turned, "turned_deg": turned, "xy": place, "aim_xy": aim_xy, "read": read}
 
 
 NEAR_LOOK_M, NEAR_STEP_M = 0.022, 0.0005         # the near end is looked for this far each way along the wall: the next stack's looks the same, 35 mm on

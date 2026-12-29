@@ -608,7 +608,7 @@ and the jaws open and shut). On recorded real pictures it was steady. Keep a han
 
 ## The scripted pick on the arm: `scripts/run_scripted.py`
 
-The bench with a script picking up instead of a policy (`mahjong/scripted_pick.py`): over the tile where the scan saw it, jaws narrowed to
+The bench with a script picking up instead of a policy (`mahjong/scripted_pick.py`): over the tile where the overhead camera has it, jaws narrowed to
 18.5, straight down, one close, straight up. It doesn't look at the wrist picture, so it can't correct a tile that moved after the scan.
 
 ```
@@ -621,8 +621,8 @@ python scripts/run_scripted.py --layout even-hand14-fwd --face-down --spots S3,S
 Before the arm goes over a tile, the overhead camera reads how it's turned (`mahjong/lay.py`), and the jaws turn with it if it's 7 degrees or more off the
 layout's angle (8 face up); it prints when they do, and when it can't read the tile and goes by the layout. A tile turned more than about 45 degrees is left alone: straighten it. At S1, S2 and S4 the wrist runs out of roll sooner for
 one turned clockwise (seen from above), from about 30 degrees at S2: the script says so and doesn't go down. `--no-look` turns that off. For a turned tile the jaws also aim up to 2.3 mm to one side (`TURNED_ASIDE_M`; a tile lying
-as laid is aimed at as before). Where the tile is still comes from the scan,
-unless the scan missed it (`--face-down`): then the arm goes where this check has it, up to 16 mm from the spot's saved place, and it says so. After a return it looks the same way for a back the scan doesn't show near its home, before the landing is judged.
+as laid is aimed at as before). A back is aimed at where this check has it, as in `play_face_down.py`; a face, or a back it can't read, where the scan has it.
+If the scan missed the tile (`--face-down`), the arm goes where this check has it, up to 16 mm from the spot's saved place, and it says so. After a return it looks the same way for a back the scan doesn't show near its home, before the landing is judged.
 
 The jaws never open again once they close. If they close on nothing, or it can't get low enough to close, it says so, lifts and the
 attempt ends. On the arm `--layout` has to be `even-hand14-fwd`: where the arm must go for a scanned tile was measured
@@ -1783,6 +1783,12 @@ overhead camera finds each tile first, with the arm parked: once for the whole h
 turned up to 45 degrees. A tile it can't place is asked about before the arm goes: lay it
 straight and press Enter, `g` goes to its saved place anyway, `h` you do it, `q` quits. A miss on the mat is looked for again and tried
 once more without asking; at the wall, or after Esc, you're asked. `--no-look` goes by the saved places. No `--dagger-dataset` or `--top-back-mm`.
+
+**Has the overhead camera moved?** Before the hand is laid, the script compares the camera's picture of the parked robot with the setup reference (as `setup_check.py` does). Over 2 mm off, or
+turned 1.5 degrees or more, it stops and says which way: nudge it back and press Enter to look again, `g` goes on anyway, `q` quits (then line it up in a window with
+`setup_check.py --skip-tiles`). With no reference, or one from another calibration, it prints a warning and goes on. With the scripted pick, 3 tiles in a row that the wrist camera reads as gripped more than 4 mm off the
+same way (too far out, say) stop it before the next pick, `--unattended` too: it checks the overhead camera again and asks. It never changes the aim by itself. `wall_test.py` does both; `run_scripted.py` checks the camera at the
+start and prints the warning about the grips. Events: `camera_check`, `grip_drift`.
 
 **A read the reader isn't sure of is no name**, with or without `--unattended`: under `--reshow-below` (0.6) the arm sets the tile down
 (its slot, or the drop zone for a drawn one), picks it up again and shows it again, up to twice. A tile gripped badly can have its back to

@@ -19,7 +19,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import bench  # noqa: E402
 
-from mahjong import layout, lay, markers  # noqa: E402
+from mahjong import drift_guard, layout, lay, markers  # noqa: E402
 from mahjong.config import BACK  # noqa: E402
 from mahjong.perception import is_back  # noqa: E402
 from mahjong.scripted_pick import ScriptedPick  # noqa: E402
@@ -47,6 +47,7 @@ class ScriptedBench(bench.Bench):
 
     def hover_over(self, tile, perturb=(0.0, 0.0), spot=None):
         yaw = (self.spot_under(tile, spot) or {}).get("yaw_deg") or 0.0
+        aim_xy = tile["xy"]
         if self.args.look:          # before the arm goes over it
             back = bool(getattr(self.args, "face_down", False)) or is_back(tile)
             seen = lay.flat(tile.get("parked_pictures") or lay.pictures(self.realsense), tile["xy"], yaw, back, self.realsense.intrinsics, self.realsense.T_cam_to_base,
@@ -60,14 +61,14 @@ class ScriptedBench(bench.Bench):
                 print(f"  The tile lies turned {seen['turned_deg']:+.0f} degrees from the layout: the jaws turn with it.")
             elif "why" in seen["read"]:
                 print(f"  The camera can't read how the tile lies ({seen['read']['why']}): going by the layout.")
-            yaw = seen["yaw_deg"]
+            yaw, aim_xy = seen["yaw_deg"], seen["aim_xy"]
             if seen["xy"]:          # the scan missed it: the spot's saved place was all there was
                 off = math.dist(seen["xy"], tile["xy"]) * 1000
                 print(f"  The scan missed this tile; the camera check has it {off:.0f} mm from its saved place: going there.")
                 tile["xy"] = tuple(seen["xy"])          # in place: the return and the log go by where it was picked, too
         hover = super().hover_over(tile, perturb, spot)
         if hover is not None:
-            self.policy.aim(tile["xy"], yaw)
+            self.policy.aim(aim_xy, yaw)
         return hover
 
 
@@ -99,8 +100,23 @@ def parse_args(argv=None):
     return args
 
 
+def make_bench(args):
+    """The bench, once the overhead camera is where it was. Unattended nobody can answer: it's logged and said, and the run goes on."""
+    b = ScriptedBench(args)
+
+    def ask(text):
+        if args.unattended:
+            print(text)
+            return "g"
+        return input(text)
+    if drift_guard.camera_ok(b.arm, b.realsense, ask, b.session, args.sim) == "quit":
+        b.close()
+        raise SystemExit("Quit: the overhead camera has moved.")
+    return b
+
+
 def main(argv=None):
-    bench.main(args=parse_args(argv), make=ScriptedBench)
+    bench.main(args=parse_args(argv), make=make_bench)
 
 
 if __name__ == "__main__":
