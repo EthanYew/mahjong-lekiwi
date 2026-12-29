@@ -130,20 +130,22 @@ def report_centres(result):
               f"move, median x {result['less_hand_median_dx_mm']:+.1f}, y {result['less_hand_median_dy_mm']:+.1f}mm and 90% "
               f"of tiles within {result['p90_spread_mm']:.1f}mm")
         if result["in_place"]:
-            print(f"    as seen, over the {result['in_place']} tiles in sessions where the hand left them in place: median "
+            print(f"    as seen, over the {result['in_place']} tiles in sessions not marked tiles_moved: median "
                   f"x {result['in_place_median_dx_mm']:+.1f}, y {result['in_place_median_dy_mm']:+.1f}mm")
         else:
-            print("    as seen: no session where the hand left the tiles in place")
+            print("    as seen: every session is marked tiles_moved")
     print(f"    {gate(result['passes'])}: medians within {result['gate_mm']:.0f}mm along x and y (as seen in place, and less the hand), 90% within "
           f"{result['spread_gate_mm']:.0f}mm less the hand's move, over at least {result['min_pairs']} tiles in place")
 
 
 def save_centres(weights, result, exam_dir):
-    """Save the centre check, unless one on more tiles from another exam is already saved for these weights: the bench reads
+    """Save the centre check, unless one on more tiles in place from another exam is already saved for these weights: the bench reads
     one file (judging it again by today's gates), and a smaller exam shouldn't quietly replace it. None if it was kept."""
     path = back_centres_path(weights)
     saved = json.loads(path.read_text()) if path.exists() else {}
-    if saved.get("measured", 0) > result["measured"] and saved.get("exam_dir") != str(Path(exam_dir).resolve()):
+    def in_place(check):                        # a check saved before in_place was counted: all its tiles
+        return check.get("in_place", check.get("measured", 0))
+    if in_place(saved) > in_place(result) and saved.get("exam_dir") != str(Path(exam_dir).resolve()):
         return None
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps({"weights": weights_id(weights), "time": datetime.now().isoformat(timespec="seconds"),
@@ -185,12 +187,12 @@ def main(argv=None):
         report(weights_id(weights), scores, args.mixups)
         print(f"  saved {save(weights, exam, scores, args.exam_dir, args.ignore)}")
         faces[weights] = detector.summary(scores["all"])["faces"]
-        centres = back_centres(images, args.sessions_dir)
+        centres = back_centres(images, args.sessions_dir, detector.moved_sessions(exam))
         if centres["flips"]:
             report_centres(centres)
             if centres["measured"]:
                 saved = save_centres(weights, centres, args.exam_dir)
-                print(f"  saved {saved}" if saved else f"  kept the saved check, on more tiles: {back_centres_path(weights)}")
+                print(f"  saved {saved}" if saved else f"  kept the saved check, on more tiles in place: {back_centres_path(weights)}")
     if args.against:
         new, old = faces[args.weights], faces[args.against]
         if new["right_rate"] is None or old["right_rate"] is None:
