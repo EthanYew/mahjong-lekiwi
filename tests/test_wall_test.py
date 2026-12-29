@@ -4,11 +4,12 @@ import math
 import sys
 from pathlib import Path
 
+import numpy as np
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
-from mahjong import base_cam_collect, camera_poses, config, wall_test
+from mahjong import base_cam_collect, camera_poses, config, lay, wall_test
 from mahjong.session import read_events
 
 POSE = {j: 0.0 for j in config.ARM_JOINTS}
@@ -83,6 +84,27 @@ def test_the_moved_station_sits_beside_the_moved_hand_as_the_original_did():
     assert beside_s1("wall-stations-fwd", "even-hand14-fwd") == pytest.approx(beside_s1("wall-stations", "even-hand14"), abs=0.2)
 
 
+@pytest.mark.parametrize("station, out_m", [("L3", lay.WALL_LEFT_MOST_M["L3"]), ("F3", lay.WALL_MOST_M), ("F4", lay.WALL_MOST_M)])
+def test_the_scripted_pick_reaches_a_stack_at_every_station_and_one_that_strayed(station, out_m, monkeypatch):
+    """The stations for a stack standing alone (2026-12-29). On L2's own line the next stack out can't be
+    lifted: L3 is 8 mm nearer the hand, and still only 4 mm from where that starts (out_m: how far away from the hand it may stray)."""
+    from mahjong import scripted_pick as sp
+    # the layouts and the table height for where the arm is now (conftest pins the ones from before the move)
+    monkeypatch.setattr(config, "TABLE_Z0", -0.0713)
+    monkeypatch.setattr(config, "LAYOUTS", config.DATA / "layouts.json")
+    spot = next(s for s in json.loads(config.LAYOUTS.read_text())["wall-alone-fwd"]["spots"] if s["id"] == station)
+    R, t, turn = sp.scan_map()
+    yaw = spot["yaw_deg"] + turn
+    side = np.array([-math.sin(math.radians(yaw)), math.cos(math.radians(yaw))])
+    for level in (0.0, config.TILE_THICKNESS_M):
+        for off in (-lay.WALL_MOST_M, 0.0, out_m):
+            tile = R @ np.array(spot["xy"]) + t + off * side
+            start = sp.path_to(np.array([0, 0, 0, 0, 0, 26.8]), tile, 0.046 + level, yaw)
+            assert start is not None, (level, off)
+            picker = sp.Picker(tile, yaw, aside_m=sp.ARM_ASIDE_M, level_m=level)
+            assert picker.start(start, start), (level, off, picker.why)
+
+
 ALL_STEPS = [*(wall_test.lay_step(case, "F", f"{case}, try 10/10") for case in wall_test.CASES), wall_test.hover_step("F"), wall_test.push_step("F"),
              wall_test.wall_step("F", 7), wall_test.feed_step("F"), wall_test.put_right_step("F"), wall_test.clear_and_feed_step("F")]
 
@@ -97,7 +119,7 @@ def test_every_line_of_every_instruction_fits_the_camera_window():
 
 
 def test_each_instruction_says_how_many_tiles_and_which_side_up_and_matches_its_picture():
-    tiles = {"control": 1, "flat": 1, "strip": 2, "top": 4, "bottom": 3}
+    tiles = {"control": 1, "flat": 1, "strip": 2, "alone": 2, "top": 4, "bottom": 3}
     for case, count in tiles.items():
         step = wall_test.lay_step(case, "F", "tag")
         assert sum(cell is not None for row in step["picture"] for cell in row) == count
@@ -329,6 +351,62 @@ def test_the_scripted_pick_draws_from_the_wall_on_the_simulated_arm(monkeypatch,
     assert (row["policy"], row["held"], row["outcome"], row["layer"]) == ("scripted_pick", True, wall_test.CLEAN, layer)
 
 
+@pytest.mark.parametrize("case", ["alone", "flat"])
+def test_the_scripted_pick_draws_from_a_stack_alone_at_each_new_station(monkeypatch, tmp_path, case):
+    monkeypatch.setattr(config, "LAYOUTS", config.DATA / "layouts.json")        # the tests' copy is from before these stations
+    monkeypatch.setattr(config, "TABLE_Z0", -0.0713)
+    script = script_in(monkeypatch, tmp_path)
+    folder = run(script, ["--policy", "scripted_pick", "--layout", "wall-alone-fwd", "--stations", "F4,F3,L3", "--cases", case, "--trials", "1"], [*LIGHT, *["n"] * 3, *["", "c"] * 3])
+    rows = [e for e in read_events(folder) if e["type"] == "wall_attempt"]
+    assert [(r["station"], r["held"], r["outcome"]) for r in rows] == [(s, True, wall_test.CLEAN) for s in ("F4", "F3", "L3")]
+
+
+def test_s_after_a_refused_pick_goes_on_to_the_next_station(monkeypatch, tmp_path):
+    from mahjong import scripted_pick
+    script, real = script_in(monkeypatch, tmp_path), scripted_pick.Picker.start
+    monkeypatch.setattr(config, "TABLE_Z0", -0.0713)
+
+    def start(self, *args):
+        if self.tile[1] > 0:            # F4's side of the mat
+            self.phase, self.why = "gave up", "out of reach"
+            return False
+        return real(self, *args)
+    monkeypatch.setattr(scripted_pick.Picker, "start", start)
+    folder = run(script, ["--policy", "scripted_pick", "--layout", "wall-alone-fwd", "--stations", "F4,F3", "--cases", "alone", "--trials", "1"],
+                 [*LIGHT, "n", "n", "", "s", "", "c"])
+    assert [(r["station"], r["outcome"]) for r in attempts_of(folder)] == [("F3", wall_test.CLEAN)]
+
+
+def test_a_pick_the_script_refused_is_asked_about_and_run_again_not_scored(monkeypatch, tmp_path):
+    from mahjong import scripted_pick
+    script, real, left = script_in(monkeypatch, tmp_path), scripted_pick.Picker.start, [1]
+
+    def start(self, *args):
+        if left and left.pop():
+            self.phase, self.why = "gave up", "out of reach"
+            return False
+        return real(self, *args)
+    monkeypatch.setattr(scripted_pick.Picker, "start", start)
+    folder = run(script, ["--policy", "scripted_pick", "--cases", "top", "--trials", "1"], [*LIGHT, "n", "", "", "c"])
+    assert [e["why"] for e in read_events(folder) if e["type"] == "wall_refused"] == ["out of reach"]
+    row, = attempts_of(folder)
+    assert row["outcome"] == wall_test.CLEAN
+
+
+@pytest.mark.parametrize("option", ["--top-back-mm", "--top-raise-mm"])
+def test_the_top_tile_options_take_a_stack_alone(option):
+    import wall_test as script
+    script.check_cases(script.parse_args([option, "5", "--cases", "alone"]), ["alone"], ["L2"])
+
+
+def test_a_stack_too_far_out_at_l3_is_for_a_person(monkeypatch):
+    """Further out than 4 mm the scripted pick can't lift there; toward the hand, and at the other stations, it's 8 mm."""
+    T = np.eye(4)
+    for name, across, far in (("L3", 0.006, True), ("L3", 0.003, False), ("L3", -0.007, False), ("L2", 0.007, False), ("L2", 0.009, True), ("L2", -0.009, True)):
+        monkeypatch.setattr(lay, "measure", lambda *a, across=across, **k: {"xy": [0.1, 0.2 + across], "yaw_deg": 0.0, "score": 0.9, "seen": 1.0})
+        assert lay.wall(None, {"id": name, "xy": [0.1, 0.2], "yaw_deg": 0.0}, "top", None, T)["far"] == far, (name, across)
+
+
 def test_the_scripted_pick_doesnt_look_for_a_back_on_a_face_up_tile(monkeypatch, tmp_path):
     script = script_in(monkeypatch, tmp_path)
     monkeypatch.setattr(script.face_down_rig, "look_at_wall", lambda *_: pytest.fail("looked"))
@@ -340,13 +418,13 @@ def test_the_scripted_pick_aims_at_a_strayed_wall(monkeypatch, tmp_path):
     from mahjong import lay
     from mahjong.scripted_pick import ScriptedPick
     script = script_in(monkeypatch, tmp_path)
-    there = [0.0899, 0.2055]
-    monkeypatch.setattr(lay, "wall", lambda *_: {"xy": there, "across_m": 0.005, "far": False, "read": {}})
+    there = [0.0899, 0.1955]      # toward the hand: the simulated arm, which takes the scan's place for its own, can't reach 5 mm the other way
+    monkeypatch.setattr(lay, "wall", lambda *_: {"xy": there, "across_m": -0.005, "far": False, "read": {}})
     aimed, aim = [], ScriptedPick.aim
     monkeypatch.setattr(ScriptedPick, "aim", lambda self, xy, *a, **k: (aimed.append(list(xy)), aim(self, xy, *a, **k))[1])
     folder = run(script, ["--policy", "scripted_pick", "--cases", "top", "--trials", "1"], [*LIGHT, "n", "", "c"])
     row, = attempts_of(folder)
-    assert aimed == [there] and row["aim_xy"] == there and row["camera_across_m"] == 0.005
+    assert aimed == [there] and row["aim_xy"] == there and row["camera_across_m"] == -0.005
 
 
 @pytest.mark.parametrize("argv", [["--layout", "wall-stations", "--stations", "F"], ["--dagger-dataset", "Yewy/d"], ["--hover-back-mm", "5"],

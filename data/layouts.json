@@ -1200,5 +1200,39 @@
         "label": "L2"
       }
     ]
+  },
+  "wall-alone-fwd": {
+    "created": "2026-12-29T00:00:00",
+    "note": "L3, F3, F4 (2026-12-29, to draw without pushing the wall): each for one stack two high with nothing touching it. L3: the next stack out from L2, on a line 8mm nearer the hand, since on L2's own line the scripted pick can't lift there; a stack over 4mm further out than L3 is out of its reach. F3, F4: a row beyond the hand, 50mm past S13 and S1, its two ends. In reach by the scripted pick's own path (F3, F4 up to 8mm to either side); not run on the arm. A layout of their own because L3's stack and one on wall-stations-fwd's L2 touch end to end",
+    "ghost": null,
+    "spots": [
+      {
+        "id": "L3",
+        "xy": [
+          0.1252,
+          0.1942
+        ],
+        "yaw_deg": 2.7,
+        "label": "L3"
+      },
+      {
+        "id": "F3",
+        "xy": [
+          0.2091,
+          -0.1613
+        ],
+        "yaw_deg": 2.7,
+        "label": "F3"
+      },
+      {
+        "id": "F4",
+        "xy": [
+          0.1947,
+          0.1444
+        ],
+        "yaw_deg": 2.7,
+        "label": "F4"
+      }
+    ]
   }
 }

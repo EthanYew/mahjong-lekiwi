@@ -221,6 +221,16 @@ def test_the_simulated_wall_stands_two_high_with_the_target_first():
         assert len(under) == level          # the bottom's own top is drawn
 
 
+def test_a_simulated_stack_can_stand_alone_at_another_station(monkeypatch):
+    monkeypatch.setattr(config, "LAYOUTS", config.DATA / "layouts.json")     # the tests' copy is from before these stations
+    for which, tall in (("top", 2), ("bottom", 1)):
+        tiles, there, levels = scripted.wall(which, 3, np.random.default_rng(0), "F3", stacks=1)
+        near = np.hypot(*(tiles[0, :, :2] - tiles[0, 0, :2]).T)
+        assert there.all() and (near < 0.005).sum() == tall and levels[0].sum() == tall - 1
+        nearest = min(np.hypot(*(np.array(s["base_xy"]) - tiles[0, 0, :2])) for s in spec.spots())
+        assert np.sort(near)[tall] == pytest.approx(nearest, abs=0.004)             # the hand's tile beside it is there, whichever is left out
+
+
 def test_a_held_tile_is_clean_only_if_the_pick_was():
     ok = {"spot": 0, "outcome": "clean", "why": None, "close_m": 0.002, "shove_m": 0.001, "turned_deg": 1.0, "neighbour_m": 0.0, "raised_m": 0.0, "push_n": 40.0, "erratic": False,
           "seconds": 5.0}

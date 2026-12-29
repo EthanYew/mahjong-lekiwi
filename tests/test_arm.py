@@ -433,7 +433,8 @@ def test_a_straight_swing_between_the_mat_and_the_base_cameras_poses_stays_clear
     lowest = arm_module.TRAVEL_CLEARANCE_M + (arm_module.LIFT_CLEARANCE_M - 0.054)
     # the layouts and the table height for where the arm is now, as the pose is (conftest pins the height from before the move)
     monkeypatch.setattr(config, "TABLE_Z0", -0.0713)
-    spots = [*layout.load("even-hand13-fwd")["spots"], *layout.load(wall_test.MOVED_LAYOUT)["spots"], markers.zone_spot()]
+    spots = [*layout.load("even-hand13-fwd")["spots"], *layout.load(wall_test.MOVED_LAYOUT)["spots"],
+             *layout.load(wall_test.ALONE_LAYOUT, config.DATA / "layouts.json")["spots"], markers.zone_spot()]
     poses = [camera_poses.get(name)["pose"] for name in base_cam_collect.read_poses()]
     assert poses and spots
     swings = []

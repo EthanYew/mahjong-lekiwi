@@ -14,6 +14,8 @@ from .session import append_jsonl, read_events
 
 LAYOUT = "wall-stations"      # the stations placed before the arm moved forward (2026-12-10)
 MOVED_LAYOUT = LAYOUT + markers.MOVED_SUFFIX   # L2 moved with even-hand14-fwd: every script's default
+ALONE = "wall-alone"
+ALONE_LAYOUT = ALONE + markers.MOVED_SUFFIX     # L3, F3, F4: each for one stack standing alone. L3 touches a stack on L2, so never both in one layout
 LAYOUT_HELP = f"the layout holding the station (default %(default)s; {LAYOUT}: the stations from before the arm moved)"
 PUSH_LIMIT_MM = 3.0         # half the jaws' ~6mm tolerance (a judgement, not a measurement): what a push may stray from where it usually lands
 PUSH_RADIUS_M = 0.030       # the lead tile is the one read this close to the station
@@ -35,6 +37,8 @@ CASES = {
               "say": ("2 tiles, GREEN side up, flat on the mat, end to end", "One on {id}, the other touching its far end")},
     "top": {"face": "down", "layer": "top", "behind": "stack", "picture": [["[G]", "G"], ["G", "G"]],
             "say": ("4 tiles, GREEN side up: 2 stacks of 2, end to end", "One stack on {id}, the other touching its far end")},
+    "alone": {"face": "down", "layer": "top", "behind": None, "picture": [["[G]"], ["G"]],
+              "say": ("2 tiles, GREEN side up: 1 stack of 2", "Nothing touching it")},
     "bottom": {"face": "down", "layer": "bottom", "behind": "stack", "picture": [[None, "G"], ["[G]", "G"]],
                "say": ("3 tiles, GREEN side up", "1 flat on {id}, NOTHING on top of it", "A stack of 2 touching its far end")},
 }

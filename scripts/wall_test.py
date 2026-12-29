@@ -60,7 +60,7 @@ def parse_args(argv=None):
     p.add_argument("--push-check", action="store_true", help="no arm: scan a face-up lead tile after each push, and say how far pushes stray")
     p.add_argument("--hover-check", action="store_true", help="no policy: hover over a face-up tile on each station and save the wrist view")
     p.add_argument("--report", action="store_true", help="score every real wall-test session so far; no hardware")
-    p.add_argument("--policy", default=None, help="policy id (default: the registry's default), or scripted_pick: the pick with no learning, at wall-stations-fwd only")
+    p.add_argument("--policy", default=None, help="policy id (default: the registry's default), or scripted_pick: the pick with no learning, where the arm is now only (wall-stations-fwd, wall-alone-fwd)")
     p.add_argument("--no-look", dest="look", action="store_false",
                    help="scripted_pick: don't look with the overhead camera where the stack stands before each draw: go to the station itself")
     p.add_argument("--sim", action="store_true", help="simulated arm, cameras and policy: no hardware")
@@ -119,6 +119,14 @@ def attempt(rig, rng, station, case, ask, ctx, layer=None, **extra):
             session.event("wall_unreachable", station=station["id"], case=case, layer=layer)
             print(f"{station['id']} is out of the hover's reach at this height: stopping this station.")
             return "stop"
+        if getattr(rig.policy, "refused", False) and not pick.get("arm_lost") and pick["run"]["stop_reason"] != "camera":   # it never went down: not a try. A lost camera is reopened below
+            why = rig.policy.refusal
+            session.event("wall_refused", station=station["id"], case=case, layer=layer, attempt_dir=pick["attempt"].name, why=why, aim_xy=seen and seen["xy"])
+            answer = ask(f"The arm didn't go down ({why}): this try doesn't count. Lay the stack straight on {station['id']}'s outline, then Enter = run it again, "
+                         "s = no more of these at this station, q = quit: ").strip().lower()
+            if answer in ("s", "q"):
+                return {"s": "stop", "q": "quit"}[answer]
+            continue
         camera_stop = pick["run"]["stop_reason"] == "camera"
         # a try the arm was lost in is void held or not; one only the camera stopped counts if it still got the tile
         if not pick.get("arm_lost") and (not camera_stop or pick["holding"]):
@@ -318,10 +326,11 @@ def check_cases(args, cases, stations):
     if wall_test.CYCLE in cases and (len(cases) > 1 or len(stations) > 1):
         raise SystemExit(f"{wall_test.CYCLE} runs alone, at one station")
     if args.policy == ScriptedPick.id:
-        if args.layout != wall_test.MOVED_LAYOUT:
-            raise SystemExit(f"--policy {ScriptedPick.id} needs --layout {wall_test.MOVED_LAYOUT}: where the arm goes for a place on the mat was measured there")
+        if args.layout not in (wall_test.MOVED_LAYOUT, wall_test.ALONE_LAYOUT):
+            raise SystemExit(f"--policy {ScriptedPick.id} needs --layout {wall_test.MOVED_LAYOUT} or {wall_test.ALONE_LAYOUT}: where the arm goes for a place on the mat was measured there")
         if args.dagger_dataset or args.hover_back_mm or args.top_back_mm or args.top_raise_mm:
             raise SystemExit(f"--policy {ScriptedPick.id} goes to the station itself: no --dagger-dataset, --hover-back-mm, --top-back-mm or --top-raise-mm")
+    tops = [c for c in cases if c == wall_test.CYCLE or wall_test.CASES[c]["layer"] == "top"]
     if args.trials < 1:
         raise SystemExit("--trials has to be at least 1")
     if abs(args.hover_back_mm) > wall_test.MAX_HOVER_BACK_MM:
@@ -332,12 +341,12 @@ def check_cases(args, cases, stations):
         raise SystemExit(f"--top-back-mm is at most {wall_test.MAX_HOVER_BACK_MM:.0f}mm either way")
     if args.top_back_mm and args.hover_back_mm:
         raise SystemExit("--top-back-mm or --hover-back-mm, not both: a top tile's shift would be their sum")
-    if args.top_back_mm and (args.push_check or args.hover_check or not {"top", wall_test.CYCLE} & set(cases)):
-        raise SystemExit("--top-back-mm needs a run that picks top tiles: --cases top or cycle")
+    if args.top_back_mm and (args.push_check or args.hover_check or not tops):
+        raise SystemExit("--top-back-mm needs a run that picks top tiles: --cases top, alone or cycle")
     if not 0 <= args.top_raise_mm <= wall_test.MAX_TOP_RAISE_MM:
         raise SystemExit(f"--top-raise-mm is 0 to {wall_test.MAX_TOP_RAISE_MM:.0f}mm")
-    if args.top_raise_mm and (args.push_check or args.hover_check or not {"top", wall_test.CYCLE} & set(cases)):
-        raise SystemExit("--top-raise-mm needs a run that picks top tiles: --cases top or cycle")
+    if args.top_raise_mm and (args.push_check or args.hover_check or not tops):
+        raise SystemExit("--top-raise-mm needs a run that picks top tiles: --cases top, alone or cycle")
     if args.top_raise_mm and args.dagger_dataset:
         raise SystemExit("--top-raise-mm or --dagger-dataset, not both: corrections are learned from the usual top-tile height")
 

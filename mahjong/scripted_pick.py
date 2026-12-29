@@ -345,6 +345,7 @@ class ScriptedPick:
         from .policy import spec
         self.spec = {"repo": "mahjong/scripted_pick.py", "kind": self.kind, "hover": dict(spec(self.HOVER_POLICY)[1]["hover"])}
         self.sim, self.tile, self.picker, self.stack = sim, None, None, {}
+        self.refusal = None             # why the last pick never left its hover. Kept past reset: policy.run resets as it ends
         self.hover["turned"] = False
 
     @property
@@ -353,7 +354,7 @@ class ScriptedPick:
 
     def aim(self, scan_xy, yaw_deg, level_m=0.0, beside_m=0.0):
         """The tile the scan saw (its xy in the layouts' frame) and how it lies (the layout's yaw there); level_m, beside_m: Picker's."""
-        self.stack = {"level_m": level_m, "beside_m": beside_m}
+        self.stack, self.refusal = {"level_m": level_m, "beside_m": beside_m}, None
         if self.sim:            # the bench's sim arm has no gap between what the camera and the arm take for a place
             from sim_twin.rl import real_hovers as rh
             q, _ = kinematics.hover_command(*scan_xy, 0.0, 26.8, heading_deg=yaw_deg)       # where it closes
@@ -375,13 +376,14 @@ class ScriptedPick:
     @property
     def refused(self):
         """The last pick never left its hover: out of reach, or past the wrist's roll. Another try would say the same."""
-        return self.picker is not None and not hasattr(self.picker, "points")
+        return self.refusal is not None
 
     def next_command(self, frame, state, anchor_vec, limits, last_safe):
         from .policy import tip_floor
         if self.picker is None:
             self.picker = Picker(*self.tile, aside_m=ARM_ASIDE_M, **self.stack)
             if not self.picker.start(state, [last_safe[j] for j in J]):
+                self.refusal = self.picker.why
                 print(f"  script: {self.picker.why}; the arm stays at the hover")
         if not hasattr(self.picker, "points"):
             return dict(last_safe), False

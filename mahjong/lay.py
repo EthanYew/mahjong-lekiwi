@@ -166,6 +166,9 @@ WALL_LOOKS_M = (0.0, 0.015, -0.015, 0.03, -0.03)         # across the wall, wher
 WALL_ACTS_M, WALL_MOST_M = 0.004, 0.008         # across the wall: a stray under the first is left alone; over the second (10 mm to the left is out of reach) a person straightens it
 
 
+WALL_LEFT_MOST_M = {"L3": 0.004}        # stations with less room than that to the left, away from the hand: the scripted pick can't lift further out
+
+
 def flat(frames, tile_xy, yaw_deg, back, intrinsics, T_cam_to_base, saved=False):
     """How a tile lies flat on the mat where the scan saw it (tile_xy), the layout having it at yaw_deg: {"yaw_deg": what to aim by, "turned_deg": how far that
     is off the layout's, "read": measure's, with "past" for one turned further than is looked for: not to be picked by the layout}. Only its turn is used: where it is comes from the scan, which the arm's map was fitted to.
@@ -220,8 +223,9 @@ def wall(frames, station, layer, intrinsics, T_cam_to_base):
     if "xy" not in read:
         return {"xy": list(x_y), "across_m": None, "far": False, "read": first}
     across = float(side @ (np.array(read["xy"]) - x_y))
-    moved = across if WALL_ACTS_M <= abs(across) <= WALL_MOST_M else 0.0
-    return {"xy": [float(v) for v in np.array(x_y) + moved * side], "across_m": across, "far": abs(across) > WALL_MOST_M, "read": read}
+    far = across > WALL_LEFT_MOST_M.get(station["id"], WALL_MOST_M) or across < -WALL_MOST_M
+    moved = across if WALL_ACTS_M <= abs(across) and not far else 0.0
+    return {"xy": [float(v) for v in np.array(x_y) + moved * side], "across_m": across, "far": far, "read": read}
 
 
 def pictures(camera):
