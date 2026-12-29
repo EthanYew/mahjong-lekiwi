@@ -620,7 +620,8 @@ python scripts/run_scripted.py --layout even-hand14-fwd --face-down --spots S3,S
 
 Before the arm goes over a tile, the overhead camera reads how it's turned (`mahjong/lay.py`), and the jaws turn with it if it's 7 degrees or more off the
 layout's angle (8 face up); it prints when they do, and when it can't read the tile and goes by the layout. A tile turned more than about 45 degrees is left alone: straighten it. At S1, S2 and S4 the wrist runs out of roll sooner for
-one turned clockwise (seen from above), from about 30 degrees at S2: the script says so and doesn't go down. `--no-look` turns that off. Where the tile is still comes from the scan,
+one turned clockwise (seen from above), from about 30 degrees at S2: the script says so and doesn't go down. `--no-look` turns that off. For a turned tile the jaws also aim up to 2.3 mm to one side (`TURNED_ASIDE_M`; a tile lying
+as laid is aimed at as before). Where the tile is still comes from the scan,
 unless the scan missed it (`--face-down`): then the arm goes where this check has it, up to 16 mm from the spot's saved place, and it says so. After a return it looks the same way for a back the scan doesn't show near its home, before the landing is judged.
 
 The jaws never open again once they close. If they close on nothing, or it can't get low enough to close, it says so, lifts and the

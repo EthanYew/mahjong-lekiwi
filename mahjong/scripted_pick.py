@@ -18,6 +18,7 @@ The servos stop short of their commands by an amount that depends on the joint a
 that gap: taken at the hover, corrected from the readings once over the tile; the feel goes on until the readings, not the command, are low.
 """
 import json
+from pathlib import Path
 
 import numpy as np
 
@@ -32,6 +33,9 @@ ASIDE_M = -0.004                # toward the moving jaw from the tile's middle: 
                                 # jaws go down this far the other way, and the close slides the tile onto it
 ARM_ASIDE_M = 0.0               # the same on the arm, whose tiles are known by where the jaws closed on them (scan_map), after that slide. 37 good
                                 # picks went down 2 mm toward the moving jaw of the scanned tile (p10-90: 4 to -1), 8 misses 4 mm (7 to 1)
+TURNED_ASIDE_M = 0.003          # scan_map has that slide in it, across the demos' tiles as they lay: fixed to the mat, where it should turn with the jaws. Unturned
+                                # nothing changes; turned, the jaws' aim moves by this much of the difference (turned_shift). 19 turned and straight picks of
+                                # 2026-12-27 fit 4.3 mm, ASIDE_M is 4; 3 is the owner's, to try first. 0: off
 TOP_UP_M = 0.0045               # where it closes on a tile lying on another
 TOP_FEEL_MM_S, TOP_LAG_S = 20.0, 0.05       # no mat to feel for: it keeps its pace, as a joint that slows down catches, and stops this much time ahead
 TOP_LOW_M = 0.003               # this far under that, by the readings, it comes back up first: a joint that caught lets go and drops the jaws a few mm more,
@@ -69,6 +73,7 @@ MAT_AGREE_M, MAT_MOST_M = 0.001, 0.0065      # stopped twice within this of each
                                             # they say (they can be 4 mm out; the next thing it could be on is a tile's top, 15 mm up)
 FEELS = 3                       # it goes on down this often if it stopped too high: the joints stick for a moment, and that isn't the mat
 CLOSE_PCT_S, CHECK_STEPS = 60.0, 12
+ON_TILE_PCT, LET_GO_PCT = 14.0, 2.0      # the jaws read 11-13 on a tile; this much wider than the most of that, they've let go
 MOST_STEP_DEG = 1.5             # no joint's command moves more than this in a step
 
 
@@ -108,6 +113,16 @@ def scan_map():
     names = sorted(spots)
     R, t = rigid_fit(np.array([spots[n] for n in names]), np.array([real["spots"][n] for n in names]))
     return R, t, float(np.degrees(np.arctan2(R[1, 0], R[0, 0])))
+
+
+def turned_shift(deg):
+    """How far (x, y, m, the simulator's frame) the jaws' aim moves for a tile lying at `deg` there, for the slide scan_map holds fixed to the mat:
+    taken out as the demos' tiles lay, put back as this one does. The moving jaw (the tool's +z) is on the right of the way the tile points."""
+    def moving_jaw(d):
+        return np.array([np.sin(np.radians(d)), -np.cos(np.radians(d))])
+    from sim_twin import spec
+    laid = json.loads(spec.REAL_HOVERS.read_text())["yaw_deg"]
+    return TURNED_ASIDE_M * (moving_jaw(laid) - moving_jaw(deg))
 
 
 class Picker:
@@ -344,7 +359,7 @@ class ScriptedPick:
     def __init__(self, sim=False):
         from .policy import spec
         self.spec = {"repo": "mahjong/scripted_pick.py", "kind": self.kind, "hover": dict(spec(self.HOVER_POLICY)[1]["hover"])}
-        self.sim, self.tile, self.picker, self.stack = sim, None, None, {}
+        self.sim, self.tile, self.picker, self.stack, self.shift = sim, None, None, {}, np.zeros(2)
         self.refusal = None             # why the last pick never left its hover. Kept past reset: policy.run resets as it ends
         self.hover["turned"] = False
 
@@ -354,7 +369,7 @@ class ScriptedPick:
 
     def aim(self, scan_xy, yaw_deg, level_m=0.0, beside_m=0.0):
         """The tile the scan saw (its xy in the layouts' frame) and how it lies (the layout's yaw there); level_m, beside_m: Picker's."""
-        self.stack, self.refusal = {"level_m": level_m, "beside_m": beside_m}, None
+        self.stack, self.shift, self.refusal = {"level_m": level_m, "beside_m": beside_m}, np.zeros(2), None
         if self.sim:            # the bench's sim arm has no gap between what the camera and the arm take for a place
             from sim_twin.rl import real_hovers as rh
             q, _ = kinematics.hover_command(*scan_xy, 0.0, 26.8, heading_deg=yaw_deg)       # where it closes
@@ -364,7 +379,9 @@ class ScriptedPick:
             self.tile = rh.jaws(rh.true_joints([q[j] for j in J]))[0], yaw_deg
         else:
             R, t, turn = scan_map()
-            self.tile = R @ np.array(scan_xy) + t, yaw_deg + turn
+            deg = yaw_deg + turn
+            self.shift = turned_shift(deg)
+            self.tile = R @ np.array(scan_xy) + t + self.shift, deg
 
     def reset(self):
         self.picker = None
@@ -400,4 +417,14 @@ class ScriptedPick:
 
     def run(self, arm, camera, trace_dir, **kwargs):
         from .policy import run
-        return run(self, arm, camera, trace_dir, **kwargs)
+        result = run(self, arm, camera, trace_dir, **kwargs)
+        mine = result.get("takeover_step") is None or self.kept_grip(trace_dir, result["takeover_step"])
+        return {**result, "turned_shift_xy": [float(v) for v in self.shift] if mine else [0.0, 0.0]}      # a return takes it out (grip_for_return)
+
+    @staticmethod
+    def kept_grip(trace_dir, taken):
+        """Whether the grip is still the script's after a person took over at row `taken`: its jaws were on the tile, and never let go of it since. By
+        the readings: a tile stops the jaws at 11-13 before the command is down to 5, and holds them there if it comes up a little."""
+        with np.load(Path(trace_dir) / "act_trace.npz") as z:
+            jaws = z["state"].reshape(-1, 6)[:, 5]        # nothing recorded yet: a flat, empty array
+        return bool(taken and jaws[taken - 1] <= ON_TILE_PCT and (jaws[taken:] <= ON_TILE_PCT + LET_GO_PCT).all())

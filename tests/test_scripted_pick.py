@@ -147,6 +147,84 @@ def test_the_scan_map_puts_the_layouts_spots_where_the_arm_closes():
     assert max(np.hypot(*(R @ np.array(spots[k]) + t - xy)) for k, xy in REAL["spots"].items()) < 0.001
 
 
+def aimed(turned, spot="S7", scan=None):
+    s = next(s for s in json.loads(config.LAYOUTS.read_text())["even-hand14-fwd"]["spots"] if s["id"] == spot)
+    p = sp.ScriptedPick()
+    p.aim(scan or s["xy"], s["yaw_deg"] + turned)
+    return p.tile
+
+
+def test_a_tile_lying_as_the_demos_did_is_aimed_at_as_before():
+    """Every slot and the wall at L2 are laid so, and those picks work: the turned correction leaves them alone."""
+    R, t, turn = sp.scan_map()
+    layouts = json.loads(config.LAYOUTS.read_text())
+    for s in [*layouts["even-hand14-fwd"]["spots"], *layouts["even-hand13-fwd"]["spots"], *layouts["wall-stations-fwd"]["spots"], *layouts["wall-alone-fwd"]["spots"]]:
+        p = sp.ScriptedPick()
+        p.aim(s["xy"], s["yaw_deg"], level_m=config.TILE_THICKNESS_M)
+        assert np.hypot(*(p.tile[0] - (R @ np.array(s["xy"]) + t))) < 1e-5 and p.tile[1] == pytest.approx(s["yaw_deg"] + turn)
+
+
+@pytest.mark.parametrize("turned", [-40, -20, 20, 40])
+def test_the_jaws_sit_as_far_aside_of_a_turned_tile_as_of_a_straight_one(turned):
+    """Sideways by the arm's own model, not by a sign worked out by hand: that was got wrong once (2026-12-29)."""
+    from mahjong import kinematics
+
+    def moving_jaw(xy, deg):
+        z = kinematics.forward(rh.true_joints(sp.path_to(np.array([0, 0, 0, 0, 0, 26.8]), xy, 0.03, deg)))[1][:2, 2]
+        return z / np.hypot(*z)
+    (was, laid), (now, deg) = aimed(0), aimed(turned)
+    middle = was + sp.TURNED_ASIDE_M * moving_jaw(was, laid)          # where the slide leaves the tile's own middle
+    assert now + sp.TURNED_ASIDE_M * moving_jaw(now, deg) == pytest.approx(middle, abs=2e-4)
+
+
+def test_the_turned_correction_moves_the_jaws_the_way_the_saved_picks_were_off():
+    """Turned anticlockwise (+) tiles sat too near along the jaws (gripped near the far edge), clockwise ones too far: the jaws come back, and go on."""
+    along = {t: 1000 * float((aimed(t)[0] - aimed(0)[0]) @ [np.cos(np.radians(aimed(t)[1])), np.sin(np.radians(aimed(t)[1]))]) for t in (30, -30)}
+    assert along[30] == pytest.approx(-1.5, abs=0.05) and along[-30] == pytest.approx(1.5, abs=0.05)
+    assert 1000 * np.hypot(*(aimed(45)[0] - aimed(0)[0])) < 2.4
+
+
+def test_a_return_takes_the_turned_correction_back_out(monkeypatch, tmp_path):
+    """The tile is laid as the layout has it, not as it was picked: the set-down must land where it would have without the correction."""
+    from mahjong import policy
+    from mahjong.return_correction import ReturnCorrection, grip_for_return
+    spot, p = [0.152, -0.0108], sp.ScriptedPick()
+    monkeypatch.setattr(policy, "run", lambda *a, **k: {"grasp_xy": list(np.add([0.16, -0.01], p.shift)), "takeover_step": None})
+    p.aim(spot, 2.7 + 45)
+    run = p.run(None, None, tmp_path)
+    assert 1000 * np.hypot(*run["turned_shift_xy"]) == pytest.approx(2.3, abs=0.05)
+    assert grip_for_return(run, spot) == pytest.approx([0.16, -0.01])
+    assert ReturnCorrection([]).target(spot, spot, grip_for_return(run, spot)) == pytest.approx([0.16, -0.01])
+    assert grip_for_return({**run, "grasp_xy": None}, spot) == spot
+    assert grip_for_return({"grasp_xy": [0.1, 0.2]}, spot) == [0.1, 0.2]           # a policy's: nothing to take out
+    p.aim(spot, 2.7)
+    assert np.hypot(*p.run(None, None, tmp_path)["turned_shift_xy"]) < 1e-5
+
+
+@pytest.mark.parametrize("jaws, mine", [([18, 18, 12, 12, 12, 11], True), ([18, 18, 13, 13, 12, 13], True), ([18, 18, 12, 12, 19, 12], False), ([18, 18, 18, 18, 18, 12], False)],
+                         ids=["only lifted by hand", "taken over as it closed", "opened and closed again by hand", "closed by hand"])
+def test_after_a_takeover_the_correction_goes_with_whoever_gripped(monkeypatch, tmp_path, jaws, mine):
+    from mahjong import policy
+    p = sp.ScriptedPick()
+    np.savez(tmp_path / "act_trace.npz", state=np.array([[0, 0, 0, 0, 0, j] for j in jaws], float))
+    monkeypatch.setattr(policy, "run", lambda *a, **k: {"grasp_xy": [0.16, -0.01], "takeover_step": 3})
+    p.aim([0.152, -0.0108], 2.7 + 45)
+    assert bool(np.hypot(*p.run(None, None, tmp_path)["turned_shift_xy"])) is mine
+    np.savez(tmp_path / "act_trace.npz", state=np.array([]))          # taken over before a frame came: policy.run saves this
+    monkeypatch.setattr(policy, "run", lambda *a, **k: {"grasp_xy": None, "takeover_step": 0})
+    assert p.run(None, None, tmp_path)["turned_shift_xy"] == [0.0, 0.0]
+
+
+def test_the_landings_report_goes_by_the_grip_the_return_aimed_from():
+    """After a person's own close the event's grasp_xy is the script's: person_grasp_xy is what was carried back."""
+    from mahjong.return_correction import landings
+    attempt = {"type": "attempt", "attempt_dir": "001", "tile": "back", "detection_xy": [0.15, 0.0], "hover_xy": [0.16, 0.0], "grasp_xy": [0.162, 0.002], "turned_shift_xy": [0.002, 0.001]}
+    after = [{"type": "return", "xy": [0.16, 0.0], "home_xy": [0.15, 0.0]}, {"type": "detections", "label": "after_return", "tiles": []}]
+    assert landings([attempt, *after])[0]["grasp_xy"] == pytest.approx([0.16, 0.001])
+    person = {**attempt, "person_grasp_xy": [0.17, 0.003], "turned_shift_xy": [0.0, 0.0], "takeover_step": 30}
+    assert landings([person, *after])[0]["grasp_xy"] == [0.17, 0.003]
+
+
 H = config.TILE_THICKNESS_M
 
 
