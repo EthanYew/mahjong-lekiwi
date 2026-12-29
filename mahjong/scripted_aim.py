@@ -75,6 +75,8 @@ class Aims:
             seen = look_at_wall(self.rig, spot, layer, lambda text: (asked.append(text), self.ask(text))[1])
             if asked:
                 self.view = None        # a person moved the wall, beside S1 and S2
+                if seen is not None or len(asked) > 1:      # not only a quit
+                    self.answered(step, asked[0])
             if seen is None:
                 self.quitting = True
                 return None
@@ -112,6 +114,8 @@ class Aims:
             answer = self.ask((f"The arm can't get its jaws round the tile on the {spot['id']}: {tight}. " if tight else f"The camera can't tell where {spot['id']}'s tile lies ({why}). ")
                               + "Lay it straight on its place, then Enter to look again "
                               f"(g = go to {'it' if tight else 'its saved place'} anyway, h = do this one by hand, q = quit): ").strip().lower()
+            if answer == "g":
+                self.answered(step, why)
             if answer == "g" and tight:         # it's known where it lies
                 self.broke(step, f"{spot['id']} gone to with little room ({tight})")
                 self.hover_over(spot, seen, left)
@@ -130,6 +134,8 @@ class Aims:
         """ask, for drift_guard: whatever they moved, the pictures from before it are no good."""
         answer = self.ask(text)
         self.reached_in()
+        if answer.strip().lower() != "q":
+            self.answered("camera", text)
         return answer
 
     def hover_over(self, spot, seen, left):

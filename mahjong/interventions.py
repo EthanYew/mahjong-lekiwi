@@ -82,6 +82,7 @@ KINDS = {
     "zone_unchecked": ("played before the bench checked a pickup on the drop zone (--skip-zone-test)", OBSERVATION),
     # face-down play (scripts/play_face_down.py): pressing Enter on the reader's name is no question, a correction is
     "name_corrected": ("said a tile's name: the reader (the base camera's, or the overhead one's at --reveal) had it wrong, or had none", ASK),
+    "fd_asked": ("answered a question of the arm's mid-hand: where a tile or the wall lies, a miss, or whether the camera moved", ASK),
     "fd_by_hand": ("did a step by hand that the arm couldn't (a pick, a set-down, a lost tile)", RESCUE),
     "fd_conflict": ("unattended: a read made a fifth copy of a tile, and play went on with it", OBSERVATION),
 }

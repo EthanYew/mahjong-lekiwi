@@ -177,6 +177,9 @@ class Run(Aims):
         self.rig.session.event("crude_break", **entry)
         print(f"  Noted for the list: {step}: {what}" + (" (by hand)" if by_hand else ""))
 
+    def answered(self, step, question):
+        """A person answered a question the arm couldn't go on without: play_face_down.py's grade counts it."""
+
     def by_hand(self, step, what, instruction=None, spot=None, where=None):
         """A person does what the arm couldn't: to `spot` (`where`, in words), outlined in the window, or as `instruction` says. False if they quit,
         also at a question `aim` asked just before."""
@@ -201,6 +204,8 @@ class Run(Aims):
         while True:
             answer = self.ask(f"The jaws read {pick['gripper_measured']:.1f}, too low for the held check. Is there a tile in the jaws? y/n: ").strip().lower()
             if answer in ("y", "n", "q"):       # q: treated as no, and the next prompt can quit
+                if answer != "q":
+                    self.answered("grip", "is there a tile in the jaws")
                 return answer == "y"
 
     KNOWS_ONE_HIGH = False      # whether a draw may find the stack one tile high (play_face_down.py: its next draw goes by what's left on the station)
@@ -276,6 +281,7 @@ class Run(Aims):
                                   + "h = do this one by hand: ").strip().lower()
                 if answer == "h":
                     return None
+                self.answered(step, f"missed at {spot['id']}")
                 if answer == "1" and may_be_one:
                     self.found_one_high("a person said so")
                     layer, label, raise_m, back_m, tries = *self.one_high_pick(label), 0

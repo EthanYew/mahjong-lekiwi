@@ -197,6 +197,10 @@ class Player(crude_run.Run):
         if by_hand:
             self.rig.session.intervention("fd_by_hand", step=step, what=what, turn=self.turn_no)
 
+    def answered(self, step, question):
+        """A clean hand has no ask (docs/autonomy_plan.md). One that ends in a step by hand or a name is logged as that instead."""
+        self.rig.session.intervention("fd_asked", step=step, question=question.strip(), turn=self.turn_no)
+
     def correct(self, slot, read, name, at):
         """A person gave a name the reader didn't (an `ask`, as play.py's questions are); pressing Enter on its read isn't one."""
         self.corrected += 1

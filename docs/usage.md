@@ -1776,7 +1776,8 @@ python scripts/play_face_down.py --sim                    # simulated arm and ca
 5. **The end check.** Turn the 13 over and say which the robot had wrong (`S3=5C`), or Enter if none, or `s` to skip it. A tile it
    had wrong without anyone noticing is a silent error. After a win, the tile it won on is on the drop zone: say it as `ZONE=5C`
    if it's wrong. The hand is graded as play's are (`session_report.py`): pressing Enter on
-   a read isn't a question, a correction is (`name_corrected`), a step done by hand is a rescue (`fd_by_hand`).
+   a read isn't a question, a correction is (`name_corrected`), and so is anything the arm stops to ask you mid-hand: about the wall, a tile it can't place,
+   a miss or the camera (`fd_asked`). A step done by hand is a rescue (`fd_by_hand`).
 
 **`--reveal`** skips step 2, the arm picking up all 13 to read them. It replaces steps 1-3, the same with `--unattended`:
 

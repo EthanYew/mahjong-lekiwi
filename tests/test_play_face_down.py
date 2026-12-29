@@ -1285,3 +1285,45 @@ def test_a_camera_that_moved_can_stop_the_hand_before_it_is_laid(monkeypatch, tm
     monkeypatch.setattr(drift_guard, "camera_ok", lambda *a, **k: "quit")
     folder, prompts = run(script, FWD, LIGHT)
     assert not aimed and not rigs and len(prompts) == len(LIGHT) and events_of(folder, "session_end")
+
+
+@pytest.mark.parametrize("answer", ["", "g"])
+def test_a_hand_that_stopped_to_ask_where_the_wall_stands_isnt_clean(monkeypatch, tmp_path, answer):
+    from mahjong import lay
+    wall, calls = lay.wall, []
+
+    def far_once(*a):
+        calls.append(1)
+        return {"xy": [0.09, 0.2], "across_m": 0.02, "far": True, "read": {}} if len(calls) == 1 else wall(*a)
+    monkeypatch.setattr(lay, "wall", far_once)
+    script, _, _ = scripted_hand(monkeypatch, tmp_path)
+    folder, prompts = run(script, [*FWD, "--unattended"], [*LIGHT, "", answer, "", "e", ""])
+    assert sum("too far to go for" in p for p in prompts) == 1
+    asked = [i for i in events_of(folder, "intervention") if i["kind"] == "fd_asked"]
+    end = events_of(folder, "hand_end")[0]
+    assert [i["step"] for i in asked] == ["draw"] and (end["grade"], end["asks"], end["rescues"]) == ("attended", 1, 0)
+
+
+def test_a_hand_that_stopped_over_the_grips_isnt_clean(monkeypatch, tmp_path):
+    from mahjong import wrist_shadow
+    monkeypatch.setattr(wrist_shadow, "log", lambda *a, **k: {"would": "shift", "along_mm": -6.0, "across_mm": 0.0, "crooked_deg": 0.0})
+    script, _, _ = scripted_hand(monkeypatch, tmp_path)
+    folder, _ = run(script, [*FWD, "--unattended"], [*LIGHT, "", "", "", "e", ""])
+    assert events_of(folder, "hand_end")[0]["grade"] == "attended"
+
+
+def test_a_miss_a_person_was_asked_about_isnt_clean(monkeypatch, tmp_path):
+    from mahjong import face_down_rig
+    real, calls = face_down_rig.Rig.pick, []
+
+    def pick(self, name, spot, **k):
+        calls.append(name)
+        if len(calls) == 1:             # comes down beside the tile
+            k = {**k, "aim_xy": [k["aim_xy"][0] + 0.022, k["aim_xy"][1]]}
+        return real(self, name, spot, **k)
+    monkeypatch.setattr(face_down_rig.Rig, "pick", pick)
+    script, _, _ = scripted_hand(monkeypatch, tmp_path)
+    monkeypatch.setattr(script.Player, "goes_again", lambda *a: False)      # as after a policy's miss, or one at the wall
+    folder, prompts = run(script, [*FWD, "--unattended"], [*LIGHT, "", "", "", "e", ""])
+    assert sum("Check the tile is where it should be" in p for p in prompts) == 1
+    assert events_of(folder, "hand_end")[0]["grade"] == "attended"
