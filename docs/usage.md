@@ -629,6 +629,21 @@ attempt ends. On the arm `--layout` has to be `even-hand14-fwd`: where the arm m
 there, on 2026-12-21 to 26. If the arm or the mat has moved since, run `touch_test.py` first. Every other option but `--twin`, the menu and the keys are
 the bench's. The session is `sessions/<time>_scripted/`: it counts as no bench result, and its grasps stay out of the hover and return corrections.
 
+### What the wrist camera would have done: `scripts/wrist_shadow.py`
+
+After each scripted pick, the last wrist picture before the jaws went down is measured: how far the tile sat along and across the jaws from where straight, held picks had it, and how crooked it lay.
+It's only a log (`wrist_shadow.json` in the attempt's folder); it's worked out once the pick is over, and nothing moves by it. The run prints a line when it would have turned the jaws (over 8 degrees) or
+moved them (over 5 mm). Face-down tiles flat on the mat only: a tile in a stack, or face up, reads "can't tell".
+
+```
+python scripts/wrist_shadow.py                                 # the latest scripted session
+python scripts/wrist_shadow.py sessions/20261227_2*_scripted   # several, added up; older sessions are worked out from their videos
+python scripts/wrist_shadow.py --again sessions/<folder>       # work it out again, whatever was logged
+```
+
+It prints each pick beside how it went (held, missed, your high and low grip marks), then how many it would have acted on. Along: + is further out than the jaws; across: + toward the moving jaw;
+crooked: + is anticlockwise of the jaws.
+
 ## Checking what the scans said moved: `scripts/bump_report.py`
 
 Goes through a bench session's pickups and returns, for you to say which tiles really moved. `bench.py --unattended`

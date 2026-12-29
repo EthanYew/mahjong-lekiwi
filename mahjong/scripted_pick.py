@@ -350,7 +350,8 @@ class Picker:
 
 class ScriptedPick:
     """A Picker in a policy's place in policy.run: the camera's stops, the joint limits, the stop once held and lifted, Esc and the cap are ACT's.
-    aim() names the tile before each pickup (scripts/run_scripted.py). The wrist picture isn't used."""
+    aim() names the tile before each pickup (scripts/run_scripted.py). The wrist picture isn't steered by, only
+    looked at once the pick is over (wrist_shadow.py)."""
     kind, id = "script", "scripted_pick"
     HOVER_POLICY = "pickup_mat_cl_v19"          # starts from its hover: the opening and height the simulator's starts are drawn around
 
@@ -411,5 +412,12 @@ class ScriptedPick:
         raise NotImplementedError("the script commands from its last command, not the hover: policy.run asks next_command")
 
     def run(self, arm, camera, trace_dir, **kwargs):
+        from . import wrist_shadow
         from .policy import run
-        return run(self, arm, camera, trace_dir, **kwargs)
+        result = run(self, arm, camera, trace_dir, **kwargs)
+        seen = wrist_shadow.log(trace_dir, aimed_deg=round(float(self.tile[1]), 1), turned_aside_mm=0.0 if self.sim else 1000 * TURNED_ASIDE_M,
+                                **{k: self.stack.get(k, 0.0) for k in ("level_m", "beside_m")})
+        if seen["would"] not in ("nothing", "can't tell"):
+            print(f"  wrist look (only a log, it moved nothing): the tile lay {seen['along_mm']:+.0f} mm along, {seen['across_mm']:+.0f} across, {seen['crooked_deg']:+.0f} degrees "
+                  f"from the usual: {seen['would']}")
+        return result
