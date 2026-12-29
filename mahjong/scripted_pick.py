@@ -32,6 +32,9 @@ ASIDE_M = -0.004                # toward the moving jaw from the tile's middle: 
                                 # jaws go down this far the other way, and the close slides the tile onto it
 ARM_ASIDE_M = 0.0               # the same on the arm, whose tiles are known by where the jaws closed on them (scan_map), after that slide. 37 good
                                 # picks went down 2 mm toward the moving jaw of the scanned tile (p10-90: 4 to -1), 8 misses 4 mm (7 to 1)
+TURNED_ASIDE_M = 0.003          # scan_map has that slide in it, across the demos' tiles as they lay: fixed to the mat, where it should turn with the jaws. Unturned
+                                # nothing changes; turned, the jaws' aim moves by this much of the difference (turned_shift). 19 turned and straight picks of
+                                # 2026-12-27 fit 4.3 mm, ASIDE_M is 4; 3 is the owner's, to try first. 0: off
 TOP_UP_M = 0.0045               # where it closes on a tile lying on another
 TOP_FEEL_MM_S, TOP_LAG_S = 20.0, 0.05       # no mat to feel for: it keeps its pace, as a joint that slows down catches, and stops this much time ahead
 TOP_LOW_M = 0.003               # this far under that, by the readings, it comes back up first: a joint that caught lets go and drops the jaws a few mm more,
@@ -108,6 +111,16 @@ def scan_map():
     names = sorted(spots)
     R, t = rigid_fit(np.array([spots[n] for n in names]), np.array([real["spots"][n] for n in names]))
     return R, t, float(np.degrees(np.arctan2(R[1, 0], R[0, 0])))
+
+
+def turned_shift(deg):
+    """How far (x, y, m, the simulator's frame) the jaws' aim moves for a tile lying at `deg` there, for the slide scan_map holds fixed to the mat:
+    taken out as the demos' tiles lay, put back as this one does. The moving jaw (the tool's +z) is on the right of the way the tile points."""
+    def moving_jaw(d):
+        return np.array([np.sin(np.radians(d)), -np.cos(np.radians(d))])
+    from sim_twin import spec
+    laid = json.loads(spec.REAL_HOVERS.read_text())["yaw_deg"]
+    return TURNED_ASIDE_M * (moving_jaw(laid) - moving_jaw(deg))
 
 
 class Picker:
@@ -363,7 +376,8 @@ class ScriptedPick:
             self.tile = rh.jaws(rh.true_joints([q[j] for j in J]))[0], yaw_deg
         else:
             R, t, turn = scan_map()
-            self.tile = R @ np.array(scan_xy) + t, yaw_deg + turn
+            deg = yaw_deg + turn
+            self.tile = R @ np.array(scan_xy) + t + turned_shift(deg), deg
 
     def reset(self):
         self.picker = None

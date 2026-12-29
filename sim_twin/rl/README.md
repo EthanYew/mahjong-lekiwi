@@ -727,6 +727,9 @@ up to 3 mm off, seeds 3 and 4 (tuned on 0, checked on 1 and 2), 336 picks each:
   drags the tile to the fixed jaw. Here the best line down is 4 mm toward the fixed jaw; the arm's good picks go down 2 mm toward the moving jaw of the
   scanned tile (p10-90: 4 to -1), its misses 4 mm. So the arm's script goes down at 0 (`ARM_ASIDE_M`). If the tiles here are right after all, 0 holds 86% and is
   66% clean, with the tile nudged first: a tile that twists or slides before the close on the arm says so.
+  **It shows on turned tiles** (2026-12-29, the 64 saved face-down picks of 12-27): the slide is in `scan_map` as the demos' tiles lay, fixed to the mat, so on a turned tile it points the wrong way. In the wrist
+  picture at 28 mm up, tiles turned anticlockwise lay 0.3 mm along from the jaws, straight ones 2.1, clockwise ones 5.3, and the owner marked 6 of 9, 1 of 7 and 0 of 5 of them gripped high. A slide of 4.3 mm fits. The arm's
+  script now turns 3 mm of it with the jaws (`TURNED_ASIDE_M`), unturned tiles unchanged; **not run on the arm yet**. The scan's place for a turned tile may be off by 1-2 mm too (against `lay.py`'s outline): not corrected.
 - **On the arm, 2026-12-27** (`sessions/20261227_003026_scripted`): 8 of 8 at S6, S7, S8, S10, nothing knocked, closes 1.8-3.7 mm up, lifted at 5.7-6.8 s, and
   no tile twisted before the close (the wrist pictures show the wide gap on the fixed jaw's side, so 0 looks right).
 

@@ -147,6 +147,43 @@ def test_the_scan_map_puts_the_layouts_spots_where_the_arm_closes():
     assert max(np.hypot(*(R @ np.array(spots[k]) + t - xy)) for k, xy in REAL["spots"].items()) < 0.001
 
 
+def aimed(turned, spot="S7", scan=None):
+    s = next(s for s in json.loads(config.LAYOUTS.read_text())["even-hand14-fwd"]["spots"] if s["id"] == spot)
+    p = sp.ScriptedPick()
+    p.aim(scan or s["xy"], s["yaw_deg"] + turned)
+    return p.tile
+
+
+def test_a_tile_lying_as_the_demos_did_is_aimed_at_as_before():
+    """Every slot and the wall at L2 are laid so, and those picks work: the turned correction leaves them alone."""
+    R, t, turn = sp.scan_map()
+    layouts = json.loads(config.LAYOUTS.read_text())
+    for s in [*layouts["even-hand14-fwd"]["spots"], *layouts["even-hand13-fwd"]["spots"], *layouts["wall-stations-fwd"]["spots"]]:
+        p = sp.ScriptedPick()
+        p.aim(s["xy"], s["yaw_deg"], level_m=config.TILE_THICKNESS_M)
+        assert np.hypot(*(p.tile[0] - (R @ np.array(s["xy"]) + t))) < 1e-5 and p.tile[1] == pytest.approx(s["yaw_deg"] + turn)
+
+
+@pytest.mark.parametrize("turned", [-40, -20, 20, 40])
+def test_the_jaws_sit_as_far_aside_of_a_turned_tile_as_of_a_straight_one(turned):
+    """Sideways by the arm's own model, not by a sign worked out by hand: that was got wrong once (2026-12-29)."""
+    from mahjong import kinematics
+
+    def moving_jaw(xy, deg):
+        z = kinematics.forward(rh.true_joints(sp.path_to(np.array([0, 0, 0, 0, 0, 26.8]), xy, 0.03, deg)))[1][:2, 2]
+        return z / np.hypot(*z)
+    (was, laid), (now, deg) = aimed(0), aimed(turned)
+    middle = was + sp.TURNED_ASIDE_M * moving_jaw(was, laid)          # where the slide leaves the tile's own middle
+    assert now + sp.TURNED_ASIDE_M * moving_jaw(now, deg) == pytest.approx(middle, abs=2e-4)
+
+
+def test_the_turned_correction_moves_the_jaws_the_way_the_saved_picks_were_off():
+    """Turned anticlockwise (+) tiles sat too near along the jaws (gripped near the far edge), clockwise ones too far: the jaws come back, and go on."""
+    along = {t: 1000 * float((aimed(t)[0] - aimed(0)[0]) @ [np.cos(np.radians(aimed(t)[1])), np.sin(np.radians(aimed(t)[1]))]) for t in (30, -30)}
+    assert along[30] == pytest.approx(-1.5, abs=0.05) and along[-30] == pytest.approx(1.5, abs=0.05)
+    assert 1000 * np.hypot(*(aimed(45)[0] - aimed(0)[0])) < 2.4
+
+
 H = config.TILE_THICKNESS_M
 
 
