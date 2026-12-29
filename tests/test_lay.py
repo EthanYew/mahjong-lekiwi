@@ -99,6 +99,42 @@ def test_a_strayed_stack_is_aimed_at_and_a_far_one_is_for_a_person(layer, stray_
     assert abs(float(side @ (np.array(got["xy"]) - STATION["xy"])) * 1000 - (stray_mm if moved else 0)) < 2
 
 
+def stack(along_mm, layer="top", hidden=False):
+    """A wall two high (its front stack one, for a bottom tile) with its near end along_mm further out than the station's, drawn as blocks: green
+    over white, so the end's own side shows under the top, as it does to the camera."""
+    a = math.radians(STATION["yaw_deg"])
+    f = np.array([math.cos(a), math.sin(a)])
+    image, up = mat(), config.TILE_THICKNESS_M
+    for n in (3, 2, 1, 0):
+        xy = np.array(STATION["xy"]) + (along_mm / 1000 + n * 0.0353) * f
+        for level in (0, 1) if n or layer == "top" else (0,):
+            for height, colour in ((level - 0.4, (170, 172, 170)), (level, tuple(int(c * (1 - 0.05 * (n % 2))) for c in GREEN))):
+                image = put(image, xy, STATION["yaw_deg"], height * up, colour)
+    if hidden:
+        u, v = lay._outlines([(*STATION["xy"], STATION["yaw_deg"])], 0.0, K, T)[0][1:3].mean(axis=0).astype(int)
+        image[v - 14:v + 50, u - 45:u + 45] = ARM
+    return image
+
+
+@pytest.mark.parametrize("layer", ["top", "bottom"])
+@pytest.mark.parametrize("along_mm, acted, far", [(0, False, False), (-7, True, False), (7, True, False), (14, False, True), (-15, False, True)])
+def test_a_wall_pushed_short_or_too_far_is_aimed_at_and_a_far_one_is_for_a_person(layer, along_mm, acted, far):
+    got = lay.wall([stack(along_mm, layer)], STATION, layer, K, T)
+    assert abs(got["along_m"] * 1000 - along_mm) < 2.5 and got["far"] == far
+    a = math.radians(STATION["yaw_deg"])
+    aimed = float(np.array([math.cos(a), math.sin(a)]) @ (np.array(got["xy"]) - STATION["xy"])) * 1000
+    assert abs(aimed - (along_mm if acted else 0)) < 2.5 and (acted or got["xy"] == STATION["xy"])
+
+
+@pytest.mark.parametrize("layer", ["top", "bottom"])
+@pytest.mark.parametrize("along_mm", [-10, 0, 10])
+def test_with_the_near_end_under_the_arm_nothing_is_said_along_the_wall(layer, along_mm):
+    """The next stack's near end looks the same, 35 mm on: it isn't taken for this one's."""
+    a = math.radians(STATION["yaw_deg"])
+    got = lay.wall([stack(along_mm, layer, hidden=True)], STATION, layer, K, T)
+    assert got["along_m"] is None and abs(float(np.array([math.cos(a), math.sin(a)]) @ (np.array(got["xy"]) - STATION["xy"]))) < 1e-6
+
+
 def test_the_arms_ring_hides_what_it_covers_and_a_stripe_doesnt():
     image = mat()
     cv2.rectangle(image, (400, 300), (440, 340), (180, 180, 30), 9)
@@ -110,15 +146,17 @@ def test_wall_test_asks_a_person_about_a_stack_too_far_off(monkeypatch):
     from types import SimpleNamespace
 
     from mahjong import face_down_rig
-    far = {"xy": list(STATION["xy"]), "across_m": 0.013, "far": True, "read": {}}
-    near = {**far, "across_m": 0.001, "far": False}
+    far = {"xy": list(STATION["xy"]), "across_m": 0.013, "along_m": 0.014, "far": True, "read": {}}
+    near = {**far, "across_m": 0.001, "along_m": 0.001, "far": False}
     unread = {**near, "across_m": None, "read": {"why": "no tile back's green there"}}
     seen, events = iter([far, near, far, far, unread, near, unread]), []
     monkeypatch.setattr(lay, "wall", lambda *_: next(seen))
-    monkeypatch.setattr(lay, "pictures", lambda _: [])
+    monkeypatch.setattr(face_down_rig, "wall_pictures", lambda _: [])
+    folded, said = [], []
     camera = SimpleNamespace(intrinsics=K, T_cam_to_base=T)
-    rig = SimpleNamespace(args=SimpleNamespace(sim=False), realsense=camera, session=SimpleNamespace(event=lambda *a, **k: events.append(k)))
-    assert face_down_rig.look_at_wall(rig, STATION, "top", lambda _: "") == near           # straightened, looked at again
+    rig = SimpleNamespace(args=SimpleNamespace(sim=False), realsense=camera, arm=SimpleNamespace(rest=lambda: folded.append(1)), session=SimpleNamespace(event=lambda *a, **k: events.append(k)))
+    assert face_down_rig.look_at_wall(rig, STATION, "top", lambda text: (said.append(text), "")[1]) == near           # straightened, looked at again
+    assert folded and "Move the wall about 13 mm to the right and 14 mm toward the robot" in said[0]            # the arm out of a person's way first
     assert face_down_rig.look_at_wall(rig, STATION, "top", lambda _: "g") == far
     assert face_down_rig.look_at_wall(rig, STATION, "top", lambda _: "q") is None and len(events) == 4
     assert face_down_rig.look_at_wall(rig, STATION, "top", lambda _: "") == near and face_down_rig.look_at_wall(rig, STATION, "top", lambda _: "g") == unread

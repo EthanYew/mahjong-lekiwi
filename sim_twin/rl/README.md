@@ -833,7 +833,7 @@ arm is told by its thickness. On saved scans, five pictures averaged:
 | Face up, the same (98) | 0.4 mm and 1.5 degrees; 9 in 10 within 4.7. It needs the detector's box: white stripes look like a tile |
 | Wall draws at L2 read (12-25 to 12-27) | 46 of 47 |
 
-On the wall only the stray sideways is used: the parked arm hides the near end and the next stack the far one. It can't tell a top tile from the one under it (both heights fit as well).
+On the wall only the stray sideways was used until 2026-12-29: the parked arm hides the near end and the next stack the far one (since then the arm swings aside and the near end gives the place along it: `docs/invariant_notes.md`, "The wall read forward and back"). It can't tell a top tile from the one under it (both heights fit as well).
 In the cycle it has the stack 1-2 mm to the right for 8 draws, then 3 mm to the left for the last 4: about 5 mm sideways over the fourth push.
 **The placement guide draws L2's outline at the mat's height**, so a two-high stack lined up with it by its top stands 4.6 mm to the right (by the camera's geometry; hand-laid stacks read 2-6 mm right). Left as it is: v20's wall draws were laid by it.
 

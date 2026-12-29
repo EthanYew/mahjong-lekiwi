@@ -402,6 +402,7 @@ def test_the_top_tile_options_take_a_stack_alone(option):
 def test_a_stack_too_far_out_at_l3_is_for_a_person(monkeypatch):
     """Further out than 4 mm the scripted pick can't lift there; toward the hand, and at the other stations, it's 8 mm."""
     T = np.eye(4)
+    monkeypatch.setattr(lay, "near_end", lambda *a: {"why": "hidden"})
     for name, across, far in (("L3", 0.006, True), ("L3", 0.003, False), ("L3", -0.007, False), ("L2", 0.007, False), ("L2", 0.009, True), ("L2", -0.009, True)):
         monkeypatch.setattr(lay, "measure", lambda *a, across=across, **k: {"xy": [0.1, 0.2 + across], "yaw_deg": 0.0, "score": 0.9, "seen": 1.0})
         assert lay.wall(None, {"id": name, "xy": [0.1, 0.2], "yaw_deg": 0.0}, "top", None, T)["far"] == far, (name, across)

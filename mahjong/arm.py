@@ -81,6 +81,7 @@ SQUEEZE_SETTLE_S = 0.3
 # distance, at the speed of the slowest of today's 3s moves with a tile held (raised rest to the discard pose: 99 deg).
 TRAVEL_DEG_S = 33.0
 TRAVEL_MIN_S = 0.5
+ASIDE_PAN_DEG = -30.0        # Arm.step_aside: by FK the line from the arm's joints to its jaws is then over 70 px of the overhead picture from L2's stack
 # Held, the tile hangs ~12mm under the tip and a neighbour's top is 15mm over the grasp point: 45mm leaves ~18mm spare.
 # lift() commands 80mm, measured 54mm+ (sag), so this only stops a lift that gave up early.
 TRAVEL_CLEARANCE_M = 0.045
@@ -368,6 +369,15 @@ class Arm:
         """At rest, lift the folded arm in place before it swings out over the LeKiwi base."""
         if self.is_at_rest():
             self.move_to({j: config.RAISED_REST[j] for j in config.ARM_JOINTS}, RAISE_TIME_S)
+
+    def step_aside(self):
+        """From rest, out of the overhead camera's view of the wall's near end, which the folded arm's jaws cover: the raised rest, turned toward the
+        hand and no lower. step_back returns to the raised rest, so the next hover leaves by the way it always has."""
+        self.raise_from_rest()
+        self.move_to({**{j: config.RAISED_REST[j] for j in config.ARM_JOINTS}, "shoulder_pan": ASIDE_PAN_DEG}, abs(ASIDE_PAN_DEG - config.RAISED_REST["shoulder_pan"]) / TRAVEL_DEG_S)
+
+    def step_back(self):
+        self.move_to({j: config.RAISED_REST[j] for j in config.ARM_JOINTS}, abs(ASIDE_PAN_DEG - config.RAISED_REST["shoulder_pan"]) / TRAVEL_DEG_S)
 
     def lift(self, near_shoulder=False):
         """If low out over the table, rise straight up to LIFT_CLEARANCE_M, RISE_STEP_M at a time, the jaws

@@ -413,6 +413,29 @@ def test_rest_from_low_over_the_table_rises_straight_up_first(tile, tilt_deg):
     assert np.degrees(np.arccos(np.clip(r[:, 0] @ r0[:, 0], -1, 1))) < 10.0      # the jaws' tilt (about) kept
 
 
+def test_stepping_aside_for_the_wall_picture_stays_high_and_comes_back_the_way_it_went(monkeypatch):
+    """Clear of L2's near end in the overhead picture, no lower than the raised rest, and back there before any hover."""
+    monkeypatch.setattr(config, "TABLE_Z0", -0.0713)
+    arm, robot = make_arm(start={**config.REST_POSE, "gripper": 0.0})
+    arm.step_aside()
+    aside, joints = arm.commanded(), len(robot.sent)
+    K, T = {"fx": 617.7, "fy": 617.9, "ppx": 428.3, "ppy": 242.6}, np.load(config.DATA.parent / "assets" / "T_cam_to_base.npy")
+    M, points = np.eye(4), []
+    for j in config.ARM_JOINTS:
+        M = M @ kinematics.joint_frame(j, aside[j])
+        points.append(M[:3, 3])
+    points = layout.table_to_pixel(np.array([*points, kinematics.pincer_tip(aside)]), K, T)
+    line = np.concatenate([p + np.linspace(0, 1, 20)[:, None] * (q - p) for p, q in zip(points[1:], points[2:])])
+    l2 = layout.load(wall_test.MOVED_LAYOUT, config.DATA / "layouts.json")["spots"][0]
+    corners = layout.table_to_pixel(layout.tile_corners(*l2["xy"], l2["yaw_deg"]), K, T)
+    assert min(np.hypot(*(line - c).T).min() for c in corners) > 70
+    arm.step_back()
+    assert all(arm.commanded()[j] == pytest.approx(config.RAISED_REST[j]) for j in config.ARM_JOINTS)
+    swing = [c for c in robot.sent[:joints] if c["shoulder_pan"] > config.REST_POSE["shoulder_pan"] + 1] + robot.sent[joints:]
+    assert min(kinematics.pincer_tip(c)[2] - config.table_z(*kinematics.pincer_tip(c)[:2]) for c in swing) > 0.10
+    assert_no_jumps(robot, {**config.REST_POSE, "gripper": 0.0})
+
+
 def test_a_lift_that_cant_keep_the_tilt_holds_the_wrist_and_still_clears_the_tiles():
     from mahjong.arm import LIFT_CLEARANCE_M
     start = low_tilted_pose(*TILES["3B row 1 centre"], -25.0)

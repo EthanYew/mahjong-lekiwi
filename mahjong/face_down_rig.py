@@ -69,6 +69,7 @@ class Rig:
         self.where = {}                 # {spot id: xy}: where its tile was last seen, or set down since (look, set_down)
         self.beside = {}                # {spot id: xy}: a tile set down beside its spot, for its neighbours' sake: it's picked from there
         self.tiles = []                 # look's last scan
+        self.wall_frame = None          # the last picture of the wall with the arm swung aside (wall_pictures)
         self.view_map = None            # {laying: upright / turned}, learned from the person's answer on the session's first photo
 
     def open_session(self, kind, **setup):
@@ -268,6 +269,7 @@ class Rig:
         return placed, asked, return_place.fields(place, to)
 
 
+SETTLE_S = 0.5          # the arm still before a picture
 GUIDE_WINDOW = "lay the tile (RealSense view)"
 
 
@@ -335,28 +337,59 @@ def table_of(rig):
     return rig.realsense if rig.realsense is not None else rig.desk_camera
 
 
+def wall_pictures(rig):
+    """The table with the arm swung aside, so the stack's near end shows, then back at the raised rest."""
+    table, arm = table_of(rig), rig.arm
+    if not arm.is_at_rest():
+        arm.rest()
+    if rig.direct or rig.beside:        # Rig.pick's look for the hand's tiles, which it takes only with the arm at rest
+        rig.look()
+    arm.step_aside()
+    arm.sleep(SETTLE_S)
+    for _ in range(2):          # one may have been waiting since before the arm was out of it
+        table.snapshot()
+    frames = lay.pictures(table)
+    rig.wall_frame = frames[-1]
+    arm.step_back()
+    return frames
+
+
+def wall_moves(seen, station_id):
+    """What a person does about a stack too far off, in words."""
+    moves, across, along = [], seen["across_m"], seen.get("along_m")
+    if abs(across) > lay.WALL_MOST_M or across > lay.WALL_LEFT_MOST_M.get(station_id, lay.WALL_MOST_M):
+        moves.append(f"{abs(across) * 1000:.0f} mm to the {'right' if across > 0 else 'left'}")
+    if along is not None and abs(along) > lay.WALL_ALONG_MOST_M:
+        moves.append(f"{abs(along) * 1000:.0f} mm {'toward' if along > 0 else 'away from'} the robot")
+    return " and ".join(moves)
+
+
 def look_at_wall(rig, station, layer, ask):
     """Where the overhead camera has the stack (lay.wall), a person asked about one that's strayed too far or can't be read; None: quit."""
-    table = table_of(rig)
+    table, name = table_of(rig), station["id"]
+
+    def person(text):       # they reach in: the arm folded first
+        rig.arm.rest()
+        return ask(text).strip().lower()
     while True:
-        seen = lay.wall(lay.pictures(table), station, layer, table.intrinsics, table.T_cam_to_base)
-        rig.session.event("wall_look", station=station["id"], layer=layer, **seen)
+        seen = lay.wall(wall_pictures(rig), station, layer, table.intrinsics, table.T_cam_to_base)
+        rig.session.event("wall_look", station=name, layer=layer, **seen)
         if seen["across_m"] is None:        # unclear, or so far off that there's no tile where it looks
             if rig.args.sim:                # the drawn tiles have no green backs
                 return seen
-            answer = ask(f"The camera can't read where the stack stands ({seen['read']['why']}). Check it's on {station['id']}, then Enter to look again "
-                         "(g = go to the station anyway, q = quit): ").strip().lower()
+            answer = person(f"The camera can't read where the stack stands ({seen['read']['why']}). Check it's on {name}, then Enter to look again "
+                            "(g = go to the station anyway, q = quit): ")
             if answer in ("q", "g"):
                 return seen if answer == "g" else None
             continue
-        side = "left" if seen["across_m"] > 0 else "right"
-        mm = abs(seen["across_m"]) * 1000
+        across, along = seen["across_m"], seen.get("along_m")
+        where = f"{abs(across) * 1000:.0f} mm to the {'left' if across > 0 else 'right'} of {name}"
+        where += " (forward and back not read: going by the station)" if along is None else f" and {abs(along) * 1000:.0f} mm {'further from' if along > 0 else 'nearer'} the robot"
         if not seen["far"]:
-            print(f"  The stack stands {mm:.0f} mm to the {side} of {station['id']}" + (": aiming there." if seen["xy"] != list(station["xy"]) else ", near enough."))
+            print(f"  The stack stands {where}" + (": aiming there." if seen["xy"] != list(station["xy"]) else ", near enough."))
             return seen
-        answer = ask(f"The stack stands about {mm:.0f} mm to the {side} of {station['id']} (from the robot), too far to go for. Move the wall about {mm:.0f} mm "
-                     f"to the {'right' if side == 'left' else 'left'}, then Enter to look again "
-                     "(g = go to the station anyway, q = quit): ").strip().lower()
+        answer = person(f"The stack stands about {where}, too far to go for (left and right as from the robot). Move the wall about {wall_moves(seen, name)}, "
+                        "then Enter to look again (g = go to the station anyway, q = quit): ")
         if answer == "q":
             return None
         if answer == "g":

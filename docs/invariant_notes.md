@@ -596,3 +596,17 @@ the old code) to 8 (3%). All 8 were at the spot picked up next, and the tile was
 - **5 had no box at all**: backs turned on purpose beside face-up tiles, 4 at S6 and 1 at S8, in the evening. A lower confidence, a
   larger image or a rotated one doesn't bring them back reliably: the detector needs turned backs to learn from.
 - **The look then goes on to the pickup** (`Bench.look_at_home`), where it used to rest in between: ~10s from parked to the pickup's hover, not ~18s (simulated, 4 spots). Not run on the arm.
+
+## The wall read forward and back (2026-12-29)
+
+The owner saw wall picks run close to the next column. The jaws are about 20 mm wide along a 35 mm tile, so centred they leave 7.5 mm at each end, and pushes strayed
+up to 7.2 mm from where they usually land (push check, 2026-11). Only the stray across was used. Two-high walls were drawn on the saved picture of the real mat
+(`data/setup_reference/realsense.png`, with noise, 0.55-1.1 of its brightness, up to 13 mm off along and 7 across, 40 a row; green over white blocks, their proportions a guess):
+
+| Near end | Place along, by the whole outline | By the near end alone |
+|---|---|---|
+| In view | 5-95%: -2.3 to +0.7 mm | -2.1 to -0.5 mm, at most 2.2 out; 6 of 80 not read |
+| Under the arm | up to 25 mm out | never read (0 of 80) |
+
+The steady 1-1.5 mm toward the robot is the end's own green side showing under the top. It's left in: it leans away from the next column. By FK the folded arm's jaw tips are about 40 px from L2's near corner,
+before the jaws' own width; at pan -30 (`Arm.step_aside`) no part of the arm's line is within 70 px of it. No picture of a real wall was at hand (sessions are on the owner's machine), nor has the swing run on the arm.

@@ -112,7 +112,7 @@ def attempt(rig, rng, station, case, ask, ctx, layer=None, **extra):
             seen = face_down_rig.look_at_wall(rig, station, layer, ask)
             if seen is None:
                 return "quit"
-        before = table.snapshot()       # after a person straightened the wall; taken again after a void: the station was laid again
+        before = table.snapshot() if seen is None else rig.wall_frame       # the look's own, the arm still being raised after it; after a person straightened the wall; taken again after a void: the station was laid again
         stack = {"stack": {"level_m": wall_test.LEVEL_M[layer], "beside_m": config.TILE_THICKNESS_M if layer == "bottom" else 0.0}, "aim_xy": seen and seen["xy"]} if rig.policy.id == ScriptedPick.id else {}
         pick = rig.pick(f"{station['id']}_{case}_{layer}", station, raise_m=raise_m, back_m=back_m, **stack)
         if pick.get("unreachable"):
@@ -175,7 +175,7 @@ def attempt(rig, rng, station, case, ask, ctx, layer=None, **extra):
                   hover_tilt_deg=hover["tilt_deg"], attempt_dir=pick["attempt"].name, stop_reason=run["stop_reason"], duration_s=run["duration_s"], held=held,
                   gripper_command=pick["gripper_command"], gripper_measured=pick["gripper_measured"], grasp_clearance_m=run.get("grasp_clearance_m"),
                   above_own_level_m=close, base_photo=photo.name if photo else None, takeover_s=taken_s, show_problem=problem or None,
-                  white_tiles_near=ctx["whites"][station["id"]], camera_across_m=seen and seen["across_m"], aim_xy=seen and seen["xy"], outcome=outcome, **extra)
+                  white_tiles_near=ctx["whites"][station["id"]], camera_across_m=seen and seen["across_m"], camera_along_m=seen and seen.get("along_m"), aim_xy=seen and seen["xy"], outcome=outcome, **extra)
     if outcome is None:
         return "quit"
     return "ok" if outcome == wall_test.CLEAN else "fix"
