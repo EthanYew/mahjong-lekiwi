@@ -1,6 +1,6 @@
 """Where the scripted pick (scripted_pick.py) is told to go in the scripts built on face_down_rig.Rig: it can't see, so the overhead camera looks at
-each tile before its pick. Aims is the part of a hand's run that does it (crude_run.Run, and play_face_down's Player on it); spot_aim is one tile
-at a layout spot (base_cam_collect.py). The bench's side is scripts/run_scripted.py's Scripted. A policy is told nothing: it sees the tile itself.
+each tile before its pick. Aims is the part of a hand's run that does it (crude_run.Run, and play_face_down's Player on it). base_cam_collect.py
+looks at each tile itself (find_tile). The bench's side is scripts/run_scripted.py's Scripted. A policy is told nothing: it sees the tile itself.
 """
 import math
 import time
@@ -23,35 +23,6 @@ def hand_problem(args):
     if args.dagger_dataset or args.top_back_mm:
         return f"--policy {ScriptedPick.id} goes to the tile itself: no --dagger-dataset or --top-back-mm"
     return None
-
-
-def spot_aim(rig, spot, ask):
-    """What Rig.pick is told for one face-down tile lying on its own at `spot`: {} for a policy, "s" (skip) or "q" if a person said so."""
-    if not rig.scripted:
-        return {}
-    flat = {"stack": {"level_m": 0.0, "beside_m": 0.0}}
-    if not rig.args.look:
-        return flat
-    if rig.args.sim:                # the sim's tiles lie face up: turned over for the look to find
-        for tile in rig.mat.tiles:
-            tile["back_up_m"] = 0.0
-    table = table_of(rig)
-    while True:
-        rig.arm.rest()
-        for _ in range(2):          # one may have been waiting since before the arm was out of it
-            table.snapshot()
-        seen = lay.flat(lay.pictures(table), rig.beside.get(spot["id"], spot["xy"]), spot.get("yaw_deg") or 0.0, True, table.intrinsics, table.T_cam_to_base, saved=True)
-        rig.session.event("lay_check", spot=spot["id"], layout_yaw_deg=spot.get("yaw_deg") or 0.0, **seen)
-        if seen["xy"] and not seen["read"].get("past"):
-            return {**flat, "aim_xy": seen["xy"], "yaw_deg": seen["yaw_deg"]}
-        drain_stdin()
-        answer = ask(f"The camera can't tell where {spot['id']}'s tile lies ({seen['read'].get('why')}). Lay it straight on its place, then Enter to look again "
-                     "(g = go to its saved place anyway, s = skip this tile, q = quit): ").strip().lower()
-        if answer == "g":
-            return flat
-        if answer in ("s", "q"):
-            return answer
-        rig.laid(spot["id"])
 
 
 class Aims:
