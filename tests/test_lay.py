@@ -135,6 +135,14 @@ def test_with_the_near_end_under_the_arm_nothing_is_said_along_the_wall(layer, a
     assert got["along_m"] is None and abs(float(np.array([math.cos(a), math.sin(a)]) @ (np.array(got["xy"]) - STATION["xy"]))) < 1e-6
 
 
+@pytest.mark.parametrize("layer", ["top", "bottom"])
+@pytest.mark.parametrize("along_mm", range(-46, -23, 2))
+def test_a_wall_pushed_a_tile_too_near_isnt_read_by_the_next_stacks_end(layer, along_mm):
+    """The nearest stack is then past where its end is looked for, and the next one's stands about on the station."""
+    got = lay.wall([stack(along_mm, layer)], STATION, layer, K, T)
+    assert got["along_m"] is None or got["far"], got
+
+
 def test_only_l2_and_l3_are_read_along_the_wall():
     """Nothing has checked the reading at the stations beyond the hand: there a stack is gone for by the station that way."""
     for name, read in (("L2", True), ("L3", True), ("F7", False), ("R2", False)):

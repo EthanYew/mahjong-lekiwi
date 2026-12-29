@@ -220,6 +220,7 @@ def flat(frames, tile_xy, yaw_deg, back, intrinsics, T_cam_to_base, saved=False)
 
 NEAR_LOOK_M, NEAR_STEP_M = 0.022, 0.0005         # the near end is looked for this far each way along the wall: the next stack's looks the same, 35 mm on
 NEAR_SEEN, NEAR_SCORE = 0.8, 0.45       # so much of it has to be off the arm, and this clear
+NEARER_GRID, NEARER_GREEN = [(u, v) for u in np.linspace(-0.25, 0.25, 7) for v in np.linspace(-0.3, 0.3, 7)], 0.5      # the middle of the place one tile nearer: a back there covers over half of it
 
 
 def near_end(frames, xy, yaw_deg, up_m, intrinsics, T_cam_to_base):
@@ -249,6 +250,11 @@ def near_end(frames, xy, yaw_deg, up_m, intrinsics, T_cam_to_base):
     i = int(good[0] + np.argmax(score[good[0]:good[0] + 6])) if len(good) else int(np.argmax(score))
     if not len(good):
         return {"why": "its near end is hidden or unclear", "score": round(float(score[i]), 3)}
+    ahead = off[i] - config.TILE_FACE_M[0]          # one tile nearer the robot than the one whose end that is: a back there is the nearest stack, pushed too far
+    centre = _outlines([(xy[0] + ahead * math.cos(a), xy[1] + ahead * math.sin(a), yaw_deg)], up_m, intrinsics, T_cam_to_base)[0]
+    inner = centre.mean(axis=0) + np.array(NEARER_GRID)[None] @ np.stack([centre[1] - centre[0], centre[3] - centre[0]])
+    if float((_own(pic.at(pic.lab, inner), ref) > 0.5).mean()) > NEARER_GREEN:
+        return {"why": "another stack stands nearer the robot", "score": round(float(score[i]), 3)}
     top = np.flatnonzero(score >= 0.9 * score[i])           # the middle of the peak
     top = top[np.abs(off[top] - off[i]) <= 0.003]
     return {"along_m": float(np.average(off[top], weights=score[top])), "score": round(float(score[i]), 3)}
