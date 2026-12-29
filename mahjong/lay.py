@@ -233,10 +233,15 @@ def flat(frames, tile_xy, yaw_deg, back, intrinsics, T_cam_to_base, saved=False,
     why, near = read.get("why", "the outline found is of something beside it"), read.get("score", 0.0)       # near: one too poor to read, or half hidden, still counts against crosswise
     beside = "xy" in read and math.dist(read["xy"], tile_xy) > agrees_m
     read, other = (r if "xy" in r and math.dist(r["xy"], tile_xy) <= agrees_m else None for r in (read, other))
+    if reach_m > REACH_M:
+        weak = [r is not None and math.dist(r["xy"], tile_xy) > REACH_M and r["score"] < FAR_SCORE for r in (read, other)]
+        if beside or weak[0]:           # not to be believed that far off: one nearer may fit nearly as well. At the edge of that look it's only the far one, cut short
+            got = flat(frames, tile_xy, yaw_deg, back, intrinsics, T_cam_to_base, saved, REACH_M, taken)
+            edge = got["xy"] is not None and math.dist(got["xy"], tile_xy) > REACH_M - 0.002
+            return {"yaw_deg": yaw_deg, "turned_deg": 0.0, "xy": None, "read": {"why": "no clear outline there"}} if edge else got
+        other = None if weak[1] else other
     if beside:              # but not another tile's
         near = 0.0
-    if read is not None and reach_m > REACH_M and math.dist(read["xy"], tile_xy) > REACH_M and read["score"] < FAR_SCORE:
-        read, why, near = None, "no clear outline there", 0.0
     hidden = [r is not None and r["seen"] < TURN_SEEN for r in (read, other)]
     if hidden[1]:           # an outline half under the arm is scored on what shows, so it never overrules
         other = None

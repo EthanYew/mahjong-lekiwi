@@ -489,6 +489,7 @@ class Run:
                 self.to_container("discard", best["tile_name"])
             self.emptied = slot
         pick = self.pick("pick_from_zone", self.zone_spot, f"t{self.turn_no}_zone", tile=name)
+        self.emptied = None         # it's filled next, by the arm or a person: a regrip off the zone in a later turn has to mind its tile
         if pick is None:
             what = f"the drawn {name} wasn't picked off the zone"
             done = self.by_hand("pick_from_zone", what, spot=self.spot_of[slot], where=slot) if from_hand \

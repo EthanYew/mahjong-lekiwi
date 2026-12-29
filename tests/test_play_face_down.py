@@ -935,6 +935,70 @@ def test_jaws_with_no_room_ask_by_the_neighbours_name_unless_its_slot_was_just_e
     assert p.aim("pick_from_zone", p.zone_spot, "flat", False)["aim_xy"] and len(asked) == 1
 
 
+def test_a_tight_zone_tile_gone_for_anyway_is_hovered_over(monkeypatch, tmp_path):
+    p = player(monkeypatch, tmp_path, ask=lambda text: "g")
+    zone_look(monkeypatch, p, (0, 23))
+    assert p.aim("pick_from_zone", p.zone_spot, "flat", False)["aim_xy"] == p.rig.beside["zone"]
+
+
+def test_a_zone_tile_turned_too_far_isnt_offered_as_one_with_little_room(monkeypatch, tmp_path):
+    """Its yaw is only the layout's then, so g mustn't close on it as if it were known."""
+    from mahjong import lay
+    asked = []
+    p = player(monkeypatch, tmp_path, ask=lambda text: asked.append(text) or "g")
+    zone_look(monkeypatch, p)
+    near = lay.flat
+    monkeypatch.setattr(lay, "flat", lambda view, xy, yaw, *a, reach_m=None, **k: near(view, xy, yaw) if reach_m is None else
+                        {"xy": [xy[0], xy[1] + 0.023], "yaw_deg": yaw, "turned_deg": 0.0, "read": {"why": "it's turned about 80 degrees", "past": True}})
+    assert "aim_xy" not in p.aim("pick_from_zone", p.zone_spot, "flat", False) and "turned about 80" in asked[0]
+
+
+def test_a_neighbour_turned_too_far_to_say_counts_lying_both_ways(monkeypatch, tmp_path):
+    from mahjong import lay
+    p = player(monkeypatch, tmp_path)
+    monkeypatch.setattr(lay, "flat", lambda view, xy, yaw, *a, **k: {"xy": list(xy), "yaw_deg": yaw, "turned_deg": 0.0, "read": {"past": True}})
+    p.view, turns = [], {}
+    for slot, (_, yaw) in p.beside_zone(p.rig.realsense or p.rig.desk_camera):
+        turns.setdefault(slot, []).append(yaw)
+    assert turns["S5"] == [2.7, 92.7]
+
+
+def test_in_a_picture_from_after_its_slot_was_emptied_the_tile_there_is_the_zones(monkeypatch, tmp_path):
+    p = player(monkeypatch, tmp_path)
+    zone_look(monkeypatch, p)
+    p.look_over()
+    p.emptied, table = "S5", p.rig.realsense or p.rig.desk_camera
+    assert "S5" in dict(p.beside_zone(table))           # the picture still shows its old tile
+    p.look_over()
+    assert "S5" not in dict(p.beside_zone(table)) and "S9" in dict(p.beside_zone(table))
+
+
+def test_a_slot_filled_again_isnt_emptied_any_more(monkeypatch, tmp_path):
+    script, _, _ = scripted_hand(monkeypatch, tmp_path, reads=HAND[:12] + ["EW", "3C", "8B"])      # the 3C takes EW's place, then a turn after it
+    during = []
+    pick = script.Player.pick
+
+    def spy(self, step, *a, **k):
+        during.append((step, self.emptied))
+        return pick(self, step, *a, **k)
+    monkeypatch.setattr(script.Player, "pick", spy)
+    run(script, [*FWD, "--unattended"], [*LIGHT, "", "e", ""])
+    assert any(step == "pick_from_zone" and slot for step, slot in during)
+    assert not any(slot for step, slot in during if step != "pick_from_zone")
+
+
+def test_a_tile_set_right_on_a_spot_forgets_where_the_last_one_lay(monkeypatch, tmp_path):
+    from mahjong import return_place
+    p = player(monkeypatch, tmp_path)
+    p.rig.beside["zone"] = [0.16, 0.01]
+    monkeypatch.setattr(p.rig, "place_for", lambda held, to, ask: {"xy": list(to["xy"]), "off_spot_m": 0.0, "blocked": False, "clear_m": 0.01, "neighbours": []})
+    monkeypatch.setattr(return_place, "put_down", lambda *a, **k: ({"ok": True}, (0.0, 0.0)))
+    pick = {"run": {}, "hover": {"hover_xy": [0.1, 0.1], "offset_m": 0.04}}
+    monkeypatch.setattr("mahjong.face_down_rig.grip_for_return", lambda *a: [0.1, 0.1])
+    p.rig.set_down(pick, p.zone_spot, p.zone_spot)
+    assert "zone" not in p.rig.beside
+
+
 def test_q_at_a_regrips_look_stops_the_hand(monkeypatch, tmp_path):
     p = player(monkeypatch, tmp_path, ask=lambda _: "q")          # nothing on the zone: it can't be placed
     assert p.regrip(p.zone_spot, 1) is None and p.quitting
