@@ -139,6 +139,10 @@ class Drift:
     def reset(self):
         self.runs, self.said, self.place = {"along_mm": [], "across_mm": []}, set(), None
 
+    def next_tile(self):
+        """The tile there now is another one: its look counts, though it lies where the last one did (wall_test.py's tries at a station)."""
+        self.place = None
+
     def add(self, seen, xy=None):
         """The new warning, or None. xy: where the tile lay (m)."""
         same = xy is not None and self.place is not None and np.hypot(*(np.array(xy) - self.place)) < config.TILE_MERGE_RADIUS_M

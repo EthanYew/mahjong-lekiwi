@@ -122,6 +122,14 @@ def test_one_tile_picked_again_is_one_look():
     assert drift.add(off, (0.15, 0.05)) is None and drift.add(off, (0.10, 0.10))
 
 
+def test_another_tile_laid_at_the_same_station_is_another_look():
+    drift, new = ws.Drift(), []
+    for _ in range(3):
+        new.append(drift.add({"along_mm": 6.0, "across_mm": 0.0}, (0.20, 0.09)))
+        drift.next_tile()
+    assert [n is not None for n in new] == [False, False, True]
+
+
 def test_grips_still_off_once_the_camera_was_put_back_are_said_again():
     policy, table = Policy(-6, -6, -6), Table(7.0)
 

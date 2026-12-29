@@ -170,6 +170,8 @@ def attempt(rig, rng, station, case, ask, ctx, layer=None, **extra):
     if problem:
         print(f"Stopped showing it: {problem}.")
     ctx["n"] += 1
+    if rig.policy.id == ScriptedPick.id:
+        rig.policy.drift.next_tile()
     print(f"\nTry {ctx['n']}: station {station['id']}, {case}" + (f" ({layer} tile)" if case == wall_test.CYCLE else ""))
     taken_s = run.get("takeover_s")
     outcome = ask_outcome(ask, held, None if close is None else close * 1000, photo, taken_s)

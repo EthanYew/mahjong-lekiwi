@@ -1,7 +1,7 @@
 """Has something moved? Asked before the arm trusts the overhead camera with a place, and again when its grips all come out off the same way.
 
 On 2026-12-29 the RealSense had shifted by about 10 mm on the mat since the runs its map was checked on, and nothing said so: a whole hand was
-gripped 4-8 mm too far out, near the tiles' far edge (20261229_224836_play_fd). Lined up again, the next 11 came out 0.5 mm the other way (median).
+gripped 4-8 mm too far out, near the tiles' far edge (20261229_224836_play_fd). Lined up again, the next hand's 17 looks had a median of 1.4 mm.
 
 - camera_ok: at the start of a run, where the robot is in the picture against setup_check.py's reference.
 - grips_ok: before a pick, whether wrist_shadow.Drift has seen a run of tiles off the same way (it's fed by ScriptedPick.run).
