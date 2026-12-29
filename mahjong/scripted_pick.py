@@ -352,7 +352,8 @@ class Picker:
 
 class ScriptedPick:
     """A Picker in a policy's place in policy.run: the camera's stops, the joint limits, the stop once held and lifted, Esc and the cap are ACT's.
-    aim() names the tile before each pickup (scripts/run_scripted.py). The wrist picture isn't used."""
+    aim() names the tile before each pickup (scripts/run_scripted.py). The wrist picture isn't steered by, only
+    looked at once the pick is over (wrist_shadow.py)."""
     kind, id = "script", "scripted_pick"
     HOVER_POLICY = "pickup_mat_cl_v19"          # starts from its hover: the opening and height the simulator's starts are drawn around
 
@@ -416,8 +417,13 @@ class ScriptedPick:
         raise NotImplementedError("the script commands from its last command, not the hover: policy.run asks next_command")
 
     def run(self, arm, camera, trace_dir, **kwargs):
+        from . import wrist_shadow
         from .policy import run
         result = run(self, arm, camera, trace_dir, **kwargs)
+        seen = wrist_shadow.log(trace_dir, aimed_deg=round(float(self.tile[1]), 1), turned_aside_mm=0.0 if self.sim else 1000 * TURNED_ASIDE_M,
+                                **{k: self.stack.get(k, 0.0) for k in ("level_m", "beside_m")})
+        if seen["would"] not in ("nothing", "can't tell"):
+            print(wrist_shadow.said(seen))
         mine = result.get("takeover_step") is None or self.kept_grip(trace_dir, result["takeover_step"])
         return {**result, "turned_shift_xy": [float(v) for v in self.shift] if mine else [0.0, 0.0]}      # a return takes it out (grip_for_return)
 
