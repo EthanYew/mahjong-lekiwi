@@ -31,7 +31,7 @@ import cv2
 import numpy as np
 
 from mahjong import face_down_rig
-from mahjong import config, gamepad, base_cam, base_cam_collect, lay, layout, privacy, takeover, wall_test, wrist_check
+from mahjong import config, drift_guard, gamepad, base_cam, base_cam_collect, lay, layout, privacy, takeover, wall_test, wrist_check
 from mahjong.camera import PROBLEMS as CAMERA_PROBLEMS
 from mahjong.face_down_rig import draw_picture, prompt  # noqa: F401  (draw_picture: shared with crude_run and play_face_down)
 from mahjong.perception import drain_stdin
@@ -108,6 +108,8 @@ def attempt(rig, rng, station, case, ask, ctx, layer=None, **extra):
     raise_m += ctx["top_raise_m"] if layer == "top" else 0.0
     while True:
         seen = None
+        if not drift_guard.grips_ok(rig.policy, rig.arm, table, ask, session, rig.args.sim):
+            return "quit"
         if rig.policy.id == ScriptedPick.id and rig.args.look and settings["face"] == "down":         # it finds a tile by its back's green
             seen = face_down_rig.look_at_wall(rig, station, layer, ask)
             if seen is None:
@@ -168,6 +170,8 @@ def attempt(rig, rng, station, case, ask, ctx, layer=None, **extra):
     if problem:
         print(f"Stopped showing it: {problem}.")
     ctx["n"] += 1
+    if rig.policy.id == ScriptedPick.id:
+        rig.policy.drift.next_tile()
     print(f"\nTry {ctx['n']}: station {station['id']}, {case}" + (f" ({layer} tile)" if case == wall_test.CYCLE else ""))
     taken_s = run.get("takeover_s")
     outcome = ask_outcome(ask, held, None if close is None else close * 1000, photo, taken_s)
@@ -409,7 +413,9 @@ def main(argv=None, ask=input):
             print(f"Top tiles start {args.top_raise_mm:g}mm higher than usual; bottom tiles keep the regular hover.")
         print("Leave the mat alone until the outcome keys appear: the photo after each try is taken just before them, and a re-laid tile hides what happened.")
         rig.arm.rest()
-        if cases == [wall_test.CYCLE]:
+        if drift_guard.camera_ok(rig.arm, face_down_rig.table_of(rig), ask, rig.session, args.sim) == "quit":
+            pass
+        elif cases == [wall_test.CYCLE]:
             run_cycle(rig, rng, next(iter(spots.values())), args.trials, ask, ctx)
         else:
             run_cases(rig, rng, spots, args, cases, ask, ctx)

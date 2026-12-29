@@ -344,7 +344,7 @@ def test_run_scripted_turns_the_jaws_with_a_turned_tile(tmp_path, monkeypatch):
     from mahjong import lay
     monkeypatch.setattr(config, "SESSIONS", tmp_path)
     monkeypatch.setattr("builtins.input", lambda *_: "")
-    monkeypatch.setattr(lay, "flat", lambda frames, xy, yaw, back, *_, **k: {"yaw_deg": yaw + 12, "turned_deg": 12.0, "xy": None, "read": {}})
+    monkeypatch.setattr(lay, "flat", lambda frames, xy, yaw, back, *_, **k: {"yaw_deg": yaw + 12, "turned_deg": 12.0, "xy": None, "aim_xy": list(xy), "read": {}})
     aimed, aim = [], sp.ScriptedPick.aim
     monkeypatch.setattr(sp.ScriptedPick, "aim", lambda self, xy, yaw, **k: (aimed.append(yaw), aim(self, xy, yaw, **k))[1])
     for name, extra in (("looks", []), ("doesnt", ["--no-look"])):          # a folder each: a session is named by the second
@@ -360,7 +360,7 @@ def test_run_scripted_goes_where_the_check_has_a_tile_the_scan_missed(tmp_path, 
     from mahjong import lay
     seen, over, aimed = [], [], []
     monkeypatch.setattr(lay, "pictures", lambda _: [])
-    monkeypatch.setattr(lay, "flat", lambda frames, xy, yaw, back, k, t, saved: (seen.append(saved), {"yaw_deg": yaw, "turned_deg": 0.0, "xy": [0.11, 0.05] if saved else None, "read": {"xy": [0.11, 0.05]}})[1])
+    monkeypatch.setattr(lay, "flat", lambda frames, xy, yaw, back, k, t, saved: (seen.append(saved), {"yaw_deg": yaw, "turned_deg": 0.0, "xy": [0.11, 0.05] if saved else None, "aim_xy": (0.11, 0.05) if saved else tuple(xy), "read": {"xy": [0.11, 0.05]}})[1])
     monkeypatch.setattr(bench.Bench, "hover_over", lambda self, tile, perturb, spot: over.append(tile["xy"]) or {})
     rig = object.__new__(run_scripted.ScriptedBench)
     rig.args, rig.spots = SimpleNamespace(look=True, face_down=True), []
@@ -380,7 +380,7 @@ def test_run_scripted_reads_the_turn_from_pictures_taken_before_the_wrist_look(m
     from mahjong import lay
     read = []
     monkeypatch.setattr(lay, "pictures", lambda _: ["now"])
-    monkeypatch.setattr(lay, "flat", lambda frames, xy, yaw, *a, **k: read.append(frames) or {"yaw_deg": yaw, "turned_deg": 0.0, "xy": None, "read": {}})
+    monkeypatch.setattr(lay, "flat", lambda frames, xy, yaw, *a, **k: read.append(frames) or {"yaw_deg": yaw, "turned_deg": 0.0, "xy": None, "aim_xy": xy, "read": {}})
     monkeypatch.setattr(bench.Bench, "hover_over", lambda self, tile, perturb, spot: {})
     rig = object.__new__(run_scripted.ScriptedBench)
     rig.args, rig.spots = SimpleNamespace(look=True, face_down=True), []
@@ -558,3 +558,36 @@ def test_on_a_tiles_top_it_does_not_lean_harder_than_it_has_to(top):
         read = np.append((c - GAP if up >= top else read)[:5], c[5])
         under.append(top - up)
     assert p.phase == "gave up" and max(under) < 0.0085 and sum(u > 0.004 for u in under) < 35
+
+
+@pytest.mark.parametrize("argv, answer, runs", [([], "q", False), ([], "g", True), (["--unattended"], None, True)])
+def test_run_scripted_asks_about_a_camera_that_moved_before_anything_runs(tmp_path, monkeypatch, argv, answer, runs):
+    import bench
+    import run_scripted
+    from mahjong import drift_guard
+    ran, asked = [], []
+    monkeypatch.setattr(config, "SESSIONS", tmp_path)
+    monkeypatch.setattr("builtins.input", lambda text="": asked.append(text) or answer)
+    monkeypatch.setattr(drift_guard, "camera_ok", lambda arm, table, ask, *a, **k: "quit" if ask("moved?") == "q" else "asked")
+    monkeypatch.setattr(bench.Bench, "trials", lambda self, *a: ran.append(a))
+    args = ["--sim", "--trials", "1", "--tile", "8D", *argv]
+    if runs:
+        run_scripted.main(args)
+    else:
+        with pytest.raises(SystemExit):
+            run_scripted.main(args)
+    assert bool(ran) is runs and ("moved?" in asked) is (answer is not None)
+
+
+def test_run_scripted_closes_the_bench_on_ctrl_c_at_the_camera_question(tmp_path, monkeypatch):
+    import run_scripted
+    from mahjong import drift_guard
+    monkeypatch.setattr(config, "SESSIONS", tmp_path)
+
+    def interrupted(*a, **k):
+        raise KeyboardInterrupt
+    monkeypatch.setattr(drift_guard, "camera_ok", interrupted)
+    with pytest.raises(KeyboardInterrupt):
+        run_scripted.main(["--sim", "--trials", "1", "--tile", "8D"])
+    folder, = tmp_path.glob("*_scripted")
+    assert "session_end" in (folder / "events.jsonl").read_text()

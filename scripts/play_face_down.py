@@ -54,7 +54,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import cv2
 import numpy as np
 
-from mahjong import (base_cam, base_cam_collect, config, crude_run, desk_video, hardware, face_down_play, face_down_rig, game, hand_view,
+from mahjong import (base_cam, base_cam_collect, config, crude_run, desk_video, drift_guard, hardware, face_down_play, face_down_rig, game, hand_view,
                      interventions, lay, layout, markers, play_log, privacy, return_place, takeover, wall_test)
 from mahjong.identity import Votes, parse_fixes
 from mahjong.perception import drain_stdin, sees_backs
@@ -204,6 +204,11 @@ class Player(crude_run.Run):
         """For the scripted pick, which can't see: what the tile lies on, and where and how it lies. A policy is told nothing."""
         if not self.rig.scripted:
             return {}
+        if layer != "flat" and self.args.look:
+            self.rig.session.event("fd_wall_look", turn=self.turn_no, step=step, layer=layer)     # a stop from here on: the wall's been fed
+        if not drift_guard.grips_ok(self.rig.policy, self.rig.arm, face_down_rig.table_of(self.rig), self.asked_about_the_camera, self.rig.session, self.args.sim):
+            self.quitting = True
+            return None
         if self.args.sim:
             self.sim_table(layer)
         if layer != "flat":
@@ -213,7 +218,6 @@ class Player(crude_run.Run):
                 return {"stack": stack}
             if self.view is None or again:
                 self.look_over()
-            self.rig.session.event("fd_wall_look", turn=self.turn_no, step=step, layer=layer)     # a stop from here on: the wall's been fed
             asked = []
             seen = face_down_rig.look_at_wall(self.rig, spot, layer, lambda text: (asked.append(text), self.ask(text))[1])
             if asked:
@@ -243,7 +247,7 @@ class Player(crude_run.Run):
                 self.hover_over(spot, seen, left)
                 off = math.dist(seen["xy"], spot["xy"]) * 1000
                 print(f"  {spot['id']}'s tile lies {off:.0f} mm off its place" + (f", turned {seen['turned_deg']:+.0f} degrees" if seen["turned_deg"] else ""))
-                return {**flat, "aim_xy": seen["xy"], "yaw_deg": seen["yaw_deg"]}
+                return {**flat, "aim_xy": seen["aim_xy"], "yaw_deg": seen["yaw_deg"]}
             if zone and not tight and not looked_again:         # one more picture before a person is called
                 looked_again = again = True
                 continue
@@ -258,7 +262,7 @@ class Player(crude_run.Run):
             if answer == "g" and tight:         # it's known where it lies
                 self.broke(step, f"{spot['id']} gone to with little room ({tight})")
                 self.hover_over(spot, seen, left)
-                return {**flat, "aim_xy": seen["xy"], "yaw_deg": seen["yaw_deg"]}
+                return {**flat, "aim_xy": seen["aim_xy"], "yaw_deg": seen["yaw_deg"]}
             if answer == "g":
                 self.broke(step, f"{spot['id']} not read from above ({why}): gone to by its saved place")
                 return flat
@@ -268,6 +272,12 @@ class Player(crude_run.Run):
             self.broke(step, f"{spot['id']}'s tile straightened ({why})", by_hand=True)
             self.rig.laid(spot["id"])
             again = True
+
+    def asked_about_the_camera(self, text):
+        """ask, for drift_guard: whatever they moved, the pictures from before it are no good."""
+        answer = self.ask(text)
+        self.reached_in()
+        return answer
 
     def hover_over(self, spot, seen, left):
         """The hover starts over the zone's tile, not over where it was meant to land (`left`), when that's far off it."""
@@ -1013,9 +1023,11 @@ def main(argv=None, ask=input):
         if not (args.sim or args.no_view or args.unattended and not args.reveal):
             window = hand_view.Window()
         rig.arm.rest()
-        player = Player(rig, args, ask, slots, station, zone, reader, boxes, window)
-        print("\n" + (face_down_play.REVEAL_FLOW if args.reveal else face_down_play.FLOW) + "\n")
-        result = player.play(resumed)
+        # before the hand is laid by its outlines: they're drawn, and the tiles found, by where the camera was
+        if drift_guard.camera_ok(rig.arm, face_down_rig.table_of(rig), ask, rig.session, args.sim) != "quit":
+            player = Player(rig, args, ask, slots, station, zone, reader, boxes, window)
+            print("\n" + (face_down_play.REVEAL_FLOW if args.reveal else face_down_play.FLOW) + "\n")
+            result = player.play(resumed)
     except KeyboardInterrupt:
         print("Interrupted.")
         if rig.session:

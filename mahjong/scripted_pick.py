@@ -373,6 +373,8 @@ class ScriptedPick:
         from .policy import spec
         self.spec = {"repo": "mahjong/scripted_pick.py", "kind": self.kind, "hover": dict(spec(self.HOVER_POLICY)[1]["hover"])}
         self.sim, self.tile, self.picker, self.stack, self.shift = sim, None, None, {}, np.zeros(2)
+        from .wrist_shadow import Drift
+        self.drift = Drift()            # this run's grips, for drift_guard.grips_ok
         self.refusal = None             # why the last pick never left its hover. Kept past reset: policy.run resets as it ends
         self.hover["turned"] = False
 
@@ -436,6 +438,9 @@ class ScriptedPick:
                                 **{k: self.stack.get(k, 0.0) for k in ("level_m", "beside_m")})
         if seen["would"] not in ("nothing", "can't tell"):
             print(wrist_shadow.said(seen))
+        drifted = self.drift.add(seen, self.tile[0])
+        if drifted:
+            print(f"  WARNING: {drifted['text']}")
         mine = result.get("takeover_step") is None or self.kept_grip(trace_dir, result["takeover_step"])
         return {**result, "turned_shift_xy": [float(v) for v in self.shift] if mine else [0.0, 0.0]}      # a return takes it out (grip_for_return)
 

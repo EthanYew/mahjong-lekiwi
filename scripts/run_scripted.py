@@ -19,7 +19,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import bench  # noqa: E402
 
-from mahjong import layout, lay, markers  # noqa: E402
+from mahjong import drift_guard, layout, lay, markers  # noqa: E402
 from mahjong.config import BACK  # noqa: E402
 from mahjong.perception import is_back  # noqa: E402
 from mahjong.scripted_pick import ScriptedPick  # noqa: E402
@@ -64,7 +64,7 @@ class ScriptedBench(bench.Bench):
             if seen["xy"]:          # the scan missed it: the spot's saved place was all there was
                 off = math.dist(seen["xy"], tile["xy"]) * 1000
                 print(f"  The scan missed this tile; the camera check has it {off:.0f} mm from its saved place: going there.")
-                tile["xy"] = tuple(seen["xy"])          # in place: the return and the log go by where it was picked, too
+            tile["xy"] = tuple(seen["aim_xy"])          # in place: the return and the log go by where it was picked, too
         hover = super().hover_over(tile, perturb, spot)
         if hover is not None:
             self.policy.aim(tile["xy"], yaw)
@@ -99,8 +99,26 @@ def parse_args(argv=None):
     return args
 
 
+def make_bench(args):
+    """The bench, once the overhead camera is where it was. Unattended nobody can answer: it's logged and said, and the run goes on."""
+    b = ScriptedBench(args)
+
+    def ask(text):
+        if args.unattended:
+            print(text)
+            return "g"
+        return input(text)
+    try:
+        if drift_guard.camera_ok(b.arm, b.realsense, ask, b.session, args.sim) == "quit":
+            raise SystemExit("Quit: the overhead camera has moved.")
+    except BaseException:           # bench.main closes it only once it has it
+        b.close()
+        raise
+    return b
+
+
 def main(argv=None):
-    bench.main(args=parse_args(argv), make=ScriptedBench)
+    bench.main(args=parse_args(argv), make=make_bench)
 
 
 if __name__ == "__main__":
