@@ -1762,7 +1762,7 @@ python scripts/play_face_down.py --sim                    # simulated arm and ca
    on its slot (aimed as a return is). A slot it can't pick is yours to leave in place, and you're asked its name.
 3. **You check the hand once.** A window shows each slot's photo with the name and the reader's confidence, low ones outlined red.
    Enter in the terminal if all 13 are right, or the wrong ones as `S3=5C S9=EW`. A hand with five of a tile isn't taken.
-4. **The turns.** Every other turn you're asked to push the wall's next stack onto the station (`e` in that window: the wall's
+4. **The turns.** Whenever the station is empty (every other turn, with a wall two high) you're asked to push the wall's next stack onto it (`e` in that window: the wall's
    empty, end the hand). The arm draws the top tile, then the bottom one, shows it, and you confirm its name in the photo window
    with the tile still in the jaws (Enter, a name, or `X` for a face it didn't see: the arm sets it on the drop zone, picks it up
    again, shows it again and sets it back, and you're asked about the new photos; after that one more look you name it by lifting it).
@@ -1770,6 +1770,9 @@ python scripts/play_face_down.py --sim                    # simulated arm and ca
    tile goes to the container, then into its slot. If the photos can't name it for you (or with `--no-view`), it's set on the
    drop zone first, for you to look at. After each turn: Enter, a correction (`S3=5C`),
    `end` (the wall's empty), `q`, or a note of anything that went wrong (a bump, a bad landing).
+   Every stack is taken to be two high. **One that's only one tile high** costs one empty close: the scripted pick shuts its jaws on nothing at the top
+   tile's height, says so, looks again and goes down for the tile, and the next stack is asked for after it. With a policy, or where the camera
+   couldn't place the stack, you're asked instead: `1` = the stack is only one tile high. After a top tile you drew by hand it asks whether one is left there.
 5. **The end check.** Turn the 13 over and say which the robot had wrong (`S3=5C`), or Enter if none, or `s` to skip it. A tile it
    had wrong without anyone noticing is a silent error. After a win, the tile it won on is on the drop zone: say it as `ZONE=5C`
    if it's wrong. The hand is graded as play's are (`session_report.py`): pressing Enter on
@@ -1785,7 +1788,7 @@ python scripts/play_face_down.py --sim                    # simulated arm and ca
 4. Turn the 13 over where they lie, one at a time (two swapped would be a wrong hand), and press Space/Enter in the window. A scan
    checks that every slot shows a back within 12 mm of its place before the arm moves; if one doesn't, put it right and press Enter, or `g` to go on as it is.
 
-Then the turns start. The wall is still yours to feed every other turn, a step the arm couldn't do is still asked about, and the end check
+Then the turns start. The wall is still yours to feed whenever the station is empty, a step the arm couldn't do is still asked about, and the end check
 stays. A name you correct counts as a question in the grade, as in the usual hand check. No photos of the starting 13 are saved, so there is less to
 review and the reader learns only from the draws. The tally lists such a hand as "hand revealed at the start" and counts it in a series of
 its own, apart from the hands the arm read itself. The pictures are in the session folder (`reveal.jpg`, `flipped.jpg`). Not with
@@ -1802,7 +1805,7 @@ overhead camera finds each tile first, with the arm parked: once for the whole h
 turned up to 45 degrees. The drop zone's tile is looked for up to 28 mm off, so one that landed close to S5's or S9's is still found, and looked for twice before you're asked. If the tile beside
 it leaves the jaws no room (they need about 9 mm on the S5 side, 19 mm on the S9 side), it says which one is in the way. The picture it asked you about is kept in the session folder (`unread_*.jpg`). A tile it can't place is asked about before the arm goes: lay it
 straight and press Enter, `g` goes to its saved place anyway, `h` you do it, `q` quits. A miss on the mat is looked for again and tried
-once more without asking; at the wall, or after Esc, you're asked. `--no-look` goes by the saved places. No `--dagger-dataset` or `--top-back-mm`.
+once more without asking; after Esc you're asked, and at the wall too unless the stack turns out one tile high (step 4). `--no-look` goes by the saved places. No `--dagger-dataset` or `--top-back-mm`.
 
 **A read the reader isn't sure of is no name**, with or without `--unattended`: under `--reshow-below` (0.6) the arm sets the tile down
 (its slot, or the drop zone for a drawn one), picks it up again and shows it again, once. A tile gripped badly can have its back to

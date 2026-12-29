@@ -59,6 +59,7 @@ class Aims:
     view = None             # the overhead pictures it goes by
     view_emptied = None     # the slot already empty (`emptied`) when they were taken
     at_wall = False         # the last aim was at the wall's station
+    wall_read = False       # whether the camera placed the stack the last wall pick went for
 
     def look_over(self):
         """Pictures of the whole table, with the arm parked out of the way: good for every tile not touched since."""
@@ -86,6 +87,7 @@ class Aims:
         if self.args.sim:
             self.sim_table(layer)
         if self.at_wall:
+            self.wall_read = False
             stack = {"level_m": wall_test.LEVEL_M[layer], "beside_m": config.TILE_THICKNESS_M if layer == "bottom" else 0.0}
             if not self.args.look:
                 return {"stack": stack, "aim_xy": lay.station_aim(spot, layer)}
@@ -99,6 +101,8 @@ class Aims:
             if seen is None:
                 self.quitting = True
                 return None
+            placed = seen["across_m"] is not None and not seen["far"]
+            self.wall_read = placed and (self.args.sim or seen.get("along_m") is not None or spot["id"] not in lay.WALL_ALONG_AT)       # not a "g"
             return {"stack": stack, "aim_xy": seen["xy"]}
         flat = {"stack": {"level_m": 0.0, "beside_m": 0.0}}
         if not self.args.look:
@@ -183,7 +187,7 @@ class Aims:
 
     def goes_again(self, pick, layer):
         """The scripted pick's miss on the mat: looked for again and tried once more. A person is asked after an Esc or a lost camera, for a tile it wouldn't
-        go down on, and at the wall, where the camera can't tell a top tile that's gone."""
+        go down on, and at the wall, but for a stack that shows itself one tile high (shows_one_high)."""
         return self.rig.scripted and self.args.look and layer == "flat" and not self.at_wall and pick["run"]["stop_reason"] not in ("aborted", "camera") and not self.rig.policy.refused
 
     def reached_in(self):

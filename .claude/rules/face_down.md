@@ -96,7 +96,15 @@ Face-down tiles: drawing from the wall station, the base camera's reader, the cr
   the arm hides the mat, and a tile it set down itself lies up to 9mm off, where the script, which can't see, starts to miss (6mm across: 85% in the simulator).
   A picture is good only for tiles not touched since (`Aims.view`, `moved`), so anything new that moves a tile there has to say so. Of 2,600 saved
   readings of backs in the hand's slots 1 wasn't placed, so an unread tile is asked about, not gone for blind. Never retried by itself after an Esc, or at the
-  wall, where the camera can't tell a top tile that's gone. Unconfirmed on the arm.
+  wall, but for a stack found one tile high (next). Unconfirmed on the arm.
+- **A stack is taken to be two high until a draw finds it isn't** (`Run.pick`, `Player.shows_one_high`, 2026-12-29, the owner's ask). Draws went top, bottom, feed by the turn's
+  number, so on a wall laid one high the script closed on nothing (`20261229_231039_play_fd`, turn 1). Now the scripted pick shutting its jaws on nothing at the top tile's height,
+  where the camera had placed the stack, is taken as proof, and it looks again and goes for the tile on the mat. The jaws must have met nothing on the way
+  (`scripted_pick.met_nothing`: 6 steps from 15 to 4 in all 3 empty closes; on a tile they slow at 10 and stop at 7), or a top tile squeezed out would pass for none.
+  Anything less (a policy, `g`, no reading, Esc) asks a person (`1`).
+  What's fed next goes by the tiles left on the station (`Player.wall_left`, in the checkpoint), never the turn's number. **Never start low on a guess**: a wrong "two" costs one
+  empty close, a wrong "one" can lift two tiles. The camera's depth isn't used: at L2 stacks read 6-19 mm over the hand's tiles (17 scans, 12-27) and single tiles -2 to 4
+  (10 scans, 12-29), too near each other with one tile misread. Unconfirmed on the arm.
 - **The drop zone's tile is looked for further out than a slot's, never on top of the tiles beside it** (`lay.ZONE_REACH_M` with `taken`, 2026-12-29). A tile
   carried there from the wall landed an estimated 14-18 mm off, past the 16 mm looked for, and all 5 looks that placed nothing were there. On cases cut from real scans: 20-25 mm off,
   1 of 96 read before and 95 now; 10-15 mm clear of the tile beside it (pasted there), 57 of 99 and 92; no wrong place in 456, and nothing found on 179 empty ones. At `lay.FAR_SCORE` 0.6 all
