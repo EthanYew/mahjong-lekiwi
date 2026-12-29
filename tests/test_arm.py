@@ -443,6 +443,7 @@ def test_a_straight_swing_between_the_mat_and_the_base_cameras_poses_stays_clear
         assert over is not None, spot
         swings += [(spot["id"], over, pose) for pose in poses]
     swings += [("the container", pose, config.discard_pose()) for pose in poses]      # a thrown tile goes from the camera
+    swings += [("pose to pose", a, b) for a in poses for b in poses if a is not b]
     for what, start, end in swings:
         tips = np.array([kinematics.pincer_tip({**{j: start[j] + a * (end[j] - start[j]) for j in config.ARM_JOINTS},
                                                 "gripper": 0.0}) for a in np.linspace(0, 1, 60)])
