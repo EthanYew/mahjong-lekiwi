@@ -51,6 +51,13 @@ def clearance(places, yaw_deg, neighbours):
     return np.min([_gap(places, yaw_deg, box, xy, yaw) for box in (TILE, JAWS) for xy, yaw in neighbours], axis=0)
 
 
+def jaw_room(xy, yaw_deg, neighbours):
+    """How far the jaws, open round a tile at xy, stay from the tiles beside it as they go down (negative: onto one by that much), and which: (m, its
+    index in neighbours [(xy, yaw_deg)]). The script goes down about as open as a set-down lets go (scripted_pick.NARROW), so it's the same box."""
+    gaps = [float(_gap([xy], yaw_deg, JAWS, other, turn)[0]) for other, turn in neighbours]
+    return (min(gaps), int(np.argmin(gaps))) if gaps else (math.inf, None)
+
+
 def choose(spot_xy, yaw_deg, neighbours, spots=(), reachable=None):
     """Where to set down a tile that belongs at spot_xy: {"xy", "clear_m", "off_spot_m", "blocked", "crowded"}. The nearest place to the
     spot with BUFFER_M round it, or what the layout itself leaves there if that's less (spots: its other spots' [(xy, yaw_deg)]), so tiles

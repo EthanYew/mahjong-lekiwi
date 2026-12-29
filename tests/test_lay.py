@@ -70,6 +70,56 @@ def test_a_tile_the_scan_missed_is_gone_for_where_its_read():
     assert lay.flat([mat()], SPOT["xy"], 3.0, True, K, T, saved=True)["xy"] is None
 
 
+@pytest.mark.parametrize("gap_mm", [25, 16, 10])
+@pytest.mark.parametrize("along_mm", [0, 14])
+def test_a_tile_set_down_close_to_its_neighbour_is_read_as_itself(gap_mm, along_mm):
+    """The drop zone's, 20261229_231039_play_fd: set down toward S5, it was taken for something beside it. The neighbour is never taken for it."""
+    beside = (SPOT["xy"][0], SPOT["xy"][1] + 0.051)
+    xy = (SPOT["xy"][0] + along_mm / 1000, beside[1] - 0.026 - gap_mm / 1000)
+    image, look = put(mat(), beside, 3.0), {"saved": True, "reach_m": lay.ZONE_REACH_M, "taken": [(beside, 3.0)]}
+    got = lay.flat([put(image.copy(), xy, 5.0)], SPOT["xy"], 3.0, True, K, T, **look)
+    assert math.dist(got["xy"], xy) < 0.002
+    assert lay.flat([image], SPOT["xy"], 3.0, True, K, T, **look)["xy"] is None          # nothing on the zone
+    near = (SPOT["xy"][0], SPOT["xy"][1] + 0.027)          # the neighbour itself strayed into reach
+    assert lay.flat([put(mat(), near, 3.0)], SPOT["xy"], 3.0, True, K, T, **{**look, "taken": [(near, 3.0)]})["xy"] is None
+
+
+def test_two_tiles_overlap_only_past_what_a_reading_is_out_by():
+    taken = [((0.1, 0.0), 0.0)]
+    assert list(lay.overlaps([(0.1, 0.026, 0.0), (0.1, 0.024, 0.0), (0.1, 0.020, 0.0), (0.136, 0.0, 0.0), (0.1, 0.027, 90.0)], taken)) == [False, False, True, False, True]
+
+
+@pytest.mark.parametrize("off_mm, score, found", [(20, 0.62, False), (20, 0.75, True), (10, 0.62, True)])
+def test_a_far_off_tile_has_to_fit_better(monkeypatch, off_mm, score, found):
+    xy = [SPOT["xy"][0] + off_mm / 1000, SPOT["xy"][1]]
+    monkeypatch.setattr(lay, "measure", lambda *a, reach_m, most_turn_deg=lay.TURN_DEG, **k: {"xy": xy, "yaw_deg": 5.0, "score": score, "seen": 1.0}
+                        if off_mm < 1000 * reach_m and most_turn_deg == lay.TURN_DEG else {"why": "no clear outline there"})
+    assert (lay.flat([], SPOT["xy"], 3.0, True, K, T, saved=True, reach_m=lay.ZONE_REACH_M)["xy"] is not None) == found
+
+
+def test_a_poor_far_fit_doesnt_hide_the_tile_nearer_by(monkeypatch):
+    def fit(dx, score):
+        return {"xy": [SPOT["xy"][0] + dx, SPOT["xy"][1]], "yaw_deg": 3.0, "score": score, "seen": 1.0}
+    monkeypatch.setattr(lay, "measure", lambda *a, reach_m, most_turn_deg=lay.TURN_DEG, **k: {"why": "no clear outline there"} if most_turn_deg != lay.TURN_DEG
+                        else fit(0.022, 0.66) if reach_m > lay.REACH_M else fit(0.005, 0.63))
+    assert lay.flat([], SPOT["xy"], 3.0, True, K, T, saved=True, reach_m=lay.ZONE_REACH_M)["xy"] == fit(0.005, 0)["xy"]
+
+
+@pytest.mark.parametrize("straight, found_mm", [(0.75, 20), (0.65, None)])
+def test_a_poor_far_crosswise_fit_doesnt_unseat_a_good_one_nor_the_edge_of_the_near_look_stand_in_for_it(monkeypatch, straight, found_mm):
+    """S9's of 20261227_104750_scripted/009_choose, pasted 10 mm from its neighbour: read 5 mm off and turned 48 degrees by the near look's edge."""
+    def measure(*a, reach_m, most_turn_deg=lay.TURN_DEG, **k):
+        if reach_m == lay.REACH_M:
+            off, score = 0.017, 0.62
+        else:
+            off, score = 0.020, straight if most_turn_deg == lay.TURN_DEG else 0.6
+        return {"xy": [SPOT["xy"][0] + off, SPOT["xy"][1]], "yaw_deg": 3.0, "score": score, "seen": 1.0}
+    monkeypatch.setattr(lay, "measure", measure)
+    got = lay.flat([], SPOT["xy"], 3.0, True, K, T, saved=True, reach_m=lay.ZONE_REACH_M)
+    assert got["xy"] == (None if found_mm is None else [SPOT["xy"][0] + 0.020, SPOT["xy"][1]])
+    assert got["aim_xy"] == (list(SPOT["xy"]) if found_mm is None else got["xy"])
+
+
 @pytest.mark.parametrize("near, crosswise, kept", [({"score": 0.7, "seen": 1.0}, {"score": 0.75, "seen": 1.0}, True), ({"score": 0.8, "seen": 0.55}, {"score": 0.6, "seen": 0.55}, False)])
 def test_a_missed_tiles_place_is_kept_when_only_its_turn_is_in_doubt(monkeypatch, near, crosswise, kept):
     xy = [SPOT["xy"][0] + 0.012, SPOT["xy"][1]]

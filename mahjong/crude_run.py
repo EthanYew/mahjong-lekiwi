@@ -107,27 +107,28 @@ WINDOW = "what the base camera saw"
 HELD_WAIT_S = 20.0      # the photo window with the drawn tile still gripped: past this with nothing typed, it's set on the zone.
                         # The gripper stalls on a held tile (motion.md), so a person's open-ended wait isn't spent holding. Unconfirmed on the arm
 TIMED_OUT = object()    # type_in_window gave up waiting
-REGRIPS = 2     # X (face not visible), or a read play_face_down won't take: the arm picks the tile up again and shows it again, this
-                # many times before a person names it
+REGRIPS = 1     # X (face not visible), or a read play_face_down won't take: the arm picks the tile up again and shows it again, this
+                # many times before a person names it. Was 2 until 2026-12-30: the owner's call, a second is unlikely to do what the first didn't
 
 
-def photos_with_guess(frames, guess, typed):
-    """The held tile's photos side by side, the reader's guess, and what's been typed so far."""
+def photos_with_guess(frames, guess, typed, about=""):
+    """The held tile's photos side by side, the reader's guess, and what's been typed so far. `about`: which tile it is, where that isn't plain."""
     row = np.hstack([cv2.resize(f, (320, 240)) for f in frames[:4]])
     said = f"Reader: {guess['name']} ({guess['confidence']:.0%}).  Enter accepts, or type the name" if guess else "No reader guess: type the name"
+    said = f"{about}: {said}" if about else said
     cv2.putText(row, f"{said}, X = face not visible", (8, 22), cv2.FONT_HERSHEY_SIMPLEX, 0.55, (0, 255, 255), 2)
     cv2.putText(row, f"> {typed}", (8, row.shape[0] - 12), cv2.FONT_HERSHEY_SIMPLEX, 0.8, (0, 255, 255), 2)
     return row
 
 
-def type_in_window(frames, guess, show=None, wait_key=None, give_up_s=None, clock=time.monotonic):
+def type_in_window(frames, guess, show=None, wait_key=None, give_up_s=None, clock=time.monotonic, about=""):
     """What a person types over the photos (kept in the window: nothing else would pump it). "" = Enter, None = Esc,
     TIMED_OUT after give_up_s with nothing typed yet."""
     show = show or (lambda image: cv2.imshow(WINDOW, image))
     wait_key = wait_key or (lambda: cv2.waitKey(50) & 0xFF)
     typed, start = "", clock()
     while True:
-        show(photos_with_guess(frames, guess, typed))
+        show(photos_with_guess(frames, guess, typed, about))
         key = wait_key()
         if key == 255:          # no key this time round
             if give_up_s is not None and not typed and clock() - start > give_up_s:
@@ -150,6 +151,7 @@ class Run:
         self.rig, self.args, self.slots, self.hand = rig, args, slots, hand
         self.ask = self.resting(ask)
         self.station, self.zone_spot, self.reader, self.boxes, self.empty = station, zone_spot, reader, boxes, empty
+        self.emptied = None         # the slot whose tile went this turn, while the drawn one waits on the zone for it
         self.shallow = 0
         self.rng = base_cam_collect.rng_for(0)
         self.pose = config.discard_pose()
@@ -386,7 +388,7 @@ class Run:
         """A person's word on the reader's guess: Enter accepts, a name replaces it, X says the face was hidden. The drawn tile is
         still in the jaws; where the photos can't name it for them (none, --no-view) a person has to look at it, so it's set on
         the drop zone first. With `spot` (the drop zone), X sets it there and has the arm pick it up again and show it again
-        (`regrip`, up to REGRIPS times, setting it back each time), and the new photos are read and asked about; after that, or
+        (`regrip`, REGRIPS times at most, setting it back each time), and the new photos are read and asked about; after that, or
         without `spot` (regrips: how many it has had already), the faceless photos are dropped (they'd teach the reader nothing) and a person names the tile by looking.
         Returns (name, frames, poses, guess) of the hold the name went with (no frames: none worth keeping), or None if they quit."""
         if (not frames or self.args.no_view) and not self.onto_zone_to_look():
@@ -474,6 +476,7 @@ class Run:
             self.discards.append(best["tile_name"])
             play_log.turn_done(self.rig.session, self.turn_no, best["tile_name"], slot, self.slots, self.hand, self.discards)
             return "ok"
+        self.emptied = None
         if not self.onto_zone():        # kept: it waits on the zone while its slot is emptied
             return "quit"
         if from_hand:
@@ -484,7 +487,9 @@ class Run:
                     return "quit"
             else:
                 self.to_container("discard", best["tile_name"])
+            self.emptied = slot
         pick = self.pick("pick_from_zone", self.zone_spot, f"t{self.turn_no}_zone", tile=name)
+        self.emptied = None         # it's filled next, by the arm or a person: a regrip off the zone in a later turn has to mind its tile
         if pick is None:
             what = f"the drawn {name} wasn't picked off the zone"
             done = self.by_hand("pick_from_zone", what, spot=self.spot_of[slot], where=slot) if from_hand \
