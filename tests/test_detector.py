@@ -508,6 +508,33 @@ def test_a_hand_that_nudged_every_tile_does_not_hide_a_bias(tmp_path):
     assert abs(result["median_dy_mm"]) < 0.01 and abs(result["less_hand_median_dy_mm"]) > 2 and not result["passes"]
 
 
+def moved_on(images, px):
+    """The hand moved every tile px along u before the second scan, and both the labels and the detector saw it."""
+    for t in images[1]["truth"] + images[1]["said"]:
+        t["xyxy"] = [t["xyxy"][0] + px, t["xyxy"][1], t["xyxy"][2] + px, t["xyxy"][3]]
+    return images
+
+
+def test_tiles_the_hand_moved_on_do_not_fail_a_good_detector(tmp_path):
+    images = flipped_scans(tmp_path, 0) + moved_on(flipped_scans(tmp_path, 0, tiles=12, session="20261229_110000_capture"), 6)
+    result = detector.back_centres(images, sessions_dir=tmp_path)
+    assert result["measured"] == 20 and result["in_place"] == 8
+    assert abs(result["median_dy_mm"]) > 2 and abs(result["in_place_median_dy_mm"]) < 0.01 and result["passes"]
+    old = {k: v for k, v in result.items() if not k.startswith("in_place")}      # saved before in_place: all tiles as seen
+    assert not detector.centre_verdict(old)["passes"]
+
+
+def test_a_bias_the_labels_share_still_fails_and_moved_tiles_alone_never_pass(tmp_path):
+    images = flipped_scans(tmp_path / "a", 0) + moved_on(flipped_scans(tmp_path / "a", 0, session="20261229_110000_capture"), 6)
+    for t in images[1]["said"]:                          # 5px off in place too: not the hand, by the labels
+        t["xyxy"] = [t["xyxy"][0] + 5, t["xyxy"][1], t["xyxy"][2] + 5, t["xyxy"][3]]
+    assert not detector.back_centres(images, sessions_dir=tmp_path / "a")["passes"]
+    alone = detector.back_centres(moved_on(flipped_scans(tmp_path / "b", 0, tiles=12), 6), sessions_dir=tmp_path / "b")
+    assert alone["measured"] == 12 and alone["in_place"] == 0 and not alone["passes"]
+    import detector_eval
+    detector_eval.report_centres(alone)                  # prints with nothing in place
+
+
 def test_flips_take_a_scans_lowest_frame_and_skip_a_scan_not_exported(tmp_path):
     images = flipped_scans(tmp_path, 0, tiles=3)
     images[1]["frame"] = Path(str(images[1]["frame"]).replace("002_capture", "004_capture"))     # 002-003 not exported

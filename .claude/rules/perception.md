@@ -126,7 +126,7 @@ Cameras, the detector and telling what's on the mat. Evidence in `docs/invariant
   face-down tile goes by saved position, and scans can't confirm it. Evidence: `docs/retrospectives/2026-11-09_face_down_progress.md`.
   The fix is a 39th class, `back` (`config.BACK`, docs/usage.md "Teaching the detector tile backs"), not colour (see the pale-mat invariant). A back box
   proves a tile and which way up, never its name: `identity.scan_votes` gives it no votes, and its hover and return samples are logged
-  `excluded` until the live weights pass `detector.back_centres` (tiles flipped in place; `detector.centre_verdict` has the gates; `detector_eval.py` saves it, `detector.backs_checked` reads it). Back boxes under `config.BACK_MIN_HEIGHT_M` above the table
+  `excluded` until the live weights pass `detector.back_centres` (tiles flipped in place; sessions where the hand moved them on count only less that move; `detector.centre_verdict` has the gates; `detector_eval.py` saves it, `detector.backs_checked` reads it). Back boxes under `config.BACK_MIN_HEIGHT_M` above the table
   are mat pattern (`perception.plausible`); at 8mm that dropped real backs once the arm moved, so when backs flicker, check their
   height before retraining (`docs/invariant_notes.md`). A sure back box dropped for its height still answers for a tile the
   scans just had there (`perception.low_backs`, `Bench.box_at`), placed by its pixel, since its depth is what's wrong; never a tile by itself, as mat pattern looks the same. The scripts ask `perception.sees_backs` and keep the saved-position path for weights without the

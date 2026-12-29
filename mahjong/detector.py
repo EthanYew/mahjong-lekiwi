@@ -607,7 +607,10 @@ def back_centres(images, sessions_dir=None):
     flipped tile the detector boxed both ways (a box called back on the back, any face name on the face), the offset of its
     back box's centre from its face box's on the tile-top plane, through the scan's own camera (reads.json under
     sessions_dir), in mm, and the same offset less the hand's own move as it flipped the tile (the labels' offset).
-    centre_verdict reads them. Pairs without a saved camera are counted and left out."""
+    centre_verdict reads them. Pairs without a saved camera are counted and left out.
+    The offset as seen counts only the sessions whose tiles stayed put (in_place: the labels' median move within
+    CENTRE_GATE_M along x and y): where the hand moved them on, as between the scans of a turned-tile capture, it measures
+    the hand (2026-12-29). Those tiles still count in the numbers less the hand's move."""
     sessions_dir = Path(sessions_dir or config.SESSIONS)
     pairs, measured, no_camera, unboxed = flips(images), [], 0, 0
     matched = {}
@@ -630,7 +633,7 @@ def back_centres(images, sessions_dir=None):
                  - _on_table(_centre(said_face["xyxy"]), face_image["size"], face_reads))
         labels = (_on_table(_centre(back["xyxy"]), back_image["size"], back_reads)
                   - _on_table(_centre(face["xyxy"]), face_image["size"], face_reads))
-        measured.append({"frame": original_name(back_image["frame"]), "dx_mm": float(model[0] * 1000),
+        measured.append({"frame": original_name(back_image["frame"]), "session": scan_of(back_image["frame"])[0], "dx_mm": float(model[0] * 1000),
                          "dy_mm": float(model[1] * 1000), "label_dx_mm": float(labels[0] * 1000),
                          "label_dy_mm": float(labels[1] * 1000)})
     out = {"flips": len(pairs), "measured": len(measured), "not_boxed_both_ways": unboxed, "no_camera": no_camera,
@@ -645,17 +648,27 @@ def back_centres(images, sessions_dir=None):
                     "label_median_dy_mm": float(np.median([m["label_dy_mm"] for m in measured])),
                     "less_hand_median_dx_mm": float(np.median(hx)), "less_hand_median_dy_mm": float(np.median(hy)),
                     "p90_spread_mm": float(np.percentile(np.hypot(hx, hy), 90))})
+        by_session = defaultdict(list)
+        for m in measured:
+            by_session[m["session"]].append(m)
+        still = [m for rows in by_session.values() for m in rows
+                 if all(abs(np.median([r[k] for r in rows])) <= CENTRE_GATE_M * 1000 for k in ("label_dx_mm", "label_dy_mm"))]
+        out["in_place"] = len(still)
+        out["in_place_median_dx_mm"], out["in_place_median_dy_mm"] = (
+            float(np.median([m[k] for m in still])) if still else None for k in ("dx_mm", "dy_mm"))
     return {**out, **centre_verdict(out)}
 
 
 def centre_verdict(result):
     """The centre check's verdict on back_centres' numbers, by today's gates: at least CENTRE_MIN_PAIRS tiles; the median
-    offset within CENTRE_GATE_M along x and y both as seen and less the hand's move (a hand that nudged every tile one way
-    would otherwise hide a detector's bias, or fail a good one); 90% of tiles within CENTRE_SPREAD_M less the hand's move.
-    Read again whenever a saved check is used, so a check saved under older gates is judged by these."""
+    offset within CENTRE_GATE_M along x and y both as seen, over at least as many tiles that stayed in place (the labels start
+    as a detector's own boxes, so they can share its bias: only this number would show it), and less the hand's move, over
+    all of them; 90% of tiles within CENTRE_SPREAD_M less the hand's move. Read again whenever a saved check is used, so a
+    check saved under older gates is judged by these (one from before in_place was counted: as seen over all its tiles)."""
     gate, spread = CENTRE_GATE_M * 1000, CENTRE_SPREAD_M * 1000
-    medians = [result.get(k) for k in ("median_dx_mm", "median_dy_mm", "less_hand_median_dx_mm", "less_hand_median_dy_mm")]
-    passes = (result.get("measured", 0) >= CENTRE_MIN_PAIRS and None not in medians
+    seen = "in_place_median" if "in_place" in result else "median"
+    medians = [result.get(k) for k in (f"{seen}_dx_mm", f"{seen}_dy_mm", "less_hand_median_dx_mm", "less_hand_median_dy_mm")]
+    passes = (result.get("in_place", result.get("measured", 0)) >= CENTRE_MIN_PAIRS and None not in medians
               and all(abs(m) <= gate for m in medians) and result.get("p90_spread_mm", np.inf) <= spread)
     return {"passes": bool(passes), "gate_mm": gate, "spread_gate_mm": spread, "min_pairs": CENTRE_MIN_PAIRS}
 

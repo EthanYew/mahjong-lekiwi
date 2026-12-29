@@ -129,8 +129,13 @@ def report_centres(result):
               f"x {result['label_median_dx_mm']:+.1f}, y {result['label_median_dy_mm']:+.1f}mm by the labels; less the hand's "
               f"move, median x {result['less_hand_median_dx_mm']:+.1f}, y {result['less_hand_median_dy_mm']:+.1f}mm and 90% "
               f"of tiles within {result['p90_spread_mm']:.1f}mm")
-    print(f"    {gate(result['passes'])}: medians within {result['gate_mm']:.0f}mm along x and y (as seen and less the hand), 90% within "
-          f"{result['spread_gate_mm']:.0f}mm less the hand's move, over at least {result['min_pairs']} tiles")
+        if result["in_place"]:
+            print(f"    as seen, over the {result['in_place']} tiles in sessions where the hand left them in place: median "
+                  f"x {result['in_place_median_dx_mm']:+.1f}, y {result['in_place_median_dy_mm']:+.1f}mm")
+        else:
+            print("    as seen: no session where the hand left the tiles in place")
+    print(f"    {gate(result['passes'])}: medians within {result['gate_mm']:.0f}mm along x and y (as seen in place, and less the hand), 90% within "
+          f"{result['spread_gate_mm']:.0f}mm less the hand's move, over at least {result['min_pairs']} tiles in place")
 
 
 def save_centres(weights, result, exam_dir):
