@@ -546,6 +546,22 @@ def test_a_tile_unsure_after_every_regrip_is_named_by_a_person(monkeypatch, tmp_
     assert not [s for s in events_of(folder, "holdup_shot") if s["spot"] == where]          # faceless photos aren't kept
 
 
+def test_x_after_the_unsure_regrips_gets_no_more_of_them(monkeypatch, tmp_path):
+    script = script_in(monkeypatch, tmp_path, HAND + [("2B", 0.12), ("2B", 0.12), "7C"])     # sure at last, and still a hidden face
+    folder, _ = run(script, [], [*LIGHT, "", "", "x", "8B", "end", ""])
+    (read,) = events_of(folder, "crude_read")
+    assert len(events_of(folder, "crude_regrip")) == 2 and read["name"] == "8B" and read["regrips"] == 2
+
+
+def test_a_slot_a_person_named_by_looking_is_back_on_its_outline(monkeypatch, tmp_path):
+    p = player(monkeypatch, tmp_path, ask=lambda text: "5C" if "S5" in text else "")
+    p.unattended, p.view = True, object()
+    p.rig.beside["S5"] = [0.2, 0.0]         # the last regrip left it beside its spot
+    seen = {s: ([], [], None if s == "S5" else {"name": n, "confidence": 0.9}) for s, n in zip(SLOTS, HAND)}
+    assert p.name_the_hand(seen) and p.hand["S5"] == "5C"
+    assert "S5" not in p.rig.beside and p.view is None
+
+
 def test_a_face_still_hidden_after_every_regrip_is_named_by_looking_and_its_photos_are_not_kept(monkeypatch, tmp_path):
     """Faceless photos filed under a name would teach the reader nothing, and a review marking them X would leave the hand
     not verified: they're dropped, and the person names the tile by looking."""

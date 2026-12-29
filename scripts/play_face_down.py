@@ -172,6 +172,7 @@ class Player(crude_run.Run):
         self.fed_already = None     # a resumed turn whose feed was done before the stop: not asked again
         self.phase = "register"
         self.unsure = None          # the reader's last answer, when it was too unsure to be a name
+        self.regrips = 0            # how often the tile being read has been picked up again for another look
         self.view, self.moved = None, set()     # the overhead pictures the scripted pick goes by, and the spots with a tile set down since
 
     # --- where the scripted pick is told to go ---
@@ -286,18 +287,18 @@ class Player(crude_run.Run):
         """The held tile's name. While the reader is too unsure for one, the tile goes down on `spot` (a slot's is back there already),
         and is picked up and shown again, up to REGRIPS times: the same grip shown twice never changed an answer (4 of 4). Returns
         (frames, poses, guess) of the last look, with no frames when a person has to look at the tile, or None if one quit."""
-        regrips = 0
+        self.regrips = 0
         while True:
-            guess = self.guess(frames, from_pose, **fields, **({"regrip": regrips} if regrips else {}))
+            guess = self.guess(frames, from_pose, **fields, **({"regrip": self.regrips} if self.regrips else {}))
             if self.unsure is None:
                 return frames, from_pose, guess
             self.broke("read", f"the reader couldn't name the tile (best guess {self.unsure['name']}, {self.unsure['confidence']:.0%})")
-            if regrips >= crude_run.REGRIPS:
+            if self.regrips >= crude_run.REGRIPS:
                 return [], [], None         # not kept, as X's aren't: they may show no face
             if not self.onto_zone():
                 return None
-            regrips += 1
-            got = self.regrip(spot, regrips)
+            self.regrips += 1
+            got = self.regrip(spot, self.regrips)
             if got is None:
                 return None
             frames, from_pose = got
@@ -355,7 +356,7 @@ class Player(crude_run.Run):
                 self.reads.append({"turn": self.turn_no, "guess": None, "name": name, "face_hidden": False, "guess_confidence": None, "by": "person"})
                 self.rig.session.event("crude_read", **self.reads[-1])
         else:
-            got = self.confirm(frames, guess, from_pose, self.zone_spot)     # X: picked up again from the zone, new photos
+            got = self.confirm(frames, guess, from_pose, self.zone_spot, self.regrips)     # X: picked up again from the zone, new photos
             if got is None:
                 return None
             name, frames, from_pose, guess = got
@@ -444,6 +445,8 @@ class Player(crude_run.Run):
             if name is None:
                 return False
             self.hand[slot] = name
+            self.rig.laid(slot)         # back on its outline, wherever the arm had left it
+            self.reached_in()
             self.correct(slot, None, name, "register")
         if self.unattended:
             extra = self.copies_over()

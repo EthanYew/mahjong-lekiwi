@@ -382,16 +382,16 @@ class Run:
         self.rig.session.event("crude_guess", turn=self.turn_no, guess=guess, **fields)
         return guess
 
-    def confirm(self, frames, guess, from_pose=None, spot=None):
+    def confirm(self, frames, guess, from_pose=None, spot=None, regrips=0):
         """A person's word on the reader's guess: Enter accepts, a name replaces it, X says the face was hidden. The drawn tile is
         still in the jaws; where the photos can't name it for them (none, --no-view) a person has to look at it, so it's set on
         the drop zone first. With `spot` (the drop zone), X sets it there and has the arm pick it up again and show it again
         (`regrip`, up to REGRIPS times, setting it back each time), and the new photos are read and asked about; after that, or
-        without `spot`, the faceless photos are dropped (they'd teach the reader nothing) and a person names the tile by looking.
+        without `spot` (regrips: how many it has had already), the faceless photos are dropped (they'd teach the reader nothing) and a person names the tile by looking.
         Returns (name, frames, poses, guess) of the hold the name went with (no frames: none worth keeping), or None if they quit."""
         if (not frames or self.args.no_view) and not self.onto_zone_to_look():
             return None
-        hidden, regrips = False, 0
+        hidden = False
         while True:
             if frames and self.rig.realsense is not None:      # a real run: the photos, in a window. The tile is still in the jaws, unless a person has to look at it
                 self.rig.arm.rest()             # a question, as self.ask's are
