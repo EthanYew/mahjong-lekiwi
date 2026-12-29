@@ -1664,7 +1664,8 @@ python scripts/base_cam_collect.py --tiles 1B,EW,7C --rounds 1 --target-holds 99
 python scripts/base_cam_train.py --mark-boxes --sessions sessions/<time>_holdup       # drag the box, Enter saves
 ```
 
-The reader was trained on photos from the older poses, so check its names at a new one before relying on them.
+The reader was trained on photos from the older poses, so check its names at a new one before relying on them. At `base_view_5`, 6 and 7 it
+named every photo of three tiles right (EW, 1B, 7C); the other tiles haven't been checked there.
 
 `base_cam_train.py`: `--sessions A,B` (default: every real holdup session, and face-down play's reviewed holds; simulated ones never count), `--by auto|session|hold`
 (auto holds out the newest session when every tile in it is also in an older one, else the last `--test-holds` 2 holds of each
