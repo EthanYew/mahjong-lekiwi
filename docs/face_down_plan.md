@@ -144,9 +144,10 @@ The roll agrees with the arm's: it stood at -158° when the policies took over (
 weren't committed, so none was applied. In 127 logged picks starting past -140° the policy rolled at most 1.1° further toward the limit. The parked gripper is right beside L2's near edge in the RealSense view
 (`20261225_000612_bench`): check it clears a stack two high. If it doesn't, start the wall further out along its own line: 30mm out, (0.1199, 0.2019), the roll is -152°, with 30mm of reach left.
 
-**L3, F3, F4 (`wall-alone-fwd`, added 2026-12-29)**: one stack each, to draw without pushing the wall. That a column can't be drawn along its length was true before the arm moved forward. Computed with the scripted pick's own path:
-on L2's line the next stack out can be gripped but not lifted all the way, so L3 stands 8mm nearer the hand (4mm of room outward); a third is out of reach. Every place 50mm beyond the hand's far row is in reach, F3 (past S13) and F4 (past S1) being its ends.
-Simulator results: `sim_twin/rl/README.md`, "More places to draw from". Not run on the arm. Play still draws from L2 only, and a tile carried over a stack two high hasn't been checked.
+**L3, F3-F9, R2 (`wall-alone-fwd`, added 2026-12-29)**: one stack each, to draw without pushing the wall. That a column can't be drawn along its length was true before the arm moved forward. Computed with the scripted pick's own path:
+on L2's line the next stack out can be gripped but not lifted all the way, so L3 stands 8mm nearer the hand (4mm of room outward); a third is out of reach. Every place 50mm beyond the hand's far row is in reach, F3 (past S13) and F4 (past S1) being its ends and F5-F9 the five between.
+R2 is L2's mirror image, right of S14, and in reach 8mm to either side. Side by side, the overhead look tells the stacks of the row apart: on a photo of real backs laid as far apart (`20261229_112959_play_fd/flipped.jpg`), one high, every one read within 3mm.
+Simulator results: `sim_twin/rl/README.md`, "More places to draw from" (F5, F6, F8, F9 and R2 not simulated, nor a stack with others beside it). Not run on the arm. Play still draws from L2 only, and a tile carried over a stack two high hasn't been checked.
 
 The order, each step able to stop the next (`scripts/wall_test.py`, and `docs/usage.md`). Thresholds are the ones below:
 
