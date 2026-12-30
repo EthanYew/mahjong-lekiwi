@@ -8,7 +8,7 @@ that depends on the robot's concealed tiles (tests/test_match.py plays whole han
 Phases:
   draw     `turn` draws. The person's draw isn't seen, so theirs ends with a discard, a kong or a win, straight from here
   discard  `turn` discards: after a draw, or after a claim (no draw then)
-  name     the robot threw a tile it couldn't read: the person names it, now it's public
+  name     the robot threw a tile it couldn't read, or one that would be a fifth on the table: the person names it, now it's public
   claim    `turn`'s discard is on offer to the other player
   show     the robot declared a meld or a win: its tiles are turned up and a person checks them (`shown_ok`, `shown_wrong`)
   over     `result` says how it ended
@@ -25,7 +25,7 @@ OTHER = {ROBOT: HUMAN, HUMAN: ROBOT}
 DRAWN = "drawn"             # the drawn tile's place, beside the hand's slots
 ROUND_WIND = "EW"
 WALL_TILES = (34 * game.COPIES - 2 * game.HAND_SIZE) // 2       # 55 each, once both hands are dealt
-STATE = ("rules", "first", "turn", "phase", "hand", "drawn", "holding", "replacement", "melds", "discards", "left", "pending", "result", "silent_errors")
+STATE = ("rules", "first", "turn", "phase", "hand", "drawn", "holding", "replacement", "melds", "discards", "reads", "left", "pending", "result", "silent_errors")
 
 
 class NotAllowed(ValueError):
@@ -46,10 +46,11 @@ class Match:
         self.replacement = False    # this turn's draw follows a kong
         self.melds = {ROBOT: [], HUMAN: []}
         self.discards = {ROBOT: [], HUMAN: []}
+        self.reads = []             # the robot's own read of each tile in its pile, None where it had none
         self.left = {ROBOT: wall_tiles, HUMAN: wall_tiles}
         self.pending = None
         self.result = None
-        self.silent_errors = []     # names the robot had wrong, found out later
+        self.silent_errors = []     # names the robot had wrong, found out later; `misreads` adds the discards still in its pile
         self.on_event = on_event or (lambda kind, public, private: None)
 
     # --- saving -------------------------------------------------------------------------------------------------------
@@ -93,7 +94,7 @@ class Match:
         """What the person playing may see."""
         shown = None
         if self.pending:
-            shown = {k: self.pending[k] for k in ("what", "bring", "tiles")}
+            shown = {k: self.pending[k] for k in ("what", "names", "claimed")}
         return copy.deepcopy({"rules": self.rules.to_dict(), "turn": self.turn, "phase": self.phase, "seats": {w: self.seat(w) for w in OTHER},
                               "melds": self.melds, "discards": self.discards, "left": self.left, "offered": self.offered(),
                               "robot_tiles": len(self.hand) + self.holding, "human_tiles": self.concealed_count(HUMAN), "showing": shown,
@@ -102,7 +103,7 @@ class Match:
     def operator_view(self):
         """The public view with the robot's hand, for the operator's page only."""
         return {**self.public_view(), "private": copy.deepcopy({"hand": self.hand, "drawn": self.drawn, "holding": self.holding,
-                                                                "silent_errors": self.silent_errors})}
+                                                                "silent_errors": self.misreads()})}
 
     # --- helpers ------------------------------------------------------------------------------------------------------
 
@@ -119,12 +120,12 @@ class Match:
         return [*self.hand.values(), *([self.drawn] if self.drawn else [])]
 
     def _check_public(self, *more):
-        """No fifth copy among the tiles in public view and `more`."""
+        """None of `more` a fifth copy of a tile in public view. A fifth already there isn't their doing, and mustn't stop them."""
         for name in more:
             if not game.is_playable(name):
                 raise NotAllowed(f"{name} isn't a tile in this game")
-        if extra := game.too_many([*self.table(), *more]):
-            raise NotAllowed(f"That would make five of {', '.join(extra)}: one of them has the wrong name")
+        if extra := [n for n in game.too_many([*self.table(), *more]) if n in more]:
+            raise NotAllowed(f"That would make five of {', '.join(extra)}: this one or an earlier discard has the wrong name")
 
     def _note_copies(self):
         """A fifth copy counting the robot's hand: it has misread one. Kept to the log, as it says what the robot holds."""
@@ -139,7 +140,7 @@ class Match:
 
     def _end(self, result):
         self.phase, self.result = "over", result
-        self._event("match_over", {"result": result}, {"hand": self.hand, "silent_errors": self.silent_errors})
+        self._event("match_over", {"result": result}, {"hand": self.hand, "silent_errors": self.misreads()})
 
     def _score(self, who, concealed, self_draw):
         """rules.score for the hand `who` would win with. The last tile is the drawer's or, on a discard, the discarder's."""
@@ -148,6 +149,11 @@ class Match:
 
     def _wrong(self, where, read, name):
         self.silent_errors.append({"where": where, "read": read, "name": name})
+
+    def misreads(self):
+        """Every name the robot had wrong that has come out. A discard counts by its last name, so a person's own slip that they put right doesn't."""
+        return [*self.silent_errors, *({"where": "discard", "read": read, "name": name} for read, name in zip(self.reads, self.discards[ROBOT], strict=False)
+                                       if read not in (None, name))]
 
     def wall_empty(self, who):
         """A person says `who`'s wall has run out, whatever the count."""
@@ -222,9 +228,10 @@ class Match:
             if self.holding:
                 self.hand[slot] = self.drawn
         self.drawn, self.holding, self.replacement = None, False, False
-        if name is None:
+        self.reads.append(name)
+        if name is None or self.table().count(name) >= game.COPIES:
             self.phase = "name"
-            self._event("robot_discarded_unread")
+            self._event("robot_discarded_unread", private={"slot": slot, "read": name})
             return
         self.discards[ROBOT].append(name)
         self.phase = "claim"
@@ -234,20 +241,28 @@ class Match:
         """The person names the tile the robot threw: one it couldn't read, or one it said the wrong name of."""
         self._need(("name", "claim"), ROBOT)
         if self.phase == "claim":
-            read = self.discards[ROBOT].pop()
-            try:
-                self._check_public(name)
-            except NotAllowed:
-                self.discards[ROBOT].append(read)
-                raise
-            if read != name:
-                self._wrong("discard", read, name)
-        else:
-            read = None
-            self._check_public(name)
+            return self.rename_discard(ROBOT, len(self.discards[ROBOT]) - 1, name)
+        self._check_public(name)
         self.discards[ROBOT].append(name)
         self.phase = "claim"
-        self._event("discard_named", {"tile": name, "read": read})
+        self._event("discard_named", {"tile": name, "read": None}, {"read": self.reads[-1]})
+        self._note_copies()
+
+    def rename_discard(self, who, index, name):
+        """A tile in `who`'s pile has another name than the one it was given, whenever that's noticed: else a wrong one left there
+        would refuse the person a tile they really have."""
+        self._need(("draw", "discard", "name", "claim"))
+        pile = self.discards[who]
+        if not 0 <= index < len(pile):
+            raise NotAllowed("There's no such discard")
+        was, pile[index] = pile[index], None
+        try:
+            self._check_public(name)
+        except NotAllowed:
+            pile[index] = was
+            raise
+        pile[index] = name
+        self._event("discard_named", {"tile": name, "read": was})
         self._note_copies()
 
     # --- what the robot declares ---------------------------------------------------------------------------------------
@@ -261,7 +276,7 @@ class Match:
         result = self._score(ROBOT, [*self._known(), *([] if on_draw else [self.offered()])], on_draw)
         if not rulebook.may_win(result, self.rules):
             raise ValueError("the robot's hand isn't a win under these rules")
-        self._declare("win", list(self.hand) + [DRAWN] * on_draw, [t for g in result["groups"][len(self.melds[ROBOT]):] for t in g])
+        self._declare("win", list(self.hand) + [DRAWN] * on_draw, self.to_dict())
 
     def robot_kongs(self, tile):
         """The robot declares a kong on its own turn: four in its hand, or the fourth to a pong it has out. If the drawn tile isn't part
@@ -282,7 +297,7 @@ class Match:
         if self.holding:
             moves_to = bring[0]
             self.hand[moves_to], self.drawn, self.holding = self.drawn, None, False
-        self._declare("kong", bring, [tile] * len(bring), snapshot, then="draw")
+        self._declare("kong", bring, snapshot, then="draw")
         return {"bring": bring, "moves_to": moves_to}
 
     def robot_offer(self):
@@ -329,7 +344,7 @@ class Match:
         for slot in bring:
             self._take(slot)
         self._meld(ROBOT, kind, own)
-        self._declare(kind, bring, own, snapshot, then="draw" if kind == "kong" else "discard")
+        self._declare(kind, bring, snapshot, then="draw" if kind == "kong" else "discard")
         return {"bring": bring}
 
     def robot_passes(self):
@@ -346,13 +361,18 @@ class Match:
 
     def _meld(self, who, kind, own):
         """The discard on offer joins `own` as `who`'s meld."""
-        self.melds[who].append({"kind": kind, "tiles": [*own, self.discards[OTHER[who]].pop()], "concealed": False})
+        tile = self.discards[OTHER[who]].pop()
+        if who == HUMAN and (read := self.reads.pop()) not in (None, tile):
+            self._wrong("discard", read, tile)
+        self.melds[who].append({"kind": kind, "tiles": [*own, tile], "concealed": False})
 
-    def _declare(self, what, bring, tiles, snapshot=None, then=None):
-        """`tiles`: the robot's tiles that are now public. `snapshot`: the state to go back to if they turn out to be other tiles."""
-        self.pending = {"what": what, "bring": bring, "tiles": tiles, "snapshot": snapshot or self.to_dict(), "then": then}
+    def _declare(self, what, bring, snapshot, then=None):
+        """The robot's tiles at `bring` are public now, place by place. `snapshot`: the state before, to go back to if they turn out to be other tiles."""
+        names = {p: snapshot["drawn"] if p == DRAWN else snapshot["hand"][p] for p in bring}
+        claimed = snapshot["discards"][HUMAN][-1] if snapshot["phase"] == "claim" else None
+        self.pending = {"what": what, "names": names, "claimed": claimed, "snapshot": snapshot, "then": then}
         self.phase = "show"
-        self._event("robot_declared", {"what": what, "bring": bring, "tiles": tiles})
+        self._event("robot_declared", {"what": what, "names": names, "claimed": claimed})
 
     def shown_ok(self):
         """The robot's turned-up tiles are what it said."""
@@ -374,7 +394,7 @@ class Match:
         learns their names. A win that still is one stands. Otherwise the robot goes on with its turn, or, on the person's discard, passes."""
         self._need("show")
         pending = self.pending
-        if not real or not set(real) <= set(pending["bring"]):
+        if not real or not set(real) <= set(pending["names"]):
             raise NotAllowed("Say which of the tiles shown have another name")
         if bad := [n for n in real.values() if not game.is_playable(n)]:
             raise NotAllowed(f"{', '.join(bad)}: not a tile in this game")
@@ -391,8 +411,8 @@ class Match:
             if read != name:
                 wrong.append((place, read, name))
         # against the other tiles turned up only: a clash with one still face down would say what it is
-        shown = [self.drawn if p == DRAWN else self.hand[p] for p in pending["bring"]]
-        extra = game.too_many([*self.table(), *shown])
+        shown = [self.drawn if p == DRAWN else self.hand[p] for p in pending["names"]]
+        extra = [n for n in game.too_many([*self.table(), *shown]) if n in real.values()]
         if extra or not wrong:
             self._restore(now)
             raise NotAllowed(f"That would make five of {', '.join(extra)}: check the names" if extra else "Those are the names it said")

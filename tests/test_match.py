@@ -146,7 +146,7 @@ def test_a_claim_that_was_misread_is_undone():
     assert m.hand["S11"] == "WD" and m.hand["S12"] == "RD" and len(m.hand) == 13
     assert m.melds[ROBOT] == [] and m.discards[HUMAN] == ["WD"]
     assert (m.turn, m.phase) == (ROBOT, "draw")
-    assert m.silent_errors == [{"where": "S12", "read": "WD", "name": "RD"}]
+    assert m.misreads() == [{"where": "S12", "read": "WD", "name": "RD"}]
 
 
 def test_robot_wins_on_a_discard():
@@ -180,9 +180,68 @@ def test_an_unread_tile_is_thrown_and_named_by_the_person():
     m.robot_discards(DRAWN)
     assert m.phase == "name" and m.discards[ROBOT] == []
     m.name_discard("9B")
-    assert m.offered() == "9B" and m.silent_errors == []
-    m.name_discard("8B")                        # and it can be put right while it's on offer
-    assert m.discards[ROBOT] == ["8B"] and m.silent_errors[0]["name"] == "8B"
+    assert m.offered() == "9B" and m.misreads() == []
+    m.name_discard("8B")                        # the person's own slip, put right: not the robot's misread
+    assert m.discards[ROBOT] == ["8B"] and m.misreads() == []
+
+
+def test_a_misread_discard_counts_once_by_its_last_name():
+    m = Match(hand(NOTHING))
+    m.robot_drew("9C")
+    m.robot_discards(DRAWN)
+    m.name_discard("8C")
+    m.name_discard("9C")
+    assert m.misreads() == []
+    m.name_discard("7B")
+    assert m.misreads() == [{"where": "discard", "read": "9C", "name": "7B"}]
+    m.human_claims("pong", ["7B", "7B"])        # and it's kept once the tile has left the pile
+    assert m.misreads() == [{"where": "discard", "read": "9C", "name": "7B"}] and m.reads == []
+
+
+def test_a_robot_discard_that_would_be_a_fifth_is_named_by_the_person():
+    m = Match(hand(NOTHING), first=HUMAN)
+    m.human_kongs("5D")
+    m.human_discards("RD")
+    m.robot_passes()
+    m.robot_drew("RD")
+    m.robot_discards("S5")                      # it holds a "5D": all four are out
+    assert m.phase == "name"
+    m.name_discard("6D")
+    assert m.offered() == "6D" and m.misreads() == [{"where": "discard", "read": "5D", "name": "6D"}]
+
+
+def test_an_old_wrong_name_never_blocks_the_person():
+    m = Match(hand(NOTHING), first=HUMAN)
+    m.human_discards("RD")
+    m.robot_passes()
+    m.robot_drew("9C")
+    m.robot_discards(DRAWN)                     # really a 9D, and nobody noticed
+    m.human_passes()
+    m.human_discards("9C")
+    m.robot_passes()
+    m.robot_drew("RD")
+    m.robot_discards(DRAWN)
+    m.human_passes()
+    with pytest.raises(NotAllowed, match="an earlier discard"):
+        m.human_kongs("9C")
+    m.rename_discard(ROBOT, 0, "9D")
+    m.discards[HUMAN][1] = "1B"
+    m.human_kongs("9C")
+    assert m.misreads() == [{"where": "discard", "read": "9C", "name": "9D"}]
+
+
+def test_five_already_on_the_table_dont_refuse_other_tiles():
+    m = Match(hand(NOTHING), first=HUMAN)
+    m.discards[HUMAN] = ["5C"] * 5
+    m.human_discards("RD")
+    assert m.phase == "claim"
+
+
+def test_whats_declared_says_which_tile_is_where():
+    m = Match(dict(hand("4C 3C 9D 9D 7D 8D 5B 5B WD WD 1B 2B NW")), first=HUMAN)
+    m.human_discards("5C")
+    m.robot_claims("chow", ["3C", "4C"])
+    assert m.public_view()["showing"] == {"what": "chow", "names": {"S1": "4C", "S2": "3C"}, "claimed": "5C"}
 
 
 def test_a_fifth_copy_isnt_believed():
@@ -303,9 +362,7 @@ class Table:
     def check_shown(self):
         """The person compares what's turned up with what the robot said. Returns whether it was right."""
         m = self.m
-        said = m.pending["snapshot"]
-        names = {**said["hand"], DRAWN: said["drawn"]}
-        wrong = {p: self.places()[p] for p in m.pending["bring"] if self.places()[p] != names[p]}
+        wrong = {p: self.places()[p] for p, name in m.pending["names"].items() if self.places()[p] != name}
         if wrong:
             m.shown_wrong(wrong)
         else:
@@ -323,7 +380,7 @@ class Table:
             self.check_shown()
         elif move["do"] == "kong":
             to = m.robot_kongs(move["tile"])["moves_to"]
-            bring = list(m.pending["bring"])
+            bring = list(m.pending["names"])
             if self.check_shown():
                 for p in bring:
                     if p != DRAWN:
@@ -430,7 +487,7 @@ def test_whole_hands(rule_set, misread, unread):
         if result["winner"]:
             assert result["faan"] >= rule_set.min_faan
         if not misread:
-            assert table.m.silent_errors == []
+            assert table.m.misreads() == []
     assert winners[ROBOT] and sum(winners.values()) == 25
 
 
@@ -461,7 +518,7 @@ def test_nothing_public_depends_on_the_robots_concealed_tiles():
             other["drawn"] = spare.pop()
         assert Match.from_dict(other).public_view() == m.public_view()
         steps = [lambda x: x.human_discards("RD"), lambda x: x.human_discards("5C"), lambda x: x.human_kongs("5C"), lambda x: x.human_passes(),
-                 lambda x: x.human_claims("pong", [m.offered() or "5C"] * 2), lambda x: x.human_wins(t.mine), lambda x: x.name_discard("RD"),
+                 lambda x: x.human_claims("pong", [m.offered() or "5C"] * 2), lambda x: x.human_wins(t.mine), lambda x: x.name_discard("RD"), lambda x: x.rename_discard(HUMAN, 0, "RD"),
                  lambda x: x.robot_drew(x.hand["S1"] if "S1" in x.hand else None), lambda x: x.robot_passes()]
         for step in steps:
             said = []
