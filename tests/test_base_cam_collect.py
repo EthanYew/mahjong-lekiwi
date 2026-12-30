@@ -69,18 +69,36 @@ def test_wanted_puts_the_tile_furthest_short_first_and_drops_the_ones_at_target(
         ("9C", "upright", 6), ("9C", "turned", 6), ("2C", "upright", 5), ("2C", "turned", 6), ("3C", "upright", 1), ("3C", "turned", 6)]
 
 
-def test_each_group_is_laid_once_and_needs_what_its_furthest_short_tile_does_each_way_up():
+def test_every_tile_short_is_laid_at_once_each_with_what_it_needs_itself():
     counts = {**{("5C", k): 6 for k in base_cam.KINDS}, ("2C", "turned"): 4, ("9C", "turned"): 3}
     rows = base_cam_collect.wanted(["9C", "2C", "3C", "5C"], counts, target=6)
-    plan = base_cam_collect.arrangements(rows, ["9C", "2C", "3C", "5C"], n_spots=2)
-    assert plan == [{"tiles": ["3C", "9C"], "missing": {"upright": 6, "turned": 6}},
-                    {"tiles": ["2C", "5C"], "missing": {"upright": 6, "turned": 2}}]
+    assert base_cam_collect.arrangements(rows, ["9C", "2C", "3C", "5C"], n_spots=14) == [{"tiles": ["3C", "9C", "2C"], "missing": {
+        "3C": {"upright": 6, "turned": 6}, "9C": {"upright": 6, "turned": 3}, "2C": {"upright": 6, "turned": 2}}}]
 
 
-def test_a_tile_filling_the_last_group_isnt_counted_short_again():
-    rows = base_cam_collect.wanted(["1B", "EW", "7C"], {("7C", k): 5 for k in base_cam.KINDS}, target=6)
-    plan = base_cam_collect.arrangements(rows, ["1B", "EW", "7C"], n_spots=2)
-    assert plan[1] == {"tiles": ["7C", "1B"], "missing": {"upright": 1, "turned": 1}}
+@pytest.mark.parametrize("n, size, sizes", [(7, 14, [7]), (14, 14, [14]), (15, 14, [13, 2]), (38, 14, [14, 14, 10]), (3, 2, [2, 2])])
+def test_more_tiles_than_spots_make_a_second_lot_never_of_one_tile(n, size, sizes):
+    tiles = list(base_cam_collect.DEFAULT_TILES)[:n]
+    groups = base_cam_collect.tile_groups(base_cam_collect.wanted(tiles, {}), tiles, size)
+    assert [len(g) for g in groups] == sizes and {t for g in groups for t in g} == set(tiles)
+
+
+def test_a_lone_short_tile_is_laid_with_another_that_isnt_counted_short():
+    rows = base_cam_collect.wanted(["1B", "EW", "7C"], {(t, k): 5 if t == "7C" else 6 for t in ("1B", "EW", "7C") for k in base_cam.KINDS}, target=6)
+    assert base_cam_collect.arrangements(rows, ["1B", "EW", "7C"], n_spots=14) == [
+        {"tiles": ["7C", "1B"], "missing": {"7C": {"upright": 1, "turned": 1}, "1B": {"upright": 0, "turned": 0}}}]
+    assert base_cam_collect.arrangements(rows, ["7C"], n_spots=14)[0]["tiles"] == ["7C"]     # one tile asked for, one laid
+
+
+def test_a_tiles_holds_never_come_in_a_row_however_unevenly_the_tiles_are_short():
+    need, laid = {"1B": 6, "EW": 1, "7C": 3, "5C": 0}, ["1B", "EW", "7C", "5C"]
+    picked, got, n = [], dict.fromkeys(laid, 0), 0
+    while short := {t for t in laid if got[t] < need[t]}:
+        for tile in base_cam_collect.next_round(laid, short, picked[-1] if picked else None, n):
+            picked.append(tile)
+            got[tile] += 1
+        n += 1
+    assert all(a != b for a, b in zip(picked, picked[1:])) and got["1B"] == 6 and len(picked) <= 13
 
 
 def test_the_rounds_follow_the_way_up_once_the_first_photo_has_said_it():
@@ -91,13 +109,12 @@ def test_the_rounds_follow_the_way_up_once_the_first_photo_has_said_it():
     assert base_cam_collect.rounds_for(missing, "rotated", view, most=3) == 3
 
 
-def test_a_short_group_is_filled_so_no_tile_is_collected_alone_and_one_hold_short_needs_one_round():
-    rows = base_cam_collect.wanted(["1B", "EW", "7C"], {("1B", "upright"): 6, ("1B", "turned"): 6, ("EW", "upright"): 6,
-                                                   ("EW", "turned"): 6, ("7C", "upright"): 5, ("7C", "turned"): 5}, target=6)
-    assert base_cam_collect.tile_groups(rows, ["1B", "EW", "7C"], 3) == [["7C", "1B", "EW"]]    # 1B and EW are at target: fillers
-    assert base_cam_collect.arrangements(rows, ["1B", "EW", "7C"], n_spots=3) == [
-        {"tiles": ["7C", "1B", "EW"], "missing": {"upright": 1, "turned": 1}}]
-    assert base_cam_collect.arrangements(rows, ["7C"], n_spots=3)[0]["tiles"] == ["7C"]     # one tile, one spot
+def test_the_spots_are_the_whole_layouts_the_far_row_first():
+    from mahjong import layout, markers
+    spots = {s["id"]: s for s in layout.load(markers.ZONE_TEST_LAYOUT + markers.MOVED_SUFFIX)["spots"]}
+    order = base_cam_collect.default_spots(spots)
+    assert sorted(order) == sorted(spots) and len(order) == 14
+    assert min(spots[s]["xy"][0] for s in order[:7]) > max(spots[s]["xy"][0] for s in order[7:])
 
 
 def test_tiles_are_read_at_a_saved_pose_and_one_that_isnt_saved_stops_the_script(monkeypatch, tmp_path):
@@ -135,10 +152,9 @@ def test_one_answer_about_the_first_photo_fixes_what_both_layings_show():
 
 
 def test_the_lay_text_says_where_and_how_without_naming_a_way_up():
-    spot = {"id": "S7", "xy": [0.192, -0.012]}
-    text = base_cam_collect.lay_text("5C", "as_layout", spot)
-    assert "FACE DOWN on S7" in text and "180" not in text
-    assert "180" in base_cam_collect.lay_text("5C", "rotated", spot)
+    text = base_cam_collect.lay_text("as_layout")
+    assert "FACE DOWN" in text and "180" not in text
+    assert "180" in base_cam_collect.lay_text("rotated")
 
 
 def script_in(monkeypatch, tmp_path, poses=2):
@@ -186,11 +202,11 @@ def collect(script, argv, answers):
 def test_two_tiles_alternate_on_their_spots_and_are_turned_round_once(monkeypatch, tmp_path):
     script = script_in(monkeypatch, tmp_path, poses=1)
     folder, prompts = collect(script, ["--spots", "S5,S9", "--tiles", "1B,EW", "--target-holds", "2", "--frames", "1"],
-                              ["", "", "", "", "", "d", ""])         # lighting x3, lay 2, "upside down", one Enter for turning both
+                              ["", "", "", "", "d", ""])         # lighting x3, one Enter for laying both, "upside down", one for turning both
     events = read_events(folder)
     shots = [(e["tile"], e["spot"], e["kind"]) for e in events if e["type"] == "holdup_shot"]
     assert shots == [("1B", "S5", "turned"), ("EW", "S9", "turned")] * 2 + [("1B", "S5", "upright"), ("EW", "S9", "upright")] * 2
-    assert len(prompts) == 7 and "Turn each tile" in prompts[6] and "1B on S5, EW on S9" in prompts[6]
+    assert len(prompts) == 6 and all("S5 1B, S9 EW" in prompts[i] for i in (3, 5)) and "Turn each" in prompts[5]
     laid = [(e["n"], e["laying"], e["tiles"]) for e in events if e["type"] == "holdup_arrangement"]
     assert laid == [(1, "as_layout", {"S5": "1B", "S9": "EW"}), (2, "rotated", {"S5": "1B", "S9": "EW"})]
     assert base_cam_collect.interleaved(folder)
@@ -200,7 +216,7 @@ def test_only_the_way_up_that_is_short_is_collected_once_it_is_known(monkeypatch
     script = script_in(monkeypatch, tmp_path, poses=1)
     write_session(tmp_path / "20261105_100000_holdup", [(t, "upright", h) for t in ("1B", "EW") for h in (1, 2)])
     folder, prompts = collect(script, ["--spots", "S5,S9", "--tiles", "1B,EW", "--target-holds", "2", "--frames", "1"],
-                              ["", "", "", "", "", "d"])
+                              ["", "", "", "", "d"])
     assert [e["kind"] for e in read_events(folder) if e["type"] == "holdup_shot"] == ["turned"] * 4
     assert not any("Turn each" in p for p in prompts)
 
@@ -208,7 +224,7 @@ def test_only_the_way_up_that_is_short_is_collected_once_it_is_known(monkeypatch
 def test_s_at_the_turn_leaves_that_way_up_out_and_goes_on_to_the_next_group(monkeypatch, tmp_path):
     script = script_in(monkeypatch, tmp_path, poses=1)
     folder, prompts = collect(script, ["--spots", "S5,S9", "--tiles", "1B,EW,7C,5C", "--target-holds", "1", "--frames", "1"],
-                              ["", "", "", "", "", "d", "s", "", "", ""])
+                              ["", "", "", "", "d", "s", "", ""])
     assert [(e["tile"], e["kind"]) for e in read_events(folder) if e["type"] == "holdup_shot"] == [
         ("1B", "turned"), ("EW", "turned"), ("7C", "turned"), ("5C", "turned"), ("7C", "upright"), ("5C", "upright")]
 
@@ -274,14 +290,33 @@ def test_a_tile_set_down_beside_its_spot_on_purpose_hasnt_strayed(monkeypatch, t
     assert script.find_tile(rig, {"tile": "5C"}, SPOT, None, {}) == ({"aim_xy": [0.201, 0.0]}, "") and not asked
 
 
-@pytest.mark.parametrize("answers, shots", [(["", "s"], []), (["", "", "d"], ["1B"])])       # EW left out at the laying; EW skipped before its first pickup
-def test_a_tile_left_alone_in_its_group_isnt_collected(monkeypatch, tmp_path, answers, shots):
+def test_seven_tiles_are_laid_once_and_only_the_ones_short_the_other_way_are_turned(monkeypatch, tmp_path):
+    script, tiles = script_in(monkeypatch, tmp_path, poses=1), ["1B", "EW", "7C", "5C", "3C", "WW", "4B"]
+    write_session(tmp_path / "20261105_100000_holdup", [(t, "upright", 1) for t in tiles[2:]])
+    folder, prompts = collect(script, ["--tiles", ",".join(tiles), "--target-holds", "1", "--frames", "1"], ["", "", "", "", "d", ""])
+    shots = [(e["tile"], e["kind"]) for e in read_events(folder) if e["type"] == "holdup_shot"]
+    assert shots == [(t, "turned") for t in tiles] + [("1B", "upright"), ("EW", "upright")]
+    assert len(prompts) == 6 and all(t in prompts[3] for t in tiles) and "S5 1B, S7 EW\n" in prompts[5]
+
+
+def test_tiles_not_short_of_the_way_up_the_first_photo_shows_are_left_alone(monkeypatch, tmp_path):
+    script, tiles = script_in(monkeypatch, tmp_path, poses=1), ["1B", "EW", "7C", "5C"]
+    write_session(tmp_path / "20261105_100000_holdup", [(t, "turned", 1) for t in tiles])
+    folder, _ = collect(script, ["--tiles", ",".join(tiles), "--target-holds", "1", "--frames", "1"], ["", "", "", "", "d", ""])
+    assert [(e["tile"], e["kind"]) for e in read_events(folder) if e["type"] == "holdup_shot"] == [("1B", "turned")] + [(t, "upright") for t in tiles]
+
+
+def test_s_at_the_laying_skips_the_lot(monkeypatch, tmp_path):
+    folder, _ = collect(script_in(monkeypatch, tmp_path, poses=1), ["--tiles", "1B,EW", "--target-holds", "1", "--frames", "1"], ["", "", "", "s"])
+    assert not any(e["type"] == "holdup_pick" for e in read_events(folder))
+
+
+def test_a_tile_left_alone_in_its_group_isnt_collected(monkeypatch, tmp_path):
     script = script_in(monkeypatch, tmp_path, poses=1)
     real = script.find_tile
-    if len(answers) > 2:
-        monkeypatch.setattr(script, "find_tile", lambda rig, placement, *a: ({}, "s") if placement["tile"] == "EW" else real(rig, placement, *a))
-    folder, _ = collect(script, ["--spots", "S5,S9", "--tiles", "1B,EW", "--target-holds", "3", "--frames", "1"], ["", "", "", *answers])
-    assert [e["tile"] for e in read_events(folder) if e["type"] == "holdup_shot"] == shots
+    monkeypatch.setattr(script, "find_tile", lambda rig, placement, *a: ({}, "s") if placement["tile"] == "EW" else real(rig, placement, *a))
+    folder, _ = collect(script, ["--spots", "S5,S9", "--tiles", "1B,EW", "--target-holds", "3", "--frames", "1"], ["", "", "", "", "d"])
+    assert [e["tile"] for e in read_events(folder) if e["type"] == "holdup_shot"] == ["1B"]          # EW skipped before its first pickup
 
 
 def test_a_return_is_aimed_from_where_the_camera_saw_the_tile(monkeypatch, tmp_path):
@@ -293,18 +328,23 @@ def test_a_return_is_aimed_from_where_the_camera_saw_the_tile(monkeypatch, tmp_p
     assert len(picked) == 2 and all(xy[0] == pytest.approx(home[0] + 0.003) for xy, home in picked)
 
 
-def test_the_turn_is_asked_in_one_window_with_every_tile_marked(monkeypatch, tmp_path):
+def test_laying_and_turning_are_each_asked_in_one_window_with_every_tile_marked(monkeypatch, tmp_path):
     from types import SimpleNamespace
 
+    from mahjong import layout
     from mahjong.sim import SimPerception
     script, mat, shown = script_in(monkeypatch, tmp_path), SimPerception(), []
     monkeypatch.setattr(script, "close_windows", lambda: None)
     monkeypatch.setattr(script, "guide", lambda rs, placement, spot, sign, text=None, overlay=None: (
-        shown.append((text, sign)), overlay(frame := rs.snapshot()), shown.append((frame != rs.snapshot()).any()), "")[-1])
+        overlay(frame := rs.snapshot()), shown.append(frame), "")[-1])
     laid, straight = [({"id": "S5", "xy": [0.19, 0.05]}, "1B"), ({"id": "S9", "xy": [0.19, -0.06]}, "EW")], []
     rig = SimpleNamespace(realsense=mat, args=SimpleNamespace(layout_top="far"), laid=straight.append)
-    assert script.turn_group(rig, laid, "rotated", "1/1", None) == ""
-    assert "1B on S5, EW on S9" in shown[0][0] and shown[0][1] == -1 and shown[1] and straight == ["S5", "S9"]
+    assert script.lay_group(rig, {"tiles": ["1B", "EW"]}, "as_layout", [spot for spot, _ in laid], "1/1", None) == (laid, "")
+    assert script.turn_group(rig, laid, "rotated", "1/1", None) == "" and straight == ["S5", "S9"] * 2
+    for spot, _ in laid:
+        u, v = (int(c) for c in layout.table_to_pixel([[*spot["xy"], 0.0]], mat.intrinsics, mat.T_cam_to_base)[0])
+        near = [frame[v - 25:v + 25, u - 14:u + 14] for frame in (mat.snapshot(), *shown)]
+        assert (near[0] != near[1]).any() and (near[1] != near[2]).any()        # marked, and at the other end once turned
 
 
 def test_several_tiles_need_several_spots(monkeypatch, tmp_path):
@@ -483,7 +523,7 @@ def test_a_run_of_scripted_grips_off_the_same_way_stops_to_ask(monkeypatch, tmp_
     from mahjong import wrist_shadow
     monkeypatch.setattr(wrist_shadow, "log", lambda *a, **k: {"would": "shift", "along_mm": -6.0, "across_mm": 0.0, "crooked_deg": 0.0})
     script = script_in(monkeypatch, tmp_path, poses=1)
-    asked, answers = [], iter(["", "", "", "", "", "", "d", "q"])
+    asked, answers = [], iter(["", "", "", "", "d", "q"])
     folder = script.main(["--sim", "--policy", "scripted_pick", "--spots", "S5,S7,S9", "--tiles", "1B,EW,7C", "--target-holds", "2", "--frames", "1"],
                          ask=lambda prompt: asked.append(prompt) or next(answers, "q"))
     assert "too far out" in asked[-1] and sum(e["type"] == "holdup_pick" for e in read_events(folder)) == 3

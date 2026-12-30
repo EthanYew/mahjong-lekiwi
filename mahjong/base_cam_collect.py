@@ -110,37 +110,60 @@ def wanted(tiles, counts, target=DEFAULT_TARGET_HOLDS, kinds=base_cam.KINDS):
 LAYINGS = ("as_layout", "rotated")      # the two ways a person lays a tile face down; which way up each shows is learned
 
 
+# The order tiles are laid in on the layout: the far row from its middle out, so up to 7 have nothing in front of or behind them, then the near row.
+# Every one of them held on 2026-12-27 to 30 (the default policy, 3 or more pickups each).
+SPOT_ORDER = ("S5", "S7", "S9", "S3", "S11", "S1", "S13", "S8", "S6", "S10", "S4", "S12", "S2", "S14")
+
+
+def default_spots(layout_spots):
+    """The spots of a layout tiles are laid on, in order: SPOT_ORDER's, then any others it has."""
+    return [s for s in SPOT_ORDER if s in layout_spots] + [s for s in layout_spots if s not in SPOT_ORDER]
+
+
 def tile_groups(wanted_rows, tiles, size):
-    """The tiles laid together, `size` at a time (one per spot), furthest short first. A group short of `size` is filled with
-    other tiles from `tiles` (ones already at target first), photographed like the rest, so no tile is collected alone."""
+    """The tiles laid together, up to `size` (one per spot), furthest short first. No tile is collected alone: a last group of one takes a
+    tile from the group before, or failing that is laid with another from `tiles` (one already at target first)."""
     short = list(dict.fromkeys(w["tile"] for w in wanted_rows))
     groups = [short[i:i + size] for i in range(0, len(short), size)]
-    if groups and len(groups[-1]) < size:
+    if groups and size > 1 and len(groups[-1]) == 1:
         last = groups[-1]
-        fill = [t for t in tiles if t not in short] + [t for t in short if t not in last]
-        last += fill[:size - len(last)]
+        if len(groups) > 1 and size > 2:
+            last.insert(0, groups[-2].pop())
+        else:
+            last += ([t for t in tiles if t not in short] + [t for t in short if t not in last])[:1]
     return groups
 
 
 def arrangements(wanted_rows, tiles, n_spots):
-    """What to lay, in order: [{"tiles": one per spot, "missing": {way up: holds the group's furthest-short tile still needs}}]. Collected one
+    """What to lay, in order: [{"tiles": one per spot, "missing": {tile: {way up: holds it still needs}}}]. Collected one
     tile at a time, a tile's holds came in a row, and the light and whoever was in view named it better than its face did (2026-11-06: 99%
-    with the tile blacked out). So a group is laid one per spot and each round picks every spot once: holds of different tiles alternate.
+    with the tile blacked out). So a group is laid one per spot and holds of different tiles alternate (next_round).
     A group stays where it's laid, and is turned round once. Until 2026-12-30 every tile was also moved to every spot, but the crop the
     reader sees at the poses in READ_POSES ends above the mat, and with the tile greyed out it named the spot no better than a guess
     (22 of 54 holds, 18 by chance). Poses that see the mat would need the moving back."""
     missing, out = {(w["tile"], w["kind"]): w["missing"] for w in wanted_rows}, []
     for group in tile_groups(wanted_rows, tiles, min(n_spots, len(tiles))):
-        out.append({"tiles": group, "missing": {k: max(missing.get((t, k), 0) for t in group) for k in base_cam.KINDS}})
-        missing = {at: n for at, n in missing.items() if at[0] not in group}        # filling a later group, a tile isn't short any more
+        out.append({"tiles": group, "missing": {t: {k: missing.get((t, k), 0) for k in base_cam.KINDS} for t in group}})
+        missing = {at: n for at, n in missing.items() if at[0] not in group}        # laid again beside a later one, a tile isn't short any more
     return out
 
 
 def rounds_for(missing, laying, view_map=None, most=None):
-    """How many times each of a group's tiles is picked up laid this way, at most `most`. Until the session's first photo says which way up
+    """How many times a tile is picked up laid this way, at most `most`. Until the session's first photo says which way up
     a laying shows (view_map), it's what the way up furthest short needs."""
     need = missing[view_map[laying]] if view_map else max(missing.values())
     return need if most is None else min(need, most)
+
+
+def next_round(laid, short, last=None, n=0):
+    """The tiles to pick next, in order: the laid ones still `short`. When that's one tile, another of `laid` is picked with it, a different one
+    each round `n`, so its holds never come in a row (`last`: the tile picked last)."""
+    due = [t for t in laid if t in short]
+    others = [t for t in laid if t not in due]
+    if len(due) == 1 and others:
+        other = others[n % len(others)]
+        return [other, *due] if last == due[0] else [*due, other]
+    return due
 
 
 def read_poses():
@@ -193,14 +216,17 @@ def top_end_sign(laying, layout_top="far"):
 TOP_TILE_COLOUR = (0, 220, 255)
 
 
-def mark_top(out, spot, intrinsics, T_cam_to_base, sign):
-    """Draws the end of `spot` where the top of the tile's picture goes, thick and labelled TOP (sign 1 the far end, -1 the near one)."""
+def mark_top(out, spot, intrinsics, T_cam_to_base, sign, word=True):
+    """Draws the end of `spot` where the top of the tile's picture goes, thick and labelled TOP (sign 1 the far end, -1 the near one).
+    word=False: no label (two rows of tiles leave no room for one)."""
     import cv2
     import numpy as np
     from . import layout
     corners = layout.table_to_pixel(layout.tile_corners(*spot["xy"], spot.get("yaw_deg", 0.0)), intrinsics, T_cam_to_base)
     a, b = (corners[0], corners[3]) if sign > 0 else (corners[1], corners[2])       # tile_corners: +x end is 0 -> 3
     cv2.line(out, tuple(np.round(a).astype(int)), tuple(np.round(b).astype(int)), (0, 220, 255), 4)
+    if not word:
+        return
     mid = (a + b) / 2
     label = mid + (mid - corners.mean(axis=0)) * 0.9
     cv2.putText(out, "TOP", (int(label[0]) - 14, int(label[1]) + 5), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (0, 220, 255), 2)
@@ -230,12 +256,22 @@ def guide_frame(image, spot, intrinsics, T_cam_to_base, text, sign, stacked=Fals
     return out
 
 
-def lay_text(tile, laying, spot):
-    """What a person does: the tile face down on `spot`, laid one of the two ways."""
+def lay_text(laying):
+    """How a person lays every tile: face down on its spot, one of the two ways."""
     turn = "" if laying == "as_layout" else ", then turned 180 degrees on the mat (its picture's top at the other end)"
-    return (f"Lay {tile} FACE DOWN on {spot['id']} ({spot['xy'][0]:.3f}, {spot['xy'][1]:+.3f}): where the layout's face-up tile "
-            f"would be, the top of its picture at the same end, flipped sideways about its long edge so its long side stays "
-            f"along the robot's x axis{turn}")
+    return ("FACE DOWN, each where the layout's face-up tile would be, the top of its picture at the same end, flipped sideways about its long "
+            f"edge so its long side stays along the robot's x axis{turn}")
+
+
+def mark_tiles(out, laid, intrinsics, T_cam_to_base, sign):
+    """Draws every (spot, tile) of `laid` on the frame: its outline, its name in it, and the end the top of its picture goes."""
+    import cv2
+    from . import layout
+    for spot, tile in laid:
+        u, v = layout.outline(out, spot, intrinsics, T_cam_to_base, (0, 200, 0)).mean(axis=0)
+        mark_top(out, spot, intrinsics, T_cam_to_base, sign, word=len(laid) == 1)
+        for colour, thick in (((0, 0, 0), 3), ((255, 255, 255), 1)):        # a dark edge: the mat is pale
+            cv2.putText(out, tile, (int(u) - 9, int(v) + 4), cv2.FONT_HERSHEY_SIMPLEX, 0.4, colour, thick, cv2.LINE_AA)
 
 
 def shot_event(tile, kind, hold, files, frame_poses, **extra):

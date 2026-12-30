@@ -1905,32 +1905,32 @@ python scripts/base_cam_collect.py --dagger-dataset Yewy/mahjong_facedown_dagger
 
 `--empty` writes `sessions/<time>_holdup_dry/` with a base and a wrist frame per pose (`dry_run/`, `dry_run_sheet.jpg`) and prints each
 pose's height above the table (flagged under 30mm), reach and nearest joint limit. A collecting run counts the holds already in every
-real, interleaved `*_holdup` session (earlier ones, by hand or a tile at a time, let the scene name the tile, so they don't count) and lays the tiles furthest short in groups, one on each `--spots` spot. Each round
-picks every spot once (pick, rest, every pose with a small nudge, `--jitter-deg` 2 or 0 = as taught, rest, set it back down), so
-holds of different tiles alternate. **You lay a group once and turn it round once**: when one way up has the holds it's short of, one window
-shows every tile and asks you to turn each 180° where it is, and the arm carries on. (Tiles used to move to every spot too. The reader's
-crop at the current poses ends above the mat, so that's gone.) A group short of tiles is filled
-with ones already at target, so no tile is collected alone: collected a tile at a time, the light and the room named the tile
+real, interleaved `*_holdup` session (earlier ones, by hand or a tile at a time, let the scene name the tile, so they don't count) and has you lay every tile that's short at once,
+one per spot: up to 14, and with more a second lot when the first is done. Each round
+picks every tile still short once (pick, rest, every pose with a small nudge, `--jitter-deg` 2 or 0 = as taught, rest, set it back down), so
+holds of different tiles alternate. **You lay the tiles once and turn them round once**: one window shows where each goes,
+with one Enter when all are down, and when one way up has its holds another asks you to turn 180° where they are the tiles short of the other. (Tiles used to move to every spot too. The reader's
+crop at the current poses ends above the mat, so that's gone.) No tile is collected alone (when only one is still short, another is picked up in between): collected a tile at a time, the light and the room named the tile
 (2026-11-06; `base_cam_train.py`'s control checks for it). Several tiles need two or more spots.
 Before each pickup the overhead camera reads where the tile lies, and the arm sets it back on its outline from there. You're asked to
 straighten one only if it's over 8 mm off, turned over 10° or the camera can't find it; with `--no-view` there's no camera, so after every two pickups.
-If every tile of a group but one is skipped or given up, the group stops there: a tile on its own isn't collected.
+If every tile laid but one is skipped or given up, the lot stops there: a tile on its own isn't collected.
 A tile is laid one of two ways: face
 down where the layout's face-up tile would lie (flipped sideways about its long edge, the top of its picture at the same end), or
 that turned 180° on the mat. Which way up the camera sees each depends on the poses, so after the session's first hold it shows that photo
 and asks whether the picture reads right way up (`u`, recorded as `upright`) or upside down (`d`, `turned`), and labels every later hold
 from the answer (in that window: `u` or `d`). A miss, a drop or an unreachable spot stops that tile and asks you.
-Where to lay each tile comes up as a live RealSense window, as in `layout.py`: the target spot's outline, the tile's name, and the short
-end where the top of its picture goes drawn thick and labelled TOP (`--layout-top far|near` says which end of a spot a face-up layout
+Where to lay the tiles comes up as a live RealSense window, as in `layout.py`: every tile's outline with its name in it, and the short
+end where the top of its picture goes drawn thick in yellow (`--layout-top far|near` says which end of a spot a face-up layout
 tile's picture points to; `far` = away from the robot, which is a guess until you check it on one tile). The detector can't see a
-face-down tile, so nothing turns green: line it up by eye. Space/Enter = laid, `s` skips, `q` quits; the window closes before the arm
-moves. After a miss, or a tile lost on the way to a pose, the same window opens again for that tile and laying (same TOP end) to put
+face-down tile, so nothing turns green: line it up by eye. Space/Enter = all laid, `s` skips the lot (leave one tile out with `--tiles`), `q` quits; the window closes before the arm
+moves. After a miss, or a tile lost on the way to a pose, a window opens for just that tile and laying (its end marked TOP) to put
 it back by hand: Space/Enter tries again, `s` skips the tile, `q` quits. `--no-view` (and `--sim`) use a terminal prompt instead
 and don't open the RealSense. Other options: `--tiles` (default every tile name, flowers too; a name that isn't one fails at once), `--target-holds` (6), `--layout` (`even-hand14-fwd`),
-`--hover-lower-mm` (as `bench.py`'s, for a spot where the policy closes high), `--spots` (S5,S7,S9, a tile on each; S8 missed every pickup on 2026-11-05), `--max-misses` (2: that many misses in a row on a spot and
-it sits out the rest of its group, instead of asking forever), `--rounds` (at most this many pickups of each tile each way up in this run; default all that are short), `--poses A,B` (saved poses to use instead of the reading pose), `--frames` per pose (3), `--settle-s`, `--gap-s`, `--seed`, `--policy`. Photos and
+`--hover-lower-mm` (as `bench.py`'s, for a spot where the policy closes high), `--spots` (which spots, filled in the order given; default all of the layout's, the far row first), `--max-misses` (2: that many misses in a row on a spot and
+it sits out the rest of its lot, instead of asking forever), `--rounds` (at most this many pickups of each tile each way up in this run; default all that are short), `--poses A,B` (saved poses to use instead of the reading pose), `--frames` per pose (3), `--settle-s`, `--gap-s`, `--seed`, `--policy`. Photos and
 `holdup_shot` events (with `source: arm` and each frame's pose) go to `sessions/<time>_holdup/`, which `base_cam_train.py` reads. A
-run of every tile is 13 groups of 3 tiles: quit with `q` whenever, and the next run carries on from what's saved.
+run of every tile is 3 lots of up to 14: quit with `q` whenever, and the next run carries on from what's saved.
 
 **Counting and checking the base camera photos** (`base_cam_review.py`, no arm, no GPU). A hold's name is the tile you said you
 laid on that spot, so a tile laid on the wrong spot, or one that slipped out of view, would teach the reader a wrong answer.
