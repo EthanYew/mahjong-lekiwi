@@ -9,7 +9,7 @@ pills: ["Autonomy: supervised", "Stage: internal test"]
 ---
 
 ## The short version
-I’m Ethan, a product manager in Sydney. In five months, on a career break, I took a low-cost, open-source robot arm (SO-101) from nothing to winning full hands of mahjong unattended, and wrote the acceptance criteria that decide when it's safe to play with people. I'm building this with my family in mind. My grandparents play mahjong with us once a year when they visit from Malaysia. The goal is that a robot player can fill the empty seat the other 300+ days they're not physically with us. This is the first of several projects to learn robotics by doing and move my career into physical AI.
+I’m Ethan, a product manager in Sydney. In five months, on a career break, I took a low-cost, open-source robot arm (SO-101) from nothing to winning its first full hands of mahjong, including one unattended, and wrote the acceptance criteria that decide when it's safe to play with people. It isn't consistent enough for that yet ([see what's next]({{ '/whats-next/' | relative_url }})). I'm building this with my family in mind. My grandparents play mahjong with us once a year when they visit from Malaysia. The goal is that a robot player can fill the empty seat the other 300+ days they're not physically with us. This is the first of several projects to learn robotics by doing and move my career into physical AI.
 
 
 <!-- DRAFT (from review, section 2): optional short section to add right after "Why mahjong", about who it is for and what failure costs them:

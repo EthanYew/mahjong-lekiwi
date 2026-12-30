@@ -11,7 +11,7 @@ section: true
 Before Robotto is trusted to play against people, it must first play mahjong by itself ("autonomous" play). To decide when it’s ready, I defined targets and guardrails that show the setup is robust, accurate and consistent.
 
 - **Silent misreads are unacceptable.** The robot must never act on a tile name it got wrong without noticing.
-- **A clean full hand** is the headline target. It's defined as Robotto starting the game, registering the 13 starting tiles, to a win (or the wall running out). In it, **a person performs no more than 3 interventions to help the robot recover from failure**.
+- **A clean full hand** is the headline target. It runs from the start of the game, when Robotto registers its 13 starting tiles, to a win (or the wall running out). In it, **a person performs no more than 3 interventions to help the robot recover from failure**.
 
 {% include ig-interventions.html %}
 
