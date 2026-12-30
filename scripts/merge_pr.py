@@ -168,7 +168,10 @@ def close_branch(item, repo=None, push=True):
             print(f"  kept: sessions already here under the same name: {', '.join(left)}")
             return False
         if run(["git", "worktree", "remove", "--force", str(tree)], cwd=repo, check=False):
-            print(f"  kept: git couldn't remove {tree} (above)")
+            if any(w["path"] == Path(tree) for w in checkout.worktrees(repo)):
+                print(f"  kept: git couldn't remove {tree} (above)")
+            else:       # it failed partway through deleting: git has dropped the worktree but the folder is still there
+                print(f"  {tree} is only partly deleted and git no longer lists it: delete the folder yourself. {name} is kept")
             return False
     if item.get("local"):
         run(["git", "branch", "-D", name], cwd=repo)    # merged by content (checkout.leftovers), or abandoned on a yes

@@ -119,6 +119,25 @@ def test_close_skips_a_worktree_it_can_t_remove_and_closes_the_rest(repo, monkey
     assert "Kept (see above): a_locked, b_broken" in out
 
 
+def test_a_worktree_git_only_partly_deleted_is_said_so_not_called_kept(repo, capsys):
+    """git drops its record of a worktree even when deleting the folder fails (a folder it may not write to)."""
+    tree = branch_in_worktree(repo, "done", "mahjong/x.py", "X = 1\n")
+    git(repo, "merge", "-q", "--no-ff", "-m", "Merge done", "done")
+    git(repo, "push", "-q", "origin", "main")
+    git(repo, "fetch", "-q", "origin")
+    stuck = tree / "stuck"
+    stuck.mkdir()
+    (stuck / "file").write_text("x")
+    stuck.chmod(0o500)
+    try:
+        assert not merge_pr.close_branch(checkout.leftovers(repo=repo)[0], repo=repo, push=False)
+    finally:
+        stuck.chmod(0o700)
+    out = capsys.readouterr().out
+    assert stuck.exists() and "partly deleted" in out and "kept: git" not in out
+    assert "done" in checkout.local_branches(repo)
+
+
 def test_the_checkout_warns_when_main_moved_on_without_it(repo, tmp_path):
     other = tmp_path / "other"
     subprocess.run(["git", "clone", "-q", str(tmp_path / "origin.git"), str(other)], check=True, capture_output=True, env=checkout.ENV)
