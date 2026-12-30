@@ -180,9 +180,26 @@ def test_a_stopped_hand_carries_on_to_the_same_table():
     assert again != folder and result(again)
     first = next(s["view"] for s in person.states if s["view"])
     assert first["discards"] == left["match"]["discards"]
-    with pytest.raises(SystemExit, match="No stopped hand|is finished"):
-        for _ in range(3):          # the stopped one is still there, the finished one never offered
-            play_match.find_checkpoint(again.name)
+    with pytest.raises(SystemExit, match="is finished"):
+        play_match.find_checkpoint(again.name)
+    with pytest.raises(SystemExit, match="No stopped hand"):        # the first one was carried on: not offered twice
+        play_match.find_checkpoint("latest")
+
+
+def test_a_wrong_tile_in_the_persons_meld_can_be_put_right():
+    """The answers a person would press, straight to the script's own questions."""
+    answers = iter(["melds", 0, ["5D", "6D", "7D"]])
+
+    class Asked:
+        def ask(self, title, text="", **kwargs):
+            answer = next(answers)
+            assert "pick" in kwargs if isinstance(answer, list) else answer in [v for _, v in kwargs["buttons"]], title
+            return answer
+    play = play_match.Play(Asked(), None, None, False)
+    play.match = match.Match(dict(zip(play_match.SLOTS, game.NAMES)))
+    play.match.melds["human"] = [{"kind": "chow", "tiles": ["4D", "5D", "6D"], "concealed": False}]
+    play.rename()
+    assert play.match.melds["human"][0]["tiles"] == ["5D", "6D", "7D"]
 
 
 def test_only_sim_so_far():

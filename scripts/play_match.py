@@ -28,7 +28,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from mahjong import config, game, rules
 from mahjong.match import DRAWN, HUMAN, ROBOT, WALL_TILES, Match, NotAllowed
 from mahjong.match_screen import OPERATOR, PERSON, Screen, Stopped
-from mahjong.session import Session, is_sim
+from mahjong.session import Session, is_sim, read_events
 
 KIND = "match"
 CHECKPOINT = "checkpoint.json"
@@ -150,6 +150,8 @@ def said(kind, public):
         return "The robot discarded a tile it couldn't read"
     if kind == "discard_named":
         return f"That discard is {tile}" + (f", not {public['read']}" if public["read"] not in (None, tile) else "")
+    if kind == "meld_named":
+        return f"Your meld is {' '.join(public['tiles'])}, not {' '.join(public['read'])}"
     if kind == "robot_declared":
         return "The robot says it has won" if public["what"] == "win" else f"The robot says {public['what']}: {' '.join([*public['names'].values(), *([public['claimed']] if public['claimed'] else [])])}"
     if kind == "shown_wrong":
@@ -319,7 +321,7 @@ class Play:
         found = rules.claims(self.table.yours, tile, m.rules)
         buttons = [("Pass", ("pass",))]
         buttons += [(f"{kind.capitalize()} with {' '.join(own)}", ("claim", kind, own)) for kind, own in found]
-        buttons += [("Win", ("win",)), ("It's another tile", ("name",)), ("An earlier discard has the wrong name", ("rename",))]
+        buttons += [("Win", ("win",)), ("It's another tile", ("name",)), ("A tile on the table has the wrong name", ("rename",))]
         do, *more = self.ask(f"The robot discarded {tile}", self.sim_thrown(), buttons=buttons)
         if do == "pass":
             m.human_passes()
@@ -336,9 +338,11 @@ class Play:
                 m.name_discard(name)
 
     def rename(self):
-        """Put right the name of any tile in either discard pile."""
+        """Put right the name of any tile in either discard pile, or of a meld of the person's."""
         m = self.match
-        who = self.ask("Whose discard is it?", buttons=[("The robot's", ROBOT), ("Yours", HUMAN), ("Back", None)])
+        who = self.ask("Whose tile is it?", buttons=[("The robot's", ROBOT), ("Yours", HUMAN), *([("It's in my melds", "melds")] if m.melds[HUMAN] else []), ("Back", None)])
+        if who == "melds":
+            return self.rename_meld()
         if who is None or not m.discards[who]:
             return
         buttons = [(f"{i}: {n}", i) for i, n in enumerate(m.discards[who], 1)]
@@ -346,6 +350,17 @@ class Play:
         name = index and self.pick_one(f"Discard {index} says {m.discards[who][index - 1]}: which tile is it?", buttons=[("Back", None)])
         if name:
             m.rename_discard(who, index - 1, name)
+
+    def rename_meld(self):
+        m = self.match
+        buttons = [(" ".join(d["tiles"]), i) for i, d in enumerate(m.melds[HUMAN])]
+        index = self.ask("Which meld is wrong?", buttons=[*buttons, ("Back", None)])
+        if index is None:
+            return
+        tiles = self.ask("What's really in it?", f"It says {' '.join(m.melds[HUMAN][index]['tiles'])}. Pick all its tiles.",
+                         buttons=[("Back", None)], pick={"count": len(m.melds[HUMAN][index]["tiles"])})
+        if tiles:
+            m.rename_meld(index, tiles)
 
     def your_turn(self):
         m = self.match
@@ -358,7 +373,7 @@ class Play:
             buttons.append(("Win", ("win",)))
             pongs = [d["tiles"][0] for d in m.melds[HUMAN] if d["kind"] == "pong"]
             buttons += [(f"Kong {t}", ("kong", t)) for t in dict.fromkeys(self.table.yours) if self.table.yours.count(t) == game.COPIES or t in pongs]
-        buttons.append(("An earlier discard has the wrong name", ("rename",)))
+        buttons.append(("A tile on the table has the wrong name", ("rename",)))
         text = (f"You drew {self.table.yours[-1]}. " if m.phase == "draw" else "") + "Pick the tile to discard."
         got = self.ask("Your turn", text, buttons=buttons, pick={"count": 1, "from": self.table.yours, "label": "Discard"})
         if isinstance(got, list):
@@ -385,6 +400,8 @@ def find_checkpoint(arg):
     """(folder, state) of the hand to carry on."""
     if arg == "latest":
         found = [p.parent for p in sorted(config.SESSIONS.glob(f"*_{KIND}/{CHECKPOINT}")) if is_sim(p.parent)]
+        carried_on = {e.get("resumed_from") for f in found for e in read_events(f) if e["type"] == "session_start"}
+        found = [f for f in found if f.name not in carried_on]
         found = [f for f in found if json.loads((f / CHECKPOINT).read_text())["match"]["phase"] != "over"]
         if not found:
             raise SystemExit("No stopped hand to carry on")

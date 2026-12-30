@@ -25,7 +25,7 @@ OTHER = {ROBOT: HUMAN, HUMAN: ROBOT}
 DRAWN = "drawn"             # the drawn tile's place, beside the hand's slots
 ROUND_WIND = "EW"
 WALL_TILES = (34 * game.COPIES - 2 * game.HAND_SIZE) // 2       # 55 each, once both hands are dealt
-STATE = ("rules", "first", "turn", "phase", "hand", "drawn", "holding", "replacement", "melds", "discards", "reads", "left", "pending", "result", "silent_errors")
+STATE = ("rules", "first", "turn", "phase", "hand", "drawn", "holding", "replacement", "melds", "discards", "reads", "claimed", "left", "pending", "result", "silent_errors")
 
 
 class NotAllowed(ValueError):
@@ -47,6 +47,7 @@ class Match:
         self.melds = {ROBOT: [], HUMAN: []}
         self.discards = {ROBOT: [], HUMAN: []}
         self.reads = []             # the robot's own read of each tile in its pile, None where it had none
+        self.claimed = []           # each robot discard the person took: {"meld": which of theirs, "read": the robot's, "name"}
         self.left = {ROBOT: wall_tiles, HUMAN: wall_tiles}
         self.pending = None
         self.result = None
@@ -121,11 +122,9 @@ class Match:
 
     def _check_public(self, *more):
         """None of `more` a fifth copy of a tile in public view. A fifth already there isn't their doing, and mustn't stop them."""
-        for name in more:
-            if not game.is_playable(name):
-                raise NotAllowed(f"{name} isn't a tile in this game")
+        self._playable(*more)
         if extra := [n for n in game.too_many([*self.table(), *more]) if n in more]:
-            raise NotAllowed(f"That would make five of {', '.join(extra)}: this one or an earlier discard has the wrong name")
+            raise NotAllowed(f"That would make five of {', '.join(extra)}: this one, a discard or a meld has the wrong name")
 
     def _note_copies(self):
         """A fifth copy counting the robot's hand: it has misread one. Kept to the log, as it says what the robot holds."""
@@ -152,8 +151,8 @@ class Match:
 
     def misreads(self):
         """Every name the robot had wrong that has come out. A discard counts by its last name, so a person's own slip that they put right doesn't."""
-        return [*self.silent_errors, *({"where": "discard", "read": read, "name": name} for read, name in zip(self.reads, self.discards[ROBOT], strict=False)
-                                       if read not in (None, name))]
+        thrown = [*((c["read"], c["name"]) for c in self.claimed), *zip(self.reads, self.discards[ROBOT], strict=False)]
+        return [*self.silent_errors, *({"where": "discard", "read": read, "name": name} for read, name in thrown if read not in (None, name))]
 
     def wall_empty(self, who):
         """A person says `who`'s wall has run out, whatever the count."""
@@ -242,47 +241,48 @@ class Match:
         self._need(("name", "claim"), ROBOT)
         if self.phase == "claim":
             return self.rename_discard(ROBOT, len(self.discards[ROBOT]) - 1, name)
-        if not game.is_playable(name):
-            raise NotAllowed(f"{name} isn't a tile in this game")
-        # a fifth is taken too: they're looking at the tile, and the wrong name may be in a meld, with no other way on from here
+        self._playable(name)
         self.discards[ROBOT].append(name)
         self.phase = "claim"
         self._event("discard_named", {"tile": name, "read": None}, {"read": self.reads[-1]})
         self._note_copies()
 
+    # What the person says a tile is, looking at it, is always taken, a fifth copy too: the wrong name may be another one's, and refusing
+    # the true name would leave the hand with no way on. `_check_public` only questions what they newly play.
+
+    def _playable(self, *names):
+        for name in names:
+            if not game.is_playable(name):
+                raise NotAllowed(f"{name} isn't a tile in this game")
+
     def rename_discard(self, who, index, name):
         """A tile in `who`'s pile has another name than the one it was given, whenever that's noticed: else a wrong one left there
         would refuse the person a tile they really have."""
         self._need(("draw", "discard", "name", "claim"))
+        self._playable(name)
         pile = self.discards[who]
         if not 0 <= index < len(pile):
             raise NotAllowed("There's no such discard")
-        was, pile[index] = pile[index], None
-        try:
-            self._check_public(name)
-        except NotAllowed:
-            pile[index] = was
-            raise
-        pile[index] = name
+        was, pile[index] = pile[index], name
         self._event("discard_named", {"tile": name, "read": was})
         self._note_copies()
 
     def rename_meld(self, index, tiles):
-        """The person gave a meld of theirs the wrong tiles. The kind can't change."""
+        """A meld of the person's has other tiles than it was given. The kind can't change."""
         self._need(("draw", "discard", "name", "claim"))
+        self._playable(*tiles)
         if not 0 <= index < len(self.melds[HUMAN]):
             raise NotAllowed("There's no such meld")
         meld = self.melds[HUMAN][index]
         if rulebook.meld_kind(tiles) != meld["kind"]:
             raise NotAllowed(f"{' '.join(tiles)} isn't a {meld['kind']}")
-        was, meld["tiles"] = meld["tiles"], []
-        try:
-            self._check_public(*tiles)
-        except NotAllowed:
-            meld["tiles"] = was
-            raise
-        meld["tiles"] = list(tiles)
-        self._event("meld_named", {"tiles": tiles, "read": was})
+        was, meld["tiles"] = meld["tiles"], sorted(tiles, key=game.INDEX.get)
+        claim = next((c for c in self.claimed if c["meld"] == index), None)
+        if claim and claim["name"] not in tiles:        # the robot's own tile was misnamed: it's the one that isn't one of theirs
+            theirs = list(was)
+            theirs.remove(claim["name"])
+            claim["name"] = next((t for t in tiles if t not in theirs), tiles[0])
+        self._event("meld_named", {"tiles": meld["tiles"], "read": was})
         self._note_copies()
 
     # --- what the robot declares ---------------------------------------------------------------------------------------
@@ -382,8 +382,8 @@ class Match:
     def _meld(self, who, kind, own):
         """The discard on offer joins `own` as `who`'s meld."""
         tile = self.discards[OTHER[who]].pop()
-        if who == HUMAN and (read := self.reads.pop()) not in (None, tile):
-            self._wrong("discard", read, tile)
+        if who == HUMAN:
+            self.claimed.append({"meld": len(self.melds[HUMAN]), "read": self.reads.pop(), "name": tile})
         self.melds[who].append({"kind": kind, "tiles": sorted([*own, tile], key=game.INDEX.get), "concealed": False})
 
     def _declare(self, what, bring, snapshot, then=None):
@@ -416,28 +416,18 @@ class Match:
         pending = self.pending
         if not real or not set(real) <= set(pending["names"]):
             raise NotAllowed("Say which of the tiles shown have another name")
-        if bad := [n for n in real.values() if not game.is_playable(n)]:
-            raise NotAllowed(f"{', '.join(bad)}: not a tile in this game")
-        now = self.to_dict()
+        self._playable(*real.values())
+        if all(pending["names"][place] == name for place, name in real.items()):
+            raise NotAllowed("Those are the names it said")
         self._restore(pending["snapshot"])
         self.pending = None
-        wrong = []
         for place, name in real.items():
-            read = self.drawn if place == DRAWN else self.hand[place]
+            if name != pending["names"][place]:
+                self._wrong(place, pending["names"][place], name)
             if place == DRAWN:
                 self.drawn = name
             else:
                 self.hand[place] = name
-            if read != name:
-                wrong.append((place, read, name))
-        # against the other tiles turned up only: a clash with one still face down would say what it is
-        shown = [self.drawn if p == DRAWN else self.hand[p] for p in pending["names"]]
-        extra = [n for n in game.too_many([*self.table(), *shown]) if n in real.values()]
-        if extra or not wrong:
-            self._restore(now)
-            raise NotAllowed(f"That would make five of {', '.join(extra)}: check the names" if extra else "Those are the names it said")
-        for one in wrong:
-            self._wrong(*one)
         self._event("shown_wrong", {"what": pending["what"], "real": real})
         self._note_copies()
         if pending["what"] == "win":
@@ -489,9 +479,7 @@ class Match:
         """They claim the robot's discard with their tiles `own`. A kong draws a replacement next, anything else discards."""
         self._need("claim", ROBOT)
         tile = self.offered()
-        for name in own:
-            if not game.is_playable(name):
-                raise NotAllowed(f"{name} isn't a tile in this game")
+        self._playable(*own)
         if kind not in ("chow", "pong", "kong") or rulebook.meld_kind([*own, tile]) != kind:
             raise NotAllowed(f"{' '.join(own)} with {tile} isn't a {kind}")
         if kind == "chow" and not self.rules.chow:

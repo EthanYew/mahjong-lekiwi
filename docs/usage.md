@@ -1978,7 +1978,7 @@ python scripts/play_match.py --sim --resume         # carry on the latest stoppe
 - **Table.** "You and the robot": nothing on the page or in the terminal gives its tiles away, and a tile it can't read is thrown for you to name. "With an operator":
   the terminal prints the address of a second page, which shows the robot's hand and has the operator check every tile it reads. Keep it out of the player's sight.
 - **Rules.** Chicken hand: any complete hand wins. Hong Kong: a minimum of faan (points, 1 to start with), chow and seven pairs on or off. No flowers. `mahjong/rules.py` says what scores.
-- **Each robot discard waits for you**: Pass, Chow, Pong, Kong or Win. "It's another tile" puts its name right; "An earlier discard has the wrong name" does that for any tile thrown before.
+- **Each robot discard waits for you**: Pass, Chow, Pong, Kong or Win. "It's another tile" puts its name right; "A tile on the table has the wrong name" does that for any tile thrown before, and for your melds.
 - **A claim or win by the robot is checked by you**: say which tile is another one, and the claim is undone. Those count as its silent errors.
 - **Stop** (or Esc) stops the hand. `--port N` fixes the page's address, `--no-browser` only prints it, `--seed N` deals the same tiles again.
 
