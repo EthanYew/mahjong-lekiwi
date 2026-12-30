@@ -362,6 +362,8 @@ def run_rounds(rig, rng, group, laying, laid, ask, counters):
                 laid = [kept for kept in laid if kept[1] != tile]
                 if left_alone(group, laid):
                     return []
+                if len(due) == 1:           # the one picked in between is gone: another has to be, before the short one again
+                    break
                 continue
             got[tile] += 1
             last = tile

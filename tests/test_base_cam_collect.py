@@ -306,6 +306,23 @@ def test_tiles_not_short_of_the_way_up_the_first_photo_shows_are_left_alone(monk
     assert [(e["tile"], e["kind"]) for e in read_events(folder) if e["type"] == "holdup_shot"] == [("1B", "turned")] + [(t, "upright") for t in tiles]
 
 
+def test_when_the_tile_picked_in_between_is_given_up_another_takes_its_place(monkeypatch, tmp_path):
+    script, laid = script_in(monkeypatch, tmp_path), [({"id": s}, t) for s, t in (("S5", "1B"), ("S7", "EW"), ("S9", "7C"), ("S3", "5C"))]
+    picked = []
+
+    def place(rig, rng, placement, *a):
+        if placement["tile"] in ("EW", "7C"):
+            return "skip"
+        picked.append(placement["tile"])
+        return "ok"
+    monkeypatch.setattr(script, "do_placement", place)
+    from types import SimpleNamespace
+    rig = SimpleNamespace(view_map=None, args=SimpleNamespace(rounds=None))
+    missing = {t: {"upright": n, "turned": n} for t, n in (("1B", 6), ("EW", 0), ("7C", 0), ("5C", 0))}
+    script.run_rounds(rig, None, {"tiles": list(missing), "missing": missing}, "as_layout", laid, None, {})
+    assert picked.count("1B") == 6 and all(a != b for a, b in zip(picked, picked[1:]))
+
+
 def test_s_at_the_laying_skips_the_lot(monkeypatch, tmp_path):
     folder, _ = collect(script_in(monkeypatch, tmp_path, poses=1), ["--tiles", "1B,EW", "--target-holds", "1", "--frames", "1"], ["", "", "", "s"])
     assert not any(e["type"] == "holdup_pick" for e in read_events(folder))
