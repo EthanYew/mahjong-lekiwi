@@ -837,3 +837,28 @@ def test_a_pick_that_never_left_its_hover_is_no_attempt_and_is_reported(monkeypa
 
 def test_a_pick_a_person_took_over_is_an_attempt_whatever_the_script_said():
     assert sp.refused_by({"refused": "out of reach"}) and not sp.refused_by({"refused": "out of reach", "takeover_step": 3}) and not sp.refused_by({})
+
+
+def test_a_refused_pick_is_nobodys_rescue_and_keeps_the_keys_pressed_during_it(monkeypatch, tmp_path):
+    import bench
+    import run_scripted
+    from mahjong import interventions
+    from mahjong.scorecard import policy_rows
+    stays_at_its_hover(monkeypatch)
+    monkeypatch.setattr(config, "SESSIONS", tmp_path)
+    b = run_scripted.make_bench(bench.parse_args(["--sim", "--policy", "sim,scripted_pick", "--layout", "even-hand14-fwd", "--face-down", "--spots", "S7", "--trials", "1"]))
+    run_ = sp.ScriptedPick.run
+    monkeypatch.setattr(sp.ScriptedPick, "run", lambda self, *a, **k: (b.keys.press("b"), run_(self, *a, **k))[1])
+    try:
+        b.trials(1)
+        refused = b.last_attempt
+    finally:
+        b.close()
+    events = events_in(b.session.dir)
+    skip, = [e for e in events if e["type"] == "attempt_skipped"]
+    assert skip["attempt_dir"] == refused
+    pressed, = [e for e in events if e["type"] == "keys"]
+    assert pressed["attempt_dir"] == refused and any(e["type"] == "detections" and e.get("attempt_dir") == refused for e in events)
+    found = interventions.derive(events)
+    assert {(i["kind"], i["attempt_dir"]) for i in found} == {("refused", refused), ("collided", refused)}
+    assert policy_rows(events, found)["sim"]["steps"] == 0

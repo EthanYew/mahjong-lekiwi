@@ -991,6 +991,12 @@ class Bench:
             self.session.event("attempt_skipped", reason="refused", why=run["refused"], tile=tile["tile_name"], policy=self.policy.id, attempt_dir=attempt.name,
                                hover_xy=hover["hover_xy"], **({"spot": spot["id"], "spot_xy": spot["xy"]} if spot else {}))
             print(f"  The arm didn't go down ({run['refused']}): not counted as an attempt.")
+            self.last_attempt = attempt.name        # what a note, or play's step by hand, belongs to
+            self.log_keys(attempt.name, "pickup", presses)
+            if presses:             # the arm over the tile can still have touched something: the scan it's judged by
+                self.scan("after_pickup", attempt_dir=attempt.name, target_xy=list(tile["xy"]))
+                if not self.defer:
+                    self.check_scans()
             return None
         if self.arm.is_at_rest():   # else the scan after it's set down: a frame with the arm out shows it across the tiles
             self.snapshot(attempt / "overview_after.jpg")
