@@ -149,6 +149,7 @@ moving the arm. `setup_check.py` grades and saves nothing if the arm didn't clos
 | Check the saved base-camera poses with nothing in the jaws, before collecting | `python scripts/base_cam_collect.py --empty` |
 | Try a whole face-down turn: draw, show, read, you check, discard (crude, to find where it breaks) | `python scripts/crude_run.py --hand <13 names> --turns 6` |
 | Play a face-down hand: the arm reads its own hand, then draws from the wall until a win or the wall runs out | `python scripts/play_face_down.py` (`--unattended`: no names asked, only the wall; `--reveal`: the starting hand named face up from above, then turned over by you) ([below](#face-down-play-scriptsplay_face_downpy)) |
+| Play a hand against the robot in the browser, simulated (no arm yet) | `python scripts/play_match.py --sim` (`--misread 0.05`: it reads 1 tile in 20 wrong; `--resume`: carry on a stopped hand) ([details](#a-hand-against-the-robot-scriptsplay_matchpy)) |
 | Check the photos face-down play saved before the reader trains on them, then score its reads | `python scripts/base_cam_review.py --play`, then `python scripts/play_face_down.py --report` |
 | Test drawing face-down tiles from a wall, at one station you feed by hand | `python scripts/wall_test.py --cases flat --trials 10`; `--report` scores every session so far |
 | Re-split a Roboflow download so no scene is in train and valid | `python scripts/split_by_scene.py --data <download>/data.yaml --out data/detector/train_<v> --list` (then drop `--list`) |
@@ -1963,6 +1964,25 @@ and it can't be voided): whether its name was right can't be told from its photo
 you of while verdicts aren't committed), and `base_cam_train.py` and `base_cam_collect.py`'s counts read the photos
 through it: a renamed hold counts under its right name, a photo marked wrong without one is left out. The window and the log are
 shared with `wrist_review.py` (`mahjong/photo_review.py`).
+
+### A hand against the robot: `scripts/play_match.py`
+
+Simulated only so far: the tiles are dealt by the computer, the page shows you yours, and the robot plays its own. No arm, no cameras.
+
+```
+python scripts/play_match.py --sim                  # opens the page: choose the table and the rules, then play
+python scripts/play_match.py --sim --misread 0.05   # the robot reads 1 tile in 20 wrong (--unread 0.05: can't read it)
+python scripts/play_match.py --sim --resume         # carry on the latest stopped hand, from the start of the step it was in
+```
+
+- **Table.** "You and the robot": nothing on the page or in the terminal gives its tiles away, and a tile it can't read is thrown for you to name. "With an operator":
+  the terminal prints the address of a second page, which shows the robot's hand and has the operator check every tile it reads. Keep it out of the player's sight.
+- **Rules.** Chicken hand: any complete hand wins. Hong Kong: a minimum of faan (points, 1 to start with), chow and seven pairs on or off. No flowers. `mahjong/rules.py` says what scores.
+- **Each robot discard waits for you**: Pass, Chow, Pong, Kong or Win. "It's another tile" puts its name right; "An earlier discard has the wrong name" does that for any tile thrown before.
+- **A claim or win by the robot is checked by you**: say which tile is another one, and the claim is undone. Those count as its silent errors.
+- **Stop** (or Esc) stops the hand. `--port N` fixes the page's address, `--no-browser` only prints it, `--seed N` deals the same tiles again.
+
+The page works on this computer only. `events.jsonl` and `checkpoint.json` in `sessions/<time>_match/` have the robot's tiles in them.
 
 ### Blurring faces in the base camera's photos
 

@@ -1,5 +1,5 @@
 """One hand of mahjong against one person: whose turn it is, claims, melds, both discard piles, the two walls and the result.
-No hardware and no screen: scripts/play_match.py (being built) tells it what happened on the table and asks what the robot does.
+No hardware and no screen: scripts/play_match.py tells it what happened on the table and asks what the robot does.
 
 The robot's concealed tiles are the secret here. `public_view` and the `public` half of every event are safe to show the
 person playing; `operator_view` and `private` aren't. A NotAllowed message is shown to the person, so it never says anything
@@ -384,7 +384,7 @@ class Match:
         tile = self.discards[OTHER[who]].pop()
         if who == HUMAN and (read := self.reads.pop()) not in (None, tile):
             self._wrong("discard", read, tile)
-        self.melds[who].append({"kind": kind, "tiles": [*own, tile], "concealed": False})
+        self.melds[who].append({"kind": kind, "tiles": sorted([*own, tile], key=game.INDEX.get), "concealed": False})
 
     def _declare(self, what, bring, snapshot, then=None):
         """The robot's tiles at `bring` are public now, place by place. `snapshot`: the state before, to go back to if they turn out to be other tiles."""

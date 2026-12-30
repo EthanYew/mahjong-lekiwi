@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Mahjong against the robot</title>
+<style>
+  :root { --felt: #14493a; --deep: #0d342a; --line: #2f6b58; --ink: #f4f1e6; --soft: #b5cdc2; --go: #f2c14e; --tile: #fbf8ee; --ink-tile: #1f2a2e; }
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 100vh; background: var(--felt); color: var(--ink); font: 18px/1.45 system-ui, sans-serif; display: grid; grid-template-rows: auto 1fr; }
+  header { display: flex; gap: 24px; align-items: center; padding: 12px 24px; background: var(--deep); }
+  header h1 { font-size: 20px; margin: 0; }
+  header span { color: var(--soft); }
+  header button { margin-left: auto; }
+  main { display: grid; grid-template-columns: minmax(380px, 5fr) 7fr; }
+  @media (max-width: 950px) { main { grid-template-columns: 1fr; } }
+  #side { padding: 28px 24px; background: var(--deep); border-right: 1px solid var(--line); }
+  #ask { margin-bottom: 32px; }
+  #ask h2 { font-size: 34px; line-height: 1.15; margin: 0 0 12px; text-wrap: balance; }
+  #ask p { font-size: 20px; white-space: pre-line; margin: 0 0 20px; }
+  .buttons { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 20px; }
+  button { font: inherit; font-size: 20px; min-height: 56px; padding: 8px 22px; border-radius: 10px; border: 2px solid var(--line); background: transparent; color: var(--ink); cursor: pointer; }
+  button:hover:not(:disabled) { border-color: var(--soft); }
+  button.go, button[aria-pressed=true] { background: var(--go); border-color: var(--go); color: #2a2107; font-weight: 600; }
+  button:disabled { opacity: .4; cursor: default; }
+  button.stop { background: #b3372b; border-color: #b3372b; min-height: 44px; font-weight: 600; }
+  :focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
+  #table { padding: 24px; display: grid; gap: 22px; align-content: start; }
+  h3 { font-size: 16px; font-weight: 600; margin: 0 0 8px; color: var(--soft); }
+  .row { display: flex; flex-wrap: wrap; gap: 6px; min-height: 52px; }
+  .meld { display: flex; gap: 2px; margin-right: 12px; }
+  .tile { width: 42px; height: 54px; border-radius: 6px; background: var(--tile); color: var(--ink-tile); display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1.05; font-size: 21px; font-weight: 600; box-shadow: 0 2px 0 #c9c1a3; }
+  .tile small { font-size: 11px; font-weight: 500; color: #5b6468; }
+  .tile.C { color: #a3241b; } .tile.D { color: #1d4f91; } .tile.B { color: #1b6b3a; }
+  .tile.last { outline: 4px solid var(--go); }
+  button.tile { padding: 0; min-height: 0; width: 52px; height: 66px; border: 0; font-size: 24px; }
+  button.tile[aria-pressed=true] { background: var(--go); outline: 3px solid #fff; }
+  fieldset { border: 0; padding: 0; margin: 0 0 18px; }
+  legend { padding: 0 0 8px; color: var(--soft); }
+  fieldset .buttons { margin: 0; }
+  #said { margin: 0; padding: 0; list-style: none; color: var(--soft); }
+  #said li:last-child { color: var(--ink); }
+  #private { border: 2px dashed var(--go); border-radius: 10px; padding: 14px; }
+</style>
+<header><h1>Mahjong against the robot</h1><span id="walls"></span><button class="stop" id="stop">Stop (Esc)</button></header>
+<main>
+  <div id="side"><section id="ask" aria-live="polite"></section><section><h3>What happened</h3><ul id="said"></ul></section></div>
+  <section id="table"></section>
+</main>
+<script>
+const key = new URLSearchParams(location.search).get("key"), $ = id => document.getElementById(id);
+const FACE = { C: "萬", D: "筒", B: "索", EW: "東", SW: "南", WW: "西", NW: "北", RD: "中", GD: "發", WD: "白" };
+let drawn = null;      // the question on the page: it's only rebuilt for a new one, so picks aren't lost when the table changes
+function el(tag, props = {}, ...kids) { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; }
+function tile(name, tag = "div") {
+  const suit = /^\d/.test(name) ? name[1] : "";
+  return el(tag, { className: `tile ${suit}`, title: name }, suit ? name[0] + FACE[suit] : FACE[name], el("small", {}, name));
+}
+function row(title, ...kids) { return el("div", {}, el("h3", {}, title), el("div", { className: "row" }, ...kids)); }
+async function post(path, body) { return fetch(`${path}?key=${key}`, { method: "POST", body: JSON.stringify(body) }); }
+function press(b, on) { b.setAttribute("aria-pressed", on); }
+
+function drawAsk(s) {
+  const id = s.stopped ? "stopped" : s.question ? s.question.id : s.waiting ? "waiting" : "robot";
+  if (id === drawn) return;
+  drawn = id;
+  const box = $("ask"), q = s.question;
+  if (!q || s.stopped) {
+    const [title, text] = s.stopped ? ["Stopped", "The hand is saved. The terminal says how to carry on."]
+      : s.waiting ? [s.who === "operator" ? "Waiting for the player" : "The operator is checking a tile", ""]
+      : ["The robot is playing", "Keep your hands off the table until it asks."];
+    return box.replaceChildren(el("h2", {}, title), el("p", {}, text));
+  }
+  const send = async answer => {
+    box.querySelectorAll("button").forEach(b => b.disabled = true);
+    const r = await post("/answer", { id: q.id, answer });
+    if (!r.ok) { drawn = null; poll.again(); }
+  };
+  box.replaceChildren(el("h2", {}, q.title), el("p", {}, q.text));
+  const buttons = el("div", { className: "buttons" });
+  if (q.form) {
+    const chosen = {}, sets = {};
+    const refresh = () => q.form.forEach(f => {
+      sets[f.name].querySelectorAll("button").forEach((b, i) => press(b, chosen[f.name] === i));
+      if (f.only_if) { const g = q.form.find(x => x.name === f.only_if[0]); sets[f.name].hidden = g.options[chosen[g.name]][1] !== f.only_if[1]; }
+    });
+    for (const f of q.form) {
+      chosen[f.name] = Math.max(0, f.options.findIndex(o => o[1] === f.default));
+      sets[f.name] = el("fieldset", {}, el("legend", {}, f.label), el("div", { className: "buttons" },
+        ...f.options.map((o, i) => el("button", { textContent: o[0], onclick: () => { chosen[f.name] = i; refresh(); } }))));
+      box.append(sets[f.name]);
+    }
+    refresh();
+    buttons.append(el("button", { className: "go", textContent: "Start", onclick: () => send({ form: chosen }) }));
+  }
+  if (q.pick) {
+    let picked = [];        // for a hand's own tiles, places in q.pick.from; else names, in the order pressed
+    const go = el("button", { className: "go", disabled: true, onclick: () => send({ pick: q.pick.once ? picked.map(i => q.pick.from[i]) : picked }) });
+    const grid = el("div", { className: "row" }), out = el("div", { className: "row" });
+    const refresh = () => {
+      go.disabled = picked.length !== q.pick.count;
+      go.textContent = q.pick.count > 1 ? `${q.pick.label} (${picked.length} of ${q.pick.count})` : q.pick.label;
+      [...grid.children].forEach((b, i) => press(b, picked.includes(q.pick.once ? i : q.pick.from[i])));
+      if (!q.pick.once && q.pick.count > 1) out.replaceChildren(...picked.map((n, i) => { const t = tile(n, "button"); t.title = "Take it out"; t.onclick = () => { picked.splice(i, 1); refresh(); }; return t; }));
+    };
+    q.pick.from.forEach((name, i) => {
+      const b = tile(name, "button");
+      b.onclick = () => {
+        const it = q.pick.once ? i : name;
+        if (q.pick.count === 1) picked = [it];
+        else if (q.pick.once && picked.includes(it)) picked = picked.filter(x => x !== it);
+        else if (picked.length < q.pick.count && picked.filter(x => x === it).length < 4) picked.push(it);
+        refresh();
+      };
+      grid.append(b);
+    });
+    refresh();
+    box.append(grid);
+    if (!q.pick.once && q.pick.count > 1) box.append(el("h3", { textContent: "Picked (press one to take it out)", style: "margin-top:18px" }), out);
+    buttons.append(go);
+  }
+  q.buttons.forEach((label, i) => buttons.append(el("button", { textContent: label, className: i === 0 && !q.pick && !q.form ? "go" : "", onclick: () => send({ button: i }) })));
+  box.append(buttons);
+}
+
+function drawTable(s) {
+  const v = s.view, t = [];
+  $("walls").textContent = v.left ? `Tiles left: robot ${v.left.robot}, you ${v.left.human}` : "";
+  if (s.private && s.private.hand) {
+    const p = s.private, tiles = Object.entries(p.hand).map(([slot, name]) => { const x = tile(name); x.title = slot; return x; });
+    if (p.holding) { const x = p.drawn ? tile(p.drawn) : el("div", { className: "tile" }, "?"); x.classList.add("last"); tiles.push(x); }
+    const r = row("The robot's hand (keep this page out of the player's sight)", ...tiles); r.id = "private"; t.push(r);
+  }
+  if (v.melds) for (const [who, label] of [["robot", "Robot"], ["human", "You"]]) {
+    if (v.melds[who].length) t.push(row(`${label}: melds`, ...v.melds[who].map(m => el("div", { className: "meld" }, ...m.tiles.map(n => tile(n))))));
+    const pile = v.discards[who].map(n => tile(n));
+    if (v.offered && v.turn === who) pile.at(-1).classList.add("last");
+    t.push(row(`${label}: discards`, ...pile));
+  }
+  if (v.yours) t.push(row("Your tiles (simulated)", ...v.yours.map(n => tile(n))));
+  $("said").replaceChildren(...s.said.map(l => el("li", {}, l)));
+  $("table").replaceChildren(...t);
+}
+
+async function poll() {
+  let seen = -1;
+  poll.again = () => { seen = -1; };
+  for (;;) {
+    try {
+      const r = await fetch(`/state?key=${key}&seen=${seen}`);
+      if (!r.ok) throw new Error(r.status);
+      const s = await r.json();
+      seen = s.version;
+      drawTable(s); drawAsk(s);
+    } catch {
+      drawn = null; seen = -1;
+      $("ask").replaceChildren(el("h2", {}, "Not connected"), el("p", {}, "The game has ended or its script has stopped. Look at the terminal."));
+      await new Promise(r => setTimeout(r, 1000));
+    }
+  }
+}
+$("stop").onclick = () => post("/stop", {});
+addEventListener("keydown", e => { if (e.key === "Escape") post("/stop", {}); });
+poll();
+</script>
+</html>
