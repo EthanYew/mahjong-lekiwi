@@ -100,7 +100,7 @@ def pickups(events):
                         "held": bool(e.get("success")), "step": e.get("step"), "turn": e.get("turn")})
     chosen = {e["turn"]: choice(e) for e in events if e["type"] in CHOICES}
     for e in events:
-        if e["type"] == "crude_pick" and e.get("attempt_dir") not in seen:
+        if e["type"] == "crude_pick" and e.get("attempt_dir") not in seen and not e.get("refused"):
             c = chosen.get(e.get("turn"), {})
             tile = {"pick_from_hand": c.get("discard"), "pick_from_zone": c.get("drawn")}.get(e.get("step"))
             out.append({"time": _t(e), "attempt_dir": e.get("attempt_dir"), "spot": e.get("spot"), "tile": tile,

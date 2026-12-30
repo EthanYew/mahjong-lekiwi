@@ -63,6 +63,7 @@ KINDS = {
     "killed": ("no session_end: killed, or still running", RESCUE),
     "rescan": ("tile not found or unreachable", RESCUE),
     "cancelled": ("tile choice cancelled", OBSERVATION),
+    "refused": ("the scripted pick stayed at its hover (nobody touched anything)", OBSERVATION),
     "spot_empty": ("no tile at a layout spot; the walk skipped it", OBSERVATION),
     "hover_rejected": ("rejected the hover (←)", RESCUE),
     "takeover": ("took the gamepad from the policy (DAgger)", RESCUE),
@@ -82,6 +83,7 @@ KINDS = {
     "zone_unchecked": ("played before the bench checked a pickup on the drop zone (--skip-zone-test)", OBSERVATION),
     # face-down play (scripts/play_face_down.py): pressing Enter on the reader's name is no question, a correction is
     "name_corrected": ("said a tile's name: the reader (the base camera's, or the overhead one's at --reveal) had it wrong, or had none", ASK),
+    "fd_asked": ("answered a question of the arm's mid-hand: where a tile or the wall lies, a miss, or whether the camera moved", ASK),
     "fd_by_hand": ("did a step by hand that the arm couldn't (a pick, a set-down, a lost tile)", RESCUE),
     "fd_conflict": ("unattended: a read made a fifth copy of a tile, and play went on with it", OBSERVATION),
 }
@@ -545,7 +547,8 @@ def derive(events):
             fields = {k: v for k, v in e.items() if k not in ("type", "time", "kind", "attempt_dir")}
             add(e["kind"], e.get("attempt_dir") or last_attempt, "logged", time, **fields)
         elif kind == "attempt_skipped":
-            skip = {"cancelled": "cancelled", "not_at_spot": "spot_empty"}.get(e.get("reason"), "rescan")
+            skip = {"cancelled": "cancelled", "not_at_spot": "spot_empty", "refused": "refused"}.get(e.get("reason"), "rescan")
+            last_attempt = e.get("attempt_dir") or last_attempt         # only a refused pick has its own
             add(skip, last_attempt, "logged", time, reason=e.get("reason"), tile=e.get("tile"),
                 **({"spot": e["spot"]} if e.get("spot") else {}))
         elif kind == "connect" and e.get("arm_at_rest") is False:

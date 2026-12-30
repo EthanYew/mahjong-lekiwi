@@ -114,7 +114,7 @@ from mahjong.hover_correction import HoverCorrection, append_record, grasp_recor
 from mahjong.perception import choose_tile, drain_stdin
 from mahjong.terminal_keys import Abort, TerminalKeys, new_events
 from mahjong.return_correction import Homes, ReturnCorrection, carried, check_landing, grip_for_return
-from mahjong.scripted_pick import ScriptedPick
+from mahjong.scripted_pick import ScriptedPick, refused_by
 from mahjong.session import Session, ask_conditions, ask_notes
 
 SCRIPT_LAYOUT = markers.ZONE_TEST_LAYOUT + markers.MOVED_SUFFIX     # the scripted pick's: where the arm is now
@@ -986,6 +986,19 @@ class Bench:
                 print("Wrist camera reopened — running the attempt again.")
                 return self.pickup(tile_name, ask, perturb, spot, camera_retries - 1)
             print(f"The wrist camera {CAMERA_PROBLEMS[problem]} again: skipping this attempt.")
+            return None
+        if refused_by(run) and not holding:     # the script never left its hover: no attempt, as a hover out of reach is none (the owner, 2026-12-30)
+            self.session.event("attempt_skipped", reason="refused", why=run["refused"], tile=tile["tile_name"], policy=self.policy.id, attempt_dir=attempt.name,
+                               hover_xy=hover["hover_xy"], **({"spot": spot["id"], "spot_xy": spot["xy"]} if spot else {}))
+            print(f"  The arm didn't go down ({run['refused']}): not counted as an attempt.")
+            self.last_attempt = attempt.name        # what a note, or play's step by hand, belongs to
+            self.log_keys(attempt.name, "pickup", presses)
+            if run["marks_s"] and not presses:      # pressed at the hover. Not asked about: the note command says more
+                self.session.intervention("unspecified", attempt_dir=attempt.name, marks_s=run["marks_s"])
+            if presses:             # the arm over the tile can still have touched something: the scan it's judged by
+                self.scan("after_pickup", attempt_dir=attempt.name, target_xy=list(tile["xy"]))
+                if not self.defer:
+                    self.check_scans()
             return None
         if self.arm.is_at_rest():   # else the scan after it's set down: a frame with the arm out shows it across the tiles
             self.snapshot(attempt / "overview_after.jpg")

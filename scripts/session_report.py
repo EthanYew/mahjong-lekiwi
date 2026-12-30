@@ -416,6 +416,10 @@ def main():
     if recoveries:
         print(f"  wrist camera: {recoveries}")
     attempts =[e for e in events if e["type"] == "attempt"]
+    refused = Counter(e.get("why") or e.get("refused") for e in events
+                      if e["type"] == "attempt_skipped" and e.get("reason") == "refused" or e["type"] == "crude_pick" and e.get("refused"))
+    for why, n in refused.items():
+        print(f"  not attempted: {n} pick(s) where the script stayed at its hover ({why})")
     if attempts:
         print(f"\n{len(attempts)} pickup attempt(s), {sum(a['success'] for a in attempts)} picked up")
         by = defaultdict(list)

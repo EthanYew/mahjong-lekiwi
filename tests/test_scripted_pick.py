@@ -1,6 +1,7 @@
 """The scripted pick (mahjong/scripted_pick.py): one order, one close, never open again; and the bench around it on the simulated arm."""
 import json
 import sys
+import threading
 from pathlib import Path
 
 import numpy as np
@@ -807,3 +808,74 @@ def test_wherever_the_script_picks_a_camera_that_moved_stops_it_first(tmp_path, 
     else:
         script.main(argv, ask=lambda *_: "")
     assert not picks and any(e["type"] == "session_end" for e in events_in(next(tmp_path.iterdir())))
+
+
+def stays_at_its_hover(monkeypatch):
+    start = sp.Picker.start
+
+    def refuse(self, *a):
+        start(self, *a)
+        del self.points
+        self.phase, self.why = "gave up", "out of reach"
+        return False
+    monkeypatch.setattr(sp.Picker, "start", refuse)
+
+
+def test_a_pick_that_never_left_its_hover_is_no_attempt_and_is_reported(monkeypatch, tmp_path, capsys):
+    """`20261230_103114_scripted`: 4 of 6 attempts were the script staying at its hover, each counted as a miss."""
+    import session_report
+    stays_at_its_hover(monkeypatch)
+    folder, events = bench_run(monkeypatch, tmp_path, ["--policy", "scripted_pick,sim", "--layout", "even-hand14-fwd", "--face-down", "--spots", "S7,S8", "--trials", "1"])
+    assert [e["policy"] for e in events if e["type"] == "attempt"] == []
+    assert [(e["reason"], e["why"], e["spot"]) for e in events if e["type"] == "attempt_skipped"] == [("refused", "out of reach", "S7"), ("refused", "out of reach", "S8")]
+    done, = [e for e in events if e["type"] == "trials_done"]
+    assert done["results"] == [] and done["skipped_spots"] == ["S7", "S8"]
+    capsys.readouterr()
+    monkeypatch.setattr(sys, "argv", ["session_report.py", str(folder)])
+    session_report.main()
+    assert "not attempted: 2 pick(s) where the script stayed at its hover (out of reach)" in capsys.readouterr().out
+
+
+def test_a_pick_a_person_took_over_is_an_attempt_whatever_the_script_said():
+    assert sp.refused_by({"refused": "out of reach"}) and not sp.refused_by({"refused": "out of reach", "takeover_step": 3}) and not sp.refused_by({})
+
+
+def test_a_refused_pick_is_nobodys_rescue_and_keeps_the_keys_pressed_during_it(monkeypatch, tmp_path):
+    import bench
+    import run_scripted
+    from mahjong import interventions
+    from mahjong.scorecard import policy_rows
+    stays_at_its_hover(monkeypatch)
+    monkeypatch.setattr(config, "SESSIONS", tmp_path)
+    b = run_scripted.make_bench(bench.parse_args(["--sim", "--policy", "sim,scripted_pick", "--layout", "even-hand14-fwd", "--face-down", "--spots", "S7", "--trials", "1"]))
+    run_ = sp.ScriptedPick.run
+    monkeypatch.setattr(sp.ScriptedPick, "run", lambda self, *a, **k: (b.keys.press("b"), run_(self, *a, **k))[1])
+    try:
+        b.trials(1)
+        refused = b.last_attempt
+    finally:
+        b.close()
+    events = events_in(b.session.dir)
+    skip, = [e for e in events if e["type"] == "attempt_skipped"]
+    assert skip["attempt_dir"] == refused
+    pressed, = [e for e in events if e["type"] == "keys"]
+    assert pressed["attempt_dir"] == refused and any(e["type"] == "detections" and e.get("attempt_dir") == refused for e in events)
+    found = interventions.derive(events)
+    assert {(i["kind"], i["attempt_dir"]) for i in found} == {("refused", refused), ("collided", refused)}
+    assert policy_rows(events, found)["sim"]["steps"] == 0
+
+
+def test_a_mark_pressed_over_a_refused_tile_is_kept(monkeypatch, tmp_path):
+    import bench
+    import run_scripted
+    stays_at_its_hover(monkeypatch)
+    monkeypatch.setattr(config, "SESSIONS", tmp_path)
+    b = run_scripted.make_bench(bench.parse_args(["--sim", "--policy", "scripted_pick", "--layout", "even-hand14-fwd", "--face-down", "--spots", "S7", "--trials", "1"]))
+    b.mark, run_ = threading.Event(), sp.ScriptedPick.run
+    monkeypatch.setattr(sp.ScriptedPick, "run", lambda self, *a, **k: (b.mark.set(), run_(self, *a, **k))[1])
+    try:
+        b.trials(1)
+    finally:
+        b.close()
+    marked, = [e for e in events_in(b.session.dir) if e["type"] == "intervention"]
+    assert (marked["kind"], marked["attempt_dir"]) == ("unspecified", b.last_attempt)

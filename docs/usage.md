@@ -638,7 +638,8 @@ one that hasn't moved keeps its name. Leave out `--face-down` for tiles lying fa
 
 Before the arm goes over a tile, the overhead camera reads how it's turned (`mahjong/lay.py`), and the jaws turn with it if it's 7 degrees or more off the
 layout's angle (8 face up); it prints when they do, and when it can't read the tile and goes by the layout. A tile turned more than about 45 degrees is left alone: straighten it. At S1, S2 and S4 the wrist runs out of roll sooner for
-one turned clockwise (seen from above), from about 30 degrees at S2: the script says so and doesn't go down. `--no-look` turns that off. For a turned tile the jaws also aim up to 2.3 mm to one side (`TURNED_ASIDE_M`; a tile lying
+one turned clockwise (seen from above), from about 30 degrees at S2: the script says so and doesn't go down. A pick it doesn't go down for isn't an attempt: it's in no count, the trials go on to the next spot (for a paired policy too), and
+`session_report.py` lists it as "not attempted". `--no-look` turns the check off. For a turned tile the jaws also aim up to 2.3 mm to one side (`TURNED_ASIDE_M`; a tile lying
 as laid is aimed at as before). A back is aimed at where this check has it, as in `play_face_down.py`; a face, or a back it can't read, where the scan has it.
 If the scan missed the tile (`--face-down`), the arm goes where this check has it, up to 16 mm from the spot's saved place, and it says so. After a return it looks the same way for a back the scan doesn't show near its home, before the landing is judged.
 
@@ -1776,7 +1777,8 @@ python scripts/play_face_down.py --sim                    # simulated arm and ca
 5. **The end check.** Turn the 13 over and say which the robot had wrong (`S3=5C`), or Enter if none, or `s` to skip it. A tile it
    had wrong without anyone noticing is a silent error. After a win, the tile it won on is on the drop zone: say it as `ZONE=5C`
    if it's wrong. The hand is graded as play's are (`session_report.py`): pressing Enter on
-   a read isn't a question, a correction is (`name_corrected`), a step done by hand is a rescue (`fd_by_hand`).
+   a read isn't a question, a correction is (`name_corrected`), and so is anything the arm stops to ask you mid-hand: about the wall, a tile it can't place,
+   a miss or the camera (`fd_asked`). A step done by hand is a rescue (`fd_by_hand`).
 
 **`--reveal`** skips step 2, the arm picking up all 13 to read them. It replaces steps 1-3, the same with `--unattended`:
 
