@@ -1,6 +1,7 @@
 """The scripted pick (mahjong/scripted_pick.py): one order, one close, never open again; and the bench around it on the simulated arm."""
 import json
 import sys
+import threading
 from pathlib import Path
 
 import numpy as np
@@ -862,3 +863,19 @@ def test_a_refused_pick_is_nobodys_rescue_and_keeps_the_keys_pressed_during_it(m
     found = interventions.derive(events)
     assert {(i["kind"], i["attempt_dir"]) for i in found} == {("refused", refused), ("collided", refused)}
     assert policy_rows(events, found)["sim"]["steps"] == 0
+
+
+def test_a_mark_pressed_over_a_refused_tile_is_kept(monkeypatch, tmp_path):
+    import bench
+    import run_scripted
+    stays_at_its_hover(monkeypatch)
+    monkeypatch.setattr(config, "SESSIONS", tmp_path)
+    b = run_scripted.make_bench(bench.parse_args(["--sim", "--policy", "scripted_pick", "--layout", "even-hand14-fwd", "--face-down", "--spots", "S7", "--trials", "1"]))
+    b.mark, run_ = threading.Event(), sp.ScriptedPick.run
+    monkeypatch.setattr(sp.ScriptedPick, "run", lambda self, *a, **k: (b.mark.set(), run_(self, *a, **k))[1])
+    try:
+        b.trials(1)
+    finally:
+        b.close()
+    marked, = [e for e in events_in(b.session.dir) if e["type"] == "intervention"]
+    assert (marked["kind"], marked["attempt_dir"]) == ("unspecified", b.last_attempt)

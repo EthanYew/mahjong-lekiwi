@@ -993,6 +993,8 @@ class Bench:
             print(f"  The arm didn't go down ({run['refused']}): not counted as an attempt.")
             self.last_attempt = attempt.name        # what a note, or play's step by hand, belongs to
             self.log_keys(attempt.name, "pickup", presses)
+            if run["marks_s"] and not presses:      # pressed at the hover. Not asked about: the note command says more
+                self.session.intervention("unspecified", attempt_dir=attempt.name, marks_s=run["marks_s"])
             if presses:             # the arm over the tile can still have touched something: the scan it's judged by
                 self.scan("after_pickup", attempt_dir=attempt.name, target_xy=list(tile["xy"]))
                 if not self.defer:
