@@ -222,7 +222,7 @@ def test_an_old_wrong_name_never_blocks_the_person():
     m.robot_drew("RD")
     m.robot_discards(DRAWN)
     m.human_passes()
-    with pytest.raises(NotAllowed, match="an earlier discard"):
+    with pytest.raises(NotAllowed, match="a discard or a meld"):
         m.human_kongs("9C")
     m.rename_discard(ROBOT, 0, "9D")
     m.discards[HUMAN][1] = "1B"
@@ -247,6 +247,31 @@ def test_a_meld_named_wrong_never_blocks_the_thrown_tiles_name():
         m.rename_meld(0, ["4D", "4D", "4D"])
     m.rename_meld(0, ["2D", "3D", "4D"])
     assert game.too_many(m.table()) == []
+
+
+def test_a_misread_found_in_the_persons_meld_counts():
+    m = Match(hand(NOTHING))
+    m.robot_drew("4D")
+    m.robot_discards(DRAWN)                     # really a 7D
+    m.human_claims("chow", ["5D", "6D"])
+    assert m.misreads() == []
+    m.rename_meld(0, ["5D", "6D", "7D"])
+    assert m.misreads() == [{"where": "discard", "read": "4D", "name": "7D"}]
+    m.rename_meld(0, ["4D", "5D", "6D"])        # and the person's slip put back doesn't
+    assert m.misreads() == []
+
+
+def test_the_persons_word_on_a_tile_is_taken_though_its_a_fifth():
+    m = Match(hand("1C 2C 3C 4C 5C 6C 7D 8D 5B 5B WD WD NW"), first=HUMAN)
+    m.discards[HUMAN] = ["RD"] * 4              # one of them named wrong
+    m.human_discards("WD")
+    m.robot_claims("pong", ["WD", "WD"])
+    m.shown_wrong({"S12": "RD"})
+    assert m.hand["S12"] == "RD" and m.phase == "draw"
+    m.robot_drew("9C")
+    m.robot_discards(DRAWN)
+    m.name_discard("RD")
+    assert m.offered() == "RD" and len(m.misreads()) == 2
 
 
 def test_five_already_on_the_table_dont_refuse_other_tiles():
