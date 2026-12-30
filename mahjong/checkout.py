@@ -173,6 +173,17 @@ def worktrees(repo=None):
     return found[1:]
 
 
+def lock_reason(tree, repo=None):
+    """Why git won't remove this worktree ("" when it isn't locked). A Claude session locks its own until it's ended, even once finished."""
+    here = False
+    for line in git("worktree", "list", "--porcelain", repo=repo).splitlines():
+        if line.startswith("worktree "):
+            here = Path(line.split(" ", 1)[1]).resolve() == Path(tree).resolve()
+        elif here and line.split(" ", 1)[0] == "locked":
+            return line.removeprefix("locked").strip() or "no reason given"
+    return ""
+
+
 def merged(branch, repo=None, base=BASE):
     """Every commit of branch is on base, by content (a merge, a rebase or a cherry-pick all count)."""
     out = git("cherry", base, branch, repo=repo)
