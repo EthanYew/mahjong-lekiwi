@@ -2,6 +2,8 @@
 paths:
   - "scripts/play.py"
   - "mahjong/game.py"
+  - "mahjong/match.py"
+  - "mahjong/rules.py"
   - "mahjong/identity.py"
   - "mahjong/markers.py"
   - "mahjong/hand_view.py"
@@ -60,3 +62,7 @@ Autonomous play: names, questions, the window and the drop zone. Evidence in `do
 - **The drop zone is benched before play.** Play reaches the drawn tile's spot only mid-hand. `even-hand14-fwd` is `even-hand13-fwd` + that spot (S7: moved there from S13 on 2026-11-20, mid-row picks being the reliable ones and draws and discards most of a hand's picks); `play.py` refuses to start until a
   bench session has picked up and returned a tile within 25mm of the taught zone (`markers.zone_test`), on that layout: a bench from before the arm
   moved was at another place on the mat (93 attempts on `even-hand14` counted at the moved S7 until 2026-12-26).
+- **Against a person, nothing shown may depend on the robot's concealed tiles** (`match.py`, the owner's call, 2026-12-30). Solitaire's prompts name them
+  ("5C at S3 wasn't picked"), so they can't be reused as they are. What goes on the screen comes from `Match.public_view`, an event's `public` half or a
+  `NotAllowed` message; the rest is for the log and the operator. A refusal counts too: "that would make five 5Cs" gives a tile away if the robot's hand was in the count.
+  `tests/test_match.py` swaps the concealed tiles at every step of whole hands and compares what's shown: a new step goes in its list.

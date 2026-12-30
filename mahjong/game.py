@@ -1,4 +1,4 @@
-"""The game side of autonomous play (scripts/play.py): which tile to discard, whether the hand has won, and
+"""The game side of play (scripts/play.py, play_face_down.py, mahjong/match.py): which tile to discard, whether the hand has won, and
 whether the table still matches what the robot thinks it holds. No hardware here.
 
 Terms: *shanten* is how many tiles a hand is from ready (0 = one tile from winning, "tenpai"; -1 = won).
@@ -8,8 +8,10 @@ can't be drawn (docs/autonomy_plan.md, "Decided").
 
 Our own shanten code, not the `mahjong` library's: this repo's package is also called `mahjong`, so
 `from mahjong.shanten import Shanten` finds this package from the repo root (tests/test_game.py checks
-the two agree, running the library from outside the repo). Closed hands only: no calls (pon/chi/kan),
-no flowers.
+the two agree, running the library from outside the repo). No flowers.
+
+A hand with exposed melds (match.py) is given as its concealed tiles only: 13 or 14 less 3 for each meld, a
+kong counting as 3, so the number of tiles says how many melds are out. `seven_pairs=False` leaves that hand out.
 
 Tile names are the detector's (detector.TILE_NAMES): 1-9 + C (characters), D (dots), B (bamboo); winds
 EW SW WW NW; dragons WD GD RD; flowers 1F-4F (not playable here).
@@ -69,25 +71,41 @@ def _suit_options(suit_counts):
     return frozenset(out)
 
 
+@lru_cache(maxsize=None)
+def _suit_best(suit_counts):
+    """_suit_options without the splits that can't win: for each number of melds, only the most partials."""
+    best = {}
+    for m, p in _suit_options(suit_counts):
+        best[m] = max(p, best.get(m, 0))
+    return tuple(best.items())
+
+
+@lru_cache(maxsize=None)
 def _honor_options(honor_counts):
     melds = sum(v >= 3 for v in honor_counts)
     pairs = sum(v == 2 for v in honor_counts)
-    return {(melds, pairs)}
+    return ((melds, pairs),)
+
+
+def _exposed(c):
+    """How many melds are out on the table, from the number of concealed tiles left."""
+    return (HAND_SIZE + 1 - sum(c)) // 3
 
 
 def _regular(c):
     """Shanten toward four melds and a pair: 8 - 2 x melds - partials - (pair), with melds + partials
     at most 4, minimised over every split, with and without a pair set aside as the head."""
-    best = 8
+    out = _exposed(c)
+    best = 8 - 2 * out
 
     def score(c, head):
         combos = {(0, 0)}
-        for part in (_suit_options(tuple(c[0:9])), _suit_options(tuple(c[9:18])), _suit_options(tuple(c[18:27])),
-                     _honor_options(c[27:34])):
+        for part in (_suit_best(tuple(c[0:9])), _suit_best(tuple(c[9:18])), _suit_best(tuple(c[18:27])),
+                     _honor_options(tuple(c[27:34]))):
             combos = {(m1 + m2, p1 + p2) for m1, p1 in combos for m2, p2 in part}
-        value = 8
+        value = 8 - 2 * out
         for m, p in combos:
-            m = min(m, 4)
+            m = min(m + out, 4)
             p = min(p, 4 - m)
             value = min(value, 8 - 2 * m - p - head)
         return value
@@ -113,11 +131,13 @@ def _thirteen_orphans(c):
     return 13 - kinds - pair
 
 
-def shanten(c):
-    """Shanten of a closed hand (34 counts, 13 or 14 tiles): the best of the regular shape, seven pairs
-    and thirteen orphans. -1 on a 14-tile win."""
+def shanten(c, seven_pairs=True):
+    """Shanten of a hand's concealed tiles (34 counts): the best of the regular shape and, with no meld out,
+    seven pairs and thirteen orphans. -1 on a win."""
     c = list(c)
-    return min(_regular(c), _seven_pairs(c), _thirteen_orphans(c))
+    if _exposed(c):
+        return _regular(c)
+    return min(_regular(c), _thirteen_orphans(c), *([_seven_pairs(c)] if seven_pairs else []))
 
 
 def copies_left(hand_counts, visible=()):
@@ -126,28 +146,28 @@ def copies_left(hand_counts, visible=()):
     return [max(0, COPIES - h - s) for h, s in zip(hand_counts, seen)]
 
 
-def improving_tiles(names13, visible=()):
-    """[(name, copies left)] for each kind of draw that lowers a 13-tile hand's shanten. On a ready hand
+def improving_tiles(names13, visible=(), seven_pairs=True):
+    """[(name, copies left)] for each kind of draw that lowers a 13-tile hand's shanten (fewer tiles with melds out). On a ready hand
     (shanten 0) these are exactly the tiles that win."""
     c = counts(names13)
-    base = shanten(c)
+    base = shanten(c, seven_pairs)
     left = copies_left(c, visible)
     out = []
     for k in range(34):
         if c[k] >= COPIES:
             continue
         c[k] += 1
-        if shanten(c) < base:
+        if shanten(c, seven_pairs) < base:
             out.append((NAMES[k], left[k]))
         c[k] -= 1
     return out
 
 
-def ukeire(names13, visible=()):
+def ukeire(names13, visible=(), seven_pairs=True):
     """(kinds, tiles, base shanten) for a 13-tile hand: the kinds of draw that lower its shanten, and how
     many copies of them are left."""
-    tiles = improving_tiles(names13, visible)
-    return len(tiles), sum(left for _, left in tiles), shanten(counts(names13))
+    tiles = improving_tiles(names13, visible, seven_pairs)
+    return len(tiles), sum(left for _, left in tiles), shanten(counts(names13), seven_pairs)
 
 
 def seeking(names13, visible=()):
@@ -208,21 +228,21 @@ def melds(names14):
     return [[NAMES[k] for k in TERMINALS for _ in range(c[k])]]
 
 
-def choose_discard(hand, drawn, visible=()):
+def choose_discard(hand, drawn, visible=(), seven_pairs=True):
     """Which of the 14 tiles (the 13 `hand` names in slot order, then `drawn`) to discard. Ranked by the
     shanten left, then the improving tiles still left (copies), then the improving kinds, then the drawn
     tile first (one manipulation instead of two), then the lower slot. `visible`: tiles seen elsewhere
-    (the discards so far). Returns (best, every candidate), each {index (13 = the drawn tile), tile_name,
-    shanten_after, ukeire_kinds, ukeire_tiles}."""
-    fourteen = list(hand) + [drawn]
+    (the discards so far, and any melds). `drawn` None: the discard after a claim, all of it from the hand. Returns
+    (best, every candidate), each {index (len(hand) = the drawn tile), tile_name, shanten_after, ukeire_kinds, ukeire_tiles}."""
+    fourteen = list(hand) + ([] if drawn is None else [drawn])
     candidates, seen = [], {}
     for i, name in enumerate(fourteen):
         if name not in seen:            # the same name leaves the same hand
-            kinds, tiles, after = ukeire(fourteen[:i] + fourteen[i + 1:], visible)
+            kinds, tiles, after = ukeire(fourteen[:i] + fourteen[i + 1:], visible, seven_pairs)
             seen[name] = {"shanten_after": after, "ukeire_kinds": kinds, "ukeire_tiles": tiles}
         candidates.append({"index": i, "tile_name": name, **seen[name]})
     candidates.sort(key=lambda c: (c["shanten_after"], -c["ukeire_tiles"], -c["ukeire_kinds"],
-                                   c["index"] != HAND_SIZE, c["index"]))
+                                   c["index"] != len(hand), c["index"]))
     return candidates[0], candidates
 
 
