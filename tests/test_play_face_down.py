@@ -1327,3 +1327,25 @@ def test_a_miss_a_person_was_asked_about_isnt_clean(monkeypatch, tmp_path):
     folder, prompts = run(script, [*FWD, "--unattended"], [*LIGHT, "", "", "", "e", ""])
     assert sum("Check the tile is where it should be" in p for p in prompts) == 1
     assert events_of(folder, "hand_end")[0]["grade"] == "attended"
+
+
+def test_a_draw_the_script_doesnt_go_down_for_is_asked_about_but_is_no_attempt(monkeypatch, tmp_path):
+    from mahjong import play_log
+    from mahjong.scripted_pick import Picker
+    start, calls = Picker.start, []
+
+    def once(self, *a):
+        calls.append(1)
+        ok = start(self, *a)
+        if len(calls) == 1:
+            del self.points
+            self.phase, self.why, ok = "gave up", "out of reach", False
+        return ok
+    monkeypatch.setattr(Picker, "start", once)
+    script, _, _ = scripted_hand(monkeypatch, tmp_path)
+    folder, prompts = run(script, [*FWD, "--unattended"], [*LIGHT, "", "", "", "e", ""])
+    events = read_events(folder)
+    picks, attempts = events_of(folder, "crude_pick"), events_of(folder, "attempt")
+    assert picks[0]["refused"] == "out of reach" and len(attempts) == len(picks) - 1 == len(play_log.pickups(events))
+    assert "didn't go down" in events_of(folder, "crude_break")[0]["what"]
+    assert sum("Check the tile is where it should be" in q for q in prompts) == 1 and events_of(folder, "hand_end")[0]["grade"] == "attended"

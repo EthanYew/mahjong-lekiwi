@@ -11,6 +11,7 @@ import numpy as np
 from . import base_cam, base_cam_collect, camera, config, face_down_rig, game, layout, play_log, privacy, takeover, wall_test
 from .perception import drain_stdin
 from .scripted_aim import Aims
+from .scripted_pick import refused_by
 
 SHALLOW_MIN_READING = 2.0   # jaws shut on nothing read 0.6-0.9. A held tile's reading fell from 9.5 to 3.0 over 2026-11-09, under holds_tile's margin (not a shallow grip, as first thought)
 FLOW = ("Each turn: you feed the wall, the arm draws a tile and shows it to the base camera, you confirm its name with the tile still in the jaws,\n"
@@ -249,15 +250,17 @@ class Run(Aims):
                         continue
             one_high = layer == "top" and not pick["holding"] and not shallow and self.shows_one_high(pick)
             noted = {"one_high": True} if one_high else {}
+            refused = None if pick["holding"] or shallow or camera_stop or arm_lost else refused_by(pick["run"])      # it never went down: a pick that was asked for, but no attempt
             self.rig.session.event("crude_pick", turn=self.turn_no, step=step, spot=spot["id"], held=bool(pick["holding"] or shallow), shallow=shallow, jaw_reading=pick["gripper_measured"],
                                    stop_reason=pick["run"]["stop_reason"], grasp_clearance_m=takeover.policy_view(pick["run"]).get("grasp_clearance_m"),
                                    takeover_s=pick["run"].get("takeover_s"), hover_raise_m=raise_m, hover_back_m=back_m, attempt_dir=pick["attempt"].name,
-                                   **({"arm_lost": True} if arm_lost else {}), **noted)
-            self.rig.session.event("attempt", **play_log.pickup_fields(
-                policy=self.rig.policy.id, attempt_dir=pick["attempt"].name, tile=tile, hover=pick["hover"], offset_m=pick["offset_m"],
-                holding=pick["holding"], command=pick["gripper_command"], measured=pick["gripper_measured"], success=bool(pick["holding"] or shallow),
-                correction=self.rig.correction.name, layout=self.args.layout, spot=spot, squeezed_from=pick.get("squeezed_from")),
-                face_down=True, step=step, turn=self.turn_no, **({"picked_xy": pick["picked_xy"]} if pick["picked_xy"] != list(spot["xy"]) else {}), hover_raise_m=raise_m, hover_back_m=back_m, **noted, **takeover.policy_view(pick["run"]))
+                                   **({"arm_lost": True} if arm_lost else {}), **({"refused": refused} if refused else {}), **noted)
+            if not refused:
+                self.rig.session.event("attempt", **play_log.pickup_fields(
+                    policy=self.rig.policy.id, attempt_dir=pick["attempt"].name, tile=tile, hover=pick["hover"], offset_m=pick["offset_m"],
+                    holding=pick["holding"], command=pick["gripper_command"], measured=pick["gripper_measured"], success=bool(pick["holding"] or shallow),
+                    correction=self.rig.correction.name, layout=self.args.layout, spot=spot, squeezed_from=pick.get("squeezed_from")),
+                    face_down=True, step=step, turn=self.turn_no, **({"picked_xy": pick["picked_xy"]} if pick["picked_xy"] != list(spot["xy"]) else {}), hover_raise_m=raise_m, hover_back_m=back_m, **noted, **takeover.policy_view(pick["run"]))
             if shallow:
                 self.shallow += 1
                 print("  A tile in the jaws, on a low reading: carrying on with it.")
@@ -269,7 +272,7 @@ class Run(Aims):
                 layer, label, raise_m, back_m, tries, camera_reruns = *self.one_high_pick(label), 0, camera.RERUNS
                 continue
             tries, camera_reruns = tries + 1, camera.RERUNS      # the next try gets its own rerun
-            self.broke(step, f"missed at {spot['id']} (stop: {pick['run']['stop_reason']})")
+            self.broke(step, f"didn't go down at {spot['id']} ({refused})" if refused else f"missed at {spot['id']} (stop: {pick['run']['stop_reason']})")
             if tries < 2 and self.goes_again(pick, layer):
                 continue
             drain_stdin()
@@ -281,7 +284,7 @@ class Run(Aims):
                                   + "h = do this one by hand: ").strip().lower()
                 if answer == "h":
                     return None
-                self.answered(step, f"missed at {spot['id']}")
+                self.answered(step, f"{'did not go down' if refused else 'missed'} at {spot['id']}")
                 if answer == "1" and may_be_one:
                     self.found_one_high("a person said so")
                     layer, label, raise_m, back_m, tries = *self.one_high_pick(label), 0

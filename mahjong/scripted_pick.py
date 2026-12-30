@@ -362,6 +362,11 @@ class Picker:
         return self.phase == "gave up"
 
 
+def refused_by(run):
+    """Why the script never left its hover in this run (policy.run's result), or None. It's no attempt then, unless a person took over."""
+    return run.get("refused") if run.get("takeover_step") is None else None
+
+
 class ScriptedPick:
     """A Picker in a policy's place in policy.run: the camera's stops, the joint limits, the stop once held and lifted, Esc and the cap are ACT's.
     aim() names the tile before each pickup (scripts/run_scripted.py). The wrist picture isn't steered by, only
@@ -442,7 +447,7 @@ class ScriptedPick:
         if drifted:
             print(f"  WARNING: {drifted['text']}")
         mine = result.get("takeover_step") is None or self.kept_grip(trace_dir, result["takeover_step"])
-        if self.refused:        # logged with the attempt: a miss that never went down looks like any other without it
+        if self.refused:        # not an attempt (refused_by)
             result = {**result, "refused": self.refusal}
         return {**result, "turned_shift_xy": [float(v) for v in self.shift] if mine else [0.0, 0.0]}      # a return takes it out (grip_for_return)
 
