@@ -230,6 +230,25 @@ def test_an_old_wrong_name_never_blocks_the_person():
     assert m.misreads() == [{"where": "discard", "read": "9C", "name": "9D"}]
 
 
+def test_a_meld_named_wrong_never_blocks_the_thrown_tiles_name():
+    m = Match(hand(NOTHING))
+    m.robot_drew("4D")
+    m.robot_discards(DRAWN)
+    m.human_claims("chow", ["5D", "6D"])        # really 2D 3D
+    m.discards[HUMAN] = ["5D"] * 2
+    m.human_discards("5D")
+    m.robot_passes()
+    m.robot_drew("RD")
+    m.robot_discards("S5")
+    assert m.phase == "name"
+    m.name_discard("5D")
+    assert m.offered() == "5D" and m.misreads() == []
+    with pytest.raises(NotAllowed):
+        m.rename_meld(0, ["4D", "4D", "4D"])
+    m.rename_meld(0, ["2D", "3D", "4D"])
+    assert game.too_many(m.table()) == []
+
+
 def test_five_already_on_the_table_dont_refuse_other_tiles():
     m = Match(hand(NOTHING), first=HUMAN)
     m.discards[HUMAN] = ["5C"] * 5
@@ -519,6 +538,7 @@ def test_nothing_public_depends_on_the_robots_concealed_tiles():
         assert Match.from_dict(other).public_view() == m.public_view()
         steps = [lambda x: x.human_discards("RD"), lambda x: x.human_discards("5C"), lambda x: x.human_kongs("5C"), lambda x: x.human_passes(),
                  lambda x: x.human_claims("pong", [m.offered() or "5C"] * 2), lambda x: x.human_wins(t.mine), lambda x: x.name_discard("RD"), lambda x: x.rename_discard(HUMAN, 0, "RD"),
+                 lambda x: x.rename_meld(0, ["5C"] * 3),
                  lambda x: x.robot_drew(x.hand["S1"] if "S1" in x.hand else None), lambda x: x.robot_passes()]
         for step in steps:
             said = []

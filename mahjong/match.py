@@ -242,7 +242,9 @@ class Match:
         self._need(("name", "claim"), ROBOT)
         if self.phase == "claim":
             return self.rename_discard(ROBOT, len(self.discards[ROBOT]) - 1, name)
-        self._check_public(name)
+        if not game.is_playable(name):
+            raise NotAllowed(f"{name} isn't a tile in this game")
+        # a fifth is taken too: they're looking at the tile, and the wrong name may be in a meld, with no other way on from here
         self.discards[ROBOT].append(name)
         self.phase = "claim"
         self._event("discard_named", {"tile": name, "read": None}, {"read": self.reads[-1]})
@@ -263,6 +265,24 @@ class Match:
             raise
         pile[index] = name
         self._event("discard_named", {"tile": name, "read": was})
+        self._note_copies()
+
+    def rename_meld(self, index, tiles):
+        """The person gave a meld of theirs the wrong tiles. The kind can't change."""
+        self._need(("draw", "discard", "name", "claim"))
+        if not 0 <= index < len(self.melds[HUMAN]):
+            raise NotAllowed("There's no such meld")
+        meld = self.melds[HUMAN][index]
+        if rulebook.meld_kind(tiles) != meld["kind"]:
+            raise NotAllowed(f"{' '.join(tiles)} isn't a {meld['kind']}")
+        was, meld["tiles"] = meld["tiles"], []
+        try:
+            self._check_public(*tiles)
+        except NotAllowed:
+            meld["tiles"] = was
+            raise
+        meld["tiles"] = list(tiles)
+        self._event("meld_named", {"tiles": tiles, "read": was})
         self._note_copies()
 
     # --- what the robot declares ---------------------------------------------------------------------------------------
