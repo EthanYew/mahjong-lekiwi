@@ -62,7 +62,7 @@ class FakeTwin:
             if self.held is not None:
                 self.tiles[self.held].update(xy=[float(v) for v in tool[:2]], above_rest_m=float(kinematics.tip_clearance(q)))
             self.reply = True
-        elif op == "step":
+        elif op in ("step", "mark"):
             self.reply = True
         elif op == "render":
             self.reply = np.zeros((480, 640, 3), np.uint8)

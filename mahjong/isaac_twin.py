@@ -179,7 +179,9 @@ class TwinPolicy:
         before = self.client.call("tiles")
         q = arm.measured()
         tool = kinematics.tool_point({j: v + self.offsets.get(j, 0.0) for j, v in q.items()})[:2]    # in the sim's frame
+        self.client.call("mark", {"attempt": Path(trace_dir).name, "at": "start"})
         summary = self.policy.run(arm, camera, trace_dir, **kwargs)
+        self.client.call("mark", {"attempt": Path(trace_dir).name, "at": "end"})
         truth = judge_truth(before, self.client.call("tiles"), tool)
         if self.mat is not None:        # tiles put back on their spots before this attempt
             truth["put_back"], self.mat.put_back = sorted(set(self.mat.put_back)), []

@@ -46,6 +46,11 @@ parser.add_argument("--jaw-probe", type=Path, help="find where the jaws hold a s
 parser.add_argument("--replay", type=Path, help="replay the attempts in this replay_jobs.json (sim_twin/replay.py)")
 parser.add_argument("--only", help="with --replay: these attempts only (comma-separated prefixes, e.g. 003,010)")
 parser.add_argument("--serve", type=Path, help="serve the twin for bench.py --sim --twin, with this layout (sim_twin/twin.py)")
+parser.add_argument("--record", type=Path, help="with --serve: write every 30 Hz step's joints and tile poses to this "
+                    "JSONL, for --film")
+parser.add_argument("--film", type=Path, help="render a third-person view of a --record log, gripper shown (with --layout, --out)")
+parser.add_argument("--out", type=Path, help="with --film: the folder for the frames (frame N of the log: NNNNNN.jpg)")
+parser.add_argument("--frames", help="with --film: only these, as START:END[:STEP]")
 parser.add_argument("--port", type=int, default=6011, help="with --serve: the local port (mahjong/isaac_twin.py's ADDRESS)")
 parser.add_argument("--mat", default="standard", choices=["standard", "plain"],
                     help="the standard mat (stripes lined up by fit_mat.py) or plain dark ground")
@@ -648,7 +653,67 @@ def wrist_frame(sim, camera, lens, model, layer, q, frame=None):
     return np.ascontiguousarray(lens.paste_jaws(lens.distort(rgb), layer)[..., ::-1])
 
 
-def serve(sim, scene, camera, lens, model, layout, port):
+# The film's camera, in the base frame: where it stands and what it looks at, ahead of the arm and to one side
+FILM_EYE, FILM_TARGET = (0.57, -0.53, 0.27), (0.15, -0.02, 0.05)
+FILM_SIZE, FILM_FOCAL_PX = (960, 720), 1150.0
+
+
+def film_camera_cfg(renderer="newton"):
+    eye, target = (spec.base_to_world(p) for p in (FILM_EYE, FILM_TARGET))
+    forward = (target - eye) / np.linalg.norm(target - eye)
+    right = np.cross(forward, [0.0, 0.0, 1.0])
+    right /= np.linalg.norm(right)
+    R = np.column_stack([right, np.cross(forward, right), forward])         # OpenCV: x right, y down, z forward
+    w, h = FILM_SIZE
+    K = [FILM_FOCAL_PX, 0.0, w / 2, 0.0, FILM_FOCAL_PX, h / 2, 0.0, 0.0, 1.0]
+    return CameraCfg(prim_path="/World/envs/env_0/Film", width=w, height=h, data_types=["rgb"],
+                     spawn=sim_utils.PinholeCameraCfg.from_intrinsic_matrix(K, w, h, clipping_range=(0.05, 5.0)),
+                     offset=CameraCfg.OffsetCfg(pos=tuple(eye.tolist()), rot=xyzw(spec.quat_wxyz(R)), convention="ros"),
+                     renderer_cfg=renderer_cfg(renderer))
+
+
+def recorded_state(scene):
+    """What --film needs to draw one step: the arm's joint radians (the asset's order) and each tile's world pose."""
+    tiles = [[*_torch(scene[n].data.root_pos_w)[0].cpu().tolist(), *_torch(scene[n].data.root_quat_w)[0].cpu().tolist()]
+             for n in tile_names(scene)]
+    return {"q": _torch(scene["robot"].data.joint_pos)[0].cpu().tolist(), "tiles": tiles}
+
+
+def film(sim, scene, camera, log, out, span=None):
+    """Each step of a --record log drawn from the film camera, the scene posed as logged (no physics), to out/NNNNNN.jpg
+    (N counts the log's steps, marks left out)."""
+    from PIL import Image
+    states = [r for r in map(json.loads, log.read_text().splitlines()) if "q" in r]
+    picks = range(len(states))[slice(*(int(v) if v else None for v in span.split(":")))] if span else range(len(states))
+    out.mkdir(parents=True, exist_ok=True)
+    widen_arm_limits(scene)
+    robot, dt = scene["robot"], sim.get_physics_dt()
+    dev = _torch(robot.data.joint_pos).device
+    names = tile_names(scene)
+
+    def pose(state):
+        q = torch.tensor([state["q"]], dtype=torch.float32, device=dev)
+        robot.write_joint_position_to_sim_index(position=q)
+        robot.write_joint_velocity_to_sim_index(velocity=torch.zeros_like(q))
+        for name, p in zip(names, state["tiles"], strict=True):
+            scene[name].write_root_pose_to_sim_index(root_pose=torch.tensor([p], dtype=torch.float32, device=dev))
+        sim.forward()
+        sim.render()
+        scene.update(dt)
+        camera.update(dt)
+
+    for _ in range(20):         # let the renderer converge before the first frame
+        pose(states[picks[0]])
+    for k, i in enumerate(picks):
+        pose(states[i])
+        rgb = _torch(camera.data.output["rgb"])[0, ..., :3].cpu().numpy().astype(np.uint8)
+        Image.fromarray(rgb).save(out / f"{i:06d}.jpg", quality=92)
+        if k % 500 == 0:
+            print(f"filmed {k}/{len(picks)}", flush=True)
+    print(f"wrote {len(picks)} frames to {out}")
+
+
+def serve(sim, scene, camera, lens, model, layout, port, record=None):
     """The twin for mahjong/isaac_twin.py: requests (op, arg) on a local socket, one client at a time, until Ctrl-C.
     The client speaks lerobot degrees as the real bus does: the arm check's offsets and the gripper's shift are added to
     every command and taken off every reading here, so the sim arm is the arm as measured and the bench sees its readings."""
@@ -683,6 +748,13 @@ def serve(sim, scene, camera, lens, model, layout, port):
 
     widen_arm_limits(scene)
     state = {}
+    log = record.open("w") if record else None
+
+    def note(entry):
+        if log:
+            log.write(json.dumps(entry) + "\n")
+            log.flush()
+
     frame = camera_frame(layout)    # wrist_camera.json's, fitted with tiles where the RealSense saw them: carried over
 
     def reset():
@@ -709,10 +781,15 @@ def serve(sim, scene, camera, lens, model, layout, port):
                 target = drive_target(state["goal"])
                 drive(sim, scene, target, max(1, round(float(arg) / ticks / dt)), state["target"])
                 state["target"] = target
+                if log:
+                    note(recorded_state(scene))
             if not np.isfinite(_torch(scene["robot"].data.joint_pos).cpu().numpy()).all():
                 state["diverged"] = True
             if state.get("diverged"):       # every answer after this would be NaN: stop the bench (restart the server)
                 raise RuntimeError("the physics diverged (NaN): restart the server; this run's later attempts are void")
+            return True
+        if op == "mark":            # an attempt's start or end, into the --record log between its steps
+            note({"mark": arg})
             return True
         if op == "render":
             return wrist_frame(sim, camera, lens, model, layer, readings(), frame)
@@ -778,13 +855,13 @@ def main():
     pose = config.RAISED_REST if args_cli.pose == "raised_rest" else config.REST_POSE
     if args_cli.replay:     # the replays' arm carries the arm check's offsets, and the table is set for it (replay.py)
         spec.set_table_plane(*json.loads(args_cli.replay.read_text())["table_plane"])
-    layout_path = args_cli.serve or (args_cli.layout if args_cli.wrist_jobs else None)
+    layout_path = args_cli.serve or (args_cli.layout if args_cli.wrist_jobs or args_cli.film else None)
     layout = json.loads(layout_path.read_text()) if layout_path else None
     if layout:              # likewise the twin's (twin.py)
         spec.set_table_plane(*layout["table_plane"])
     with launch_simulation(sim_cfg, args_cli):
         sim = SimulationContext(sim_cfg)
-        as_twin = bool(args_cli.serve or (args_cli.wrist_jobs and layout))     # the arm as serve() drives it
+        as_twin = bool(args_cli.serve or args_cli.film or (args_cli.wrist_jobs and layout))     # the arm as serve() drives it
         cfg = scene_cfg(drop_height=0.020 if args_cli.drop_test else 0.0, pose=pose, physics=args_cli.backend,
                         stiff_arm=bool(args_cli.replay or args_cli.jaw_probe or as_twin),
                         arm=TWIN_ARM if as_twin else STIFF_ARM, light=args_cli.light,
@@ -792,6 +869,7 @@ def main():
         camera_cfg = overview_camera_cfg(args_cli.renderer) if args_cli.overview else None
         scene = instantiate(cfg)
         camera = instantiate(camera_cfg) if camera_cfg else None
+        film_camera = instantiate(film_camera_cfg(args_cli.renderer)) if args_cli.film else None
         model = lens = wrist = None
         if args_cli.wrist_jobs or args_cli.serve:
             model = wrist_camera.from_fit(layout["wrist_camera"]) if layout and "wrist_camera" in layout else wrist_camera.load()
@@ -810,8 +888,10 @@ def main():
             ok &= replay_jobs(sim, scene, args_cli.replay, args_cli.only)
         if camera is not None:
             render_overview(sim, scene, camera, args_cli.overview, pose)
+        if args_cli.film:
+            film(sim, scene, film_camera, args_cli.film, args_cli.out, args_cli.frames)
         if args_cli.serve:
-            serve(sim, scene, wrist, lens, model, layout, args_cli.port)
+            serve(sim, scene, wrist, lens, model, layout, args_cli.port, args_cli.record)
         elif wrist is not None:
             render_wrist_jobs(sim, scene, wrist, lens, model, args_cli.wrist_jobs, layout)
     sys.exit(0 if ok else 1)
