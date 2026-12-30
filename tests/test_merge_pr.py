@@ -94,6 +94,31 @@ def test_a_worktree_with_uncommitted_code_is_not_removed(repo):
     assert not merge_pr.close_branch(checkout.leftovers(repo=repo)[0], repo=repo, push=False) and tree.exists()
 
 
+def test_close_skips_a_worktree_it_can_t_remove_and_closes_the_rest(repo, monkeypatch, capsys):
+    """A finished Claude session leaves its worktree locked: the first one stopped --close before 26 others (2026-12-30)."""
+    monkeypatch.setattr(merge_pr, "gh", lambda *args: "[]")
+    monkeypatch.setattr(merge_pr.config, "REPO", repo)
+    trees = {name: branch_in_worktree(repo, name, f"mahjong/{name}.py", "X = 1\n") for name in ("a_locked", "b_broken", "c_free")}
+    (trees["a_locked"] / "sessions" / "20261029_120000_bench").mkdir(parents=True)
+    for name in trees:
+        git(repo, "merge", "-q", "--no-ff", "-m", f"Merge {name}", name)
+    git(repo, "push", "-q", "origin", "main")
+    git(repo, "fetch", "-q", "origin")
+    git(repo, "worktree", "lock", "--reason", "claude session a (pid 1)", str(trees["a_locked"]))
+    assert checkout.lock_reason(trees["a_locked"], repo) == "claude session a (pid 1)"
+    assert checkout.lock_reason(trees["c_free"], repo) == ""
+    real = merge_pr.run
+    monkeypatch.setattr(merge_pr, "run", lambda cmd, **kw: 128 if str(trees["b_broken"]) in cmd else real(cmd, **kw))
+
+    merge_pr.close_all(ask=lambda _: "y")
+    assert trees["a_locked"].exists() and trees["b_broken"].exists() and not trees["c_free"].exists()
+    assert (trees["a_locked"] / "sessions" / "20261029_120000_bench").exists()      # a kept worktree keeps its sessions
+    assert set(checkout.local_branches(repo)) == {"a_locked", "b_broken"}
+    out = capsys.readouterr().out
+    assert "is locked (claude session a (pid 1))" in out and "git worktree unlock" in out
+    assert "Kept (see above): a_locked, b_broken" in out
+
+
 def test_the_checkout_warns_when_main_moved_on_without_it(repo, tmp_path):
     other = tmp_path / "other"
     subprocess.run(["git", "clone", "-q", str(tmp_path / "origin.git"), str(other)], check=True, capture_output=True, env=checkout.ENV)

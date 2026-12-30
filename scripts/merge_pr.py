@@ -152,18 +152,24 @@ def move_sessions(tree, repo=None):
 
 def close_branch(item, repo=None, push=True):
     """CLAUDE.md's closing step for one merged branch: its sessions moved, its worktree removed, its local and
-    remote branches deleted. Returns False (and does nothing more) if its worktree has uncommitted code."""
+    remote branches deleted. Returns False (and says why, and does nothing more) if its worktree needs something done first: it's
+    locked, has uncommitted code, or git won't remove it. --close goes on to the next branch (one lock stopped 26 others, 2026-12-30)."""
     repo = Path(repo or config.REPO)
     name, tree = item["branch"], item.get("worktree")
     print(f"closing {name}")
     if tree:
+        if (reason := checkout.lock_reason(tree, repo)):
+            print(f"  kept: {tree} is locked ({reason})\n  If that session is finished: git worktree unlock {tree}")
+            return False
         if (files := checkout.changed_code(tree)):
             print(f"  kept: {tree} has uncommitted changes ({', '.join(files[:5])})")
             return False
         if (left := move_sessions(tree, repo)):
             print(f"  kept: sessions already here under the same name: {', '.join(left)}")
             return False
-        run(["git", "worktree", "remove", "--force", str(tree)], cwd=repo)
+        if run(["git", "worktree", "remove", "--force", str(tree)], cwd=repo, check=False):
+            print(f"  kept: git couldn't remove {tree} (above)")
+            return False
     if item.get("local"):
         run(["git", "branch", "-D", name], cwd=repo)    # merged by content (checkout.leftovers), or abandoned on a yes
     if push and item.get("remote"):

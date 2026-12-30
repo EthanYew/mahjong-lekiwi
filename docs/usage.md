@@ -2284,9 +2284,11 @@ What `merge_pr.py 34` shows you before it asks:
 
 On `y` it merges on GitHub, pulls `main` into this checkout (hardware runs here), reruns the fast tests on
 it, and cleans up: the branch's worktree's `sessions/` are moved into this checkout's, then the worktree,
-the local branch and the GitHub branch are deleted. A worktree with uncommitted changes is left alone and
-said so. `--close` does the same for anything merged earlier, and asks separately about branches whose PR
-was closed without merging (printing the commit they can be recovered from).
+the local branch and the GitHub branch are deleted. A worktree that needs something from you first is left alone, with the reason: uncommitted changes, a session
+folder already here under the same name, or a lock (a Claude session keeps its worktree locked until it's ended, even
+when its work is finished; the message gives the `git worktree unlock` command). `--close` does the same for anything merged
+earlier, going past the ones it leaves, and asks separately about branches whose PR was closed without merging (printing
+the commit they can be recovered from).
 
 Don't merge on GitHub's page: it runs no tests, and this checkout stays behind.
 
