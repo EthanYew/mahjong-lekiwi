@@ -4,6 +4,8 @@ paths:
   - "mahjong/game.py"
   - "mahjong/match.py"
   - "mahjong/rules.py"
+  - "mahjong/match_screen.py"
+  - "scripts/play_match.py"
   - "mahjong/identity.py"
   - "mahjong/markers.py"
   - "mahjong/hand_view.py"
