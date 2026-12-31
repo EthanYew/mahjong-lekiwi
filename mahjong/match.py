@@ -441,6 +441,18 @@ class Match:
         if self.phase == "claim":
             self.robot_passes()
 
+    def claimed_is(self, name):
+        """The discard of the person's that the robot claimed, or says it wins on, is another tile: the claim is off, and it decides again."""
+        self._need("show")
+        if not self.pending["claimed"]:
+            raise NotAllowed("It didn't take a discard")
+        self._playable(name)
+        if name == self.pending["claimed"]:
+            raise NotAllowed("That's the name it has")
+        self._restore(self.pending["snapshot"])
+        self.pending = None
+        self.rename_discard(HUMAN, len(self.discards[HUMAN]) - 1, name)
+
     # --- the person's turn ---------------------------------------------------------------------------------------------
 
     def _human_draws(self):

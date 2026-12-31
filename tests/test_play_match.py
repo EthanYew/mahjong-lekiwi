@@ -19,7 +19,7 @@ from mahjong.match_screen import Screen, Stopped  # noqa: E402
 from mahjong.session import read_events  # noqa: E402
 
 TILE = re.compile(r"\b(?:[1-9][CDB]|EW|SW|WW|NW|WD|GD|RD)\b")
-MENU = {"table": 0, "rules": 0, "min_faan": 1, "chow": 0, "seven_pairs": 0, "play_C": 0, "play_D": 0, "play_B": 0, "play_H": 0, "first": 0}
+MENU = {"table": 0, "rules": 0, "min_faan": 1, "chow": 0, "seven_pairs": 0, "play_C": 0, "play_D": 0, "play_B": 0, "play_H": 0, "first": 0, "seat": 0}
 
 
 @pytest.fixture(autouse=True)
@@ -76,7 +76,7 @@ class Browser(threading.Thread):
         really = re.search(r"it's (?:really )?(\w+)", q["text"])
         if q["form"]:
             return {"form": self.menu}
-        if q["buttons"] == ["They're right", "One is another tile"]:
+        if q["buttons"][:1] == ["They're right"]:
             said = dict(re.findall(r"(the drawn tile|S\d+) is (\w+)", q["text"].split("(Simulated")[0]))
             real = dict(re.findall(r"(the drawn tile|S\d+) is (\w+)", q["text"].split("(Simulated")[1]))
             return {"button": 0 if said == real else 1}
@@ -138,7 +138,7 @@ def leaks(states):
     """What the person was sent that names a tile not in public, theirs, or simulated truth they're told on purpose."""
     out = []
     for s in states:
-        assert set(s) == {"version", "view", "now", "said", "stopped", "question"}
+        assert set(s) == {"version", "view", "now", "said", "stopped", "question", "map"}
         view, q = s["view"], s["question"] or {"title": "", "text": "", "buttons": []}
         if not view:
             assert not TILE.findall(" ".join(s["now"].get("doing", {}).values()))
