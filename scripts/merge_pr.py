@@ -40,7 +40,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from mahjong import checkout, config, session
+from mahjong import checkout, config, run_limit, session
 
 SECTIONS = ["What changed", "Files", "Overlaps", "Unverified on the arm"]
 # A PR changing these also needs "## Review": what /code-review found and what was done about each, or why it wasn't run. The bugs
@@ -128,7 +128,10 @@ def test_merged(branch_ref, slow=False, repo=None, base=checkout.BASE):
             print(f"\n{branch_ref} doesn't merge cleanly into {base}: merge main into the branch, resolve, push, "
                   "and run this again.")
             return False
-        return run(test_command(slow), cwd=scratch, check=False) == 0
+        code = run(test_command(slow), cwd=scratch, check=False)
+        if code == run_limit.NO_TURN:
+            raise SystemExit("not merging: the tests never got a turn (above), so nothing is known about the branch. Run this again.")
+        return code == 0
     finally:
         run(["git", "worktree", "remove", "--force", str(scratch)], cwd=repo, check=False)
 
@@ -324,7 +327,10 @@ def finish(number, branch, ask=input, auto=False):
         print(f"Not pulling main here yet: {running[0]} is running. The next queue run or merge_pr.py pulls it.")
     else:
         run(["git", "pull", "--ff-only", "origin", "main"])
-        if run(test_command(), check=False):
+        code = run(test_command(), check=False)
+        if code == run_limit.NO_TURN:
+            print("WARNING: main here wasn't tested after the pull (above): run the fast tests before the next hardware session")
+        elif code:
             print("WARNING: the fast tests fail on main after the pull: fix main before the next hardware session")
     run(["git", "fetch", "--prune", "origin"])
     item = next((i for i in checkout.leftovers() if i["branch"] == branch), None)
@@ -393,7 +399,8 @@ def held(pr, ref, repo=None, base=checkout.BASE):
 
 
 def verify_merged(ref, slow=False, repo=None, base=checkout.BASE):
-    """(passed, report): the tests and the sim runs on base + ref, merged in a scratch worktree, with the end of each one's output."""
+    """(passed, report): the tests and the sim runs on base + ref, merged in a scratch worktree, with the end of each one's output.
+    TimeoutError if another test run kept the tests from starting."""
     import review_brief
     repo = Path(repo or config.REPO)
     scratch = repo / ".claude" / "worktrees" / "_merge_check"
@@ -408,7 +415,8 @@ def verify_merged(ref, slow=False, repo=None, base=checkout.BASE):
         checks += [(f"{script}.py {' '.join(opts)}", [sys.executable, f"scripts/{script}.py", *opts], review_brief.SIM_TIMEOUT_S,
                     review_brief.ENTER_PRESSES) for script, opts in review_brief.SIM_RUNS.items()]
         for name, command, timeout, answers in checks:
-            code, tail = review_brief.run_quietly(command, scratch, timeout, answers)
+            with run_limit.turn() if name == "tests" else contextlib.nullcontext():
+                code, tail = review_brief.run_quietly(command, scratch, timeout, answers)
             report.append(f"{name}: exit {code}\n```\n{tail}\n```")
             passed = passed and code == 0
             print(f"  {name}: exit {code}")
@@ -461,7 +469,10 @@ def auto_one(number, repo=None, rechecks=QUEUE_RETRIES):
             print("  the branch has new commits: checking it again from the start")
             return auto_one(number, repo, rechecks - 1)
         print(f"\n#{number}: testing main {main_before[:7]} + {branch} {head[:7]}" + (" (slow too)" if slow else ""))
-        passed, report = verify_merged(ref, slow=slow, repo=repo)
+        try:
+            passed, report = verify_merged(ref, slow=slow, repo=repo)
+        except TimeoutError as e:           # nothing was tested, so nothing is wrong with the PR: it stays ready
+            return f"skipped: its tests never got a turn ({e}) Queue it again."
         if not passed:
             return send_back(number, f"On main {main_before[:7]} + {head[:7]}:\n\n{report[-6000:]}")
         run(["git", "fetch", "--prune", "origin"])
