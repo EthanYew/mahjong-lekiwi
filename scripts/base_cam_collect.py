@@ -42,7 +42,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import cv2
 import numpy as np
 
-from mahjong import camera, camera_poses, config, base_cam, base_cam_collect, drift_guard, kinematics, lay, layout, markers, privacy, scripted_aim, takeover
+from mahjong import camera, camera_poses, config, base_cam, base_cam_collect, drift_guard, kinematics, lay, layout, markers, privacy, scripted_aim, takeover, window_input
 from mahjong.camera import grab_frames
 from mahjong.face_down_rig import Rig, close_windows, guide, table_of
 from mahjong.scripted_pick import ScriptedPick
@@ -101,7 +101,7 @@ def put_back_by_hand(rig, placement, spot, ask, why, prompt):
     rig.laid(spot["id"])
     if rig.realsense is None:
         return ask(prompt).strip().lower()
-    print(f"{why}\n  (the RealSense window shows where: Space/Enter when it is back, s skip this tile, q quit)")
+    print(f"{why}\n  (the RealSense window shows where: Space/Enter, there or here, when it is back, s skip this tile, q quit)")
     sign = base_cam_collect.top_end_sign(placement["laying"], rig.args.layout_top)
     answer = guide(rig.realsense, placement, spot, sign,
                    text=f"{why}: put {placement['tile']} back FACE DOWN on {spot['id']}, TOP end as marked")
@@ -116,23 +116,14 @@ def ask_view(rig, laying, frame, ask):
     cv2.imwrite(str(path), privacy.blur_faces(frame)[0])        # the file is blurred; the window below is your own screen
     question = "Does the tile's picture read right way up (u) or upside down (d) in this photo? (q = quit)"
     in_window = not rig.args.sim and not rig.args.no_view
-    if in_window:
-        shown = frame.copy()
-        cv2.putText(shown, question, (8, 24), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (0, 255, 255), 2)
-        cv2.imshow("base camera: the first hold", shown)
     print(f"First photo of the session: {path}")
-    while True:
-        if in_window:           # keys in the window: nothing else pumps it while the terminal waits
-            key = cv2.waitKey(100) & 0xFF
-            answer = chr(key) if key != 255 else ""
-        else:
+    with window_input.showing((lambda: frame) if in_window else None, window="base camera: the first hold", esc="q"):
+        while True:
             answer = ask(question + ": ").strip().lower()
-        if answer in ("u", "d"):
-            break
-        if answer in ("q", "\x1b"):
-            close_windows()
-            return None
-    close_windows()
+            if answer in ("u", "d"):
+                break
+            if answer == "q":
+                return None
     rig.view_map = base_cam_collect.learn_view(laying, "upright" if answer == "u" else "turned")
     rig.session.event("holdup_view_map", view=rig.view_map, answered=answer, frame=path.name)
     print(f"So {laying} shows {rig.view_map[laying]} and the other laying shows "
@@ -300,7 +291,7 @@ def ask_all(rig, laid, laying, where, title, how, done, skip, ask):
     if rig.realsense is None:
         answer = ask(f"{text}\n  Enter when all are {done} (s = {skip}, q = quit): ").strip().lower()
         return answer if answer in ("s", "q") else ""
-    print(f"{text}\n  (the RealSense window shows each: Space/Enter when all are {done}, s = {skip}, q = quit)")
+    print(f"{text}\n  (the RealSense window shows each: Space/Enter, there or here, when all are {done}, s = {skip}, q = quit)")
     rs, sign = rig.realsense, base_cam_collect.top_end_sign(laying, rig.args.layout_top)
     answer = guide(rs, {"tile": "", "laying": laying}, {**laid[0][0], "id": ""}, None, text=f"[{where}] {title}\nYellow end = the top of the picture",
                    overlay=lambda frame: base_cam_collect.mark_tiles(frame, laid, rs.intrinsics, rs.T_cam_to_base, sign))
@@ -435,7 +426,7 @@ def empty_pass(rig, ask):
         print(f"Base (left) and wrist (right) frames: {out}, one sheet at {rig.session.dir / 'dry_run_sheet.jpg'}")
 
 
-def main(argv=None, ask=input):
+def main(argv=None, ask=window_input.ask):
     args = parse_args(argv)
     privacy.require()           # the weights that blur faces in the base camera's photos: before any hardware
     if args.hover_lower_mm is not None and not -15 <= args.hover_lower_mm <= 10:

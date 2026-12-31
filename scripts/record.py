@@ -69,7 +69,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import cv2
 import numpy as np
 
-from mahjong import config, hardware, kinematics, layout, markers, return_place, wall_test
+from mahjong import config, face_down_rig, hardware, kinematics, layout, markers, return_place, wall_test, window_input
 from mahjong.arm import holds_tile
 from mahjong.camera import LOST_S, TORN_STOP_FRAMES, torn
 from mahjong.dataset import EPISODE_LOG, episode_log, turned
@@ -136,7 +136,7 @@ def parse_args(argv=None):
     p.add_argument("--repeats", type=int, default=2, help="with --layout: episodes per spot")
     p.add_argument("--start-spot", default=None, help="with --layout: start at this spot id")
     p.add_argument("--device", default=None, help="gamepad evdev path")
-    p.add_argument("--no-view", action="store_true", help="no wrist camera window")
+    p.add_argument("--no-view", action="store_true", help="no wrist camera window, and what to lay is asked in the terminal only (but --layout's placing window, for face-up tiles, always opens)")
     p.add_argument("--policy", default=None,
                    help="DAgger: this registered policy drives from its own hover (replacing --hover-offset-mm, "
                         "--clearance-mm, --hover-gripper) until you press A on the gamepad; only your frames are trained on")
@@ -174,26 +174,36 @@ def wall_setup(args):
     return {"station": spots[args.wall_station], "layout": args.wall_layout, "layers": layers, "back_m": args.wall_top_back_mm / 1000}
 
 
-def wall_placement(wall, saved, episodes):
+def laying_view(realsense, no_view, spots, **how):
+    """What a question about laying tiles on `spots` is asked inside: their outlines on the live mat (window_input)."""
+    return window_input.showing(None if no_view else layout.live_view(realsense, spots, **how))
+
+
+def wall_placement(wall, saved, episodes, realsense=None, no_view=True):
     """Says what to lay for episode number `saved` and waits for it. (tile, placement) as the detector and a layout give them,
     or (None, None) to quit. A layer changes only when an episode is saved, so a discarded one is tried again."""
     layer, station = wall["layers"][saved % len(wall["layers"])], wall["station"]
-    print(wall_test.step_text(wall_test.lay_step(layer, station["id"], f"{layer}, episode {saved + 1}/{episodes}")))
+    step = wall_test.lay_step(layer, station["id"], f"{layer}, episode {saved + 1}/{episodes}")
+    print(wall_test.step_text(step))
     drain_stdin()
-    if input("\nEnter once it's laid (q = quit): ").strip().lower() == "q":
+    with laying_view(realsense, no_view, [station], by_eye=True, stacked=layer == "top",
+                     overlay=lambda frame: face_down_rig.draw_picture(frame, step["picture"])):
+        answer = window_input.ask("\nEnter once it's laid (q = quit): ").strip().lower()
+    if answer == "q":
         return None, None
     return (layout.saved_target(station, "wall"),
             {"layout": wall["layout"], "spot": station["id"], "spot_xy": station["xy"], "spot_yaw_deg": station.get("yaw_deg", 0.0), "wall_layer": layer,
              "hover_raise_m": wall_test.HOVER_RAISE_M[layer], "hover_back_m": wall["back_m"] if layer == "top" else 0.0})
 
 
-def face_down_placement(layout_name, spot, to_go):
+def face_down_placement(layout_name, spot, to_go, realsense=None, no_view=True):
     """--face-down: says which spot to lay a green-back tile on and waits. (tile, placement) aimed at the spot's saved
     position, or ("skip", None) / ("quit", None)."""
     print(f"\nSpot {spot['id']} ({to_go} episodes to go): lay a tile GREEN side up on {spot['id']}, square to the layout, "
           "with the layout's other tiles where they'd be (green side up too)")
     drain_stdin()
-    answer = input("Enter once it's laid (s = skip this spot, q = quit): ").strip().lower()
+    with laying_view(realsense, no_view, [spot], by_eye=True):
+        answer = window_input.ask("Enter once it's laid (s = skip this spot, q = quit): ").strip().lower()
     if answer in ("q", "s"):
         return ("quit" if answer == "q" else "skip"), None
     return (layout.saved_target(spot, FACE_DOWN),
@@ -293,7 +303,7 @@ def main(argv=None):
                 rest_and_release(arm, hover)
                 placement = {}
                 if wall:
-                    tile, placement = wall_placement(wall, saved, args.episodes)
+                    tile, placement = wall_placement(wall, saved, args.episodes, realsense, args.no_view)
                     for k in ("exit_early", "rerecord_episode", "stop_recording"):   # keys pressed while laying
                         events[k] = False
                     if tile is None:
@@ -303,7 +313,7 @@ def main(argv=None):
                         print(f"Every spot of layout {args.layout} recorded.")
                         break
                     spot = next(s for s in spots if s["id"] == todo[0])
-                    tile, placement = face_down_placement(args.layout, spot, len(todo))
+                    tile, placement = face_down_placement(args.layout, spot, len(todo), realsense, args.no_view)
                     for k in ("exit_early", "rerecord_episode", "stop_recording"):   # keys pressed while laying
                         events[k] = False
                     if tile == "quit":
@@ -465,14 +475,14 @@ def main(argv=None):
             if frames and fps < 0.9 * config.FPS:     # the policy and the gamepad both assume 30 steps a second
                 print(f"  recorded at {fps:.0f} fps, not {config.FPS}: the loop is running slow")
             held = {"tile_name": tile["tile_name"], "detection_xy": [x, y], "home_xy": home, "attempt_dir": None,
-                    "spot": placement.get("spot"), "beside": beside,
+                    "spot": placement.get("spot"), "beside": beside, "yaw_deg": placement.get("spot_yaw_deg"),
                     "heading_deg": layout.jaw_heading({"yaw_deg": placement.get("spot_yaw_deg")})}
             arm.squeeze()              # jaws a person stopped closing on the tile: shut, so holding() sees it
             if wall or args.face_down:
                 returned = discard_tile(arm)       # it can't go back on a stack, and a scan can't see a green back land
             else:
                 returned = not args.no_return and return_tile(arm, actions, result, held, returns, realsense, session,
-                                                              correction, hover, args.policy or "teleop", states)
+                                                              correction, hover, args.policy or "teleop", states, args.no_view)
             dagger = {"policy": policy.id, "takeover_frame": takeover, "fps": fps} if policy else {}
             if events["stop_recording"] or events["rerecord_episode"]:
                 dataset.clear_episode_buffer()
@@ -562,7 +572,8 @@ class RollTrace:
 RETURN_TOWARD_HOVER = (0.0, 0.25, 0.5, 0.75, 1.0)     # fractions of the way from the return target to the hover
 
 
-def return_tile(arm, actions, hovered, held, returns, realsense, session, correction, hover, policy_id, states=()):
+def return_tile(arm, actions, hovered, held, returns, realsense, session, correction, hover, policy_id, states=(),
+                no_view=True):
     """Set a tile still in the jaws back down so it lands at its home (held["home_xy"]: where it was first
     seen this session), aimed with the return model from where the jaws closed (the first command shut; the
     hover if none was), then check where it landed. Returning to the grasp point instead walked tiles 25-31mm
@@ -609,7 +620,8 @@ def return_tile(arm, actions, hovered, held, returns, realsense, session, correc
                              policy=policy_id, source="record", return_correction=returns.name, heading_deg=placed["heading_deg"])
     if reset:
         drain_stdin()
-        input(f"  Put {name} back on its home, ({home[0]:.3f}, {home[1]:+.3f}), then Enter: ")
+        with laying_view(realsense, no_view, [{"id": name, "xy": home, "yaw_deg": held.get("yaw_deg") or 0.0}]):
+            window_input.ask(f"  Put {name} back on its home, ({home[0]:.3f}, {home[1]:+.3f}), then Enter: ")
         session.intervention("tile_reset", tile=name, home_xy=home)
     return True
 

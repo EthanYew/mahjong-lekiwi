@@ -50,6 +50,9 @@ Running and counting the bench, what a person did, what a session records.
   `python scripts/bump_report.py`, whose verdicts (`scan_verdict` events) `interventions.derive` applies. `docs/usage.md` has what
   replaces each question. A new question in the bench's trials path needs an unattended answer: `tests/test_bump_report.py`
   fails any `input()`.
+- **A question about where tiles go is asked with `window_input.ask` inside `window_input.showing(layout.live_view(...))`** (`Bench.laying`,
+  `face_down_rig.laying`), never a bare `input()`, and a loop on a window's keys takes them from `window_input.keys`: until 2026-12-31 some
+  windows heard only their own keys and the other questions only the terminal, and the person kept moving the focus. Unconfirmed on the arm.
 - Hardware scripts connect everything first (`mahjong/hardware.py`: retry / quit if something's
   unplugged), then ask the setup questions, then create the session folder.
 - **A power cut damages only the end of a session**: on 2026-11-18 `20261118_230033_wrist`'s `events.jsonl` ended in 566 zero

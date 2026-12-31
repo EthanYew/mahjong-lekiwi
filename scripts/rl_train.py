@@ -377,7 +377,7 @@ def main(argv=None, segment=None, teleop=None):
     args = parse_args(argv)
     base_id = base_policy(args.config) if args.residual else HOVER_OF
     bench_args = bench.parse_args(["--policy", base_id, "--layout", args.layout, "--face-down",
-                                   "--spots", ",".join(args.spots), *(["--sim"] if args.sim else [])])
+                                   "--spots", ",".join(args.spots), *(["--sim"] if args.sim else []), *(["--no-view"] if args.no_view else [])])
     # everything that can fail without the arm, first: the measure's weights, the learner and its check, ACT, the first weights
     segment = segment or held_tile.band_segmenter()
     cfg = rl_actor.load_settings(args.config, args.device)

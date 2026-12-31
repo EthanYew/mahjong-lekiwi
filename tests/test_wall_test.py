@@ -633,7 +633,7 @@ def test_the_window_names_both_outlines_of_a_stack_clear_of_the_side_view(monkey
     monkeypatch.setattr(base_cam_collect, "guide_frame", lambda *a, **k: (shown.append(k["stacked"]), frame_of(*a, **k))[1])
     monkeypatch.setattr(face_down_rig, "close_windows", lambda: None)
     monkeypatch.setattr(face_down_rig.cv2, "imshow", lambda _, image: shown.append(image))
-    monkeypatch.setattr(face_down_rig.cv2, "waitKey", lambda _: 13)
+    monkeypatch.setattr(face_down_rig.cv2, "waitKeyEx", lambda _: 13)
     camera = SimpleNamespace(snapshot=lambda: np.zeros((480, 848, 3), np.uint8), intrinsics={"fx": 617.7, "fy": 617.9, "ppx": 428.3, "ppy": 242.6}, T_cam_to_base=np.load(config.T_CAM_TO_BASE))
     rig = SimpleNamespace(arm=SimpleNamespace(rest=lambda: None), realsense=camera)
     station = {"id": "F6", "xy": [0.1995, 0.0425], "yaw_deg": 2.7}

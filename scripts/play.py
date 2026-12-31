@@ -917,7 +917,7 @@ class Player:
 
 
 def bench_argv(args):
-    return (["--sim"] if args.sim else []) + (["--policy", args.policy] if args.policy else []) + ([] if args.look else ["--no-look"])
+    return (["--sim"] if args.sim else []) + (["--policy", args.policy] if args.policy else []) + ([] if args.look else ["--no-look"]) + (["--no-view"] if args.no_view else [])
 
 
 def latest_play_session():

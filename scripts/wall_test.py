@@ -31,7 +31,7 @@ import cv2
 import numpy as np
 
 from mahjong import face_down_rig
-from mahjong import config, drift_guard, gamepad, base_cam, base_cam_collect, lay, layout, privacy, takeover, wall_test, wrist_check
+from mahjong import config, drift_guard, gamepad, base_cam, base_cam_collect, lay, layout, privacy, takeover, wall_test, window_input, wrist_check
 from mahjong.camera import PROBLEMS as CAMERA_PROBLEMS
 from mahjong.face_down_rig import draw_picture, prompt  # noqa: F401  (draw_picture: shared with crude_run and play_face_down)
 from mahjong.perception import drain_stdin
@@ -125,8 +125,9 @@ def attempt(rig, rng, station, case, ask, ctx, layer=None, **extra):
         if getattr(rig.policy, "refused", False) and not pick.get("arm_lost") and pick["run"]["stop_reason"] != "camera":   # it never went down: not a try. A lost camera is reopened below
             why = rig.policy.refusal
             session.event("wall_refused", station=station["id"], case=case, layer=layer, attempt_dir=pick["attempt"].name, why=why, aim_xy=aim)
-            answer = ask(f"The arm didn't go down ({why}): this try doesn't count. Lay the stack straight on {station['id']}'s outline, then Enter = run it again, "
-                         "s = no more of these at this station, q = quit: ").strip().lower()
+            with face_down_rig.laying(rig, [station], stacked=layer == "top"):
+                answer = ask(f"The arm didn't go down ({why}): this try doesn't count. Lay the stack straight on {station['id']}'s outline, then Enter = run it again, "
+                             "s = no more of these at this station, q = quit: ").strip().lower()
             if answer in ("s", "q"):
                 return {"s": "stop", "q": "quit"}[answer]
             continue
@@ -241,8 +242,13 @@ def push_check(args, station, ask):
         table = hardware.connect(["realsense"])["realsense"]
     print(wall_test.step_text(wall_test.push_step(station["id"])))
     print("\nThe white tile is the one the camera can read, and the one a push is most likely to leave behind.")
+
+    def laid_over():
+        return window_input.showing(None if args.sim else layout.live_view(table, [station], by_eye=True, stacked=True))        # the white tile is a stack's top: read as if on the mat, it'd be graded in the wrong place
     try:
-        if ask("Enter once it's laid (q = quit): ").strip().lower() == "q":
+        with laid_over():
+            answer = ask("Enter once it's laid (q = quit): ").strip().lower()
+        if answer == "q":
             return None
         session = Session("wall_push", ask_setup=False, sim=args.sim, station=station["id"], station_xy=station["xy"], layout=args.layout)
 
@@ -253,7 +259,9 @@ def push_check(args, station, ask):
         baseline = [p for p in (read() for _ in range(wall_test.BASELINE_SCANS)) if p]
         pushes = []
         while len(pushes) < args.trials:
-            if ask(f"[push {len(pushes) + 1}/{args.trials}] Pull the whole wall back about 3cm, push it in until the white tile is on {station['id']} again, then Enter (q = stop): ").strip().lower() == "q":
+            with laid_over():
+                answer = ask(f"[push {len(pushes) + 1}/{args.trials}] Pull the whole wall back about 3cm, push it in until the white tile is on {station['id']} again, then Enter (q = stop): ").strip().lower()
+            if answer == "q":
                 break
             xy = read()
             session.event("wall_push", n=len(pushes) + 1, xy=xy)
@@ -368,7 +376,7 @@ def exclude_session(name, why):
     return folder
 
 
-def main(argv=None, ask=input):
+def main(argv=None, ask=window_input.ask):
     args = parse_args(argv)
     if args.report:
         return report()

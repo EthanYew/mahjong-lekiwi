@@ -11,7 +11,7 @@ import math
 
 import cv2
 
-from . import base_cam_collect, camera_poses, config, hardware, lay, layout, markers, return_place, takeover, wall_test
+from . import base_cam_collect, camera_poses, config, hardware, lay, layout, markers, return_place, takeover, wall_test, window_input
 from .camera import grab_frames
 from .hover_correction import HoverCorrection
 from .return_correction import ReturnCorrection, grip_for_return
@@ -145,9 +145,12 @@ class Rig:
             if ask is None:
                 print(f"  {what}. Going where there's most room.")
                 break
-            if ask(f"  {what}. {return_place.STRAIGHTEN}").strip().lower() == "g":
+            near = [s for s in spots if math.dist(s["xy"], to["xy"]) <= return_place.NEAR_M]
+            with laying(self, [s for s in near if s["id"] != to["id"]]):       # the tiles to straighten: its own place stays empty
+                answer = ask(f"  {what}. {return_place.STRAIGHTEN}").strip().lower()
+            if answer == "g":
                 break
-            close = [s["id"] for s in spots if math.dist(s["xy"], to["xy"]) <= return_place.NEAR_M]
+            close = [s["id"] for s in near]
             for spot_id in close:
                 self.where.pop(spot_id, None)
             self.look()
@@ -284,25 +287,32 @@ def close_windows():
 
 
 def guide(realsense, placement, spot, sign, show=None, wait_key=None, text=None, overlay=None, keys="", stacked=False):
-    """A live RealSense window until the tile is laid: the spot's outline, the end where the picture's top goes, the tile's name.
+    """A live RealSense window until the tile is laid, answered in it or in the terminal: the spot's outline, the end where the picture's top goes, the tile's name.
     Returns "" (laid, go), "s" or "q", or one of `keys` (letters the caller answers to, e.g. play_face_down's "e": the wall's
     empty). The caller closes the window before the arm moves (close_windows): nothing pumps it then.
     `text` replaces the default title; `overlay(frame)` draws on each frame (wall_test.py's picture of what to lay).
     stacked: two tiles go there, one on the other (base_cam_collect.guide_frame)."""
     answers = {13: "", 10: "", 32: "", ord("s"): "s", ord("q"): "q", 27: "q", **{ord(k): k for k in keys}}
     show = show or (lambda image: cv2.imshow(GUIDE_WINDOW, image))
-    wait_key = wait_key or (lambda: cv2.waitKey(30) & 0xFF)
     text = text or (f"Lay {placement['tile']} FACE DOWN on {spot['id']}"
                     + (", then turn it 180" if placement["laying"] == "rotated" else ""))
-    while True:
-        out = base_cam_collect.guide_frame(realsense.snapshot(), spot, realsense.intrinsics, realsense.T_cam_to_base, text, sign, stacked=stacked)
-        if overlay is not None:
-            overlay(out)
-        show(out)
-        key = wait_key()
-        answer = answers.get(key)
-        if answer is not None:
-            return answer
+    with window_input.keys(wait_key=wait_key) as wait_key:
+        while True:
+            out = base_cam_collect.guide_frame(realsense.snapshot(), spot, realsense.intrinsics, realsense.T_cam_to_base, text, sign, stacked=stacked)
+            if overlay is not None:
+                overlay(out)
+            show(out)
+            answer = answers.get(wait_key())
+            if answer is not None:
+                return answer
+
+
+def laying(rig, spots, by_eye=True, **how):
+    """What a question about tiles on `spots` is asked inside, so it shows their outlines on the live mat (window_input.showing). No
+    window with --sim, --no-view or --empty: the rig has no `realsense` then. by_eye: False for tiles lying face up, whose outlines turn green once they're right.
+    how: layout.live_view's stacked, overlay."""
+    table = getattr(rig, "realsense", None)
+    return window_input.showing(None if table is None else layout.live_view(table, spots, by_eye=by_eye, **how))
 
 
 def draw_picture(frame, rows):
@@ -330,7 +340,7 @@ def prompt(rig, station, step, ask, keys=""):
     rig.arm.rest()          # a person reaches in, and the RealSense window shows the mat: the arm out of both
     if rig.realsense is None:
         return ask(f"{text}\nEnter when done (s = skip, q = quit): ").strip().lower()
-    print(f"{text}\n  (in the RealSense window: Space/Enter when done, s skip, q quit)")
+    print(f"{text}\n  (in the RealSense window or here: Space/Enter when done, s skip, q quit)")
     answer = guide(rig.realsense, {"tile": "", "laying": ""}, station, None, text="\n".join(step["lines"]),
                    overlay=lambda frame: draw_picture(frame, step["picture"]), keys=keys,
                    stacked=len(step["picture"]) > 1 and step["picture"][0][0] is not None)
@@ -383,7 +393,8 @@ def look_at_wall(rig, station, layer, ask):
 
     def person(text):       # they reach in: the arm folded first
         rig.arm.rest()
-        return ask(text).strip().lower()
+        with laying(rig, [station], stacked=layer == "top"):
+            return ask(text).strip().lower()
     while True:
         seen = lay.wall(wall_pictures(rig, station), station, layer, table.intrinsics, table.T_cam_to_base)
         rig.session.event("wall_look", station=name, layer=layer, **seen)

@@ -8,7 +8,7 @@ import time
 import cv2
 import numpy as np
 
-from . import base_cam, base_cam_collect, camera, config, face_down_rig, game, layout, play_log, privacy, takeover, wall_test
+from . import base_cam, base_cam_collect, camera, config, face_down_rig, game, layout, play_log, privacy, takeover, wall_test, window_input
 from .perception import drain_stdin
 from .scripted_aim import Aims
 from .scripted_pick import refused_by
@@ -124,26 +124,26 @@ def photos_with_guess(frames, guess, typed, about=""):
 
 
 def type_in_window(frames, guess, show=None, wait_key=None, give_up_s=None, clock=time.monotonic, about=""):
-    """What a person types over the photos (kept in the window: nothing else would pump it). "" = Enter, None = Esc,
+    """What a person types over the photos, in the window or the terminal (it shows in the window). "" = Enter, None = Esc,
     TIMED_OUT after give_up_s with nothing typed yet."""
     show = show or (lambda image: cv2.imshow(WINDOW, image))
-    wait_key = wait_key or (lambda: cv2.waitKey(50) & 0xFF)
     typed, start = "", clock()
-    while True:
-        show(photos_with_guess(frames, guess, typed, about))
-        key = wait_key()
-        if key == 255:          # no key this time round
-            if give_up_s is not None and not typed and clock() - start > give_up_s:
-                return TIMED_OUT
-            continue
-        if key in (13, 10):
-            return typed
-        if key == 27:
-            return None
-        if key in (8, 127):
-            typed = typed[:-1]
-        elif chr(key).isalnum():
-            typed += chr(key).upper()
+    with window_input.keys(50, wait_key) as wait_key:
+        while True:
+            show(photos_with_guess(frames, guess, typed, about))
+            key = wait_key()
+            if key == 255:          # no key this time round
+                if give_up_s is not None and not typed and clock() - start > give_up_s:
+                    return TIMED_OUT
+                continue
+            if key in (13, 10):
+                return typed
+            if key == 27:
+                return None
+            if key in (8, 127):
+                typed = typed[:-1]
+            elif chr(key).isalnum():
+                typed += chr(key).upper()
 
 
 class Run(Aims):
