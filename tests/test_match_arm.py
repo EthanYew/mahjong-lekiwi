@@ -253,6 +253,14 @@ def test_a_robots_discard_left_on_its_place_is_asked_about(monkeypatch, tmp_path
     assert person.asked[-1]["mark"] == ["pile"]
 
 
+def test_a_claimed_discard_goes_in_the_meld_not_the_area(monkeypatch, tmp_path):
+    """The person takes the robot's NW for a pong and leaves it lying where the arm put it."""
+    monkeypatch.setattr(Person, "lay", lambda self, name: self.tables[0].rig.mat.tiles.append({"tile_name": name, "xy": list(match_arm.PILE["xy"]), "yaw_deg": 0.0}))
+    _, person, _ = hand(monkeypatch, tmp_path, [*HAND, "NW"], on={"The robot discarded NW": {"button": 2}}, stop_at="Take the robot's NW for your meld")
+    assert next(q for q in person.asked if q["title"] == "The robot discarded NW")["buttons"][2] == "Pong with NW NW"
+    assert person.asked[-1]["title"] == "Take the robot's NW for your meld"
+
+
 def test_a_rescan_that_sees_nothing_keeps_the_tile_face_up(monkeypatch, tmp_path):
     _, _, table = hand(monkeypatch, tmp_path, [*HAND, "NW"], stop_at="Your discard")
     p, seen = table.player, []

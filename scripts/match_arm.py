@@ -281,18 +281,19 @@ class ArmTable:
             return span[0] - AREA_MARGIN_M <= v <= span[1] + AREA_MARGIN_M
         return [t for t in tiles if not perception.is_back(t) and inside(t["xy"][0], AREA["x"]) and inside(t["xy"][1], AREA["y"])]
 
-    def your_turn_began(self, turn):
+    def your_turn_began(self, turn, claimed=None):
         """What lies in AREA before the person discards, once the robot's last discard is off PILE. `turn` says which turn it is: asked something
-        else in between, they may have discarded already."""
+        else in between, they may have discarded already. `claimed`: the robot's discard they took, which goes in their meld and not in AREA."""
         if self.before_of == turn:
             return
+        title, text = ("Slide the robot's discard into the discard area", "Face up. The arm needs its place for the next one.") if claimed is None else \
+            (f"Take the robot's {claimed} for your meld", "Lay the meld face up on your side, out of the discard area.")
         while True:
             with self.arm_moves():
                 self.rig.arm.rest()
                 tiles = self.scan()
             if layout.nearest_tile(tiles, PILE["xy"], PILE_CLEAR_M) is None or self.screen.ask(
-                    "Slide the robot's discard into the discard area", "Face up. The arm needs its place for the next one.",
-                    buttons=[("Done", False)], fixes=[("It's clear", True)], picture=self.picture, mark=["pile"]):
+                    title, text, buttons=[("Done", False)], fixes=[("It's clear", True)], picture=self.picture, mark=["pile"]):
                 break
         self.before, self.before_of = self.in_area(tiles), turn
 

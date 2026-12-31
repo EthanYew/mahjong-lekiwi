@@ -577,7 +577,8 @@ class Play:
         m, draws = self.match, self.match.phase == "draw"
         if self.on_table():
             self.now(HUMAN, "robot", "Wait a moment", "Looks at the discards")
-            self.table.your_turn_began([len(m.discards[HUMAN]), len(m.discards[ROBOT]), m.left[HUMAN], m.phase])
+            self.table.your_turn_began([len(m.discards[HUMAN]), len(m.discards[ROBOT]), m.left[HUMAN], m.phase],
+                                        None if draws else m.claimed[-1]["name"])
         buttons = [("Win", ("win",)), ("Kong", ("kong",)), ("My wall is empty", ("empty",))] if draws else []
         fixes = [("A tile on the table has the wrong name", ("rename",))]
         self.now(HUMAN, "you", "Draw a tile, then discard one" if draws else "Lay out your meld, then discard a tile", "Waits for you")
