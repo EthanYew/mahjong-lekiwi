@@ -6,7 +6,7 @@
     python scripts/play_match.py --sim --resume         # carry on the latest stopped hand
 
 1. The page asks who's at the table and which rules. "You and the robot": nothing on the page or in the terminal gives away
-   the robot's tiles. "With an operator": a second page opens in its own window (its address is printed too). It shows the robot's hand and has the operator
+   the robot's tiles. "With an operator": you open a second page, whose address is printed. It shows the robot's hand and has the operator
    check every tile it reads. Rules: chicken hand (any complete hand wins), or Hong Kong with a minimum of faan (points), chow
    and seven pairs on or off. mahjong/rules.py says what scores.
 2. The robot draws and discards. For each discard you press Pass, Chow, Pong, Kong or Win; there's no timer.
@@ -51,7 +51,7 @@ def parse_args(argv=None):
     p.add_argument("--seed", type=int, default=None, help="--sim: deal the same tiles again")
     p.add_argument("--resume", nargs="?", const="latest", default=None, metavar="SESSION", help="carry on a stopped hand (default: the latest)")
     p.add_argument("--port", type=int, default=0, help="the page's port (default: any free one)")
-    p.add_argument("--no-browser", action="store_true", help="print the pages' addresses and don't open them")
+    p.add_argument("--no-browser", action="store_true", help="print the page's address and don't open it")
     args = p.parse_args(argv)
     if not (0 <= args.misread <= 1 and 0 <= args.unread <= 1):
         p.error("--misread and --unread go from 0 to 1")
@@ -434,7 +434,8 @@ def main(argv=None, on_screen=lambda screen: None):
             rule_set = rules.CHICKEN if chosen["rules"] == "chicken" else rules.Rules("hk", chosen["min_faan"], chosen["chow"], chosen["seven_pairs"])
         if operator:
             screen.add_operator()
-            open_page(screen, args, OPERATOR)
+            # never opened from here: it would come up over the player's page, with the robot's tiles on it. Theirs says what to do
+            print(f"\n>>> Open the operator's page, out of the player's sight (it shows the robot's tiles): {screen.url(OPERATOR)}\n")
         session = Session(KIND, ask_setup=False, sim=True, operator=operator, resumed_from=resumed[0].name if resumed else None,
                           rules=resumed[1]["match"]["rules"] if resumed else rule_set.to_dict())
         play = Play(screen, session, SimTable.from_dict(resumed[1]["table"]) if resumed else SimTable(args.misread, args.unread, args.seed), operator)
@@ -454,12 +455,10 @@ def main(argv=None, on_screen=lambda screen: None):
     return session.dir if session else None
 
 
-def open_page(screen, args, who=PERSON):
-    """The operator's opens too, in its own window: with only its address in the terminal, the game sat waiting for tiles nobody knew to check
-    (20261231_222418_match)."""
-    print(f"The game's page: {screen.url(who)}" if who == PERSON else f"The operator's page, with the robot's tiles on it: {screen.url(who)}")
+def open_page(screen, args):
+    print(f"The game's page: {screen.url(PERSON)}")
     if not args.no_browser:
-        webbrowser.open(screen.url(who), new=0 if who == PERSON else 1)
+        webbrowser.open(screen.url(PERSON))
 
 
 if __name__ == "__main__":

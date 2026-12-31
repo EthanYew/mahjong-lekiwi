@@ -66,7 +66,8 @@ function drawAsk(s) {
   const box = $("ask"), q = s.question;
   if (!q || s.stopped) {
     const [title, text] = s.stopped ? ["Stopped", "The hand is saved. The terminal says how to carry on."]
-      : s.waiting && s.unopened ? ["Open the operator's page", "The game is waiting for the operator to check the robot's tiles there. If its window didn't open, its address is in the terminal."]
+      : s.waiting && s.unopened ? s.who === "operator" ? ["Open the player's page", "The game is waiting for them. Its address is in the terminal."]
+        : ["Open the operator's page", "The game waits for the operator to check the robot's tiles there, the starting 13 first. Its address is in the terminal: open it in another window, out of the player's sight."]
       : s.waiting ? [s.who === "operator" ? "Waiting for the player" : "The operator is checking a tile", s.who === "operator" ? "" : "On their own page: the game goes on once they've answered."]
       : ["The robot is playing", "Keep your hands off the table until it asks."];
     return box.replaceChildren(el("h2", {}, title), el("p", {}, text));

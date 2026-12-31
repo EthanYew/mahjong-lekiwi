@@ -168,7 +168,7 @@ def test_with_an_operator_every_misread_is_caught(capsys):
     assert over["private"]["silent_errors"] == []
     assert any(e["type"] == "match_operator_named" for e in read_events(folder))
     assert any(s["private"].get("hand") for s in operator.states)
-    assert "The operator's page" in capsys.readouterr().out
+    assert "Open the operator's page" in capsys.readouterr().out
 
 
 def test_a_stopped_hand_carries_on_to_the_same_table():
@@ -281,15 +281,17 @@ def test_the_player_is_told_when_the_operators_page_isnt_open(screen):
     assert got == [True]
 
 
-def test_both_pages_open_by_themselves(screen, monkeypatch, capsys):
-    opened = []
-    monkeypatch.setattr(play_match.webbrowser, "open", lambda url, new=0: opened.append((url, new)))
-    screen.add_operator()
-    args = play_match.parse_args(["--sim"])
-    play_match.open_page(screen, args)
-    play_match.open_page(screen, args, OPERATOR)
-    assert opened == [(screen.url(PERSON), 0), (screen.url(OPERATOR), 1)]
-    assert screen.url(OPERATOR) in capsys.readouterr().out
+def test_only_the_players_page_opens_by_itself(monkeypatch):
+    """The operator's would come up on the player's screen, over their page."""
+    opened, people = [], []
+
+    def on_screen(screen):
+        monkeypatch.setattr(play_match.webbrowser, "open", lambda url: opened.append(url) or people.append(screen.url(PERSON)))
+        Browser(screen.url(PERSON), {"table": 1}).start()
+        add = screen.add_operator
+        screen.add_operator = lambda: (add(), Browser(screen.url(OPERATOR), stop_after=2).start())
+    play_match.main(["--sim"], on_screen)
+    assert len(opened) == 1 and opened == people
 
 
 def test_stop_ends_the_question_and_tells_the_arm(screen):
