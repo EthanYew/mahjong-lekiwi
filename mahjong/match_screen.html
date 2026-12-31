@@ -60,13 +60,14 @@ async function post(path, body) { return fetch(`${path}?key=${key}`, { method: "
 function press(b, on) { b.setAttribute("aria-pressed", on); }
 
 function drawAsk(s) {
-  const id = s.stopped ? "stopped" : s.question ? s.question.id : s.waiting ? "waiting" : "robot";
+  const id = s.stopped ? "stopped" : s.question ? s.question.id : s.waiting ? (s.unopened ? "unopened" : "waiting") : "robot";
   if (id === drawn) return;
   drawn = id;
   const box = $("ask"), q = s.question;
   if (!q || s.stopped) {
     const [title, text] = s.stopped ? ["Stopped", "The hand is saved. The terminal says how to carry on."]
-      : s.waiting ? [s.who === "operator" ? "Waiting for the player" : "The operator is checking a tile", ""]
+      : s.waiting && s.unopened ? ["Open the operator's page", "The game is waiting for the operator to check the robot's tiles there. If its window didn't open, its address is in the terminal."]
+      : s.waiting ? [s.who === "operator" ? "Waiting for the player" : "The operator is checking a tile", s.who === "operator" ? "" : "On their own page: the game goes on once they've answered."]
       : ["The robot is playing", "Keep your hands off the table until it asks."];
     return box.replaceChildren(el("h2", {}, title), el("p", {}, text));
   }

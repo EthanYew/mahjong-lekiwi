@@ -11,6 +11,7 @@ arrives with its buttons, and the answer has to be one of them.
 
 Stop (the button, or Esc) raises Stopped at the question being asked, or the next one, and calls `on_stop` at once.
 """
+import contextlib
 import json
 import secrets
 import threading
@@ -40,6 +41,7 @@ class Screen:
         self._public, self._private, self._said = {}, {}, []
         self._question, self._answer = None, None
         self.stopped = False
+        self._opened = set()        # whose pages have been opened
         self._server = ThreadingHTTPServer(("127.0.0.1", port), self._handler())
         self._server.daemon_threads = True
         threading.Thread(target=self._server.serve_forever, daemon=True).start()
@@ -153,10 +155,14 @@ class Screen:
     def _state(self, who, seen):
         """What `who`'s page draws, once it's newer than `seen` (or after POLL_S)."""
         with self._news:
+            if who not in self._opened:
+                self._opened.add(who)
+                self._changed()
             self._news.wait_for(lambda: self._version != seen, timeout=POLL_S)
             q = self._question
             out = {"version": self._version, "who": who, "view": self._public, "said": self._said, "stopped": self.stopped,
-                   "question": q if q and q["who"] == who else None, "waiting": bool(q and q["who"] != who)}
+                   "question": q if q and q["who"] == who else None, "waiting": bool(q and q["who"] != who),
+                   "unopened": bool(q and q["who"] not in self._opened)}
             if who == OPERATOR:
                 out["private"] = self._private
             return json.dumps(out).encode()
@@ -164,13 +170,14 @@ class Screen:
     def _handler(screen):
         class Handler(BaseHTTPRequestHandler):
             def reply(self, code, body=b"", kind="application/json"):
-                self.send_response(code)
-                self.send_header("Content-Type", kind)
-                self.send_header("Content-Length", str(len(body)))
-                self.send_header("Cache-Control", "no-store")
-                self.send_header("Referrer-Policy", "no-referrer")
-                self.end_headers()
-                self.wfile.write(body)
+                with contextlib.suppress(ConnectionError):      # the tab was closed while it waited
+                    self.send_response(code)
+                    self.send_header("Content-Type", kind)
+                    self.send_header("Content-Length", str(len(body)))
+                    self.send_header("Cache-Control", "no-store")
+                    self.send_header("Referrer-Policy", "no-referrer")
+                    self.end_headers()
+                    self.wfile.write(body)
 
             def who(self, query):
                 return screen.keys.get(query.get("key", [""])[0])

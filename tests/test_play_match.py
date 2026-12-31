@@ -268,6 +268,30 @@ def test_a_person_cant_answer_the_operators_question(screen):
     assert got == [True]
 
 
+def test_the_player_is_told_when_the_operators_page_isnt_open(screen):
+    screen.add_operator()
+    got, t = asking(screen, "Is it a 5C?", buttons=[("Yes", True)], who=OPERATOR)
+    before = json.loads(fetch(screen.url(), "/state")[1])
+    assert before["waiting"] and before["unopened"]
+    fetch(screen.url(OPERATOR), "/state")
+    after = json.loads(fetch(screen.url(), "/state", seen=before["version"])[1])        # told at once, not at the next question
+    assert after["waiting"] and not after["unopened"]
+    fetch(screen.url(OPERATOR), "/answer", {"id": screen._question["id"], "answer": {"button": 0}})
+    t.join(5)
+    assert got == [True]
+
+
+def test_both_pages_open_by_themselves(screen, monkeypatch, capsys):
+    opened = []
+    monkeypatch.setattr(play_match.webbrowser, "open", lambda url, new=0: opened.append((url, new)))
+    screen.add_operator()
+    args = play_match.parse_args(["--sim"])
+    play_match.open_page(screen, args)
+    play_match.open_page(screen, args, OPERATOR)
+    assert opened == [(screen.url(PERSON), 0), (screen.url(OPERATOR), 1)]
+    assert screen.url(OPERATOR) in capsys.readouterr().out
+
+
 def test_stop_ends_the_question_and_tells_the_arm(screen):
     told = []
     screen.on_stop = lambda: told.append(True)
