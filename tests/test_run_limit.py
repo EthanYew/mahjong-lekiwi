@@ -58,6 +58,19 @@ def test_a_turn_covers_the_runs_started_inside_it_and_ends(tmp_path, monkeypatch
     run_limit.release(run_limit.take(path, wait_s=0))       # free again
 
 
+def test_a_turn_that_never_comes_has_its_own_exit_code(monkeypatch, capsys):
+    import conftest
+
+    def never(**_):
+        raise TimeoutError("waited 900 s")
+    monkeypatch.setattr(run_limit, "take", never)
+    config = type("C", (), {"option": type("O", (), {"numprocesses": 8, "maxprocesses": None})()})()
+    with pytest.raises(SystemExit) as end:
+        next(conftest.pytest_cmdline_main(config))
+    assert end.value.code == run_limit.NO_TURN and "Not tested: waited 900 s" in capsys.readouterr().err
+    assert f"-eq {run_limit.NO_TURN} ]" in (REPO / "scripts" / "hooks" / "pre-commit").read_text()
+
+
 @pytest.mark.parametrize("asked, workers", [("16", 8), ("auto", None), ("2", 2)])
 def test_pytest_is_held_to_eight_workers(asked, workers, tmp_path):
     """The real conftest and xdist, on a test file that says how many workers there are."""

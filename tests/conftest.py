@@ -35,7 +35,8 @@ def pytest_cmdline_main(config):
     try:
         lock = run_limit.take(say=lambda text: print(text, file=sys.stderr, flush=True))
     except TimeoutError as e:
-        raise pytest.UsageError(str(e)) from None
+        print(f"Not tested: {e}", file=sys.stderr, flush=True)
+        raise SystemExit(run_limit.NO_TURN) from None
     try:
         return (yield)
     finally:

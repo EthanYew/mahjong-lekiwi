@@ -128,7 +128,10 @@ def test_merged(branch_ref, slow=False, repo=None, base=checkout.BASE):
             print(f"\n{branch_ref} doesn't merge cleanly into {base}: merge main into the branch, resolve, push, "
                   "and run this again.")
             return False
-        return run(test_command(slow), cwd=scratch, check=False) == 0
+        code = run(test_command(slow), cwd=scratch, check=False)
+        if code == run_limit.NO_TURN:
+            raise SystemExit("not merging: the tests never got a turn (above), so nothing is known about the branch. Run this again.")
+        return code == 0
     finally:
         run(["git", "worktree", "remove", "--force", str(scratch)], cwd=repo, check=False)
 
@@ -324,7 +327,10 @@ def finish(number, branch, ask=input, auto=False):
         print(f"Not pulling main here yet: {running[0]} is running. The next queue run or merge_pr.py pulls it.")
     else:
         run(["git", "pull", "--ff-only", "origin", "main"])
-        if run(test_command(), check=False):
+        code = run(test_command(), check=False)
+        if code == run_limit.NO_TURN:
+            print("WARNING: main here wasn't tested after the pull (above): run the fast tests before the next hardware session")
+        elif code:
             print("WARNING: the fast tests fail on main after the pull: fix main before the next hardware session")
     run(["git", "fetch", "--prune", "origin"])
     item = next((i for i in checkout.leftovers() if i["branch"] == branch), None)

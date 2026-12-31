@@ -132,6 +132,17 @@ def test_tests_that_never_got_a_turn_leave_the_pr_ready(repo, monkeypatch):
     assert not hub.did("pr", "comment") and not hub.did("pr", "ready") and not hub.did("pr", "merge")
 
 
+def test_no_turn_isnt_reported_as_failing_tests(repo, monkeypatch, capsys):
+    from mahjong import run_limit
+    queue(repo, monkeypatch)
+    monkeypatch.setattr(merge_pr, "test_command", lambda slow=False: ["sh", "-c", f"exit {run_limit.NO_TURN}"])
+    with pytest.raises(SystemExit, match="never got a turn"):
+        merge_pr.test_merged("origin/feature", repo=repo)
+    assert merge_pr.auto_one(7, repo) == "merged"
+    out = capsys.readouterr().out
+    assert "wasn't tested after the pull" in out and "tests fail" not in out
+
+
 def test_the_queue_waits_for_its_turn_before_the_tests_clock_starts(repo, monkeypatch):
     import contextlib
     import review_brief

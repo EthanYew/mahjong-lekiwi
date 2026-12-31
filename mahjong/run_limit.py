@@ -13,6 +13,7 @@ from pathlib import Path
 
 MAX_WORKERS = 8
 WAIT_S = 900            # a few runs' worth (one is ~3 min); past it something is stuck, and saying so beats waiting for good
+NO_TURN = 75            # pytest's exit code when its turn never came: nothing was tested, which isn't a failure (its own codes are 0-5)
 LOCK = Path.home() / ".cache" / "mahjong-lekiwi" / "test_run.lock"     # one for every checkout; not /tmp, which a session may move
 HELD = "MAHJONG_TEST_RUN_HELD"      # set by the run that holds the lock: a pytest one of its tests starts mustn't wait for it
 
