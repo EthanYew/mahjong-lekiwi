@@ -15,7 +15,17 @@
   @media (max-width: 950px) { main { grid-template-columns: 1fr; } }
   #side { padding: 28px 24px; background: var(--deep); border-right: 1px solid var(--line); }
   #ask { margin-bottom: 32px; }
-  #ask h2 { font-size: 34px; line-height: 1.15; margin: 0 0 12px; text-wrap: balance; }
+  #now { margin: -28px -24px 28px; padding: 22px 24px; border-bottom: 1px solid var(--line); }
+  #now.human { background: #6b5413; } #now.robot { background: #1f5c6b; }
+  #now h2 { font-size: 40px; line-height: 1.1; margin: 0 0 12px; }
+  #now dl { margin: 0; display: grid; grid-template-columns: max-content 1fr; gap: 4px 16px; font-size: 20px; }
+  #now dt, #now dd { margin: 0; color: var(--soft); }
+  #now .on { color: var(--ink); font-weight: 700; }
+  main:has(.live) { grid-template-columns: 3fr 2fr; }
+  .live { width: 100%; border-radius: 8px; margin-bottom: 16px; }
+  .fixes { margin-top: 28px; }
+  .fixes button { font-size: 17px; min-height: 44px; }
+  #ask h2 { font-size: 28px; line-height: 1.15; margin: 0 0 12px; text-wrap: balance; }
   #ask p { font-size: 20px; white-space: pre-line; margin: 0 0 20px; }
   .buttons { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 20px; }
   button { font: inherit; font-size: 20px; min-height: 56px; padding: 8px 22px; border-radius: 10px; border: 2px solid var(--line); background: transparent; color: var(--ink); cursor: pointer; }
@@ -39,11 +49,10 @@
   fieldset .buttons { margin: 0; }
   #said { margin: 0; padding: 0; list-style: none; color: var(--soft); }
   #said li:last-child { color: var(--ink); }
-  #private { border: 2px dashed var(--go); border-radius: 10px; padding: 14px; }
 </style>
 <header><h1>Mahjong against the robot</h1><span id="walls"></span><button class="stop" id="stop">Stop (Esc)</button></header>
 <main>
-  <div id="side"><section id="ask" aria-live="polite"></section><section><h3>What happened</h3><ul id="said"></ul></section></div>
+  <div id="side"><section id="now" aria-live="polite"></section><section id="ask" aria-live="polite"></section><section><h3>What happened</h3><ul id="said"></ul></section></div>
   <section id="table"></section>
 </main>
 <script>
@@ -59,25 +68,39 @@ function row(title, ...kids) { return el("div", {}, el("h3", {}, title), el("div
 async function post(path, body) { return fetch(`${path}?key=${key}`, { method: "POST", body: JSON.stringify(body) }); }
 function press(b, on) { b.setAttribute("aria-pressed", on); }
 
+function drawNow(s) {
+  const n = s.now, box = $("now"), name = { you: "You", robot: "Robot", operator: "Operator" };
+  box.hidden = !n.doing || s.stopped;
+  if (box.hidden) return;
+  box.className = n.turn || "";
+  const title = n.turn === "human" ? "Your turn" : n.turn === "robot" ? "The robot's turn" : s.view.result ? "The hand is over" : "Getting ready";
+  box.replaceChildren(el("h2", {}, title), el("dl", {}, ...Object.entries(n.doing).flatMap(([who, what]) => {
+    const on = who === n.on ? "on" : "";
+    return [el("dt", { className: on }, name[who]), el("dd", { className: on }, what)];
+  })));
+}
+
 function drawAsk(s) {
-  const id = s.stopped ? "stopped" : s.question ? s.question.id : s.waiting ? (s.unopened ? "unopened" : "waiting") : "robot";
+  const id = s.stopped ? "stopped" : s.question ? s.question.id : "none";
   if (id === drawn) return;
   drawn = id;
   const box = $("ask"), q = s.question;
-  if (!q || s.stopped) {
-    const [title, text] = s.stopped ? ["Stopped", "The hand is saved. The terminal says how to carry on."]
-      : s.waiting && s.unopened ? s.who === "operator" ? ["Open the player's page", "The game is waiting for them. Its address is in the terminal."]
-        : ["Open the operator's page", "The game waits for the operator to check the robot's tiles there, the starting 13 first. Its address is in the terminal: open it in another window, out of the player's sight."]
-      : s.waiting ? [s.who === "operator" ? "Waiting for the player" : "The operator is checking a tile", s.who === "operator" ? "" : "On their own page: the game goes on once they've answered."]
-      : ["The robot is playing", "Keep your hands off the table until it asks."];
-    return box.replaceChildren(el("h2", {}, title), el("p", {}, text));
-  }
+  if (s.stopped) return box.replaceChildren(el("h2", {}, "Stopped"), el("p", {}, "The hand is saved. The terminal says how to carry on."));
+  if (!q) return box.replaceChildren();
   const send = async answer => {
     box.querySelectorAll("button").forEach(b => b.disabled = true);
     const r = await post("/answer", { id: q.id, answer });
     if (!r.ok) { drawn = null; poll.again(); }
   };
   box.replaceChildren(el("h2", {}, q.title), el("p", {}, q.text));
+  if (q.picture) {        // the next one is asked for once the last has come, as long as this question is up
+    const img = el("img", { className: "live", alt: "The table from above", hidden: true });
+    const next = ms => setTimeout(() => { if (img.isConnected) img.src = `/picture?key=${key}&n=${Date.now()}`; }, ms);
+    img.onload = () => { img.hidden = false; next(300); };
+    img.onerror = () => next(1000);
+    box.append(img);
+    next(0);
+  }
   const buttons = el("div", { className: "buttons" });
   if (q.form) {
     const chosen = {}, sets = {};
@@ -120,20 +143,19 @@ function drawAsk(s) {
     if (!q.pick.once && q.pick.count > 1) box.append(el("h3", { textContent: "Picked (press one to take it out)", style: "margin-top:18px" }), out);
     buttons.append(go);
   }
-  q.buttons.forEach((label, i) => buttons.append(el("button", { textContent: label, className: i === 0 && !q.pick && !q.form ? "go" : "", onclick: () => send({ button: i }) })));
+  const fixes = el("div", { className: "buttons" }), first = q.buttons.length - q.fixes;
+  q.buttons.forEach((label, i) => (i < first ? buttons : fixes).append(
+    el("button", { textContent: label, className: i === 0 && first && !q.pick && !q.form ? "go" : "", onclick: () => send({ button: i }) })));
   box.append(buttons);
+  if (q.fixes) box.append(el("div", { className: "fixes" }, el("h3", {}, "Something wrong?"), fixes));
 }
 
 function drawTable(s) {
   const v = s.view, t = [];
   $("walls").textContent = v.left ? `Tiles left: robot ${v.left.robot}, you ${v.left.human}` : "";
-  if (s.private && s.private.hand) {
-    const p = s.private, tiles = Object.entries(p.hand).map(([slot, name]) => { const x = tile(name); x.title = slot; return x; });
-    if (p.holding) { const x = p.drawn ? tile(p.drawn) : el("div", { className: "tile" }, "?"); x.classList.add("last"); tiles.push(x); }
-    const r = row("The robot's hand (keep this page out of the player's sight)", ...tiles); r.id = "private"; t.push(r);
-  }
   if (v.melds) for (const [who, label] of [["robot", "Robot"], ["human", "You"]]) {
     if (v.melds[who].length) t.push(row(`${label}: melds`, ...v.melds[who].map(m => el("div", { className: "meld" }, ...m.tiles.map(n => tile(n))))));
+    if (who === "robot" && Object.keys(v.laid).length) t.push(el("p", {}, `Its melds stay in its hand's row, at ${Object.keys(v.laid).join(", ")}.`));
     const pile = v.discards[who].map(n => tile(n));
     if (v.offered && v.turn === who) pile.at(-1).classList.add("last");
     t.push(row(`${label}: discards`, ...pile));
@@ -152,9 +174,9 @@ async function poll() {
       if (!r.ok) throw new Error(r.status);
       const s = await r.json();
       seen = s.version;
-      drawTable(s); drawAsk(s);
+      drawTable(s); drawNow(s); drawAsk(s);
     } catch {
-      drawn = null; seen = -1;
+      drawn = null; seen = -1; $("now").hidden = true;
       $("ask").replaceChildren(el("h2", {}, "Not connected"), el("p", {}, "The game has ended or its script has stopped. Look at the terminal."));
       await new Promise(r => setTimeout(r, 1000));
     }

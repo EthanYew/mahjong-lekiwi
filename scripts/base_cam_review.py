@@ -135,7 +135,7 @@ def main(argv=None):
         return counts
     folders = counted + (left_out if args.all_sessions else [])
     if args.play:
-        folders = [f for f in folders if f.name.endswith(f"_{base_cam_collect.PLAY_KIND}")]
+        folders = [f for f in folders if f.name.endswith(tuple(f"_{kind}" for kind in base_cam_collect.PLAY_KINDS))]
     photos = base_cam.review_photos(folders)
     names = photo_review.name_order(detector.TILE_NAMES, args.name, args.only)
     reviewer = Reviewer(photos, base_cam.load_review(), names, show_all=args.all, wrong_only=args.wrong)

@@ -1,37 +1,43 @@
-"""A hand of mahjong against the robot, run from a page on the monitor. Simulated only so far: the arm isn't connected yet.
+"""A hand of mahjong against the robot, run from a page on the monitor.
 
-    python scripts/play_match.py --sim                  # play a whole hand in the browser against the robot's play
+    python scripts/play_match.py                        # on the arm, with the default policy
+    python scripts/play_match.py --policy scripted_pick # on the arm, with the pick with no learning
+    python scripts/play_match.py --resume               # carry on the latest stopped hand
+    python scripts/play_match.py --sim                  # no hardware: simulated tiles, both hands dealt on the page
     python scripts/play_match.py --sim --misread 0.05   # the robot reads 1 tile in 20 wrong: see what the game does about it
-    python scripts/play_match.py --sim --unread 0.05    # and here it can't read 1 in 20
-    python scripts/play_match.py --sim --resume         # carry on the latest stopped hand
 
-1. The page asks who's at the table and which rules. "You and the robot": nothing on the page or in the terminal gives away
-   the robot's tiles. "With an operator": you open a second page, whose address is printed. It shows the robot's hand and has the operator
-   check every tile it reads. Rules: chicken hand (any complete hand wins), or Hong Kong with a minimum of faan (points), chow
-   and seven pairs on or off. mahjong/rules.py says what scores.
-2. The robot draws and discards. For each discard you press Pass, Chow, Pong, Kong or Win; there's no timer.
-3. On your turn you pick your discard. The robot may claim it: its tiles are turned up, and you say whether they're what it said.
-4. It ends with a win, or when a wall runs out.
+1. The page asks who's at the table, which rules, and which tiles to play with (leave out a suit for a shorter hand).
+   "You and the robot": nothing on the page or in the terminal gives away the robot's tiles. "With an operator": someone at the terminal,
+   out of the player's sight, checks every tile the robot reads (Enter if it's right, or its name). mahjong/rules.py says what scores.
+2. You lay the tiles as the page says. The arm picks up each of its 13, reads it and puts it back.
+3. The robot draws and discards into the container. For each discard you press Pass, a claim or Win; there's no timer.
+4. On your turn you draw from your own wall, drop your discard in the container, take your hands away and press which tile it was.
+   If the robot takes it, you put it on the drop zone, and the arm puts it in its hand where the tile it throws was.
+5. It ends with a win, or when a wall runs out.
 
-Stop (or Esc) stops the hand; --resume carries on from the start of the step it was in. In sessions/<time>_match/:
+Stop (or Esc) stops the hand and the arm; --resume carries on from the start of the step it was in. In sessions/<time>_match/:
 events.jsonl and checkpoint.json (both have the robot's tiles in: don't look mid-hand), session.log.
 """
 import argparse
 import json
 import random
+import select
 import sys
 import webbrowser
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from mahjong import config, game, rules
-from mahjong.match import DRAWN, HUMAN, ROBOT, WALL_TILES, Match, NotAllowed
-from mahjong.match_screen import OPERATOR, PERSON, Screen, Stopped
+from mahjong import config, crude_run, game, rules, scripted_aim
+from mahjong.identity import parse_fixes
+from mahjong.match import CLAIMED, DRAWN, HUMAN, ROBOT, Match, NotAllowed
+from mahjong.match_screen import Screen, Stopped
+from mahjong.perception import drain_stdin
 from mahjong.session import Session, is_sim, read_events
 
-KIND = "match"
+KIND = "match"             # base_cam_collect.PLAY_KINDS has it too
 CHECKPOINT = "checkpoint.json"
+EMPTY = "empty"             # instead of a drawn tile: the robot's wall is
 SLOTS = [f"S{i}" for i in range(1, game.HAND_SIZE + 1)]
 MENU = [
     {"name": "table", "label": "Who's at the table", "options": [("You and the robot", "alone"), ("With an operator", "operator")], "default": "alone"},
@@ -39,13 +45,18 @@ MENU = [
     {"name": "min_faan", "label": "Fewest faan to win", "options": [(str(n), n) for n in (0, 1, 2, 3)], "default": rules.HK.min_faan, "only_if": ("rules", "hk")},
     {"name": "chow", "label": "Chow", "options": [("On", True), ("Off", False)], "default": rules.HK.chow, "only_if": ("rules", "hk")},
     {"name": "seven_pairs", "label": "Seven pairs", "options": [("On", True), ("Off", False)], "default": rules.HK.seven_pairs, "only_if": ("rules", "hk")},
+    *({"name": f"play_{key}", "label": f"Play with {label}", "options": [("Yes", True), ("No", False)], "default": True} for key, label in rules.GROUPS.items()),
     {"name": "first", "label": "Who goes first (East)", "options": [("The robot", ROBOT), ("You", HUMAN)], "default": ROBOT},
 ]
 
 
 def parse_args(argv=None):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--sim", action="store_true", help="simulated tiles, no arm: the only way to play so far")
+    p.add_argument("--sim", action="store_true", help="simulated tiles, no arm and no cameras")
+    p.add_argument("--sim-arm", action="store_true", help="play as on the arm, with a simulated arm and cameras: for the tests")
+    p.add_argument("--policy", default=None, help="policy id (default: the registry's default), or scripted_pick: the pick with no learning")
+    p.add_argument("--no-look", dest="look", action="store_false", help=scripted_aim.NO_LOOK_HELP)
+    p.add_argument("--via-rest", action="store_true", help=crude_run.VIA_REST_HELP)
     p.add_argument("--misread", type=float, default=0.0, help="--sim: how often the robot reads a tile wrong, 0 to 1 (default %(default)s)")
     p.add_argument("--unread", type=float, default=0.0, help="--sim: how often it can't read a tile at all, 0 to 1 (default %(default)s)")
     p.add_argument("--seed", type=int, default=None, help="--sim: deal the same tiles again")
@@ -55,30 +66,34 @@ def parse_args(argv=None):
     args = p.parse_args(argv)
     if not (0 <= args.misread <= 1 and 0 <= args.unread <= 1):
         p.error("--misread and --unread go from 0 to 1")
+    if args.sim and args.sim_arm:
+        p.error("--sim has no arm: one or the other")
     return args
 
 
 class SimTable:
-    """The real tiles, simulated: both walls, both hands, and a robot that reads some tiles wrong. What the arm and cameras will
-    stand in for: `deal`, `draw`, `discard`, `bring`, `moved`, `really`."""
+    """The real tiles, simulated: both walls, both hands, and a robot that reads some tiles wrong. scripts/match_arm.py's ArmTable is the
+    same for the arm."""
+    slots, kind = SLOTS, "sim"
 
     def __init__(self, misread=0.0, unread=0.0, seed=None):
         self.rng, self.misread, self.unread = random.Random(seed), misread, unread
-        self.robot, self.drawn, self.yours, self.walls, self.thrown = {}, None, [], {}, None
+        self.robot, self.drawn, self.yours, self.walls, self.thrown, self.names, self.zone = {}, None, [], {}, None, game.NAMES, None
 
-    def deal(self):
+    def deal(self, rule_set):
         """Deals; returns the robot's reads of its 13, None where it couldn't."""
-        deck = [n for n in game.NAMES for _ in range(game.COPIES)]
+        self.names, n = rule_set.names(), rule_set.wall_tiles()
+        deck = self.names * game.COPIES
         self.rng.shuffle(deck)
         self.robot = dict(zip(SLOTS, deck))
         self.yours = sorted(deck[13:26], key=game.INDEX.get)
-        self.walls = {ROBOT: deck[26:26 + WALL_TILES], HUMAN: deck[26 + WALL_TILES:]}
+        self.walls = {ROBOT: deck[26:26 + n], HUMAN: deck[26 + n:]}
         return {slot: self.read(name) for slot, name in self.robot.items()}
 
     def read(self, name):
         if self.rng.random() < self.unread:
             return None
-        return self.rng.choice(game.NAMES) if self.rng.random() < self.misread else name
+        return self.rng.choice(self.names) if self.rng.random() < self.misread else name
 
     def swap(self, slot):
         """The tile at `slot` goes back in the robot's wall, for another. Returns the new one's read."""
@@ -96,22 +111,41 @@ class SimTable:
         return self.drawn if place == DRAWN else self.robot[place]
 
     def discard(self, slot):
-        """The tile at `slot` leaves the hand and a drawn one takes its place."""
+        """The tile at `slot` is thrown; the drawn one, or the one claimed onto the drop zone, takes its place."""
         self.thrown = self.really(slot)
         if slot != DRAWN:
-            del self.robot[slot]
-            if self.drawn:
-                self.robot[slot] = self.drawn
-        self.drawn = None
+            self.robot[slot] = self.drawn or self.zone
+        self.drawn = self.zone = None
 
-    def bring(self, places, moves_to=None):
-        """The robot's tiles at `places` join its melds; `moves_to`: the slot the drawn one then takes."""
-        for place in places:
-            if place != DRAWN:
-                del self.robot[place]
-        if moves_to:
-            self.robot[moves_to] = self.drawn
-        self.drawn = None
+    def claimed(self, tile, aside=None):
+        """The robot's claim or kong stands: `tile` waits for a slot, or a kong's fourth goes aside."""
+        if aside is None:
+            self.zone = tile
+        elif aside != CLAIMED:
+            if aside != DRAWN:
+                self.robot[aside] = self.drawn
+            self.drawn = None
+
+    # what only the arm needs
+    def person_next(self):
+        pass
+
+    waiting = close = unmask = person_next
+    tell = staticmethod(print)
+
+    def photo(self, read, slot=None):
+        return None
+
+    def turned_back(self, places):
+        pass
+
+    def hand_named(self, names, by):
+        pass
+
+    drawn_named = hand_named
+
+    def sheet(self, reads):
+        return None
 
     def you_draw(self):
         self.yours.append(self.walls[HUMAN].pop())
@@ -122,14 +156,15 @@ class SimTable:
 
     def to_dict(self):
         version, inner, gauss = self.rng.getstate()
-        return {"robot": self.robot, "drawn": self.drawn, "yours": self.yours, "walls": self.walls, "thrown": self.thrown, "rng": [version, list(inner), gauss],
+        return {"robot": self.robot, "drawn": self.drawn, "yours": self.yours, "walls": self.walls, "thrown": self.thrown, "names": self.names,
+                "zone": self.zone, "kind": self.kind, "rng": [version, list(inner), gauss],
                 "misread": self.misread, "unread": self.unread}
 
     @classmethod
     def from_dict(cls, state):
         table = cls(state["misread"], state["unread"])
         table.robot, table.drawn, table.yours, table.walls = state["robot"], state["drawn"], state["yours"], state["walls"]
-        table.thrown = state["thrown"]
+        table.thrown, table.names, table.zone = state["thrown"], state["names"], state["zone"]
         version, inner, gauss = state["rng"]
         table.rng.setstate((version, tuple(inner), gauss))
         return table
@@ -177,11 +212,74 @@ def result_text(result):
     return f"{who} {how if result['how'] == 'self_draw' else 'on a discard'}: {result['faan']} faan" + (f" ({items})" if items else " (a chicken hand)")
 
 
+def terminal_ask(prompt, stopped):
+    """A line typed in the terminal. Raises Stopped as soon as `stopped()`: the page's Stop has to work while the operator is being asked."""
+    drain_stdin()           # an Enter from before the question would take a tile's name unseen
+    print(prompt, end="", flush=True)
+    while not stopped():
+        if select.select([sys.stdin], [], [], 0.2)[0]:
+            line = sys.stdin.readline()
+            if not line:            # the terminal is gone
+                break
+            return line.strip()
+    print()
+    raise Stopped
+
+
+class Operator:
+    """Someone at the terminal who checks every tile the robot reads. `ask(prompt)`: a line they type."""
+
+    def __init__(self, ask):
+        self.ask = ask
+
+    def hand(self, reads, really, sheet=None):
+        """The robot's hand as they checked it, from {slot: read, None where it couldn't}. `really`: the simulated tiles, to check against.
+        `sheet`: the file with the photos of the real ones."""
+        hand = dict(reads)
+        print("\nOPERATOR: check the robot's hand, out of the player's sight.")
+        if sheet:
+            print(f"  Its photos: {sheet}   (open it on another screen, or lift a tile and lay it back)")
+        while True:
+            print("  It reads:  " + "  ".join(f"{s}={n or '??'}" for s, n in hand.items()))
+            if really:
+                print("  Really:    " + "  ".join(f"{s}={n}" for s, n in really.items()) + "   (simulated)")
+            unread = [s for s, n in hand.items() if n is None]
+            answer = self.line("  " + (f"Name {', '.join(unread)}, and any wrong ones" if unread else "Enter = all right, or the wrong ones") + ", as S3=5C S9=EW: ")
+            fixes = parse_fixes(answer, {s.upper(): s for s in hand})
+            if fixes is None or not all(game.is_playable(n) for n in fixes.values()):
+                print("  Not understood: a slot, =, and a tile's name (5C, 3D, 7B, EW, RD).")
+                continue
+            hand.update(fixes)
+            if extra := game.too_many(n for n in hand.values() if n):
+                print(f"  That's five of {', '.join(extra)}: one of them is another tile.")
+            elif not fixes and None not in hand.values():       # after a fix the hand is shown again, to be confirmed
+                return hand
+
+    def drawn(self, read, really, photo=None):
+        """The drawn tile's name. `photo`: the file with its picture."""
+        if photo:
+            print(f"  Its photo: {photo}")
+        while True:
+            answer = self.line(f"OPERATOR: the robot drew {read or 'a tile it cannot read'}{f' (simulated: really {really})' if really else ''}. "
+                               + ("Enter = right, or its name: " if read else "Its name: ")).upper()
+            if not answer and read:
+                return read
+            if game.is_playable(answer):
+                return answer
+            print("  That isn't a tile's name (5C, 3D, 7B, EW, RD).")
+
+    def line(self, prompt):
+        answer = self.ask(prompt)
+        if answer.lower() == "q":
+            raise Stopped
+        return answer
+
+
 class Play:
     """One hand: `match` keeps the rules, `table` the tiles, `screen` asks. Each `step` starts from a checkpoint, so a stop
     anywhere in one goes back to its start."""
 
-    def __init__(self, screen, session, table, operator):
+    def __init__(self, screen, session, table, operator=None):
         self.screen, self.session, self.table, self.operator = screen, session, table, operator
         self.match = None
         self.refused = ""           # why the last thing asked for wasn't allowed: shown with the next question
@@ -189,15 +287,18 @@ class Play:
     def on_event(self, kind, public, private):
         self.session.event(f"match_{kind}", public=public, private=private)
         if line := said(kind, public):
-            print(line)
+            self.table.tell(line)
             self.screen.say(line)
 
     def show(self):
-        view = {**self.match.public_view(), "yours": list(self.table.yours)}
-        self.screen.show(view, self.match.operator_view()["private"] if self.operator else None)
+        self.screen.show({**self.match.public_view(), "yours": self.table.yours and list(self.table.yours)})
+
+    def now(self, turn, on, you, robot, operator=None):
+        """Whose turn it is and who has to do what, for the top of the page."""
+        self.screen.now(turn, on, you=you, robot=robot, **({"operator": operator or "Nothing now"} if self.operator else {}))
 
     def checkpoint(self):
-        state = {"match": self.match.to_dict(), "table": self.table.to_dict(), "operator": self.operator}
+        state = {"match": self.match.to_dict(), "table": self.table.to_dict(), "operator": self.operator is not None}
         path = self.session.dir / CHECKPOINT
         new = path.with_suffix(".new")
         new.write_text(json.dumps(state))
@@ -206,39 +307,46 @@ class Play:
     def ask(self, title, text="", **kwargs):
         text = "\n".join(t for t in (self.refused, text) if t)
         self.refused = ""
+        self.table.person_next()
         return self.screen.ask(title, text, **kwargs)
 
-    def pick_one(self, title, text="", who=PERSON, buttons=(), **pick):
+    def pick_one(self, title, text="", buttons=(), **pick):
         """One tile's name, or the value of a button pressed instead."""
-        got = self.ask(title, text, who=who, buttons=buttons, pick={"count": 1, **pick})
+        got = self.ask(title, text, buttons=buttons, pick={"count": 1, "names": self.names(), **pick})
         return got[0] if isinstance(got, list) else got
+
+    def names(self):
+        return self.match.rules.names()
+
+    def sim(self, text):
+        """What only a simulated table can tell, for the page."""
+        return f"(Simulated: {text}.)" if self.table.kind == "sim" else ""
 
     # --- the start ---
 
     def start(self, rule_set, first):
-        reads = self.table.deal()
-        for slot in SLOTS:
-            reads[slot] = self.checked(reads[slot], slot, f"The tile at {slot}")
-        while bad := [s for s in SLOTS if reads[s] is None or reads[s] in game.too_many(n for n in reads.values() if n)]:
+        self.now(None, "you", "Lay the tiles, then keep your hands off the table", "Picks up its 13 tiles to read them")
+        reads = self.table.deal(rule_set)
+        if self.operator:
+            self.now(None, "operator", "Wait for the operator", "Has read its 13 tiles", "Checks them in the terminal")
+            names = self.operator.hand(reads, self.table.robot, self.table.sheet(reads))
+            self.session.event("match_operator_hand", read=reads, named={s: n for s, n in names.items() if n != reads[s]})
+            reads = names
+        while bad := [s for s in self.table.slots if reads[s] not in rule_set.names() or reads[s] in game.too_many(n for n in reads.values() if n)]:
             slot = bad[0]
             self.screen.check_stop()
             # one it can't name, or a fifth copy: the person swaps it without looking, so nothing is given away
-            self.ask(f"Swap the robot's tile at {slot}", "The robot can't read it. Without looking at its face, put it back in the robot's wall and lay another there face down.",
-                     buttons=[("Done", True)])
+            self.now(None, "you", f"Swap the robot's tile at {slot}", "Waits: it can't read that tile")
+            self.table.person_next()
+            self.screen.ask(f"Swap the robot's tile at {slot}", "Without looking at its face, put it back in the robot's wall and lay another there face down.",
+                            buttons=[("Done", True)])
             self.session.event("match_swapped", slot=slot, read=reads[slot])
-            reads[slot] = self.checked(self.table.swap(slot), slot, f"The new tile at {slot}")
+            reads[slot] = self.table.swap(slot)
+            if self.operator:       # it alone, the way a drawn one is
+                self.now(None, "operator", "Wait for the operator", "Has read the new tile", "Checks its name in the terminal")
+                reads[slot] = self.operator.drawn(reads[slot], self.table.robot.get(slot), self.table.photo(reads[slot], slot))
+        self.table.hand_named(reads, "person" if self.operator else "reader")
         self.match = Match(reads, rules=rule_set, first=first, on_event=self.on_event)
-
-    def checked(self, read, place, what):
-        """A read the operator has checked. With no operator it's taken as it is."""
-        if not self.operator:
-            return read
-        really = f"(Simulated: it's really {self.table.really(place)}.)"
-        if read is not None and self.ask(f"{what}: {read}?", really, who=OPERATOR, buttons=[("Yes", True), ("No", False)]):
-            return read
-        name = self.pick_one(f"{what}: which is it?", really, who=OPERATOR)
-        self.session.event("match_operator_named", place=place, read=read, name=name)
-        return name
 
     # --- one step ---
 
@@ -266,8 +374,20 @@ class Play:
     def robot_turn(self):
         m = self.match
         if m.phase == "draw":
-            m.robot_drew(self.checked(self.table.draw(), DRAWN, "The tile the robot drew"))
+            self.now(ROBOT, "robot", "Keep your hands off the table", "Draws a tile and reads it")
+            read = self.table.draw()
+            if read == EMPTY:
+                m.wall_empty(ROBOT)
+                return
+            if self.operator:
+                self.now(ROBOT, "operator", "Wait for the operator", "Has drawn a tile", "Checks its name in the terminal")
+                name = self.operator.drawn(read, self.table.kind == "sim" and self.table.drawn, self.table.photo(read))
+                self.session.event("match_operator_drawn", read=read, name=name)
+                read = name
+            self.table.drawn_named(read, "person" if self.operator else "reader")
+            m.robot_drew(read)
             return
+        self.now(ROBOT, "robot", "Keep your hands off the table", "Chooses its move")
         move = m.robot_move()
         if move["do"] == "win":
             m.robot_wins()
@@ -278,6 +398,7 @@ class Play:
             m.robot_discards(move["slot"])
 
     def robot_answers(self):
+        self.now(HUMAN, "robot", "Wait", "Decides whether to take your discard")
         offer = self.match.robot_offer()
         if offer["do"] == "win":
             self.match.robot_wins()
@@ -287,55 +408,76 @@ class Play:
             self.match.robot_passes()
 
     def name_discard(self):
-        self.match.name_discard(self.pick_one("Which tile did the robot throw?", "It couldn't read it. Look in the container.\n" + self.sim_thrown()))
+        self.now(ROBOT, "you", "Look in the container and name the tile", "Has discarded a tile it can't name")
+        self.match.name_discard(self.pick_one("Which tile did the robot discard?", self.sim_thrown()))
 
     def sim_thrown(self):
-        return f"(Simulated: it's really {self.table.thrown}.)"
+        return self.sim(f"it's really {getattr(self.table, 'thrown', None)}")
 
     def check_shown(self):
         m, shown = self.match, self.match.public_view()["showing"]
         names, win = shown["names"], shown["what"] == "win"
         text = "Turn up these tiles. The robot says: " + ", ".join(f"{places_text([p])} is {n}" for p, n in names.items()) + "."
-        if shown["claimed"] and not win:
-            text += f" Put your {shown['claimed']} with them."
-        really = {p: self.table.really(p) for p in names}
-        text += "\n(Simulated: " + ", ".join(f"{places_text([p])} is {n}" for p, n in really.items()) + ".)"
-        if self.ask("The robot says it has won" if win else f"The robot says {shown['what']}", text, buttons=[("They're right", True), ("One is another tile", False)]):
-            moves_to = next(iter(names)) if self.table.drawn and DRAWN not in names else None       # Match.robot_kongs: the drawn tile takes the first slot emptied
+        really = {p: self.table.really(p) for p in names} if self.table.kind == "sim" else {}
+        text += "\n" + self.sim(", ".join(f"{places_text([p])} is {n}" for p, n in really.items()))
+        self.now(ROBOT, "you", "Turn up its tiles and check them", "Says it has won" if win else f"Says {shown['what']}")
+        if self.ask("The robot says it has won" if win else f"The robot says {shown['what']}", text, buttons=[("They're right", True)], fixes=[("One is another tile", False)]):
             m.shown_ok()
             if not win:
-                self.table.bring(list(names), moves_to)
+                self.now(ROBOT, "you", "Do what the page says", "Waits for the tiles")
+                self.table.claimed(shown["claimed"], shown["aside"])
             return
         real = {}
         for p in names:
-            name = self.pick_one(f"Which tile is {places_text([p])}?", f"The robot says {names[p]}. (Simulated: it's {really[p]}.)", buttons=[("That's right", None)])
+            name = self.pick_one(f"Which tile is {places_text([p])}?", f"The robot says {names[p]}. " + self.sim(f"it's {really.get(p)}"), buttons=[("That's right", None)])
             if name not in (None, names[p]):
                 real[p] = name
         m.shown_wrong(real)
+        if m.phase != "over":
+            self.table.turned_back(list(names))
 
     # --- the person's side ---
 
     def you_answer(self):
         """The robot's discard, on offer to the person."""
         m, tile = self.match, self.match.offered()
-        found = rules.claims(self.table.yours, tile, m.rules)
+        if self.table.yours is None:        # nobody has told the page what they hold: whatever they could
+            found = rules.possible_claims(tile, m.rules, m.table()) if len(m.melds[HUMAN]) < 4 else []
+        else:
+            found = rules.claims(self.table.yours, tile, m.rules)
         buttons = [("Pass", ("pass",))]
         buttons += [(f"{kind.capitalize()} with {' '.join(own)}", ("claim", kind, own)) for kind, own in found]
-        buttons += [("Win", ("win",)), ("It's another tile", ("name",)), ("A tile on the table has the wrong name", ("rename",))]
-        do, *more = self.ask(f"The robot discarded {tile}", self.sim_thrown(), buttons=buttons)
+        buttons.append(("Win", ("win",)))
+        fixes = [(f"It isn't {tile}", ("name",)), ("Another tile on the table has the wrong name", ("rename",))]
+        self.now(ROBOT, "you", "Pass, or take the tile", f"Has discarded {tile} and waits for you")
+        do, *more = self.ask(f"The robot discarded {tile}", self.sim_thrown(), buttons=buttons, fixes=fixes)
         if do == "pass":
             m.human_passes()
         elif do == "claim":
             m.human_claims(*more)
-            self.table.you_give(more[1])
+            self.you_give(more[1])
         elif do == "win":
-            m.human_wins(self.table.yours)
+            self.you_win()
         elif do == "rename":
             self.rename()
         else:
-            name = self.pick_one("Which tile did the robot throw?", self.sim_thrown(), buttons=[("Back", None)])
+            name = self.pick_one("Which tile did the robot discard?", self.sim_thrown(), buttons=[("Back", None)])
             if name:
                 m.name_discard(name)
+
+    def you_give(self, tiles):
+        if self.table.yours is not None:
+            self.table.you_give(tiles)
+
+    def you_win(self):
+        """The person says they've won: their tiles, which a real table has to be told."""
+        m, names = self.match, self.table.yours
+        if names is None:
+            on_draw = m.phase == "draw"
+            names = self.ask("Which tiles do you hold?", "Not your melds" + (", but the tile you drew too." if on_draw else f", nor the {m.offered()} you win on."),
+                             buttons=[("Back", None)], pick={"count": m.concealed_count(HUMAN) + on_draw, "names": self.names(), "label": "Win"})
+        if names:
+            m.human_wins(names)
 
     def rename(self):
         """Put right the name of any tile in either discard pile, or of a meld of the person's."""
@@ -358,12 +500,14 @@ class Play:
         if index is None:
             return
         tiles = self.ask("What's really in it?", f"It says {' '.join(m.melds[HUMAN][index]['tiles'])}. Pick all its tiles.",
-                         buttons=[("Back", None)], pick={"count": len(m.melds[HUMAN][index]["tiles"])})
+                         buttons=[("Back", None)], pick={"count": len(m.melds[HUMAN][index]["tiles"]), "names": self.names()})
         if tiles:
             m.rename_meld(index, tiles)
 
     def your_turn(self):
         m = self.match
+        if self.table.yours is None:
+            return self.your_real_turn()
         drew = m.phase == "draw" and len(self.table.yours) == m.concealed_count(HUMAN)
         if drew:
             self.table.you_draw()
@@ -373,36 +517,73 @@ class Play:
             buttons.append(("Win", ("win",)))
             pongs = [d["tiles"][0] for d in m.melds[HUMAN] if d["kind"] == "pong"]
             buttons += [(f"Kong {t}", ("kong", t)) for t in dict.fromkeys(self.table.yours) if self.table.yours.count(t) == game.COPIES or t in pongs]
-        buttons.append(("A tile on the table has the wrong name", ("rename",)))
+        self.now(HUMAN, "you", "Discard a tile" + (", or say kong or win" if m.phase == "draw" else ": no draw after a claim"), "Waits for you")
         text = (f"You drew {self.table.yours[-1]}. " if m.phase == "draw" else "") + "Pick the tile to discard."
-        got = self.ask("Your turn", text, buttons=buttons, pick={"count": 1, "from": self.table.yours, "label": "Discard"})
+        got = self.ask("Your discard", text, buttons=buttons, fixes=[("A tile on the table has the wrong name", ("rename",))], pick={"count": 1, "from": self.table.yours, "label": "Discard"})
         if isinstance(got, list):
             m.human_discards(got[0])
             self.table.you_give(got)
             self.table.yours.sort(key=game.INDEX.get)
         elif got[0] == "win":
-            m.human_wins(self.table.yours)
+            self.you_win()
         elif got[0] == "rename":
             self.rename()
         else:
             m.human_kongs(got[1])
             self.table.yours = [t for t in self.table.yours if t != got[1]]
 
+    def your_real_turn(self):
+        """The person's turn at a real table: what they hold is their own business until they throw it."""
+        m, draws = self.match, self.match.phase == "draw"
+        buttons = [("Win", ("win",)), ("Kong", ("kong",)), ("My wall is empty", ("empty",))] if draws else []
+        self.now(HUMAN, "you", "Draw a tile, then discard one" if draws else "Lay out your meld, then discard a tile", "Waits for you")
+        first = "Draw a tile from your wall." if draws else f"Take the robot's tile out of the container and lay the meld {' '.join(m.melds[HUMAN][-1]['tiles'])} face up on your side."
+        got = self.ask("Your discard", f"{first}\nDrop your discard in the container and take your hands away. Then press which tile it was: the arm moves next.",
+                       buttons=buttons, fixes=[("A tile on the table has the wrong name", ("rename",))], pick={"count": 1, "names": self.names(), "label": "Discard"})
+        if isinstance(got, list):
+            m.human_discards(got[0])
+        elif got[0] == "win":
+            self.you_win()
+        elif got[0] == "empty":
+            m.wall_empty(HUMAN)
+        elif got[0] == "rename":
+            self.rename()
+        elif tile := self.pick_one("Which tile is your kong of?", "Lay it out on your side. You draw another tile next.", buttons=[("Back", None)]):
+            m.human_kongs(tile)
+
+    def check_end(self):
+        """The robot's tiles against what it took them for, once the hand is over and there's nothing left to give away."""
+        hand, wrong = dict(self.match.hand), {}
+        while True:
+            says = ", ".join(f"{s} is {wrong.get(s, n)}" for s, n in hand.items())
+            slot = self.ask("Turn up the robot's tiles", f"It took them for: {says}.", buttons=[("They're all right" if not wrong else "The rest are right", None)],
+                            fixes=[(f"{s} is another tile", s) for s in hand])
+            if slot is None:
+                break
+            if name := self.pick_one(f"Which tile is {slot}?", buttons=[("Back", None)]):
+                wrong[slot] = name
+        wrong = {s: n for s, n in wrong.items() if n != hand[s]}
+        self.session.event("match_end_check", hand=hand, wrong=wrong)
+
     def finish(self):
         self.checkpoint()
         self.show()
         result = self.match.result
+        self.now(None, "you", "Close the hand", "Has finished")
         groups = "\n".join(" ".join(g) for g in result.get("groups", []))
         self.ask(result_text(result), groups, buttons=[("Close", True)])
+        if self.table.kind == "arm" and result["winner"] != ROBOT:      # a win of the robot's was turned up to be checked
+            self.check_end()
 
 
-def find_checkpoint(arg):
+def find_checkpoint(arg, sim, kind):
     """(folder, state) of the hand to carry on."""
     if arg == "latest":
-        found = [p.parent for p in sorted(config.SESSIONS.glob(f"*_{KIND}/{CHECKPOINT}")) if is_sim(p.parent)]
+        found = [p.parent for p in sorted(config.SESSIONS.glob(f"*_{KIND}/{CHECKPOINT}")) if is_sim(p.parent) == sim]
         carried_on = {e.get("resumed_from") for f in found for e in read_events(f) if e["type"] == "session_start"}
         found = [f for f in found if f.name not in carried_on]
-        found = [f for f in found if json.loads((f / CHECKPOINT).read_text())["match"]["phase"] != "over"]
+        states = {f: json.loads((f / CHECKPOINT).read_text()) for f in found}
+        found = [f for f, s in states.items() if s["match"]["phase"] != "over" and s["table"].get("kind") == kind]
         if not found:
             raise SystemExit("No stopped hand to carry on")
         folder = found[-1]
@@ -413,52 +594,89 @@ def find_checkpoint(arg):
     state = json.loads((folder / CHECKPOINT).read_text())
     if state["match"]["phase"] == "over":
         raise SystemExit(f"{folder.name} is finished: nothing to carry on")
+    if state["table"].get("kind") != kind or is_sim(folder) != sim:
+        raise SystemExit(f"{folder.name} wasn't played this way: carry it on with the option it was started with (--sim, --sim-arm, or neither)")
     return folder, state
 
 
-def main(argv=None, on_screen=lambda screen: None):
-    """`on_screen(screen)`: told of the screen as soon as it's up (the tests play through it)."""
+def rules_from(chosen):
+    """The menu's answers as Rules. ValueError: too few tiles."""
+    tiles = tuple(key for key in rules.GROUPS if chosen[f"play_{key}"])
+    if chosen["rules"] == "chicken":
+        return rules.Rules(tiles=tiles)
+    return rules.Rules("hk", chosen["min_faan"], chosen["chow"], chosen["seven_pairs"], tiles)
+
+
+def menu(screen):
+    """(the menu's answers, its Rules)."""
+    why = ""
+    while True:
+        chosen = screen.ask("A hand against the robot", why, form=MENU)
+        try:
+            return chosen, rules_from(chosen)
+        except ValueError as e:
+            why = f"{str(e).capitalize()}."
+
+
+def main(argv=None, on_screen=lambda screen: None, ask=terminal_ask):
+    """`on_screen(screen)`: told of the screen as soon as it's up (the tests play through it). `ask(prompt, stopped)`: a line from the operator."""
     args = parse_args(argv)
-    if not args.sim:
-        raise SystemExit("Only --sim so far: the arm isn't connected to this script yet (ROADMAP.md, \"A hand against a person\")")
-    resumed = find_checkpoint(args.resume) if args.resume else None
-    screen, session = Screen(port=args.port), None
+    kind = "sim" if args.sim else "arm"
+    resumed = find_checkpoint(args.resume, args.sim or args.sim_arm, kind) if args.resume else None
+    screen, session, table = Screen(port=args.port), None, None
     try:
         on_screen(screen)
         open_page(screen, args)
         if resumed:
-            operator = resumed[1]["operator"]
+            operator, rule_set = resumed[1]["operator"], rules.Rules(**resumed[1]["match"]["rules"])
         else:
-            chosen = screen.ask("A hand against the robot", form=MENU)
+            chosen, rule_set = menu(screen)
             operator = chosen["table"] == "operator"
-            rule_set = rules.CHICKEN if chosen["rules"] == "chicken" else rules.Rules("hk", chosen["min_faan"], chosen["chow"], chosen["seven_pairs"])
+        about = {"operator": operator, "resumed_from": resumed[0].name if resumed else None, "rules": rule_set.to_dict()}
+        state = resumed[1]["table"] if resumed else None
+        if args.sim:
+            session = Session(KIND, ask_setup=False, sim=True, **about)
+            table = SimTable.from_dict(state) if resumed else SimTable(args.misread, args.unread, args.seed)
+        else:
+            from match_arm import ArmTable
+            screen.now(None, "robot", you="Keep your hands off the table", robot="Starts up: any question about that is in the terminal")
+            table = ArmTable(args, screen, secret=not operator, state=state, **about)
+            session, screen.on_stop = table.session, table.stop
+        play = Play(screen, session, table, None)
         if operator:
-            screen.add_operator()
-            # never opened from here: it would come up over the player's page, with the robot's tiles on it. Theirs says what to do
-            print(f"\n>>> Open the operator's page, out of the player's sight (it shows the robot's tiles): {screen.url(OPERATOR)}\n")
-        session = Session(KIND, ask_setup=False, sim=True, operator=operator, resumed_from=resumed[0].name if resumed else None,
-                          rules=resumed[1]["match"]["rules"] if resumed else rule_set.to_dict())
-        play = Play(screen, session, SimTable.from_dict(resumed[1]["table"]) if resumed else SimTable(args.misread, args.unread, args.seed), operator)
+            play.operator = Operator(lambda prompt: ask(prompt, lambda: (table.waiting(), screen.stopped)[1]))
         if resumed:
             play.match = Match.from_dict(resumed[1]["match"], play.on_event)
+            if not args.sim:
+                play.show()
+                table.resumed(play.match)
         else:
             play.start(rule_set, chosen["first"])
         while play.step():
             pass
         play.finish()
     except (Stopped, KeyboardInterrupt):
-        print("Stopped." + (" Carry on with: python scripts/play_match.py --sim --resume" if session and (session.dir / CHECKPOINT).exists() else ""))
+        screen.stop()
+        how = "".join([" --sim" * args.sim, " --sim-arm" * args.sim_arm, f" --policy {args.policy}" if args.policy else "", " --no-look" * (not args.look),
+                       " --via-rest" * args.via_rest])       # a hand goes on with the pick it was started with
+        print("Stopped." + (f" Carry on with: python scripts/play_match.py{how} --resume" if session and (session.dir / CHECKPOINT).exists() else ""))
     finally:
-        screen.close()
-        if session:
-            session.close()
+        try:
+            if table:
+                table.close()
+        finally:
+            screen.close()
+            if session:
+                session.close()
+            if table:
+                table.unmask()
     return session.dir if session else None
 
 
 def open_page(screen, args):
-    print(f"The game's page: {screen.url(PERSON)}")
+    print(f"The game's page: {screen.url()}")
     if not args.no_browser:
-        webbrowser.open(screen.url(PERSON))
+        webbrowser.open(screen.url())
 
 
 if __name__ == "__main__":

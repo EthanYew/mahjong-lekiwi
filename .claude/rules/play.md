@@ -6,6 +6,7 @@ paths:
   - "mahjong/rules.py"
   - "mahjong/match_screen.py"
   - "scripts/play_match.py"
+  - "scripts/match_arm.py"
   - "mahjong/identity.py"
   - "mahjong/markers.py"
   - "mahjong/hand_view.py"
@@ -67,4 +68,5 @@ Autonomous play: names, questions, the window and the drop zone. Evidence in `do
 - **Against a person, nothing shown may depend on the robot's concealed tiles** (`match.py`, the owner's call, 2026-12-30). Solitaire's prompts name them
   ("5C at S3 wasn't picked"), so they can't be reused as they are. What goes on the screen comes from `Match.public_view`, an event's `public` half or a
   `NotAllowed` message; the rest is for the log and the operator. A refusal counts too: "that would make five 5Cs" gives a tile away if the robot's hand was in the count.
-  `tests/test_match.py` swaps the concealed tiles at every step of whole hands and compares what's shown: a new step goes in its list.
+  On the arm, `match_arm.py` blots tile names out of face-down play's questions
+  and terminal lines unless there's an operator (`Masked`): a new print or `ask` is covered only if it goes through `arm_moves` or `ArmTable.ask`. `tests/test_match.py` swaps the concealed tiles at every step of whole hands and compares what's shown: a new step goes in its list.

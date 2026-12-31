@@ -11,7 +11,7 @@ Our own shanten code, not the `mahjong` library's: this repo's package is also c
 the two agree, running the library from outside the repo). No flowers.
 
 A hand with exposed melds (match.py) is given as its concealed tiles only: 13 or 14 less 3 for each meld, a
-kong counting as 3, so the number of tiles says how many melds are out. `seven_pairs=False` leaves that hand out.
+kong counting as 3, so the number of tiles says how many melds are out. `seven_pairs` and `orphans` False leave those hands out.
 
 Tile names are the detector's (detector.TILE_NAMES): 1-9 + C (characters), D (dots), B (bamboo); winds
 EW SW WW NW; dragons WD GD RD; flowers 1F-4F (not playable here).
@@ -131,13 +131,13 @@ def _thirteen_orphans(c):
     return 13 - kinds - pair
 
 
-def shanten(c, seven_pairs=True):
+def shanten(c, seven_pairs=True, orphans=True):
     """Shanten of a hand's concealed tiles (34 counts): the best of the regular shape and, with no meld out,
     seven pairs and thirteen orphans. -1 on a win."""
     c = list(c)
     if _exposed(c):
         return _regular(c)
-    return min(_regular(c), _thirteen_orphans(c), *([_seven_pairs(c)] if seven_pairs else []))
+    return min([_regular(c), *([_seven_pairs(c)] if seven_pairs else []), *([_thirteen_orphans(c)] if orphans else [])])
 
 
 def copies_left(hand_counts, visible=()):
@@ -146,28 +146,28 @@ def copies_left(hand_counts, visible=()):
     return [max(0, COPIES - h - s) for h, s in zip(hand_counts, seen)]
 
 
-def improving_tiles(names13, visible=(), seven_pairs=True):
+def improving_tiles(names13, visible=(), seven_pairs=True, orphans=True):
     """[(name, copies left)] for each kind of draw that lowers a 13-tile hand's shanten (fewer tiles with melds out). On a ready hand
     (shanten 0) these are exactly the tiles that win."""
     c = counts(names13)
-    base = shanten(c, seven_pairs)
+    base = shanten(c, seven_pairs, orphans)
     left = copies_left(c, visible)
     out = []
     for k in range(34):
         if c[k] >= COPIES:
             continue
         c[k] += 1
-        if shanten(c, seven_pairs) < base:
+        if shanten(c, seven_pairs, orphans) < base:
             out.append((NAMES[k], left[k]))
         c[k] -= 1
     return out
 
 
-def ukeire(names13, visible=(), seven_pairs=True):
+def ukeire(names13, visible=(), seven_pairs=True, orphans=True):
     """(kinds, tiles, base shanten) for a 13-tile hand: the kinds of draw that lower its shanten, and how
     many copies of them are left."""
-    tiles = improving_tiles(names13, visible, seven_pairs)
-    return len(tiles), sum(left for _, left in tiles), shanten(counts(names13), seven_pairs)
+    tiles = improving_tiles(names13, visible, seven_pairs, orphans)
+    return len(tiles), sum(left for _, left in tiles), shanten(counts(names13), seven_pairs, orphans)
 
 
 def seeking(names13, visible=()):
@@ -228,7 +228,7 @@ def melds(names14):
     return [[NAMES[k] for k in TERMINALS for _ in range(c[k])]]
 
 
-def choose_discard(hand, drawn, visible=(), seven_pairs=True):
+def choose_discard(hand, drawn, visible=(), seven_pairs=True, orphans=True):
     """Which of the 14 tiles (the 13 `hand` names in slot order, then `drawn`) to discard. Ranked by the
     shanten left, then the improving tiles still left (copies), then the improving kinds, then the drawn
     tile first (one manipulation instead of two), then the lower slot. `visible`: tiles seen elsewhere
@@ -238,7 +238,7 @@ def choose_discard(hand, drawn, visible=(), seven_pairs=True):
     candidates, seen = [], {}
     for i, name in enumerate(fourteen):
         if name not in seen:            # the same name leaves the same hand
-            kinds, tiles, after = ukeire(fourteen[:i] + fourteen[i + 1:], visible, seven_pairs)
+            kinds, tiles, after = ukeire(fourteen[:i] + fourteen[i + 1:], visible, seven_pairs, orphans)
             seen[name] = {"shanten_after": after, "ukeire_kinds": kinds, "ukeire_tiles": tiles}
         candidates.append({"index": i, "tile_name": name, **seen[name]})
     candidates.sort(key=lambda c: (c["shanten_after"], -c["ukeire_tiles"], -c["ukeire_kinds"],

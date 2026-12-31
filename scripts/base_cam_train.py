@@ -80,7 +80,7 @@ def find_sessions(arg):
         folders = [Path(s) for s in arg.split(",")]
     else:
         # face-down play's holds too: base_cam.rows leaves out every one a person hasn't reviewed (base_cam_review.py --play)
-        folders = sorted([*config.SESSIONS.glob("*_holdup"), *config.SESSIONS.glob(f"*_{base_cam_collect.PLAY_KIND}")], key=lambda f: f.name)
+        folders = sorted([*config.SESSIONS.glob("*_holdup"), *(f for kind in base_cam_collect.PLAY_KINDS for f in config.SESSIONS.glob(f"*_{kind}"))], key=lambda f: f.name)
     return [f for f in folders if f.is_dir() and not base_cam.is_sim(f)]
 
 

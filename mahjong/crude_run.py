@@ -209,6 +209,8 @@ class Run(Aims):
                     self.answered("grip", "is there a tile in the jaws")
                 return answer == "y"
 
+    hardware_ask = None         # how a person is asked about a cable: None, the terminal
+
     KNOWS_ONE_HIGH = False      # whether a draw may find the stack one tile high (play_face_down.py: its next draw goes by what's left on the station)
 
     def shows_one_high(self, pick):
@@ -238,7 +240,7 @@ class Run(Aims):
             if camera_stop or arm_lost:
                 if camera_stop:
                     from mahjong import hardware
-                    self.rig.wrist = hardware.reopen_wrist_camera(self.rig.wrist)
+                    self.rig.wrist = hardware.reopen_wrist_camera(self.rig.wrist, ask=self.hardware_ask)
                 # says nothing about the pick. A tile in the jaws stays: another hover would open them. An arm that was lost reruns
                 # as often as it happens (a person was at the prompt); a camera once, as the bench does: one that keeps tearing
                 # reopens without a prompt, so after that it's a miss and a person is asked
@@ -366,15 +368,16 @@ class Run(Aims):
             return self.by_hand("set_on_zone", "not set down", spot=self.zone_spot, where="the drop zone")
         return True
 
-    def put_down_held(self):
+    def put_down_held(self, onto=None):
         """Before the rig closes (a quit or a stop at the read): a drawn tile still gripped goes on the drop zone, asking
-        nothing, since closing turns the torque off and the jaws would let it fall by the base. Says so if it couldn't."""
+        nothing, since closing turns the torque off and the jaws would let it fall by the base. Says so if it couldn't. `onto`: another spot for it."""
         if self.in_jaws is None:
             return
         (pick, layer), self.in_jaws = self.in_jaws, None
+        onto = onto or self.zone_spot
         try:
-            if self.jaws_have_tile() and self.set_down("set_on_zone_at_stop", pick, self.station, self.zone_spot, layer, ask=False):
-                print("The drawn tile was still in the jaws: it's on the drop zone now.")
+            if self.jaws_have_tile() and self.set_down("set_on_zone_at_stop", pick, self.station, onto, layer, ask=False):
+                print("The drawn tile was still in the jaws: it's on the drop zone now." if onto is self.zone_spot else f"The tile in the jaws is on {onto['id']} now.")
                 return
         except BaseException as exc:    # shutting down: a second Ctrl-C included, the rig must still close
             print(f"Setting the held tile down stopped: {exc!r}")
