@@ -8,7 +8,7 @@ import time
 import cv2
 
 from . import config, drift_guard, lay, markers, return_place, wall_test
-from .face_down_rig import look_at_wall, table_of
+from .face_down_rig import laying, look_at_wall, table_of
 from .perception import drain_stdin
 from .scripted_pick import ScriptedPick
 
@@ -111,9 +111,10 @@ class Aims:
             # 1 of 2,600 saved readings of a back in a slot (2026-12-27): something is likely wrong there, so not gone for blind
             drain_stdin()
             why = tight or why
-            answer = self.ask((f"The arm can't get its jaws round the tile on the {spot['id']}: {tight}. " if tight else f"The camera can't tell where {spot['id']}'s tile lies ({why}). ")
-                              + "Lay it straight on its place, then Enter to look again "
-                              f"(g = go to {'it' if tight else 'its saved place'} anyway, h = do this one by hand, q = quit): ").strip().lower()
+            with laying(self.rig, [spot]):
+                answer = self.ask((f"The arm can't get its jaws round the tile on the {spot['id']}: {tight}. " if tight else f"The camera can't tell where {spot['id']}'s tile lies ({why}). ")
+                                  + "Lay it straight on its place, then Enter to look again "
+                                  f"(g = go to {'it' if tight else 'its saved place'} anyway, h = do this one by hand, q = quit): ").strip().lower()
             if answer == "g":
                 self.answered(step, why)
             if answer == "g" and tight:         # it's known where it lies

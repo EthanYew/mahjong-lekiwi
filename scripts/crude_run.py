@@ -24,7 +24,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from mahjong import face_down_rig
-from mahjong import config, crude_run, drift_guard, base_cam, hardware, base_cam_collect, layout, markers, privacy, scripted_aim, takeover, wall_test
+from mahjong import config, crude_run, drift_guard, face_down_play, base_cam, hardware, base_cam_collect, layout, markers, privacy, scripted_aim, takeover, wall_test, window_input
 from mahjong.crude_run import Run, photos_with_guess, type_in_window  # noqa: F401  (the window's helpers, here as they were)
 from mahjong.perception import drain_stdin
 from mahjong.scripted_pick import ScriptedPick
@@ -52,7 +52,7 @@ def parse_args(argv=None):
     return args
 
 
-def main(argv=None, ask=input):
+def main(argv=None, ask=window_input.ask):
     args = parse_args(argv)
     privacy.require()           # the weights that blur faces in the base camera's photos: before any hardware
     slots = [s["id"] for s in layout.load(args.layout)["spots"]]
@@ -90,7 +90,11 @@ def main(argv=None, ask=input):
         print("\n" + crude_run.FLOW + "\n")
         moved = rig.scripted and drift_guard.camera_ok(rig.arm, face_down_rig.table_of(rig), ask, rig.session, args.sim) == "quit"       # it goes just where the camera says
         drain_stdin()
-        if not moved and ask(f"Lay the hand GREEN side up: {crude_run.hand_text(slots, hand, empty)}. The drop zone stays clear. Enter when done (q = quit): ").strip().lower() != "q":
+        to_lay = [s for s in all_spots if s["id"] in slots and s["id"] not in empty]
+        with face_down_rig.laying(rig, to_lay, overlay=lambda out: face_down_play.mark_wall_and_zone(
+                out, station, zone, rig.realsense.intrinsics, rig.realsense.T_cam_to_base, stacked=args.stacked)):
+            laid = not moved and ask(f"Lay the hand GREEN side up: {crude_run.hand_text(slots, hand, empty)}. The drop zone stays clear. Enter when done (q = quit): ").strip().lower() != "q"
+        if laid:
             for plan in crude_run.draw_plan(args.turns, args.stacked):
                 if not run.turn(plan, args.turns):
                     break

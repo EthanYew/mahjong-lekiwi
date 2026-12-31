@@ -251,7 +251,7 @@ def guide_frame(image, spot, intrinsics, T_cam_to_base, text, sign, stacked=Fals
     cv2.rectangle(out, (0, 0), (out.shape[1], 10 + 26 * len(lines)), (0, 0, 0), -1)         # the mat is pale and striped: white text needs a ground
     for i, line in enumerate(lines):
         cv2.putText(out, line, (10, 25 + 26 * i), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255, 255, 255), 2)
-    cv2.putText(out, "Space/Enter: laid, go    s: skip    q: quit", (10, out.shape[0] - 10), cv2.FONT_HERSHEY_SIMPLEX, 0.45,
+    cv2.putText(out, "Space/Enter: laid, go    s: skip    q: quit    (here or in the terminal)", (10, out.shape[0] - 10), cv2.FONT_HERSHEY_SIMPLEX, 0.45,
                 (255, 255, 255), 1)
     return out
 

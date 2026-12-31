@@ -29,9 +29,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import cv2
 import numpy as np
 
-from mahjong import config, detector
+from mahjong import config, detector, window_input
 from mahjong.offline_eval import lighting
 from mahjong.session import Session, ask_conditions, ask_notes
+from mahjong.terminal_keys import line_input
 
 WINDOW = "capture"
 UNCHANGED_M = 0.01          # a tile within this of a same-named tile in the last scan hasn't moved
@@ -175,7 +176,6 @@ def main(argv=None, show=None, wait_key=None):
         session = Session("capture", sim=False, exam=args.exam)
     window = show is None
     show = show or (lambda image: cv2.imshow(WINDOW, image))
-    wait_key = wait_key or (lambda: cv2.waitKey(30) & 0xFF)
     capture = Capture(realsense, session, exam=args.exam, target=args.target)
     try:
         if args.exam:
@@ -188,22 +188,24 @@ def main(argv=None, show=None, wait_key=None):
                 detector.add_exam_session(session.dir.name, session.conditions, session.notes)
                 print(f"Exam session: {session.dir.name} (data/detector_exam.json) — commit that file.")
         print_guide(args.exam, args.target)
-        while True:
-            show(capture.view(realsense.snapshot()))
-            key = wait_key()
-            if key in (ord(" "), ord("c")):
-                capture.scan()
-            elif key == ord("l") and args.exam:
-                capture.status = "Exam sessions keep one lighting: quit, then start another --exam session"
-                capture.status_colour = AMBER
-                print("  an exam session is one lighting (scored per lighting): quit and start another --exam session")
-            elif key == ord("l"):
-                conditions = ask_conditions(session.conditions, confirm=False)
-                session.conditions = conditions
-                session.event("conditions_changed", conditions=conditions, notes=ask_notes())
-                capture.status, capture.status_colour = f"Lighting now: {lighting(conditions)}", WHITE
-            elif key in (ord("q"), 27):
-                break
+        with window_input.keys(wait_key=wait_key) as wait_key:
+            while True:
+                show(capture.view(realsense.snapshot()))
+                key = wait_key()
+                if key in (ord(" "), ord("c")):
+                    capture.scan()
+                elif key == ord("l") and args.exam:
+                    capture.status = "Exam sessions keep one lighting: quit, then start another --exam session"
+                    capture.status_colour = AMBER
+                    print("  an exam session is one lighting (scored per lighting): quit and start another --exam session")
+                elif key == ord("l"):
+                    with line_input():
+                        conditions = ask_conditions(session.conditions, confirm=False)
+                        session.conditions = conditions
+                        session.event("conditions_changed", conditions=conditions, notes=ask_notes())
+                    capture.status, capture.status_colour = f"Lighting now: {lighting(conditions)}", WHITE
+                elif key in (ord("q"), 27):
+                    break
         print(f"{capture.scans} scans in {session.dir / 'scans'}"
               + (f"; {capture.same_arrangement} repeated the scan before" if capture.same_arrangement else "")
               + f"\n{capture.missing_text()}")

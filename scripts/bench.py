@@ -107,7 +107,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import cv2
 
 from mahjong import (back_check, bump_report, config, detector, hardware, interventions, layout, markers, perception, placements,
-                     play_log, return_place, takeover, wrist_check)
+                     play_log, return_place, takeover, window_input, wrist_check)
 from mahjong.camera import PROBLEMS as CAMERA_PROBLEMS, RERUNS as CAMERA_RERUNS, grab_frames
 from mahjong.gamepad import warn_off_centre
 from mahjong.hover_correction import HoverCorrection, append_record, grasp_record, parse_offsets
@@ -270,7 +270,7 @@ class Bench:
         print(f"Back check: {self.back_reader.path if self.back_reader else 'not installed (a back is found by its shape)'}")
         self.names = {}             # {spot id or tile name: the tile last picked up there}
         self.placements = placements.Placements(self.session)   # what's on the mat, for the name report
-        self.ask_names = None if args.sim else input            # a simulated mat's reads stand as what's there
+        self.ask_names = None if args.sim else window_input.ask            # a simulated mat's reads stand as what's there
         self.batch = False          # during trials: a tile not found is put back by a person, not skipped
         self.defer = False          # questions wait for the caller (play: the end of the step)
         self.direct = False         # play: from a pickup straight to the discard or the place it's set down, with no trip
@@ -799,6 +799,16 @@ class Bench:
             return None, "not_detected", missing
         return tile, "cancelled", None
 
+    def laying(self, spots, by_eye=None):
+        """What a question about tiles on `spots` is asked inside: their outlines on the live mat, answered in that window or the
+        terminal (window_input). by_eye: green backs, which give no reading (default: with --face-down)."""
+        hidden = self.args.sim or self.args.no_view or not spots
+        return window_input.showing(None if hidden else layout.live_view(self.realsense, spots, by_eye=self.args.face_down if by_eye is None else by_eye))
+
+    def home_spot(self, name, home):
+        """A tile's home as a spot to outline: turned as the layout spot under it is, square off the layout."""
+        return {"id": name, "xy": home, "yaw_deg": (self.spot_under({"xy": home}) or {}).get("yaw_deg", 0.0)}
+
     def reposition(self, missing, tile_name=None, spot=None):
         """Ask a person to put the missing tile where it belongs; True if they did (rescan), False to skip."""
         if self.args.unattended:
@@ -808,8 +818,9 @@ class Bench:
         where = f" at ({home[0]:.3f}, {home[1]:+.3f})" if home else ""
         name = tile_name or "the tile"
         drain_stdin()
-        answer = input(f"  {missing}. Put {name}{where} squarely, then Enter to rescan (type its name first if it's "
-                       f"a different tile), or s to skip: ").strip().upper()
+        with self.laying([spot] if spot else [self.home_spot(name, home)] if home else []):
+            answer = window_input.ask(f"  {missing}. Put {name}{where} squarely, then Enter to rescan (type its name first if it's "
+                                      f"a different tile), or s to skip: ").strip().upper()
         if answer == "S" or answer == "SKIP":
             return False
         if spot:
@@ -1188,7 +1199,8 @@ class Bench:
                                landed_xy=list(tile["xy"]))
             return
         drain_stdin()
-        input(f"  Put {name} back on its home, ({home[0]:.3f}, {home[1]:+.3f}), then Enter: ")
+        with self.laying([self.home_spot(name, home)]):
+            window_input.ask(f"  Put {name} back on its home, ({home[0]:.3f}, {home[1]:+.3f}), then Enter: ")
         # what the next scan sees move was a person putting it back: say so instead of asking again
         self.scan("after_reset", confirmed=["tile_reset"], attempt_dir=held["attempt_dir"])
 
@@ -1253,7 +1265,8 @@ class Bench:
                 checked = [{**row, "sim": True} for row in rows]
             else:
                 drain_stdin()
-                checked = placements.confirm(rows, self.ask_names)
+                with self.laying(todo):
+                    checked = placements.confirm(rows, self.ask_names)
         for row in checked:
             source = "sim" if row.get("sim") else "person" if row["confirmed"] or "renamed_from" in row else "unconfirmed"
             named = row["tile_name"] != config.UNNAMED and source != "unconfirmed"
@@ -1268,8 +1281,8 @@ class Bench:
             return
         if self.ask_names is not None:
             drain_stdin()
-            input(f"Lay a tile GREEN side up on {', '.join(todo)}, square to the layout (scripts/layout.py shows the outlines), "
-                  "then Enter: ")
+            with self.laying([s for s in spots if s["id"] in todo], by_eye=True):
+                window_input.ask(f"Lay a tile GREEN side up on {', '.join(todo)}, square to the layout, then Enter: ")
         self.laid.update(todo)
         self.session.event("face_down_laid", spots=todo)
         if self.sees_backs:         # the scan can check it: a spot with no back near it is said now, not found mid-trials
@@ -1558,6 +1571,7 @@ def add_arguments(p):
                    help="with --layout: turn the jaws at the hover to how each spot's tile lies, as returns always do (its yaw "
                         "plus config.JAW_OFFSET_DEG; ~8 deg on even-hand14-fwd). Off by default: the policies learned from the "
                         "unturned hover. An experiment: its attempts save no hover samples and the session is no counted result")
+    p.add_argument("--no-view", action="store_true", help="no window showing where tiles go: those questions in the terminal only")
     p.add_argument("--face-down", action="store_true",
                    help="with --layout: tiles lie GREEN side up. With detector weights that have the 'back' class, pickups aim "
                         "at the back the scan finds and returns are checked, so --unattended works; with older weights, at each "
