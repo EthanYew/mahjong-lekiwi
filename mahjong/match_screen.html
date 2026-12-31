@@ -22,6 +22,13 @@
   #now dt, #now dd { margin: 0; color: var(--soft); }
   #now .on { color: var(--ink); font-weight: 700; }
   main:has(.live) { grid-template-columns: 3fr 2fr; }
+  #map { padding: 24px 24px 0; }
+  #map svg { width: 100%; max-height: 46vh; }
+  #map rect { fill: none; stroke: var(--soft); stroke-width: 1.5; } #map text { fill: var(--soft); font-size: 11px; text-anchor: middle; dominant-baseline: middle; }
+  #map .slot { fill: #1f6b4f; } #map text.slot { fill: var(--ink); } #map .bot { fill: #26302c; } #map text.bot { fill: var(--ink); font-size: 14px; }
+  #map .area { stroke-dasharray: 6 5; } #map .meld { fill: #fbf7ea; } #map text.meld { fill: #1b1b1b; font-weight: 700; }
+  #map .zone { stroke: #f39a2d; } #map .wall { stroke: #6fb3ff; } #map .pile { stroke: #ff9cff; }
+  #map rect.mark { stroke: #ffd24a; stroke-width: 4; fill: #7a5a00; } #map text.mark { fill: #fff; font-weight: 700; }
   .live { width: 100%; border-radius: 8px; margin-bottom: 16px; }
   .fixes { margin-top: 28px; }
   .fixes button { font-size: 17px; min-height: 44px; }
@@ -53,7 +60,7 @@
 <header><h1>Mahjong against the robot</h1><span id="walls"></span><button class="stop" id="stop">Stop (Esc)</button></header>
 <main>
   <div id="side"><section id="now" aria-live="polite"></section><section id="ask" aria-live="polite"></section><section><h3>What happened</h3><ul id="said"></ul></section></div>
-  <section id="table"></section>
+  <div id="board"><section id="map" hidden></section><section id="table"></section></div>
 </main>
 <script>
 const key = new URLSearchParams(location.search).get("key"), $ = id => document.getElementById(id);
@@ -78,6 +85,34 @@ function drawNow(s) {
     const on = who === n.on ? "on" : "";
     return [el("dt", { className: on }, name[who]), el("dd", { className: on }, what)];
   })));
+}
+
+function drawMap(s) {     // from the player's seat: across from the robot, the robot is at the top
+  const m = s.map, box = $("map");
+  box.hidden = !m || s.stopped;
+  if (box.hidden) return;
+  const see = { across: ([x, y]) => [y, x], left: ([x, y]) => [-x, y], right: ([x, y]) => [x, -y] }[m.seat], side = m.seat !== "across";
+  const marks = s.question ? s.question.mark : [], laid = s.view.laid || {}, ns = "http://www.w3.org/2000/svg", out = [], all = [];
+  const add = (tag, props, text) => { const e = document.createElementNS(ns, tag); for (const k in props) e.setAttribute(k, props[k]); if (text) e.textContent = text; out.push(e); };
+  const rect = (x0, x1, y0, y1, cls, label, at = "mid") => {
+    const [a, b] = [see([x0, y0]), see([x1, y1])], l = Math.min(a[0], b[0]) * 1000, t = Math.min(a[1], b[1]) * 1000;
+    const w = Math.abs(a[0] - b[0]) * 1000, h = Math.abs(a[1] - b[1]) * 1000;
+    all.push([l, t], [l + w, t + h]);
+    add("rect", { x: l, y: t, width: w, height: h, rx: 4, class: cls });
+    add("text", { x: l + w / 2, y: at === "mid" ? t + h / 2 : at === "top" ? t + 14 : t + h + 10, class: cls }, label);
+  };
+  const tileAt = ([x, y], cls, label, at) => rect(x - 0.019, x + 0.019, y - 0.014, y + 0.014, cls, label, at);
+  if (m.area) rect(...m.area.x, ...m.area.y, "area", "Discards", "top");
+  rect(-0.06, 0.03, -0.09, 0.09, "bot", "Robot");
+  for (const [name, at] of Object.entries(m.slots)) tileAt(at, (laid[name] ? "meld" : "slot") + (marks.includes(name) ? " mark" : ""), laid[name] || name);
+  if (m.zone) tileAt(m.zone, "zone" + (marks.includes("zone") ? " mark" : ""), "drop");
+  if (m.wall) tileAt(m.wall, "wall", "wall");
+  if (m.pile) tileAt(m.pile, "pile" + (marks.includes("pile") ? " mark" : ""), "robot's discard", "below");
+  const xs = all.map(p => p[0]), ys = all.map(p => p[1]), l = Math.min(...xs) - 8, t = Math.min(...ys) - 8;
+  const svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("viewBox", `${l} ${t} ${Math.max(...xs) + 8 - l} ${Math.max(...ys) + 8 - t}`);
+  svg.append(...out);
+  box.replaceChildren(el("h3", {}, "The table, from your seat" + (marks.length ? ": the marked ones" : "")), svg);
 }
 
 function drawAsk(s) {
@@ -174,7 +209,7 @@ async function poll() {
       if (!r.ok) throw new Error(r.status);
       const s = await r.json();
       seen = s.version;
-      drawTable(s); drawNow(s); drawAsk(s);
+      drawTable(s); drawNow(s); drawMap(s); drawAsk(s);
     } catch {
       drawn = null; seen = -1; $("now").hidden = true;
       $("ask").replaceChildren(el("h2", {}, "Not connected"), el("p", {}, "The game has ended or its script has stopped. Look at the terminal."));

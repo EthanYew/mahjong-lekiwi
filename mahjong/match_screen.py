@@ -38,7 +38,7 @@ class Screen:
         self.on_stop = on_stop or (lambda: None)
         self._news = threading.Condition()
         self._version, self._question_id = 0, 0
-        self._view, self._now, self._said = {}, {}, []
+        self._view, self._now, self._said, self._map = {}, {}, [], None
         self._question, self._answer = None, None
         self._picture = None
         self.stopped = False
@@ -61,6 +61,13 @@ class Screen:
             self._view = view
             self._changed()
 
+    def map(self, places, seat):
+        """Where things lie, for the map: {"slots": {name: (x, y)}, "zone", "wall", "pile": (x, y), "area": {"x", "y"}} as far as there are
+        any, x away from the robot and y to its left. `seat`: the side the player sits at, which the map is drawn from ("across", "left", "right")."""
+        with self._news:
+            self._map = {**places, "seat": seat}
+            self._changed()
+
     def now(self, turn, on, **doing):
         """Whose `turn` it is ("robot", "human" or None), what each of `doing` has to do ({"you", "robot", "operator"}: text), and
         which of them the game is waiting `on`."""
@@ -74,12 +81,13 @@ class Screen:
             self._said = [*self._said, line][-SAID:]
             self._changed()
 
-    def ask(self, title, text="", buttons=(), fixes=(), pick=None, form=None, picture=None):
+    def ask(self, title, text="", buttons=(), fixes=(), pick=None, form=None, picture=None, mark=()):
         """One question. Returns the answer once there is one:
         - `buttons` [(label, value)]: the value of the one pressed. `fixes`: more of them, shown apart, for putting a mistake right
         - `pick` {"count", "from": the tiles held, or "names": the kinds to choose from (all 34 if left out), "label"}: the list of tiles picked
         - `form` [{"name", "label", "options": [(label, value)], "default", "only_if": (name, value)}]: {name: value}
-        - `picture`: called over and over while it waits, on this thread, for a JPEG to show with it (None: no picture this time)"""
+        - `picture`: called over and over while it waits, on this thread, for a JPEG to show with it (None: no picture this time)
+        - `mark`: the places on the map it's about (a slot's name, "zone")"""
         fields = [{**f, "options": [list(o) for o in f["options"]]} for f in form or ()]
         if pick:
             pick = {"count": pick["count"], "from": list(pick.get("from") or pick.get("names") or game.NAMES), "once": "from" in pick, "label": pick.get("label", "OK")}
@@ -87,7 +95,7 @@ class Screen:
         with self._news:
             self._question_id += 1
             self._question = {"id": self._question_id, "title": title, "text": text, "buttons": [label for label, _ in buttons], "fixes": len(fixes),
-                              "pick": pick, "form": fields or None, "picture": picture is not None}
+                              "pick": pick, "form": fields or None, "picture": picture is not None, "mark": list(mark)}
             self._answer = None
             self._changed()
         answered = lambda: self._answer is not None or self.stopped  # noqa: E731
@@ -165,7 +173,7 @@ class Screen:
         """What the page draws, once it's newer than `seen` (or after POLL_S)."""
         with self._news:
             self._news.wait_for(lambda: self._version != seen, timeout=POLL_S)
-            return json.dumps({"version": self._version, "view": self._view, "now": self._now, "said": self._said, "stopped": self.stopped,
+            return json.dumps({"version": self._version, "view": self._view, "now": self._now, "map": self._map, "said": self._said, "stopped": self.stopped,
                                "question": self._question}).encode()
 
     def _handler(screen):

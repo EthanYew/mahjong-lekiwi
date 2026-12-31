@@ -1983,8 +1983,8 @@ shared with `wrist_review.py` (`mahjong/photo_review.py`).
 
 ### A hand against the robot: `scripts/play_match.py`
 
-The robot plays its hand face down as `play_face_down.py` does (`scripts/match_arm.py`, which isn't run by itself; same slots, wall station, drop zone and discard container); you play yours
-from your own wall. **Not run on the arm yet.** Before the first hand: `play_face_down.py` runs, and the drop zone and discard container are taught.
+The robot plays its hand face down as `play_face_down.py` does (`scripts/match_arm.py`, which isn't run by itself; same slots, wall station and drop zone); you play yours
+from your own wall. **Not run on the arm yet.** Before the first hand: `play_face_down.py` runs, and the drop zone and discard pose are taught.
 
 ```
 python scripts/play_match.py                        # on the arm, the default policy: opens the page
@@ -1994,9 +1994,12 @@ python scripts/play_match.py --sim                  # no hardware: the computer 
 python scripts/play_match.py --sim --misread 0.05   # the robot reads 1 tile in 20 wrong (--unread 0.05: can't read it)
 ```
 
-- **Your turn.** Draw from your own wall, drop your discard in the container, take your hands away, then press which tile it was: the arm moves next.
-- **The robot takes your discard.** It says which slots its tiles are at: turn them up and check them (they stay there). Then take your tile out of the container
-  and lay it green side up on the drop zone. The arm throws a tile and puts yours in its place, as with a drawn one. A kong's fourth tile you put aside.
+- **Discards, on the table** (the menu's default; "In a container" works as in `play_face_down.py`). The robot lays its discard green side up in front of its hand: turn it
+  up and slide it into the discard area, which the page's live picture outlines. The arm can't set a tile down that far out.
+- **Your turn.** Draw from your own wall, lay your discard face up anywhere in that area, take your hands away and press "I've discarded": the overhead camera
+  names it, and asks if it isn't sure. Keep your melds and your wall out of the area. A discard it named wrong: "Name my discard myself", or "My discard isn't 5C" once the robot takes it.
+- **The robot takes your discard.** The page marks which of its tiles to turn up, on a map drawn from where you sit: you or the operator turn them face up
+  and check them (they stay there). Then lay your tile on the drop zone, either side up. The arm throws a tile and puts yours in its place, as with a drawn one. A kong's fourth tile you put aside.
 - **When the arm needs a hand** (a miss, the next stack on the wall) the page says what to do, over the live picture from above with the outlines.
 - **Stop** (or Esc) stops the arm where it is, sets a held tile down (a drawn one on the drop zone, any other where it was), and folds it. `--resume` says how the table should be first.
 - **Which tiles.** Leave out characters, dots, bamboo or honours for a shorter game; at least two of the four stay. With two suits' tiles out each wall is much
