@@ -827,12 +827,9 @@ def check_zone(zone, spots, layout_name):
     return test
 
 
-def main(argv=None, ask=window_input.ask):
-    args = parse_args(argv)
-    if args.report is not None:
-        return report(args.report)
-    if args.end_check is not None:
-        return late_end_check(args.end_check, ask, args.on_my_word, args.sim)
+def table_setup(args):
+    """What a hand needs before any hardware is opened, or SystemExit saying what's missing: the 13 slots, the wall's station, the drop zone, the
+    base camera's poses and the reader (play_match.py's too)."""
     privacy.require()           # the weights that blur faces in the base camera's photos: before any hardware
     spots = layout.load(args.layout)["spots"]
     slots = [s["id"] for s in spots]
@@ -858,11 +855,21 @@ def main(argv=None, ask=window_input.ask):
         print(f"You'll name every tile: {problem}")
     if reader and (unused := base_cam_collect.unused_poses(poses, boxes)):
         print(f"WARNING: tiles are shown there but named from the other pose(s) only: {unused}")
+    return {"spots": spots, "slots": slots, "station": stations[args.station], "zone": zone, "poses": poses, "reader": reader, "boxes": boxes}
+
+
+def main(argv=None, ask=window_input.ask):
+    args = parse_args(argv)
+    if args.report is not None:
+        return report(args.report)
+    if args.end_check is not None:
+        return late_end_check(args.end_check, ask, args.on_my_word, args.sim)
+    setup = table_setup(args)
+    spots, slots, station, zone, poses, reader, boxes = (setup[k] for k in ("spots", "slots", "station", "zone", "poses", "reader", "boxes"))
     resumed = load_checkpoint(args.resume, args.sim) if args.resume else None
     if resumed:
         check_same_table(resumed[0], args)
     revealed = args.reveal or bool(resumed and next((e.get("reveal") for e in read_events(resumed[0]) if e["type"] == "session_start"), False))
-    station = stations[args.station]
     print(f"Reader: {base_cam.READER.name}, knows {len(reader.classes)} names" if reader else f"No reader ({base_cam.READER}): you'll name every tile")
     rig = face_down_rig.Rig(args, [station, zone, *spots], poses, sim_empty=[zone])   # the sim's zone starts clear, as the real one does
     rig.direct = not args.via_rest

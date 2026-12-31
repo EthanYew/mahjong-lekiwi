@@ -199,15 +199,18 @@ def mark_wall_and_zone(out, station, zone, intrinsics, T_cam_to_base, stacked=Tr
     _outline(out, zone, intrinsics, T_cam_to_base, ZONE_COLOUR, "zone: clear")
 
 
-def lay_hand_frame(image, hand_spots, station, zone, intrinsics, T_cam_to_base, lines):
+def lay_hand_frame(image, hand_spots, station, zone, intrinsics, T_cam_to_base, lines, keys=True):
     """The RealSense frame with the hand's outlines (green, each slot named), the wall's station (blue: the bottom tile, yellow: the top one) and the drop zone
-    (orange): where a person lays the hand and the wall. Nothing can see a back, so this is by eye."""
+    (orange): where a person lays the hand and the wall. Nothing can see a back, so this is by eye.
+    keys: say which keys answer (not on play_match.py's page, which has buttons)."""
     out = layout.draw(image, hand_spots, intrinsics, T_cam_to_base, states={s["id"]: "ok" for s in hand_spots})
     mark_wall_and_zone(out, station, zone, intrinsics, T_cam_to_base)
-    cv2.rectangle(out, (0, 0), (out.shape[1], 10 + 26 * len(lines)), (0, 0, 0), -1)
+    if lines:
+        cv2.rectangle(out, (0, 0), (out.shape[1], 10 + 26 * len(lines)), (0, 0, 0), -1)
     for i, line in enumerate(lines):
         cv2.putText(out, line, (10, 25 + 26 * i), cv2.FONT_HERSHEY_SIMPLEX, 0.55, (255, 255, 255), 2)
-    cv2.putText(out, "Space/Enter: laid, go    q: quit    (here or in the terminal)", (10, out.shape[0] - 10), cv2.FONT_HERSHEY_SIMPLEX, 0.45, (255, 255, 255), 1)
+    if keys:
+        cv2.putText(out, "Space/Enter: laid, go    q: quit    (here or in the terminal)", (10, out.shape[0] - 10), cv2.FONT_HERSHEY_SIMPLEX, 0.45, (255, 255, 255), 1)
     return out
 
 

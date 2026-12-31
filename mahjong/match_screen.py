@@ -1,16 +1,17 @@
 """The monitor's page for a hand against a person (scripts/play_match.py): a small web server on this computer only.
 
-Two pages. The person's shows `Match.public_view`, what's been said, and one question at a time. The operator's, with its
-own key, adds the robot's hand; in a game without an operator it doesn't exist. The page has no game logic: a question
-arrives with its buttons, and the answer has to be one of them.
+One page, the player's: whose turn it is, who has to do what, one question at a time, and what's on the table. It only ever gets
+`Match.public_view` and public lines: the robot's tiles never reach this file (an operator checks them in the terminal). The page has no
+game logic: a question arrives with its buttons, and the answer has to be one of them.
 
     screen = Screen()
-    screen.add_operator()                   # only in a game with one
-    screen.show(public, private)            # what the pages draw
-    answer = screen.ask("Your turn", buttons=[("Done", "done")])     # blocks until the person answers
+    screen.now(ROBOT, you="Keep your hands off the table", robot="Draws a tile", on="robot")
+    screen.show(match.public_view())
+    answer = screen.ask("Your turn", buttons=[("Done", "done")])     # blocks until the player answers
 
 Stop (the button, or Esc) raises Stopped at the question being asked, or the next one, and calls `on_stop` at once.
 """
+import contextlib
 import json
 import secrets
 import threading
@@ -21,9 +22,9 @@ from urllib.parse import parse_qs, urlparse
 from mahjong import game
 
 PAGE = Path(__file__).with_name("match_screen.html")
-PERSON, OPERATOR = "person", "operator"
 POLL_S = 20                 # how long a page's request waits for news
 SAID = 8                    # lines of what happened kept on the page
+PICTURE_S = 0.3         # between a question's live pictures
 MAX_BODY = 20_000
 
 
@@ -33,25 +34,20 @@ class Stopped(Exception):
 
 class Screen:
     def __init__(self, port=0, on_stop=None):
-        self.keys = {secrets.token_urlsafe(12): PERSON}
+        self.key = secrets.token_urlsafe(12)
         self.on_stop = on_stop or (lambda: None)
         self._news = threading.Condition()
         self._version, self._question_id = 0, 0
-        self._public, self._private, self._said = {}, {}, []
+        self._view, self._now, self._said = {}, {}, []
         self._question, self._answer = None, None
+        self._picture = None
         self.stopped = False
         self._server = ThreadingHTTPServer(("127.0.0.1", port), self._handler())
         self._server.daemon_threads = True
         threading.Thread(target=self._server.serve_forever, daemon=True).start()
 
-    def url(self, who=PERSON):
-        """The page's address, or None if there's no such page."""
-        key = next((k for k, w in self.keys.items() if w == who), None)
-        return key and f"http://127.0.0.1:{self._server.server_port}/?key={key}"
-
-    def add_operator(self):
-        """A page for the operator too, once a game with one is chosen."""
-        self.keys = {**self.keys, secrets.token_urlsafe(12): OPERATOR}
+    def url(self):
+        return f"http://127.0.0.1:{self._server.server_port}/?key={self.key}"
 
     def close(self):
         self._server.shutdown()
@@ -59,35 +55,50 @@ class Screen:
 
     # --- what the game calls ---
 
-    def show(self, public, private=None):
-        """`public` goes to both pages, `private` to the operator's only."""
+    def show(self, view):
+        """The table as the player may see it."""
         with self._news:
-            self._public, self._private = public, private or {}
+            self._view = view
+            self._changed()
+
+    def now(self, turn, on, **doing):
+        """Whose `turn` it is ("robot", "human" or None), what each of `doing` has to do ({"you", "robot", "operator"}: text), and
+        which of them the game is waiting `on`."""
+        with self._news:
+            self._now = {"turn": turn, "on": on, "doing": doing}
             self._changed()
 
     def say(self, line):
-        """One more line of what happened, on both pages: public things only."""
+        """One more line of what happened: public things only."""
         with self._news:
             self._said = [*self._said, line][-SAID:]
             self._changed()
 
-    def ask(self, title, text="", buttons=(), pick=None, form=None, who=PERSON):
-        """One question on `who`'s page; the other page says it's waiting. Returns the answer once there is one:
-        - `buttons` [(label, value)]: the value of the one pressed
-        - `pick` {"count", "from": tile names (all 34 kinds if left out), "label"}: the list of tiles picked
-        - `form` [{"name", "label", "options": [(label, value)], "default", "only_if": (name, value)}]: {name: value}"""
+    def ask(self, title, text="", buttons=(), fixes=(), pick=None, form=None, picture=None):
+        """One question. Returns the answer once there is one:
+        - `buttons` [(label, value)]: the value of the one pressed. `fixes`: more of them, shown apart, for putting a mistake right
+        - `pick` {"count", "from": the tiles held, or "names": the kinds to choose from (all 34 if left out), "label"}: the list of tiles picked
+        - `form` [{"name", "label", "options": [(label, value)], "default", "only_if": (name, value)}]: {name: value}
+        - `picture`: called over and over while it waits, on this thread, for a JPEG to show with it (None: no picture this time)"""
         fields = [{**f, "options": [list(o) for o in f["options"]]} for f in form or ()]
         if pick:
-            pick = {"count": pick["count"], "from": list(pick.get("from") or game.NAMES), "once": "from" in pick, "label": pick.get("label", "OK")}
-        if who not in self.keys.values():
-            raise ValueError(f"there's no {who}'s page to ask on")
+            pick = {"count": pick["count"], "from": list(pick.get("from") or pick.get("names") or game.NAMES), "once": "from" in pick, "label": pick.get("label", "OK")}
+        buttons = [*buttons, *fixes]
         with self._news:
             self._question_id += 1
-            self._question = {"id": self._question_id, "who": who, "title": title, "text": text, "buttons": [label for label, _ in buttons],
-                              "pick": pick, "form": fields or None}
+            self._question = {"id": self._question_id, "title": title, "text": text, "buttons": [label for label, _ in buttons], "fixes": len(fixes),
+                              "pick": pick, "form": fields or None, "picture": picture is not None}
             self._answer = None
             self._changed()
-            self._news.wait_for(lambda: self._answer is not None or self.stopped)
+        answered = lambda: self._answer is not None or self.stopped  # noqa: E731
+        while picture:
+            self._picture = picture() or self._picture
+            with self._news:
+                if self._news.wait_for(answered, timeout=PICTURE_S):
+                    break
+        with self._news:
+            self._news.wait_for(answered)
+            self._picture = None
             question, answer = self._question, self._answer
             self._question = None
             self._changed()
@@ -100,13 +111,13 @@ class Screen:
         if self.stopped:
             raise Stopped
 
-    # --- the pages' side ---
+    # --- the page's side ---
 
     def _changed(self):
         self._version += 1
         self._news.notify_all()
 
-    def _stop(self):
+    def stop(self):
         with self._news:
             self.stopped = True
             self._changed()
@@ -139,71 +150,68 @@ class Screen:
             return all(index(answer["form"].get(f["name"]), f["options"]) for f in question["form"])
         return False
 
-    def _take(self, who, body):
-        """An answer from `who`'s page. False if it isn't one to the question being asked."""
+    def _take(self, body):
+        """An answer from the page. False if it isn't one to the question being asked."""
         with self._news:
             q = self._question
             if not isinstance(body, dict) or not isinstance(body.get("answer"), dict) or q is None or self._answer is not None \
-                    or q["who"] != who or body.get("id") != q["id"] or not self._valid(q, body["answer"]):
+                    or body.get("id") != q["id"] or not self._valid(q, body["answer"]):
                 return False
             self._answer = body["answer"]
             self._news.notify_all()
             return True
 
-    def _state(self, who, seen):
-        """What `who`'s page draws, once it's newer than `seen` (or after POLL_S)."""
+    def _state(self, seen):
+        """What the page draws, once it's newer than `seen` (or after POLL_S)."""
         with self._news:
             self._news.wait_for(lambda: self._version != seen, timeout=POLL_S)
-            q = self._question
-            out = {"version": self._version, "who": who, "view": self._public, "said": self._said, "stopped": self.stopped,
-                   "question": q if q and q["who"] == who else None, "waiting": bool(q and q["who"] != who)}
-            if who == OPERATOR:
-                out["private"] = self._private
-            return json.dumps(out).encode()
+            return json.dumps({"version": self._version, "view": self._view, "now": self._now, "said": self._said, "stopped": self.stopped,
+                               "question": self._question}).encode()
 
     def _handler(screen):
         class Handler(BaseHTTPRequestHandler):
             def reply(self, code, body=b"", kind="application/json"):
-                self.send_response(code)
-                self.send_header("Content-Type", kind)
-                self.send_header("Content-Length", str(len(body)))
-                self.send_header("Cache-Control", "no-store")
-                self.send_header("Referrer-Policy", "no-referrer")
-                self.end_headers()
-                self.wfile.write(body)
+                with contextlib.suppress(ConnectionError):      # the tab was closed while it waited
+                    self.send_response(code)
+                    self.send_header("Content-Type", kind)
+                    self.send_header("Content-Length", str(len(body)))
+                    self.send_header("Cache-Control", "no-store")
+                    self.send_header("Referrer-Policy", "no-referrer")
+                    self.end_headers()
+                    self.wfile.write(body)
 
-            def who(self, query):
-                return screen.keys.get(query.get("key", [""])[0])
+            def allowed(self, query):
+                return secrets.compare_digest(query.get("key", [""])[0].encode(), screen.key.encode())
 
             def do_GET(self):
                 url = urlparse(self.path)
                 query = parse_qs(url.query)
-                who = self.who(query)
-                if who is None:
+                if not self.allowed(query):
                     return self.reply(403, b"{}")
                 if url.path == "/":
                     return self.reply(200, PAGE.read_bytes(), "text/html; charset=utf-8")
                 if url.path == "/state":
                     seen = query.get("seen", ["-1"])[0]
-                    return self.reply(200, screen._state(who, int(seen) if seen.isdigit() else -1))
+                    return self.reply(200, screen._state(int(seen) if seen.isdigit() else -1))
+                if url.path == "/picture" and (picture := screen._picture):
+                    return self.reply(200, picture, "image/jpeg")
                 self.reply(404, b"{}")
 
             def do_POST(self):
                 url = urlparse(self.path)
-                who = self.who(parse_qs(url.query))
                 size = self.headers.get("Content-Length", "")
                 # the key keeps other sites' pages out: they can't read it
-                if who is None or not size.isdigit() or int(size) > MAX_BODY:
+                if not self.allowed(parse_qs(url.query)) or not size.isdigit() or int(size) > MAX_BODY:
                     return self.reply(403, b"{}")
                 raw = self.rfile.read(int(size))
                 if url.path == "/stop":
-                    screen._stop()
+                    screen.stop()
                     return self.reply(200, b"{}")
                 try:
                     body = json.loads(raw)
                 except ValueError:
                     return self.reply(400, b"{}")
-                if url.path != "/answer" or not screen._take(who, body):
+                if url.path != "/answer" or not screen._take(body):
                     return self.reply(409, b"{}")
                 self.reply(200, b"{}")
 

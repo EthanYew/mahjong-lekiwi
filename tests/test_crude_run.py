@@ -410,7 +410,7 @@ def test_a_tile_in_the_jaws_when_the_camera_drops_isnt_retried(monkeypatch, tmp_
     from mahjong import hardware
     script = script_in(monkeypatch, tmp_path)
     reopened = []
-    monkeypatch.setattr(hardware, "reopen_wrist_camera", lambda cam: reopened.append(1) or cam)
+    monkeypatch.setattr(hardware, "reopen_wrist_camera", lambda cam, ask=None: reopened.append(1) or cam)
     calls = shallow_first_pick(monkeypatch, stop_reason="camera")
     folder, _ = run(script, ["--turns", "1"], [*LIGHT, "", "", "y", "5C", ""])
     assert reopened == [1] and sum("draw_flat" in c for c in calls) == 1
@@ -419,7 +419,7 @@ def test_a_tile_in_the_jaws_when_the_camera_drops_isnt_retried(monkeypatch, tmp_
 def test_a_pick_the_arm_and_camera_were_both_lost_in_doesnt_use_up_the_rerun_or_a_try(monkeypatch, tmp_path):
     from mahjong import face_down_rig, hardware
     script = script_in(monkeypatch, tmp_path)
-    monkeypatch.setattr(hardware, "reopen_wrist_camera", lambda cam: cam)
+    monkeypatch.setattr(hardware, "reopen_wrist_camera", lambda cam, ask=None: cam)
     real, calls = face_down_rig.Rig.pick, []
 
     def lost_three_times(self, name, spot, raise_m=0.0, back_m=0.0):
@@ -582,7 +582,7 @@ def test_a_camera_that_keeps_tearing_is_rerun_once_then_a_miss_not_retried_forev
     """Torn frames stop the pick as "camera", and a torn camera reopens with no prompt: the rerun has to end somewhere."""
     from mahjong import face_down_rig, hardware
     script = script_in(monkeypatch, tmp_path)
-    monkeypatch.setattr(hardware, "reopen_wrist_camera", lambda cam: cam)
+    monkeypatch.setattr(hardware, "reopen_wrist_camera", lambda cam, ask=None: cam)
     real, calls = face_down_rig.Rig.pick, []
 
     def torn(self, name, spot, raise_m=0.0, back_m=0.0):

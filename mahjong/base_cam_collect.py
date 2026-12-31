@@ -41,6 +41,7 @@ def interleaved(session_dir):
 
 
 PLAY_KIND = "play_fd"       # play_face_down.py's sessions: each hold a different tile, from the wall or a slot
+PLAY_KINDS = (PLAY_KIND, "match")       # and play_match.py's
 
 
 def counted_sessions(sessions_dir=None):
@@ -49,7 +50,7 @@ def counted_sessions(sessions_dir=None):
     folder = sessions_dir or config.SESSIONS
     real = [s for s in sorted(folder.glob("*_holdup")) if not base_cam.is_sim(s)]
     counted = [s for s in real if interleaved(s)]
-    played = [s for s in sorted(folder.glob(f"*_{PLAY_KIND}")) if not base_cam.is_sim(s)]
+    played = [s for s in sorted(f for kind in PLAY_KINDS for f in folder.glob(f"*_{kind}")) if not base_cam.is_sim(s)]
     return sorted(counted + played, key=lambda s: s.name), [s for s in real if s not in counted]
 
 

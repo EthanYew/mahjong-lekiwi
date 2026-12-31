@@ -2,7 +2,7 @@
 allows, and whether a hand wins and for how many faan (Hong Kong's points). No hardware here.
 
 Two rule sets: "chicken" (any complete hand wins) and "hk" (a win needs `min_faan`; chow and seven pairs can be turned
-off). No flowers in either. With two players each sits next to the other, so both may chow. Robbing a kong isn't played.
+off). No flowers in either. Whole suits, or the honours, can be left out of either (`tiles`): fewer tiles, a shorter hand. With two players each sits next to the other, so both may chow. Robbing a kong isn't played.
 
 House rules differ, so what counts here is written out in LIMITS and `score`. Not scored: nine gates and four concealed
 pongs (each still scores as the flush or all pongs it is, which clears a minimum of 3).
@@ -20,21 +20,45 @@ LIMIT = 13              # the most a hand is worth
 LIMITS = {"thirteen orphans": 13, "big four winds": 13, "all honours": 10, "all terminals": 10}
 
 
+GROUPS = {"C": "characters", "D": "dots", "B": "bamboo", "H": "honours"}
+LEAST_GROUPS = 2        # one suit is 36 tiles: 5 each to draw once both hands are dealt
+
+
+def group(name):
+    return name[1] if name[0].isdigit() else "H"
+
+
 @dataclass(frozen=True)
 class Rules:
     name: str = "chicken"
     min_faan: int = 0
     chow: bool = True
     seven_pairs: bool = True
+    tiles: tuple = tuple(GROUPS)        # which of GROUPS are played with
 
     def __post_init__(self):
+        object.__setattr__(self, "tiles", tuple(g for g in GROUPS if g in self.tiles))      # a list, back from JSON
+        if len(self.tiles) < LEAST_GROUPS:
+            raise ValueError(f"play with at least {LEAST_GROUPS} of {', '.join(GROUPS.values())}")
         if self.name not in ("chicken", "hk"):
             raise ValueError(f"no rule set called {self.name!r}")
         if not 0 <= self.min_faan <= LIMIT:
             raise ValueError(f"a minimum of {self.min_faan} faan: 0 to {LIMIT}")
 
     def to_dict(self):
-        return asdict(self)
+        return {**asdict(self), "tiles": list(self.tiles)}
+
+    def names(self):
+        """The tiles played with."""
+        return [n for n in game.NAMES if group(n) in self.tiles]
+
+    def shapes(self):
+        """Which special hands count, as game.py's options."""
+        return {"seven_pairs": self.seven_pairs, "orphans": len(self.tiles) == len(GROUPS)}
+
+    def wall_tiles(self):
+        """Tiles in each player's wall once both hands are dealt."""
+        return (len(self.names()) * game.COPIES - 2 * game.HAND_SIZE) // 2
 
 
 CHICKEN = Rules()
@@ -75,6 +99,12 @@ def claims(names, discard, rules):
             if all(have[t] for t in own):
                 out.append(("chow", own))
     return out
+
+
+def possible_claims(discard, rules, seen):
+    """`claims` for a hand nobody can see: all that the tiles not in `seen` (those in public view, the discard included) allow."""
+    left = Counter(rules.names() * game.COPIES) - Counter(seen)
+    return claims(list(left.elements()), discard, rules)
 
 
 def splits(names):

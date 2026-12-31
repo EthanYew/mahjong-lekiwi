@@ -5,10 +5,11 @@ from collections import Counter
 
 import pytest
 
-from mahjong import game, match, rules
+from mahjong import game, rules
 from mahjong.match import DRAWN, HUMAN, ROBOT, Match, NotAllowed
 
 HK3 = rules.Rules("hk", min_faan=3)
+ONE_SUIT = rules.Rules(tiles=("C", "H"))
 SLOTS = [f"S{i}" for i in range(1, 14)]
 
 
@@ -103,6 +104,25 @@ def test_a_plain_hand_needs_its_own_draw_at_one_faan():
     assert rules.may_win(rules.score(*plain, rules.CHICKEN), rules.CHICKEN)
 
 
+def test_suits_left_out():
+    assert ONE_SUIT.wall_tiles() == 19 and len(ONE_SUIT.names()) == 16 and rules.CHICKEN.wall_tiles() == 55
+    assert rules.Rules(**json.loads(json.dumps(ONE_SUIT.to_dict()))) == ONE_SUIT
+    with pytest.raises(ValueError, match="at least 2"):
+        rules.Rules(tiles=("C",))
+    m = Match(hand("1C 2C 3C 4C 5C 6C 7C 8C 9C EW EW SW SW"), rules=ONE_SUIT)
+    m.robot_drew("5D")                  # a misread: no dots in this game
+    assert m.drawn is None
+    m.robot_discards(DRAWN)
+    with pytest.raises(NotAllowed):
+        m.name_discard("5D")
+    m.name_discard("RD")
+
+
+def test_what_a_hidden_hand_could_claim():
+    got = rules.possible_claims("2C", rules.CHICKEN, ["2C", "2C", "3C", "3C", "3C", "3C"])
+    assert got == [("pong", ["2C", "2C"])]
+
+
 # --- match.py ---
 
 def test_a_turn_each():
@@ -116,10 +136,10 @@ def test_a_turn_each():
     assert m.robot_offer() == {"do": "pass"}
     m.robot_passes()
     assert (m.turn, m.phase) == (ROBOT, "draw")
-    assert m.left == {ROBOT: match.WALL_TILES - 1, HUMAN: match.WALL_TILES - 1}
+    assert m.left == {ROBOT: 55 - 1, HUMAN: 55 - 1}
 
 
-def test_a_claim_skips_the_draw_and_empties_the_slots():
+def test_a_claim_skips_the_draw_and_the_tile_takes_the_thrown_ones_slot():
     m = Match(hand("1C 2C 3C 4C 5C 6C 7D 8D 5B 5B WD WD NW"), first=HUMAN)
     m.human_discards("WD")
     offer = m.robot_offer()
@@ -130,7 +150,8 @@ def test_a_claim_skips_the_draw_and_empties_the_slots():
     assert (m.turn, m.phase) == (ROBOT, "discard")
     assert m.robot_move() == {"do": "discard", "slot": "S13"}
     m.robot_discards("S13")
-    assert len(m.hand) == 10 and m.left[ROBOT] == match.WALL_TILES
+    assert len(m.hand) == 10 and m.left[ROBOT] == 55
+    assert m.laid == {"S11": "WD", "S12": "WD", "S13": "WD"} and m.taken is None       # the tile it took is where the thrown one lay
 
 
 def test_a_claim_that_was_misread_is_undone():
@@ -285,7 +306,7 @@ def test_whats_declared_says_which_tile_is_where():
     m = Match(dict(hand("4C 3C 9D 9D 7D 8D 5B 5B WD WD 1B 2B NW")), first=HUMAN)
     m.human_discards("5C")
     m.robot_claims("chow", ["3C", "4C"])
-    assert m.public_view()["showing"] == {"what": "chow", "names": {"S1": "4C", "S2": "3C"}, "claimed": "5C"}
+    assert m.public_view()["showing"] == {"what": "chow", "names": {"S1": "4C", "S2": "3C"}, "claimed": "5C", "aside": None}
 
 
 def test_a_fifth_copy_isnt_believed():
@@ -299,7 +320,7 @@ def test_robot_kongs_from_its_hand():
     m.robot_drew("NW")
     move = m.robot_move()
     assert move == {"do": "kong", "tile": "WD", "bring": ["S1", "S2", "S3", "S4"]}
-    assert m.robot_kongs("WD") == {"bring": move["bring"], "moves_to": "S1"}
+    assert m.robot_kongs("WD") == "S1" and move["bring"] == ["S1", "S2", "S3", "S4"]
     m.shown_ok()
     assert (m.phase, m.hand["S1"], len(m.hand), m.replacement) == ("draw", "NW", 10, True)
     m.robot_drew("9B")
@@ -341,7 +362,7 @@ def test_human_claims_and_kongs():
     m.robot_discards(DRAWN)
     m.human_passes()
     m.human_kongs("5B")
-    assert m.melds[HUMAN][0]["kind"] == "kong" and m.phase == "draw" and m.left[HUMAN] == match.WALL_TILES - 1
+    assert m.melds[HUMAN][0]["kind"] == "kong" and m.phase == "draw" and m.left[HUMAN] == 55 - 1
     with pytest.raises(NotAllowed):
         m.human_discards("5B")                  # a fifth
 
@@ -376,10 +397,11 @@ def test_the_wall_runs_out():
 
 # --- whole hands ---
 
-def deal(rng):
-    deck = [n for n in game.NAMES for _ in range(4)]
+def deal(rng, rule_set):
+    deck = rule_set.names() * 4
     rng.shuffle(deck)
-    return deck[:13], deck[13:26], {ROBOT: deck[26:81], HUMAN: deck[81:]}
+    n = rule_set.wall_tiles()
+    return deck[:13], deck[13:26], {ROBOT: deck[26:26 + n], HUMAN: deck[26 + n:]}
 
 
 class Table:
@@ -388,9 +410,10 @@ class Table:
     def __init__(self, seed, rule_set, misread=0.0, unread=0.0):
         self.rng = random.Random(seed)
         self.misread, self.unread = misread, unread
-        robot, self.mine, self.walls = deal(self.rng)
+        self.names = rule_set.names()
+        robot, self.mine, self.walls = deal(self.rng, rule_set)
         self.real = dict(zip(SLOTS, robot))
-        self.robot_drawn = None
+        self.robot_drawn = self.zone = None
         self.events = []
         read = {s: self.read(n) for s, n in self.real.items()}
         if game.too_many(read.values()):
@@ -398,7 +421,7 @@ class Table:
         self.m = Match(read, rules=rule_set, first=self.rng.choice([ROBOT, HUMAN]), on_event=lambda *e: self.events.append(e))
 
     def read(self, name):
-        return self.rng.choice(game.NAMES) if self.rng.random() < self.misread else name
+        return self.rng.choice(self.names) if self.rng.random() < self.misread else name
 
     def places(self):
         return {**self.real, **({DRAWN: self.robot_drawn} if self.robot_drawn else {})}
@@ -423,24 +446,18 @@ class Table:
             m.robot_wins()
             self.check_shown()
         elif move["do"] == "kong":
-            to = m.robot_kongs(move["tile"])["moves_to"]
-            bring = list(m.pending["names"])
+            aside = m.robot_kongs(move["tile"])
             if self.check_shown():
-                for p in bring:
-                    if p != DRAWN:
-                        del self.real[p]
-                if to:
-                    self.real[to] = self.robot_drawn
+                if aside != DRAWN:
+                    self.real[aside] = self.robot_drawn
                 self.robot_drawn = None
         else:
             slot = move["slot"]
             thrown = self.places()[slot]
             m.robot_discards(slot)
             if slot != DRAWN:
-                del self.real[slot]
-                if self.robot_drawn:
-                    self.real[slot] = self.robot_drawn
-            self.robot_drawn = None
+                self.real[slot] = self.robot_drawn or self.zone
+            self.robot_drawn = self.zone = None
             if m.phase == "name" or m.offered() != thrown:
                 m.name_discard(thrown)
 
@@ -452,10 +469,10 @@ class Table:
             m.robot_wins()
             self.check_shown()
         else:
-            bring = m.robot_claims(offer["kind"], offer["tiles"])["bring"]
-            if self.check_shown():
-                for p in bring:
-                    del self.real[p]
+            tile = m.offered()
+            m.robot_claims(offer["kind"], offer["tiles"])
+            if self.check_shown() and offer["kind"] != "kong":
+                self.zone = tile
 
     def person_acts(self):
         m = self.m
@@ -509,19 +526,20 @@ class Table:
 
     def everything(self):
         """Every real tile, wherever it is."""
-        return Counter([*self.places().values(), *self.mine, *self.walls[ROBOT], *self.walls[HUMAN], *self.m.table()])
+        concealed = [n for p, n in self.places().items() if p not in self.m.laid]
+        return Counter([*concealed, *self.mine, *self.walls[ROBOT], *self.walls[HUMAN], *self.m.table()])
 
 
-@pytest.mark.parametrize("rule_set", [rules.CHICKEN, rules.HK, HK3, rules.Rules("hk", 1, chow=False, seven_pairs=False)], ids=["chicken", "hk1", "hk3", "hk_plain"])
+@pytest.mark.parametrize("rule_set", [rules.CHICKEN, rules.HK, HK3, rules.Rules("hk", 1, chow=False, seven_pairs=False), ONE_SUIT], ids=["chicken", "hk1", "hk3", "hk_plain", "one_suit"])
 @pytest.mark.parametrize("misread, unread", [(0, 0), (0.08, 0.08)], ids=["read_right", "misread"])
 def test_whole_hands(rule_set, misread, unread):
     winners = Counter()
 
     def watch(t):
         m = t.m
-        assert set(m.hand) == set(t.real)
+        assert set(m.hand) | set(m.laid) == set(t.real) == set(SLOTS) and not set(m.hand) & set(m.laid)     # 13 slots, always full
         assert len(m.hand) == m.concealed_count(ROBOT) + (m.phase == "discard" and m.turn == ROBOT and not m.holding)
-        assert t.everything() == Counter(game.NAMES * 4)
+        assert t.everything() == Counter(rule_set.names() * 4)
         assert m.left == {w: len(t.walls[w]) for w in t.walls}
 
     for seed in range(25):

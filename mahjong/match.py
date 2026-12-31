@@ -2,7 +2,7 @@
 No hardware and no screen: scripts/play_match.py tells it what happened on the table and asks what the robot does.
 
 The robot's concealed tiles are the secret here. `public_view` and the `public` half of every event are safe to show the
-person playing; `operator_view` and `private` aren't. A NotAllowed message is shown to the person, so it never says anything
+person playing; `private` isn't, and neither is the match itself. A NotAllowed message is shown to the person, so it never says anything
 that depends on the robot's concealed tiles (tests/test_match.py plays whole hands looking for a leak).
 
 Phases:
@@ -14,6 +14,8 @@ Phases:
   over     `result` says how it ended
 
 Each player has their own wall, so a wall that runs out ends the hand, and a kong's replacement comes from the player's own.
+The robot's melds stay in its 13 slots. A discard it takes goes on the drop zone, and into the slot of the tile it then throws, as a drawn tile
+does (the owner's call, 2026-12-31). A kong's fourth tile has no slot: a person puts it aside (`aside`).
 The first player is East and the other South; the round is East.
 """
 import copy
@@ -24,8 +26,8 @@ ROBOT, HUMAN = "robot", "human"
 OTHER = {ROBOT: HUMAN, HUMAN: ROBOT}
 DRAWN = "drawn"             # the drawn tile's place, beside the hand's slots
 ROUND_WIND = "EW"
-WALL_TILES = (34 * game.COPIES - 2 * game.HAND_SIZE) // 2       # 55 each, once both hands are dealt
-STATE = ("rules", "first", "turn", "phase", "hand", "drawn", "holding", "replacement", "melds", "discards", "reads", "claimed", "left", "pending", "result", "silent_errors")
+CLAIMED = "claimed"         # the person's discard the robot takes, as a place
+STATE = ("rules", "first", "turn", "phase", "hand", "laid", "taken", "drawn", "holding", "replacement", "melds", "discards", "reads", "claimed", "left", "pending", "result", "silent_errors")
 
 
 class NotAllowed(ValueError):
@@ -33,14 +35,17 @@ class NotAllowed(ValueError):
 
 
 class Match:
-    def __init__(self, hand, rules=rulebook.CHICKEN, first=ROBOT, wall_tiles=WALL_TILES, on_event=None):
+    def __init__(self, hand, rules=rulebook.CHICKEN, first=ROBOT, wall_tiles=None, on_event=None):
         """`hand`: {slot: tile name}, the robot's 13. `on_event(kind, public, private)`: each thing that happens, for the log."""
         if len(hand) != game.HAND_SIZE:
             raise ValueError(f"a hand has {game.HAND_SIZE} tiles, not {len(hand)}")
-        if bad := [n for n in hand.values() if not game.is_playable(n)] + game.too_many(hand.values()):
+        wall_tiles = rules.wall_tiles() if wall_tiles is None else wall_tiles
+        if bad := [n for n in hand.values() if n not in rules.names()] + game.too_many(hand.values()):
             raise ValueError(f"the robot's hand can't be right: {bad}")
         self.rules, self.first, self.turn, self.phase = rules, first, first, "draw"
         self.hand = dict(hand)
+        self.laid = {}              # {slot: name}: its tiles that are in melds, so public, and never discarded
+        self.taken = None           # the discard it took, on the drop zone until it has a slot
         self.drawn = None           # the drawn tile's name; None with `holding` True: it couldn't be read
         self.holding = False        # the robot has a drawn tile
         self.replacement = False    # this turn's draw follows a kong
@@ -95,18 +100,17 @@ class Match:
         """What the person playing may see."""
         shown = None
         if self.pending:
-            shown = {k: self.pending[k] for k in ("what", "names", "claimed")}
+            shown = {k: self.pending[k] for k in ("what", "names", "claimed", "aside")}
         return copy.deepcopy({"rules": self.rules.to_dict(), "turn": self.turn, "phase": self.phase, "seats": {w: self.seat(w) for w in OTHER},
-                              "melds": self.melds, "discards": self.discards, "left": self.left, "offered": self.offered(),
+                              "melds": self.melds, "laid": self.laid, "taken": self.taken, "discards": self.discards, "left": self.left, "offered": self.offered(),
                               "robot_tiles": len(self.hand) + self.holding, "human_tiles": self.concealed_count(HUMAN), "showing": shown,
                               "result": self.result})
 
-    def operator_view(self):
-        """The public view with the robot's hand, for the operator's page only."""
-        return {**self.public_view(), "private": copy.deepcopy({"hand": self.hand, "drawn": self.drawn, "holding": self.holding,
-                                                                "silent_errors": self.misreads()})}
-
     # --- helpers ------------------------------------------------------------------------------------------------------
+
+    def _seen(self):
+        """The tiles the robot can't draw, for game.py: the table's, and every tile that isn't played with."""
+        return [*self.table(), *(n for n in game.NAMES if n not in self.rules.names() for _ in range(game.COPIES))]
 
     def _need(self, phase, turn=None):
         phases = (phase,) if isinstance(phase, str) else phase
@@ -166,7 +170,7 @@ class Match:
         """The robot drew a tile. `name` None: it couldn't read it. A name that makes a fifth copy isn't believed either."""
         self._need("draw", ROBOT)
         read = name
-        if name is not None and (not game.is_playable(name) or name in game.too_many([*self.table(), *self._known(), name])):
+        if name is not None and (name not in self.rules.names() or name in game.too_many([*self.table(), *self._known(), name])):
             name = None
         self.left[ROBOT] -= 1
         self.drawn, self.holding, self.phase = name, True, "discard"
@@ -184,7 +188,7 @@ class Match:
             if kong := self._best_kong():
                 return kong
         slots = list(self.hand)
-        best, _ = game.choose_discard([self.hand[s] for s in slots], self.drawn, self.table(), self.rules.seven_pairs)
+        best, _ = game.choose_discard([self.hand[s] for s in slots], self.drawn, self._seen(), **self.rules.shapes())
         return {"do": "discard", "slot": DRAWN if best["index"] == len(slots) else slots[best["index"]]}
 
     def _best_kong(self):
@@ -192,13 +196,13 @@ class Match:
         if self.left[ROBOT] <= 0:
             return None
         known = self._known()
-        best, _ = game.choose_discard(list(self.hand.values()), self.drawn, self.table(), self.rules.seven_pairs)
+        best, _ = game.choose_discard(list(self.hand.values()), self.drawn, self._seen(), **self.rules.shapes())
         for tile in sorted(set(known), key=game.INDEX.get):
             added = any(m["kind"] == "pong" and m["tiles"][0] == tile for m in self.melds[ROBOT])
             if not added and known.count(tile) < game.COPIES:
                 continue
             rest = [t for t in known if t != tile]
-            if game.shanten(game.counts(rest), self.rules.seven_pairs) <= best["shanten_after"]:
+            if game.shanten(game.counts(rest), **self.rules.shapes()) <= best["shanten_after"]:
                 return {"do": "kong", "tile": tile, "bring": self._places(rest_of=[tile] * known.count(tile))}
         return None
 
@@ -214,7 +218,7 @@ class Match:
         return out
 
     def robot_discards(self, slot):
-        """The tile at `slot` (or DRAWN) went in the container. A drawn tile that's kept takes the slot."""
+        """The tile at `slot` (or DRAWN) went in the container. A drawn tile that's kept takes the slot, and so does a discard it took."""
         self._need("discard", ROBOT)
         if slot == DRAWN:
             if not self.holding:
@@ -226,6 +230,8 @@ class Match:
             name = self.hand.pop(slot)
             if self.holding:
                 self.hand[slot] = self.drawn
+            elif self.taken:
+                self.laid[slot], self.taken = self.taken, None
         self.drawn, self.holding, self.replacement = None, False, False
         self.reads.append(name)
         if name is None or self.table().count(name) >= game.COPIES:
@@ -252,7 +258,7 @@ class Match:
 
     def _playable(self, *names):
         for name in names:
-            if not game.is_playable(name):
+            if name not in self.rules.names():
                 raise NotAllowed(f"{name} isn't a tile in this game")
 
     def rename_discard(self, who, index, name):
@@ -299,26 +305,27 @@ class Match:
         self._declare("win", list(self.hand) + [DRAWN] * on_draw, self.to_dict())
 
     def robot_kongs(self, tile):
-        """The robot declares a kong on its own turn: four in its hand, or the fourth to a pong it has out. If the drawn tile isn't part
-        of it, that tile takes the first slot emptied (`moves_to` in what's returned)."""
+        """The robot declares a kong on its own turn: four in its hand, or the fourth to a pong it has out. One of them is put aside
+        (returned: its place): the drawn one if it's part of it, else the first in the hand, whose slot the drawn tile takes."""
         self._need("discard", ROBOT)
         if not self.holding or self.left[ROBOT] <= 0:
             raise ValueError("no kong now: it needs a drawn tile and a replacement to draw")
         added = next((m for m in self.melds[ROBOT] if m["kind"] == "pong" and m["tiles"][0] == tile), None)
         bring = self._places([tile] * (1 if added else game.COPIES))
         snapshot = self.to_dict()
+        aside = DRAWN if DRAWN in bring else bring[0]
+        if aside != DRAWN:
+            self.hand[aside] = self.drawn
         for slot in bring:
-            self._take(slot)
+            if slot != aside:
+                self.laid[slot] = self.hand.pop(slot)
+        self.drawn, self.holding = None, False
         if added:
             added.update(kind="kong", tiles=[tile] * game.COPIES)
         else:
             self.melds[ROBOT].append({"kind": "kong", "tiles": [tile] * game.COPIES, "concealed": True})
-        moves_to = None
-        if self.holding:
-            moves_to = bring[0]
-            self.hand[moves_to], self.drawn, self.holding = self.drawn, None, False
-        self._declare("kong", bring, snapshot, then="draw")
-        return {"bring": bring, "moves_to": moves_to}
+        self._declare("kong", bring, snapshot, then="draw", aside=aside)
+        return aside
 
     def robot_offer(self):
         """What the robot does about the person's discard: {"do": "win"}, {"do": "claim", "kind", "tiles": its own, "bring": slots}, or
@@ -328,7 +335,7 @@ class Match:
         names = list(self.hand.values())
         if rulebook.may_win(self._score(ROBOT, [*names, tile], False), self.rules):
             return {"do": "win"}
-        now = game.shanten(game.counts(names), self.rules.seven_pairs)
+        now = game.shanten(game.counts(names), **self.rules.shapes())
         found = []
         for kind, own in rulebook.claims(names, tile, self.rules):
             if kind == "kong" and self.left[ROBOT] <= 0:
@@ -339,11 +346,11 @@ class Match:
             rest = list(names)
             for t in own:
                 rest.remove(t)
-            seen = [*self.table(), *own]
+            seen = [*self._seen(), *own]
             if kind == "kong":
-                _, tiles, after = game.ukeire(rest, seen, self.rules.seven_pairs)
+                _, tiles, after = game.ukeire(rest, seen, **self.rules.shapes())
             else:
-                best, _ = game.choose_discard(rest, None, seen, self.rules.seven_pairs)
+                best, _ = game.choose_discard(rest, None, seen, **self.rules.shapes())
                 tiles, after = best["ukeire_tiles"], best["shanten_after"]
             if after < now or (kind == "kong" and after == now):
                 found.append((after, -tiles, kind, own))
@@ -353,7 +360,7 @@ class Match:
         return {"do": "claim", "kind": kind, "tiles": own, "bring": self._places(own)}
 
     def robot_claims(self, kind, own):
-        """The robot claims the person's discard with its tiles named `own`. They're turned up and checked next. Returns {"bring": slots}."""
+        """The robot claims the person's discard with its tiles named `own`. They're checked next. Returns their slots."""
         self._need("claim", HUMAN)
         tile = self.offered()
         if (kind, sorted(own)) not in [(k, sorted(o)) for k, o in rulebook.claims(self.hand.values(), tile, self.rules)]:
@@ -362,22 +369,16 @@ class Match:
             raise ValueError("no kong now: there's no replacement to draw")
         bring, snapshot = self._places(own), self.to_dict()
         for slot in bring:
-            self._take(slot)
+            self.laid[slot] = self.hand.pop(slot)
         self._meld(ROBOT, kind, own)
-        self._declare(kind, bring, snapshot, then="draw" if kind == "kong" else "discard")
-        return {"bring": bring}
+        self.taken = None if kind == "kong" else tile
+        self._declare(kind, bring, snapshot, then="draw" if kind == "kong" else "discard", aside=CLAIMED if kind == "kong" else None)
+        return bring
 
     def robot_passes(self):
         self._need("claim", HUMAN)
         self._event("robot_passed", {"tile": self.offered()})
         self._begin(ROBOT)
-
-    def _take(self, place):
-        """A tile leaves the robot's hand."""
-        if place == DRAWN:
-            self.drawn, self.holding = None, False
-        else:
-            del self.hand[place]
 
     def _meld(self, who, kind, own):
         """The discard on offer joins `own` as `who`'s meld."""
@@ -386,11 +387,12 @@ class Match:
             self.claimed.append({"meld": len(self.melds[HUMAN]), "read": self.reads.pop(), "name": tile})
         self.melds[who].append({"kind": kind, "tiles": sorted([*own, tile], key=game.INDEX.get), "concealed": False})
 
-    def _declare(self, what, bring, snapshot, then=None):
-        """The robot's tiles at `bring` are public now, place by place. `snapshot`: the state before, to go back to if they turn out to be other tiles."""
+    def _declare(self, what, bring, snapshot, then=None, aside=None):
+        """The robot's tiles at `bring` are public now, place by place. `snapshot`: the state before, to go back to if they turn out to be other
+        tiles. `aside`: a kong's tile that has no slot."""
         names = {p: snapshot["drawn"] if p == DRAWN else snapshot["hand"][p] for p in bring}
         claimed = snapshot["discards"][HUMAN][-1] if snapshot["phase"] == "claim" else None
-        self.pending = {"what": what, "names": names, "claimed": claimed, "snapshot": snapshot, "then": then}
+        self.pending = {"what": what, "names": names, "claimed": claimed, "aside": aside, "snapshot": snapshot, "then": then}
         self.phase = "show"
         self._event("robot_declared", {"what": what, "names": names, "claimed": claimed})
 

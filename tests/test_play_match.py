@@ -15,11 +15,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import play_match  # noqa: E402  (scripts/ has to be on the path first)
 
 from mahjong import config, game, match, match_screen  # noqa: E402
-from mahjong.match_screen import OPERATOR, PERSON, Screen, Stopped  # noqa: E402
+from mahjong.match_screen import Screen, Stopped  # noqa: E402
 from mahjong.session import read_events  # noqa: E402
 
 TILE = re.compile(r"\b(?:[1-9][CDB]|EW|SW|WW|NW|WD|GD|RD)\b")
-MENU = {"table": 0, "rules": 0, "min_faan": 1, "chow": 0, "seven_pairs": 0, "first": 0}
+MENU = {"table": 0, "rules": 0, "min_faan": 1, "chow": 0, "seven_pairs": 0, "play_C": 0, "play_D": 0, "play_B": 0, "play_H": 0, "first": 0}
 
 
 @pytest.fixture(autouse=True)
@@ -80,18 +80,16 @@ class Browser(threading.Thread):
             said = dict(re.findall(r"(the drawn tile|S\d+) is (\w+)", q["text"].split("(Simulated")[0]))
             real = dict(re.findall(r"(the drawn tile|S\d+) is (\w+)", q["text"].split("(Simulated")[1]))
             return {"button": 0 if said == real else 1}
-        if q["buttons"][:2] == ["Yes", "No"]:
-            return {"button": 0 if really[1] in q["title"] else 1}
         if q["pick"] and really:
             return {"pick": [really[1]]}
         if q["title"].startswith("The robot discarded"):
             if really[1] not in q["title"] and self.honest:
-                return {"button": q["buttons"].index("It's another tile")}
+                return {"button": next(i for i, b in enumerate(q["buttons"]) if b.startswith("It isn't"))}
             if "isn't" not in q["text"] and "worth" not in q["text"]:       # try to win once
                 return {"button": q["buttons"].index("Win")}
             claims = [i for i, b in enumerate(q["buttons"]) if " with " in b]
             return {"button": self.rng.choice(claims) if claims and self.rng.random() < 0.4 else 0}
-        if q["title"] == "Your turn":
+        if q["title"] == "Your discard":
             if "Win" in q["buttons"] and "isn't" not in q["text"] and "worth" not in q["text"]:
                 return {"button": q["buttons"].index("Win")}
             if "five of" in q["text"]:      # a name left wrong earlier: throw something else
@@ -101,27 +99,35 @@ class Browser(threading.Thread):
         return {"button": 0}
 
 
-def play(*argv, menu=None, seed=0, stop_after=None, operator=False):
-    """Plays a hand; returns (session folder, the person's browser, the operator's or None)."""
-    people = {}
+class AtTerminal:
+    """The operator: types the simulated tiles' real names, as they're printed."""
+
+    def __init__(self):
+        self.asked = 0
+
+    def __call__(self, prompt, stopped):
+        self.asked += 1
+        if really := re.search(r"really (\w+)", prompt):
+            return "" if f"drew {really[1]} " in prompt else really[1].lower()
+        return " ".join(f"{s}={n}" for s, n in self.play.table.robot.items()) if "Name" in prompt or self.asked == 1 else ""
+
+
+def play(*argv, menu=None, seed=0, stop_after=None, monkeypatch=None):
+    """Plays a hand; returns (session folder, the player's browser, the operator)."""
+    people, operator = [], AtTerminal()
+    if monkeypatch:
+        start = play_match.Play.start
+        monkeypatch.setattr(play_match.Play, "start", lambda self, *args: (setattr(operator, "play", self), start(self, *args))[1])
 
     def on_screen(screen):
-        people["person"] = Browser(screen.url(PERSON), menu, seed, stop_after)
-        people["person"].start()
-        add = screen.add_operator
+        people.append(Browser(screen.url(), menu, seed, stop_after))
+        people[0].start()
 
-        def add_and_play():
-            add()
-            people["operator"] = Browser(screen.url(OPERATOR), seed=seed)
-            people["operator"].start()
-        screen.add_operator = add_and_play
-
-    folder = play_match.main(["--sim", "--no-browser", *argv], on_screen)
-    for who in people.values():
-        who.join(timeout=30)
-        if who.error:
-            raise who.error
-    return folder, people["person"], people.get("operator")
+    folder = play_match.main(["--sim", "--no-browser", *argv], on_screen, operator)
+    people[0].join(timeout=30)
+    if people[0].error:
+        raise people[0].error
+    return folder, people[0], operator
 
 
 def result(folder):
@@ -132,14 +138,15 @@ def leaks(states):
     """What the person was sent that names a tile not in public, theirs, or simulated truth they're told on purpose."""
     out = []
     for s in states:
-        assert "private" not in s and s["who"] == PERSON
-        view, q = s["view"], s["question"]
-        if not view or not q:
+        assert set(s) == {"version", "view", "now", "said", "stopped", "question"}
+        view, q = s["view"], s["question"] or {"title": "", "text": "", "buttons": []}
+        if not view:
+            assert not TILE.findall(" ".join(s["now"].get("doing", {}).values()))
             continue
-        assert set(view) == {"rules", "turn", "phase", "seats", "melds", "discards", "left", "offered", "robot_tiles", "human_tiles", "showing", "result", "yours"}
+        assert set(view) == {"rules", "turn", "phase", "seats", "melds", "discards", "left", "offered", "robot_tiles", "human_tiles", "showing", "result", "yours", "laid", "taken"}
         ok = {*view["yours"], *view["discards"]["robot"], *view["discards"]["human"], *(t for m in view["melds"].values() for d in m for t in d["tiles"])}
         ok |= set((view["showing"] or {}).get("names", {}).values()) | {t for g in (view["result"] or {}).get("groups", []) for t in g}
-        text = " ".join([q["title"], q["text"].split("(Simulated")[0], *q["buttons"]])
+        text = " ".join([q["title"], q["text"].split("(Simulated")[0], *q["buttons"], *s["now"]["doing"].values()])
         if extra := set(TILE.findall(text)) - ok:
             out.append((q["title"], extra))
     return out
@@ -154,21 +161,59 @@ def leaks(states):
 ])
 def test_a_whole_hand_through_the_page(seed, menu, options, capsys):
     folder, person, operator = play("--seed", str(seed), *options, menu=menu, seed=seed)
-    assert result(folder) and operator is None
+    assert result(folder) and operator.asked == 0
     assert leaks(person.states) == []
-    assert "operator" not in capsys.readouterr().out
+    assert "operator" not in capsys.readouterr().out.lower()
     start = read_events(folder)[0]
     assert start["sim"] and start["rules"]["name"] == ("hk" if menu.get("rules") else "chicken")
 
 
-def test_with_an_operator_every_misread_is_caught(capsys):
-    folder, person, operator = play("--seed", "6", "--misread", "0.2", "--unread", "0.1", menu={"table": 1}, seed=6)
+def test_with_an_operator_every_misread_is_caught_at_the_terminal(monkeypatch):
+    folder, person, operator = play("--seed", "6", "--misread", "0.2", "--unread", "0.1", menu={"table": 1}, seed=6, monkeypatch=monkeypatch)
     assert result(folder) and leaks(person.states) == []
-    over = next(e for e in read_events(folder) if e["type"] == "match_match_over")
-    assert over["private"]["silent_errors"] == []
-    assert any(e["type"] == "match_operator_named" for e in read_events(folder))
-    assert any(s["private"].get("hand") for s in operator.states)
-    assert "The operator's page" in capsys.readouterr().out
+    events = read_events(folder)
+    assert next(e for e in events if e["type"] == "match_match_over")["private"]["silent_errors"] == []
+    assert any(e["read"] != e["name"] for e in events if e["type"] == "match_operator_drawn")
+    assert any(s["now"].get("on") == "operator" and s["question"] is None for s in person.states)
+
+
+def test_the_operators_answers(capsys):
+    typed = iter(["S2=5c", "nonsense", "S3=EW", "", "", "zz", "9d"])
+    operator = play_match.Operator(lambda prompt: next(typed))
+    reads = {"S1": "1C", "S2": None, "S3": "2C"}
+    assert operator.hand(reads, reads) == {"S1": "1C", "S2": "5C", "S3": "EW"} and reads["S2"] is None
+    assert operator.drawn("7B", "7B") == "7B"
+    assert operator.drawn(None, "9D") == "9D"
+    with pytest.raises(Stopped):
+        play_match.Operator(lambda prompt: "q").drawn("7B", "7B")
+    assert "five of" not in capsys.readouterr().out
+
+
+def test_stop_on_the_page_ends_the_operators_question(monkeypatch):
+    """The terminal is waiting for a line nobody types."""
+    import os
+    r, w = os.pipe()
+    with os.fdopen(r) as stdin, os.fdopen(w, "w") as keys:
+        monkeypatch.setattr(sys, "stdin", stdin)
+        answers = iter([False, False, True])
+        with pytest.raises(Stopped):
+            play_match.terminal_ask("? ", lambda: next(answers))
+        keys.write("5C\n")
+        keys.flush()
+        assert play_match.terminal_ask("? ", lambda: False) == "5C"
+
+
+def test_the_page_says_whose_turn_it_is_and_what_to_do():
+    _, person, _ = play("--seed", "1", seed=1)
+    for s in person.states:
+        q, now = s["question"], s["now"]
+        if q and s["view"]:
+            assert now["on"] == "you" and now["doing"]["you"] and now["doing"]["robot"]
+            if q["title"] == "Your discard":
+                assert now["turn"] == "human"
+            if q["title"].startswith("The robot discarded"):
+                assert now["turn"] == "robot"
+                assert q["buttons"][0] == "Pass" and q["fixes"] == 2
 
 
 def test_a_stopped_hand_carries_on_to_the_same_table():
@@ -181,9 +226,31 @@ def test_a_stopped_hand_carries_on_to_the_same_table():
     first = next(s["view"] for s in person.states if s["view"])
     assert first["discards"] == left["match"]["discards"]
     with pytest.raises(SystemExit, match="is finished"):
-        play_match.find_checkpoint(again.name)
+        play_match.find_checkpoint(again.name, True, "sim")
     with pytest.raises(SystemExit, match="No stopped hand"):        # the first one was carried on: not offered twice
-        play_match.find_checkpoint("latest")
+        play_match.find_checkpoint("latest", True, "sim")
+
+
+def test_a_suit_left_out_makes_a_shorter_hand():
+    folder, person, _ = play("--seed", "3", "--misread", "0.05", menu={"play_D": 1, "play_B": 1}, seed=3)
+    assert result(folder) and leaks(person.states) == []
+    seen = {t for s in person.states if s["view"] for t in s["view"]["yours"]}
+    assert seen and not any(t[1] in "DB" for t in seen if t[0].isdigit())
+    assert person.states[-1]["view"]["left"]["robot"] <= 19
+
+
+def test_too_few_tiles_are_asked_about_again():
+    class Asked:
+        def __init__(self):
+            self.why = []
+
+        def ask(self, title, text="", form=None):
+            self.why.append(text)
+            chosen = {f["name"]: f["default"] for f in form}
+            return {**chosen, "play_D": False, "play_B": False, "play_H": len(self.why) > 1}
+    asked = Asked()
+    _, got = play_match.menu(asked)
+    assert got.tiles == ("C", "H") and asked.why[0] == "" and asked.why[1].startswith("Play with at least 2")
 
 
 def test_a_wrong_tile_in_the_persons_meld_can_be_put_right():
@@ -195,16 +262,11 @@ def test_a_wrong_tile_in_the_persons_meld_can_be_put_right():
             answer = next(answers)
             assert "pick" in kwargs if isinstance(answer, list) else answer in [v for _, v in kwargs["buttons"]], title
             return answer
-    play = play_match.Play(Asked(), None, None, False)
+    play = play_match.Play(Asked(), None, play_match.SimTable())
     play.match = match.Match(dict(zip(play_match.SLOTS, game.NAMES)))
     play.match.melds["human"] = [{"kind": "chow", "tiles": ["4D", "5D", "6D"], "concealed": False}]
     play.rename()
     assert play.match.melds["human"][0]["tiles"] == ["5D", "6D", "7D"]
-
-
-def test_only_sim_so_far():
-    with pytest.raises(SystemExit, match="Only --sim"):
-        play_match.main([])
 
 
 # --- the screen ---
@@ -214,6 +276,7 @@ def screen():
     s = Screen()
     yield s
     s.close()
+
 
 
 def asking(screen, *args, **kwargs):
@@ -240,7 +303,6 @@ def test_no_page_without_its_key(screen):
             urllib.request.urlopen(base + path, timeout=5)
         assert e.value.code == 403
     assert fetch(base + "?key=nope", "/stop", {})[0] == 403 and not screen.stopped
-    assert screen.url(OPERATOR) is None
 
 
 def test_only_an_answer_to_the_question_counts(screen):
@@ -253,19 +315,6 @@ def test_only_an_answer_to_the_question_counts(screen):
     assert fetch(screen.url(), "/answer", {"id": q, "answer": {"pick": ["5C", "5C"]}})[0] == 200
     t.join(5)
     assert got == [["5C", "5C"]]
-
-
-def test_a_person_cant_answer_the_operators_question(screen):
-    screen.add_operator()
-    screen.show({"a": 1}, {"hand": {"S1": "5C"}})
-    got, t = asking(screen, "Is it a 5C?", buttons=[("Yes", True)], who=OPERATOR)
-    q = screen._question["id"]
-    state = json.loads(fetch(screen.url(), "/state")[1])
-    assert state["question"] is None and state["waiting"] and "5C" not in json.dumps(state)
-    assert fetch(screen.url(), "/answer", {"id": q, "answer": {"button": 0}})[0] == 409
-    assert fetch(screen.url(OPERATOR), "/answer", {"id": q, "answer": {"button": 0}})[0] == 200
-    t.join(5)
-    assert got == [True]
 
 
 def test_stop_ends_the_question_and_tells_the_arm(screen):

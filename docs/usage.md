@@ -149,7 +149,7 @@ moving the arm. `setup_check.py` grades and saves nothing if the arm didn't clos
 | Check the saved base-camera poses with nothing in the jaws, before collecting | `python scripts/base_cam_collect.py --empty` |
 | Try a whole face-down turn: draw, show, read, you check, discard (crude, to find where it breaks) | `python scripts/crude_run.py --hand <13 names> --turns 6` |
 | Play a face-down hand: the arm reads its own hand, then draws from the wall until a win or the wall runs out | `python scripts/play_face_down.py` (`--unattended`: no names asked, only the wall; `--reveal`: the starting hand named face up from above, then turned over by you) ([below](#face-down-play-scriptsplay_face_downpy)) |
-| Play a hand against the robot in the browser, simulated (no arm yet) | `python scripts/play_match.py --sim` (`--misread 0.05`: it reads 1 tile in 20 wrong; `--resume`: carry on a stopped hand) ([details](#a-hand-against-the-robot-scriptsplay_matchpy)) |
+| Play a hand against the robot, from a page in the browser | `python scripts/play_match.py` (`--sim`: no arm, simulated tiles; `--resume`: carry on a stopped hand) ([details](#a-hand-against-the-robot-scriptsplay_matchpy)) |
 | Check the photos face-down play saved before the reader trains on them, then score its reads | `python scripts/base_cam_review.py --play`, then `python scripts/play_face_down.py --report` |
 | Test drawing face-down tiles from a wall, at one station you feed by hand | `python scripts/wall_test.py --cases flat --trials 10`; `--report` scores every session so far |
 | Re-split a Roboflow download so no scene is in train and valid | `python scripts/split_by_scene.py --data <download>/data.yaml --out data/detector/train_<v> --list` (then drop `--list`) |
@@ -1983,18 +1983,31 @@ shared with `wrist_review.py` (`mahjong/photo_review.py`).
 
 ### A hand against the robot: `scripts/play_match.py`
 
-Simulated only so far: the tiles are dealt by the computer, the page shows you yours, and the robot plays its own. No arm, no cameras.
+The robot plays its hand face down as `play_face_down.py` does (`scripts/match_arm.py`, which isn't run by itself; same slots, wall station, drop zone and discard container); you play yours
+from your own wall. **Not run on the arm yet.** Before the first hand: `play_face_down.py` runs, and the drop zone and discard container are taught.
 
 ```
-python scripts/play_match.py --sim                  # opens the page: choose the table and the rules, then play
+python scripts/play_match.py                        # on the arm, the default policy: opens the page
+python scripts/play_match.py --policy scripted_pick # the pick with no learning (--no-look: without the overhead camera's reading)
+python scripts/play_match.py --resume               # carry on the latest stopped hand, from the start of the step it was in
+python scripts/play_match.py --sim                  # no hardware: the computer deals, and the page shows you your tiles
 python scripts/play_match.py --sim --misread 0.05   # the robot reads 1 tile in 20 wrong (--unread 0.05: can't read it)
-python scripts/play_match.py --sim --resume         # carry on the latest stopped hand, from the start of the step it was in
 ```
 
-- **Table.** "You and the robot": nothing on the page or in the terminal gives its tiles away, and a tile it can't read is thrown for you to name. "With an operator":
-  the terminal prints the address of a second page, which shows the robot's hand and has the operator check every tile it reads. Keep it out of the player's sight.
+- **Your turn.** Draw from your own wall, drop your discard in the container, take your hands away, then press which tile it was: the arm moves next.
+- **The robot takes your discard.** It says which slots its tiles are at: turn them up and check them (they stay there). Then take your tile out of the container
+  and lay it green side up on the drop zone. The arm throws a tile and puts yours in its place, as with a drawn one. A kong's fourth tile you put aside.
+- **When the arm needs a hand** (a miss, the next stack on the wall) the page says what to do, over the live picture from above with the outlines.
+- **Stop** (or Esc) stops the arm where it is, sets a held tile down (a drawn one on the drop zone, any other where it was), and folds it. `--resume` says how the table should be first.
+- **Which tiles.** Leave out characters, dots, bamboo or honours for a shorter game; at least two of the four stay. With two suits' tiles out each wall is much
+  shorter (55 tiles each with everything, 19 with one suit and the honours). Take those tiles out of the set before you shuffle.
+- **At the end** you turn up the robot's tiles and say which it had wrong. Every tile it read is filed for `base_cam_review.py --play`.
+- **The page** says whose turn it is, who has to do what, and has the buttons for it. There's only this one; it never gets the robot's tiles.
+- **Table.** "You and the robot": nothing on the page or in the terminal gives its tiles away, and a tile it can't read is discarded for you to name. "With an operator":
+  someone at the terminal, out of the player's sight, checks every tile the robot reads, the starting 13 first (the game waits for that): Enter if it's right, or its name
+  (`S3=5C S9=EW` for the hand; the photos are in the session's `hand_check.jpg`, a drawn tile's in `tile_check.jpg`). `q` there stops the hand. Don't open those, `session.log`, `checkpoint.json` or `events.jsonl` mid-hand if you're playing.
 - **Rules.** Chicken hand: any complete hand wins. Hong Kong: a minimum of faan (points, 1 to start with), chow and seven pairs on or off. No flowers. `mahjong/rules.py` says what scores.
-- **Each robot discard waits for you**: Pass, Chow, Pong, Kong or Win. "It's another tile" puts its name right; "A tile on the table has the wrong name" does that for any tile thrown before, and for your melds.
+- **Each robot discard waits for you**: Pass, Chow, Pong, Kong or Win. Under "Something wrong?", "It isn't 7C" puts its name right, and the other button does that for any tile thrown before and for your melds.
 - **A claim or win by the robot is checked by you**: say which tile is another one, and the claim is undone. Those count as its silent errors.
 - **Stop** (or Esc) stops the hand. `--port N` fixes the page's address, `--no-browser` only prints it, `--seed N` deals the same tiles again.
 
