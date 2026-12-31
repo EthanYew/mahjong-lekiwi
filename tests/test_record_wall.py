@@ -154,7 +154,7 @@ def test_face_down_tiles_go_in_the_container_and_a_skip_moves_to_the_next_spot(t
     calls, laid = [], iter(["s", "", ""])
     monkeypatch.setattr(record, "discard_tile", lambda arm: calls.append("discard") or True)
     monkeypatch.setattr(record, "return_tile", lambda *a, **kw: pytest.fail("a scan can't see a green back land"))
-    monkeypatch.setattr(record, "face_down_placement", (lambda real: lambda name, spot, n: ("skip", None) if next(laid) == "s" else real(name, spot, n))(record.face_down_placement))
+    monkeypatch.setattr(record, "face_down_placement", (lambda real: lambda name, spot, n, *window: ("skip", None) if next(laid) == "s" else real(name, spot, n, *window))(record.face_down_placement))
     dataset, _ = run_face_down(tmp_path, monkeypatch, TWO_EPISODES, argv=["--start-spot", "S12", "--repeats", "1"])
     assert [r["spot"] for r in episode_rows(dataset)] == ["S13", "S14"] and calls == ["discard", "discard"]
 

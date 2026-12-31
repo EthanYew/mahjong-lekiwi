@@ -330,6 +330,21 @@ Each run writes `sessions/<time>_setup/`
 
 ---
 
+## Laying tiles: answer in the window or the terminal
+
+When a script asks you to put tiles somewhere it knows, a window shows the live mat with each place outlined. Type in that window or in
+the terminal, whichever has the focus: both are read, and what you type in one shows in the other.
+
+- **A line of keys at the bottom** (`Space/Enter: laid, go    s: skip    q: quit`): one key, no Enter.
+- **The question under the picture**, with `>` and what you've typed: type the answer, then Enter.
+
+Face-up tiles turn their outline green when they're in place. Green backs can't be read, so their outlines are always green: line them up by eye.
+The window closes once you've answered. There is none with `--sim`, with `--no-view` where a script has it, or with no display (over SSH): the terminal asks.
+Two kinds of question don't have one: tiles that go anywhere (`run_scripted.py` with no `--layout`, `collect_corrections.py`), and
+things that aren't laid on a layout (the board, the paper, the marker). `play.py`'s window of the hand only shows: answer those questions in the terminal.
+
+---
+
 ## Testing on the arm: `scripts/bench.py`
 
 The main test bench. Detects tiles, hovers over one, runs the policy, checks success, puts the tile back.
@@ -367,6 +382,7 @@ python scripts/bench.py --layout even-hand14 --trials 2 --dagger-dataset Yewy/ma
 | `--hover-lower-mm MM` | hover this many mm lower than the policy's own, up to 10 (negative = higher, to -15): the hover's offset and the clearance the settle aims for move together. For a spot where the policy closes high. On 2026-11-05 v8 at S8 closed 24.5mm up, and with 4 lower 21-23mm: the close moves about 0.6mm per mm of hover, so it cannot reach the 10mm that picks (127 of 130) inside the arm's 10mm limit. Read `grasp_clearance_m` in `session_report.py`. An experiment: the attempts save no hover samples, the session is flagged in `session_report.py` and is no counted result. The policy was trained from its own hover, so a lower start is a different image |
 | `--turn-hover` | with `--layout`: turn the jaws at the hover to how each spot's tile lies, as returns always do ([below](#return-correction-setting-tiles-down-where-they-were)); about 8° on `even-hand14-fwd`. Off by default: the policies learned from the unturned hover, and v18 already turns up to 9° itself, so it may turn too far. An experiment: the attempts save no hover samples, `session_report.py` flags the session and it's no counted result. Can't be combined with `--dagger-dataset` |
 | `--carry FROM,TO` | with `--layout`: trials carry one tile between these two spots, across the mat and back (a tile on FROM, TO empty) instead of returning it where it came from. A round is two carries. Every carry's landing is logged; from the drop zone's spot, it's what `play.py` checks before a hand. Needs one policy and someone watching. For a first run, consider leaving TO's neighbours off |
+| `--no-view` | no window showing where tiles go: those questions in the terminal only |
 | `--face-down` | with `--layout` (no `--tile`): tiles lie GREEN side up, and you're asked once to lay a tile on each spot. At the menu, `pickup` and `hover` ask which spot. What happens next depends on the detector. **Weights with the `back` class** ([teaching it backs](#teaching-the-detector-tile-backs)): a scan right after you lay them says any spot with no back seen; each pickup aims at the back the scan finds nearest its spot (a back the scans lose is looked at with the wrist camera, which finds it by its shape, and picked up if it's there), a return's landing is checked, and a knocked back shows in the scans as any tile does, so `--unattended` works. Their hover and return samples are logged but kept out of the fits (`excluded`) until those weights pass `detector_eval.py`'s check of back centres against face centres. **Older weights** see no backs: every pickup aims at its spot's saved position (as `record.py --face-down` and `crude_run.py` do), nothing sees where a return lands (no landing check, no samples), a tile that walked is yours to square up (press `r`), and `--unattended` is refused. Either way `session_report.py` flags the session and it's no counted result |
 | `--dagger-dataset REPO` | connect the gamepad too: A during any pickup hands you the arm, and your recovery is saved to REPO as a DAgger episode ([Taking over mid-pickup](#taking-over-mid-pickup---dagger-dataset)). The attempt counts as a rescue, not clean. With `--policy a,b` both must start from the same hover |
 | `--device PATH` | gamepad device path (teach-discard, `--dagger-dataset`) |
@@ -910,7 +926,7 @@ holds a tile).
 | `--no-name-check` | play without the wrist camera's second read |
 | `--read-hand` | after registering the hand, hover over all 13 tiles and read each with the wrist camera (a tile never discarded is otherwise never read) |
 | `--via-rest` | go to rest and scan after every pickup before setting the tile down, as the bench does (slower) |
-| `--no-view` | no window showing what each question is about; the terminal only |
+| `--no-view` | no window showing what each question is about, or where a tile goes; the terminal only |
 | `--record-desk` | keep a slow video of the desk from the RealSense (`desk.mp4`, 2 fps), so a [game's video](#a-games-video-scriptsgame_videopy) shows the arm moving: the scans only see it at rest. Taken between scans, never through the depth filters |
 | `--sim` | simulated arm, cameras, mat and policy (no second read) |
 
@@ -1015,7 +1031,7 @@ hover jitter stands in for where the arm's own set-down leaves it.
 | `--hover-offset-mm`, `--clearance-mm` | the pincer tip is commanded this far above the grasp point (default 45), then settled until it measures this far (default 40) |
 | `--turn-hover` | with `--layout` or `--wall-station`: turn the jaws at the hover to how the spot's tile lies (about 8° on the `-fwd` layouts), so you don't roll the wrist by hand. Off by default. See [Turned hovers](#turned-hovers---turn-hover) |
 | `--no-correction` | hover over the raw detection |
-| `--no-view` | no wrist camera window |
+| `--no-view` | no wrist camera window, and no window for laying green-back tiles or putting one back (the terminal asks). `--layout`'s placing window for face-up tiles always opens |
 | `--no-return` | don't set a held tile back down: it's released at rest, as before |
 | `--policy ID` | DAgger: this registered policy drives from its own hover until you press A on the gamepad (see above) |
 | `--wall-station ID` | record wall picks at this station of `--wall-layout` (see above), or `zone` for the drop zone's saved position (`data/drop_zone.json`); not with `--layout` |
@@ -1763,8 +1779,8 @@ python scripts/play_face_down.py --sim                    # simulated arm and ca
 2. **The arm reads the hand.** Each slot in turn: it picks up the tile, holds it up to the base camera ([which pose](#the-pose-a-tile-is-read-at)), and puts it back
    on its slot (aimed as a return is). A slot it can't pick is yours to leave in place, and you're asked its name.
 3. **You check the hand once.** A window shows each slot's photo with the name and the reader's confidence, low ones outlined red.
-   Enter in the terminal if all 13 are right, or the wrong ones as `S3=5C S9=EW`. A hand with five of a tile isn't taken.
-4. **The turns.** Whenever the station is empty (every other turn, with a wall two high) you're asked to push the wall's next stack onto it (`e` in that window: the wall's
+   Enter if all 13 are right, or the wrong ones as `S3=5C S9=EW`, in that window or the terminal. A hand with five of a tile isn't taken.
+4. **The turns.** Whenever the station is empty (every other turn, with a wall two high) you're asked to push the wall's next stack onto it (`e`, in that window or the terminal: the wall's
    empty, end the hand). The arm draws the top tile, then the bottom one, shows it, and you confirm its name in the photo window
    with the tile still in the jaws (Enter, a name, or `X` for a face it didn't see: the arm sets it on the drop zone, picks it up
    again, shows it again and sets it back, and you're asked about the new photos; after that one more look you name it by lifting it).
@@ -1783,12 +1799,12 @@ python scripts/play_face_down.py --sim                    # simulated arm and ca
 
 **`--reveal`** skips step 2, the arm picking up all 13 to read them. It replaces steps 1-3, the same with `--unattended`:
 
-1. Lay the 13 **face up** on the green outlines, and the wall face down as usual. Space/Enter in the window.
+1. Lay the 13 **face up** on the green outlines, and the wall face down as usual. Space/Enter.
 2. The overhead camera names all 13 at once (3 scans, voted together). A slot with no tile, or one lying green side up, is asked about;
    a tile it can't name you type.
-3. A window shows the names on the mat, the doubtful ones picked out. Enter in the terminal if all 13 are right, or the wrong ones as
-   `S3=5C S9=EW`. This is asked with `--unattended` too, since you're there to turn the tiles over anyway.
-4. Turn the 13 over where they lie, one at a time (two swapped would be a wrong hand), and press Space/Enter in the window. A scan
+3. A window shows the names on the mat, the doubtful ones picked out. Enter if all 13 are right, or the wrong ones as
+   `S3=5C S9=EW`, in that window or the terminal. This is asked with `--unattended` too, since you're there to turn the tiles over anyway.
+4. Turn the 13 over where they lie, one at a time (two swapped would be a wrong hand), and press Space/Enter. A scan
    checks that every slot shows a back within 12 mm of its place before the arm moves; if one doesn't, put it right and press Enter, or `g` to go on as it is.
 
 Then the turns start. The wall is still yours to feed whenever the station is empty, a step the arm couldn't do is still asked about, and the end check
@@ -1920,7 +1936,7 @@ A tile is laid one of two ways: face
 down where the layout's face-up tile would lie (flipped sideways about its long edge, the top of its picture at the same end), or
 that turned 180° on the mat. Which way up the camera sees each depends on the poses, so after the session's first hold it shows that photo
 and asks whether the picture reads right way up (`u`, recorded as `upright`) or upside down (`d`, `turned`), and labels every later hold
-from the answer (in that window: `u` or `d`). A miss, a drop or an unreachable spot stops that tile and asks you.
+from the answer (`u` or `d`, then Enter). A miss, a drop or an unreachable spot stops that tile and asks you.
 Where to lay the tiles comes up as a live RealSense window, as in `layout.py`: every tile's outline with its name in it, and the short
 end where the top of its picture goes drawn thick in yellow (`--layout-top far|near` says which end of a spot a face-up layout
 tile's picture points to; `far` = away from the robot, which is a guess until you check it on one tile). The detector can't see a

@@ -53,7 +53,7 @@ import cv2
 import numpy as np
 
 from mahjong import (base_cam, base_cam_collect, config, crude_run, desk_video, drift_guard, hardware, face_down_play, face_down_rig, game, hand_view,
-                     interventions, layout, markers, play_log, privacy, scripted_aim, takeover, wall_test)
+                     interventions, layout, markers, play_log, privacy, scripted_aim, takeover, wall_test, window_input)
 from mahjong.identity import Votes, parse_fixes
 from mahjong.perception import drain_stdin, sees_backs
 from mahjong.scripted_pick import ScriptedPick, met_nothing
@@ -248,7 +248,7 @@ class Player(crude_run.Run):
         None if they quit."""
         while True:
             if self.rig.realsense is not None:
-                print(f"The reader has no name for {where}: type it in the photo window (X = face not visible, Esc = quit).")
+                print(f"The reader has no name for {where}: type it in the photo window or here (X = face not visible, Esc = quit).")
                 self.rig.arm.rest()
                 name = crude_run.type_in_window(frames, None, about=where)
                 face_down_rig.close_windows()
@@ -345,17 +345,18 @@ class Player(crude_run.Run):
         drain_stdin()
         if self.rig.realsense is None or self.args.no_view:
             return self.ask("\n".join(lines) + "\nEnter when done (q = quit): ").strip().lower() != "q"
-        print("\n".join(lines) + "\n  (in the RealSense window: Space/Enter when done, q quit)")
+        print("\n".join(lines) + "\n  (in the RealSense window or here: Space/Enter when done, q quit)")
         rs = self.rig.realsense
         try:
-            while True:
-                cv2.imshow(LAY_WINDOW, face_down_play.lay_hand_frame(rs.snapshot(), spots, self.station, self.zone_spot,
-                                                                    rs.intrinsics, rs.T_cam_to_base, lines))
-                key = cv2.waitKey(30) & 0xFF
-                if key in (13, 10, 32):
-                    return True
-                if key in (ord("q"), 27):
-                    return False
+            with window_input.keys() as wait_key:
+                while True:
+                    cv2.imshow(LAY_WINDOW, face_down_play.lay_hand_frame(rs.snapshot(), spots, self.station, self.zone_spot,
+                                                                        rs.intrinsics, rs.T_cam_to_base, lines))
+                    key = wait_key()
+                    if key in (13, 10, 32):
+                        return True
+                    if key in (ord("q"), 27):
+                        return False
         finally:
             face_down_rig.close_windows()
 
@@ -465,8 +466,10 @@ class Player(crude_run.Run):
             if not wrong:
                 return seen, votes
             drain_stdin()
-            if self.ask(f"Not ready to read: {face_down_play.problem_text(wrong)}. Lay each FACE UP on its outline, then Enter to look again "
-                        "(q = quit): ").strip().lower() == "q":
+            with face_down_rig.laying(self.rig, [self.spot_of[s] for s in self.slots], by_eye=False):
+                answer = self.ask(f"Not ready to read: {face_down_play.problem_text(wrong)}. Lay each FACE UP on its outline, then Enter to look again "
+                                  "(q = quit): ").strip().lower()
+            if answer == "q":
                 return None
 
     def reveal(self):
@@ -494,9 +497,8 @@ class Player(crude_run.Run):
             return face_down_play.reveal_frame(frame, spots, seen, self.hand, votes, table.intrinsics, table.T_cam_to_base)
         for slot in self.slots:
             if guesses[slot] is None:
-                if self.window is not None:
-                    self.window.show(picture())
-                name = self.ask_name(f"The camera can't name the tile on {slot}")
+                with self.over(picture()):
+                    name = self.ask_name(f"The camera can't name the tile on {slot}")
                 if name is None:
                     return False
                 self.hand[slot] = name
@@ -526,13 +528,18 @@ class Player(crude_run.Run):
             if not wrong:
                 return True
             drain_stdin()
-            answer = self.ask(f"Not all turned over: {face_down_play.problem_text(wrong)}. Put it right, then Enter to look again "
-                              "(g = go on as it is, q = quit): ").strip().lower()
+            with face_down_rig.laying(self.rig, [self.spot_of[s] for s in self.slots]):
+                answer = self.ask(f"Not all turned over: {face_down_play.problem_text(wrong)}. Put it right, then Enter to look again "
+                                  "(g = go on as it is, q = quit): ").strip().lower()
             if answer == "q":
                 return False
             if answer == "g":
                 self.broke("reveal", f"gone on with {face_down_play.problem_text(wrong)}")
                 return True
+
+    def over(self, image):
+        """What a question about the hand is asked inside: `image` in the window it's answered in (window_input)."""
+        return window_input.showing((lambda: image) if self.window is not None else None, window="the robot's hand")
 
     def confirm_hand(self, guesses, picture, against):
         """A person's check of all 13 `against` the photos or the table before the first draw, with `picture()` in the window.
@@ -540,12 +547,11 @@ class Player(crude_run.Run):
         ids = {s.upper(): s for s in self.slots}
         fixed = {}
         while True:
-            if self.window is not None:
-                self.window.show(picture())
             print("\nThe robot's hand: " + "  ".join(
                 f"{s}={self.hand[s]}" + (f"({guesses[s]['confidence']:.0%})" if guesses[s] and guesses[s]["name"] == self.hand[s] else "") for s in self.slots))
             drain_stdin()
-            answer = self.ask(f"Check it against {against}. Enter if every name is right, or the wrong ones as SLOT=NAME (S3=5C S9=EW), q = quit: ").strip()
+            with self.over(picture()):
+                answer = self.ask(f"Check it against {against}. Enter if every name is right, or the wrong ones as SLOT=NAME (S3=5C S9=EW), q = quit: ").strip()
             if answer.lower() == "q":
                 return None
             fixes = parse_fixes(answer, ids) if answer else {}
@@ -562,6 +568,8 @@ class Player(crude_run.Run):
                 print(f"  That's more than {game.COPIES} of {', '.join(extra)}: one of them is misread. Correct it to go on.")
                 continue
             if not fixes:
+                if self.window is not None:         # left up for the turns, in a window of its own process
+                    self.window.show(picture())
                 return fixed
 
     # --- the turns ---
@@ -586,7 +594,11 @@ class Player(crude_run.Run):
             print(f"Turn {left['turn']} stopped at a missed draw: it's drawn again")
             return True
         drain_stdin()
-        if self.ask("\n".join(lines) + "\nEnter when done (q = quit): ").strip().lower() == "q":
+        rs = self.rig.realsense
+        with face_down_rig.laying(self.rig, [self.spot_of[s] for s in self.slots], overlay=lambda out: face_down_play.mark_wall_and_zone(
+                out, self.station, self.zone_spot, rs.intrinsics, rs.T_cam_to_base)):
+            answer = self.ask("\n".join(lines) + "\nEnter when done (q = quit): ").strip().lower()
+        if answer == "q":
             return False
         c = left["choice"]
         if c is not None:
@@ -815,7 +827,7 @@ def check_zone(zone, spots, layout_name):
     return test
 
 
-def main(argv=None, ask=input):
+def main(argv=None, ask=window_input.ask):
     args = parse_args(argv)
     if args.report is not None:
         return report(args.report)
