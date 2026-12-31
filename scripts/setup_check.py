@@ -40,7 +40,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import cv2
 import numpy as np
 
-from mahjong import config, hardware, layout, wrist_check
+from mahjong import config, hardware, layout, window_input, wrist_check
 from mahjong import setup_check as sc
 from mahjong.camera import grab_frames
 from mahjong.hover_correction import HoverCorrection, setup_fingerprint
@@ -84,7 +84,7 @@ def check_spots(args, reference):
 
 # --- camera, table, mat brightness ---
 
-def measure_camera(realsense, reference, show, wait_key=lambda: cv2.waitKey(30) & 0xFF):
+def measure_camera(realsense, reference, show, wait_key=None):
     """RealSense frame, its measurements, and the camera / table results. With the robot off its reference
     place and a window: the alignment view until Enter, then measure again."""
     K, T = realsense.intrinsics, realsense.T_cam_to_base
@@ -105,15 +105,16 @@ def measure_camera(realsense, reference, show, wait_key=lambda: cv2.waitKey(30) 
         camera = sc.steady_camera(shifts, scale)
         if show and camera["status"] != "pass":
             print(f"Camera: {sc.camera_text(camera)}.\n  Line the robot up with the magenta outline in the window, one "
-                  "step at a time (turn, then slide), then Enter (q leaves it as it is). A knocked tripod goes the "
+                  "step at a time (turn, then slide), then Enter, there or here (q leaves it as it is). A knocked tripod goes the "
                   "opposite way to the arrows.")
-            while True:
-                live = look()
-                camera = sc.steady_camera(shifts, scale)        # the check's result is the one the window showed last
-                steps = sc.guide_steps(camera, region, K, T)
-                cv2.imshow(WINDOW, sc.guide_view(reference["realsense_image"], live, region, camera, steps))
-                if wait_key() in (13, 10, 32, ord("q"), 27):
-                    break
+            with window_input.keys(wait_key=wait_key) as wait_key:
+                while True:
+                    live = look()
+                    camera = sc.steady_camera(shifts, scale)        # the check's result is the one the window showed last
+                    steps = sc.guide_steps(camera, region, K, T)
+                    cv2.imshow(WINDOW, sc.guide_view(reference["realsense_image"], live, region, camera, steps))
+                    if wait_key() in (13, 10, 32, ord("q"), 27):
+                        break
             color, depth = realsense.depth_snapshot()
     measured = {"region": list(region), "table": sc.table_fit(depth, K, T),
                 "mat_brightness": sc.brightness(color, sc.mat_region(K, T, color.shape))}
@@ -140,7 +141,7 @@ def tile_at(realsense, spot, sim, again=False):
     else:
         tile = spot.get("tile_name") or "a tile"     # the reference's, not the layout's: the labels aren't what's on the mat
         print(f"  {'Move' if again else 'Put'} {tile} on {spot['id']} until its outline is green, "
-              "then Enter in the window (s skips the spot, q stops the tile test).")
+              "then Enter, in the window or here (s skips the spot, q stops the tile test).")
         placed = layout.place(realsense.snapshot, [spot], spot["id"], K, T, window=WINDOW, boxes=realsense.tile_boxes)
         if placed["action"] in ("quit", "skip"):
             return None, placed["action"]
@@ -180,17 +181,12 @@ def confirm_on_screen(ask):
     def confirm(spot, frame, found):
         mark = [list(found["centre_px"]) if found else list(wrist_check.EXPECTED_PX)]
 
-        def clicked(event, x, y, flags, param):
-            if event == cv2.EVENT_LBUTTONDOWN:
-                mark[0] = sc.patch_centre((x, y), frame.shape)
-                cv2.imshow(WINDOW, mark_view(frame, spot, mark[0]))
+        def clicked(x, y):
+            mark[0] = sc.patch_centre((x, y), frame.shape)
 
-        cv2.imshow(WINDOW, mark_view(frame, spot, mark[0]))
-        cv2.setMouseCallback(WINDOW, clicked)
-        cv2.waitKey(1)
-        answer = ask(f"  Is the cross on the tile at {spot['id']}? Click it in the window if not. "
-                     "[Enter = yes / r = reposition and look again]: ")
-        cv2.setMouseCallback(WINDOW, lambda *_: None)
+        with window_input.showing(lambda: mark_view(frame, spot, mark[0]), window=WINDOW, on_click=clicked):
+            answer = ask(f"  Is the cross on the tile at {spot['id']}? Click it in the window if not. "
+                         "[Enter = yes / r = reposition and look again]: ")
         return "retry" if answer.strip().lower().startswith("r") else mark[0]
     return confirm
 
@@ -204,10 +200,9 @@ def ask_on_screen(ask):
         cv2.drawMarker(image, (u, v), (0, 0, 255), cv2.MARKER_CROSS, 40, 3)
         cv2.putText(image, f"{spot['id']}: is the cross on {spot.get('tile_name') or 'the tile'}?", (10, 25),
                     cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 0, 255), 2)
-        cv2.imshow(WINDOW, image)
-        cv2.waitKey(1)
-        answer = ask(f"  {spot['id']}: a weak match ({weak['score']:.2f}; the light may have changed since the reference). "
-                     f"Is the cross in the window on {spot.get('tile_name') or 'the tile'}? [y/N]: ")
+        with window_input.showing(lambda: image, window=WINDOW):
+            answer = ask(f"  {spot['id']}: a weak match ({weak['score']:.2f}; the light may have changed since the reference). "
+                         f"Is the cross in the window on {spot.get('tile_name') or 'the tile'}? [y/N]: ")
         return answer.strip().lower() in ("y", "yes")
     return confirm_weak
 
@@ -352,7 +347,7 @@ def parked_pose_since(start):
 def main(argv=None, ask=None, devices=None):
     """devices: {"arm", "wrist_camera", "realsense"} to use instead of connecting (tests)."""
     args = parse_args(argv)
-    ask = ask or input
+    ask = ask or window_input.ask
     folder = args.reference or (config.SESSIONS / "sim_setup_reference" if args.sim else sc.REFERENCE_DIR)
     reference = None if args.save_reference else sc.load_reference(folder)
     if not args.save_reference and reference is None:

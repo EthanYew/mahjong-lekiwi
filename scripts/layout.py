@@ -35,7 +35,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import cv2
 
-from mahjong import config, hardware, layout
+from mahjong import config, hardware, layout, window_input
 
 WINDOW = "layout"
 
@@ -115,34 +115,35 @@ def edit(args):
 
 def teach(realsense, args):
     existing = layout.load_layouts().get(args.name, {}).get("spots", []) if args.append else []
-    print("Place the tiles. d: detect, t: save these as the layout, r: reach on/off, q: quit without saving")
+    print("Place the tiles. In the window or here, d: detect, t: save these as the layout, r: reach on/off, q: quit without saving")
     candidates, reach = [], Reach(realsense)
-    while True:
-        image = realsense.snapshot()
-        out = reach.draw(layout.draw(image, existing + candidates, realsense.intrinsics, realsense.T_cam_to_base))
-        cv2.putText(out, f"{len(candidates)} new spots — d detect, t save, r reach, q quit", (10, out.shape[0] - 10),
-                    cv2.FONT_HERSHEY_SIMPLEX, 0.5, (255, 255, 255), 1)
-        cv2.imshow(WINDOW, out)
-        key = cv2.waitKey(30) & 0xFF
-        if key == ord("r"):
-            reach.toggle(image.shape, existing + candidates)
-        elif key == ord("d"):
-            start = 1 + sum(s["id"].startswith(args.prefix) for s in existing)
-            candidates = layout.spots_from_tiles(realsense.detect_tiles(), image, realsense.intrinsics,
-                                                 realsense.T_cam_to_base, prefix=args.prefix, boxes=realsense.tile_boxes)
-            for k, s in enumerate(candidates):
-                s["id"] = f"{args.prefix}{start + k}"
-            print(f"  {len(candidates)} tiles: " + ", ".join(f"{s['id']} {s['label']} yaw {s['yaw_deg']:+.0f}" for s in candidates))
-        elif key == ord("t") and candidates:
-            path = layout.ghost_path(args.name)
-            path.parent.mkdir(parents=True, exist_ok=True)
-            cv2.imwrite(str(path), image)
-            entry = layout.save(args.name, existing + candidates, ghost=path.name, note=args.note)
-            print_layout(args.name, entry)
-            return
-        elif key in (ord("q"), 27):
-            print("Nothing saved.")
-            return
+    with window_input.keys() as wait_key:
+        while True:
+            image = realsense.snapshot()
+            out = reach.draw(layout.draw(image, existing + candidates, realsense.intrinsics, realsense.T_cam_to_base))
+            cv2.putText(out, f"{len(candidates)} new spots — d detect, t save, r reach, q quit", (10, out.shape[0] - 10),
+                        cv2.FONT_HERSHEY_SIMPLEX, 0.5, (255, 255, 255), 1)
+            cv2.imshow(WINDOW, out)
+            key = wait_key()
+            if key == ord("r"):
+                reach.toggle(image.shape, existing + candidates)
+            elif key == ord("d"):
+                start = 1 + sum(s["id"].startswith(args.prefix) for s in existing)
+                candidates = layout.spots_from_tiles(realsense.detect_tiles(), image, realsense.intrinsics,
+                                                     realsense.T_cam_to_base, prefix=args.prefix, boxes=realsense.tile_boxes)
+                for k, s in enumerate(candidates):
+                    s["id"] = f"{args.prefix}{start + k}"
+                print(f"  {len(candidates)} tiles: " + ", ".join(f"{s['id']} {s['label']} yaw {s['yaw_deg']:+.0f}" for s in candidates))
+            elif key == ord("t") and candidates:
+                path = layout.ghost_path(args.name)
+                path.parent.mkdir(parents=True, exist_ok=True)
+                cv2.imwrite(str(path), image)
+                entry = layout.save(args.name, existing + candidates, ghost=path.name, note=args.note)
+                print_layout(args.name, entry)
+                return
+            elif key in (ord("q"), 27):
+                print("Nothing saved.")
+                return
 
 
 def view(realsense, args):
@@ -150,36 +151,37 @@ def view(realsense, args):
     ghost = layout.load_ghost(args.name)
     ids = [s["id"] for s in spots]
     active, use_ghost, smoother, reach = None, False, layout.Smoother(), Reach(realsense)
-    print("n/p: next/previous spot, a: all spots, g: ghost photo on/off, r: reach on/off, c: capture all readings, q: quit")
-    while True:
-        image = realsense.snapshot()
-        found, states = {}, {}
-        for s in spots:
-            found[s["id"]], states[s["id"]] = smoother.update(
-                s, layout.find_tile(image, s, realsense.intrinsics, realsense.T_cam_to_base, boxes=realsense.tile_boxes))
-        out = layout.draw(image, spots, realsense.intrinsics, realsense.T_cam_to_base, found=found, active=active,
-                          ghost=ghost if use_ghost else None, states=states)
-        out = reach.draw(out)
-        ok = sum(state == "ok" for state in states.values())
-        cv2.putText(out, f"{ok}/{len(spots)} placed", (10, out.shape[0] - 10), cv2.FONT_HERSHEY_SIMPLEX, 0.5,
-                    (255, 255, 255), 1)
-        cv2.imshow(WINDOW, out)
-        key = cv2.waitKey(30) & 0xFF
-        if key in (ord("n"), ord("p")):
-            k = ids.index(active) if active in ids else (-1 if key == ord("n") else 0)
-            active = ids[(k + (1 if key == ord("n") else -1)) % len(ids)]
-        elif key == ord("a"):
-            active = None
-        elif key == ord("r"):
-            reach.toggle(image.shape, spots)
-        elif key == ord("c"):
-            capture(realsense, args.name, spots)
-        elif key == ord("g"):
-            if ghost is None:
-                print("  no ghost photo for this layout (taught with --teach saves one)")
-            use_ghost = ghost is not None and not use_ghost
-        elif key in (ord("q"), 27):
-            return
+    print("In the window or here, n/p: next/previous spot, a: all spots, g: ghost photo on/off, r: reach on/off, c: capture all readings, q: quit")
+    with window_input.keys() as wait_key:
+        while True:
+            image = realsense.snapshot()
+            found, states = {}, {}
+            for s in spots:
+                found[s["id"]], states[s["id"]] = smoother.update(
+                    s, layout.find_tile(image, s, realsense.intrinsics, realsense.T_cam_to_base, boxes=realsense.tile_boxes))
+            out = layout.draw(image, spots, realsense.intrinsics, realsense.T_cam_to_base, found=found, active=active,
+                              ghost=ghost if use_ghost else None, states=states)
+            out = reach.draw(out)
+            ok = sum(state == "ok" for state in states.values())
+            cv2.putText(out, f"{ok}/{len(spots)} placed", (10, out.shape[0] - 10), cv2.FONT_HERSHEY_SIMPLEX, 0.5,
+                        (255, 255, 255), 1)
+            cv2.imshow(WINDOW, out)
+            key = wait_key()
+            if key in (ord("n"), ord("p")):
+                k = ids.index(active) if active in ids else (-1 if key == ord("n") else 0)
+                active = ids[(k + (1 if key == ord("n") else -1)) % len(ids)]
+            elif key == ord("a"):
+                active = None
+            elif key == ord("r"):
+                reach.toggle(image.shape, spots)
+            elif key == ord("c"):
+                capture(realsense, args.name, spots)
+            elif key == ord("g"):
+                if ghost is None:
+                    print("  no ghost photo for this layout (taught with --teach saves one)")
+                use_ghost = ghost is not None and not use_ghost
+            elif key in (ord("q"), 27):
+                return
 
 
 def capture(realsense, name, spots):

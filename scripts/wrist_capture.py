@@ -45,7 +45,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import cv2
 
-from mahjong import back_check, config, detector, hardware, layout, perception, wrist_photos
+from mahjong import back_check, config, detector, hardware, layout, perception, window_input, wrist_photos
 from mahjong.arm import ADJUST_TIME_S, SETTLE_S
 from mahjong.camera import grab_frames
 from mahjong.hover_correction import HoverCorrection
@@ -92,6 +92,8 @@ def pumping_sleep(seconds, pump=lambda: cv2.waitKey(1), clock=time.monotonic, sl
 def ask_pumping(ask, pump=lambda: cv2.waitKey(50)):
     """ask(prompt) on a thread while this one keeps the windows answering (input() blocks them otherwise)."""
     def asking(prompt):
+        if window_input.will_show():        # answered in its window, which has to be the main thread's
+            return ask(prompt)
         answer = {}
 
         def run():
@@ -134,6 +136,11 @@ def overview(image, tiles, intrinsics, T_cam_to_base):
     return image
 
 
+def asked_over(show, view):
+    """What a question about the mat is asked inside: view() live in the window, which stays up through the capture (pumping_sleep)."""
+    return window_input.showing(view if show else None, window=WINDOW, keep=True)
+
+
 def confirm_names(realsense, ask, show):
     """Scan, list, and let the person fix the names. Returns tiles to capture (left to right), or None to quit."""
     while True:
@@ -143,11 +150,9 @@ def confirm_names(realsense, ask, show):
             for i, t in enumerate(tiles, 1):
                 note = " (left out)" if t.get("skip") else (f" (was {t['renamed_from']})" if t.get("renamed_from") else "")
                 print(f"  {i:>2} {t['tile_name']:<3} {t['confidence']:.2f}{note}")
-            if show:
-                cv2.imshow(WINDOW, overview(realsense.snapshot(), tiles, realsense.intrinsics, realsense.T_cam_to_base))
-                cv2.waitKey(1)
-            action, result = parse_answer(ask("Names right? Enter to start, 3=2C rename, -3 leave out, r rescan, "
-                                              "q quit: "), tiles)
+            with asked_over(show, lambda tiles=tiles: overview(realsense.snapshot(), tiles, realsense.intrinsics, realsense.T_cam_to_base)):
+                action, result = parse_answer(ask("Names right? Enter to start, 3=2C rename, -3 leave out, r rescan, "
+                                                  "q quit: "), tiles)
             if action == "error":
                 print(result)
             elif action == "edit":
@@ -186,13 +191,11 @@ def confirm_empty(realsense, spots, ask, show, sim=False):
         while True:
             print(f"\n{len(bare)} bare spots of {len(spots)}: "
                   + " ".join(s["id"] + (" (left out)" if s.get("skip") else "") for s in bare))
-            if show:
-                ids = {s["id"] for s in bare if not s.get("skip")}
-                cv2.imshow(WINDOW, layout.draw(realsense.snapshot(), [s for s in spots if s["id"] in ids],
-                                               realsense.intrinsics, realsense.T_cam_to_base))
-                cv2.waitKey(1)
-            action, result = parse_answer(ask("Bare spots right? Enter to start, -S3 leave one out, r rescan, q quit: "),
-                                          bare)
+            ids = {s["id"] for s in bare if not s.get("skip")}
+            with asked_over(show, lambda ids=ids: layout.draw(realsense.snapshot(), [s for s in spots if s["id"] in ids],
+                                                      realsense.intrinsics, realsense.T_cam_to_base)):
+                action, result = parse_answer(ask("Bare spots right? Enter to start, -S3 leave one out, r rescan, q quit: "),
+                                              bare)
             if action == "edit" and any(s.get("renamed_from") for s in result):
                 action, result = "error", "a bare spot has no name to change: -S3 leaves one out"
             if action == "error":
@@ -315,9 +318,15 @@ def notify(message, sim=False):
             pass
 
 
+def ask_next_set(ask, show, realsense, spots):
+    """The next set of tiles asked for, over the live mat (with --empty, the layout's outlines on it)."""
+    with asked_over(show, lambda: layout.draw(realsense.snapshot(), spots or [], realsense.intrinsics, realsense.T_cam_to_base)):
+        return ask("Swap in the next set of tiles, then Enter to scan (q to finish): ").strip().lower()
+
+
 def main(argv=None, ask=None):
     args = parse_args(argv)
-    ask = ask or input
+    ask = ask or window_input.ask
     clearances = [float(c) / 1000 for c in args.clearances_mm.split(",")]
     rng = random.Random(args.seed)
     spots = layout.load(args.empty)["spots"] if args.empty else None      # an unknown layout stops before the arm moves
@@ -372,7 +381,7 @@ def main(argv=None, ask=None):
                    sim=args.sim)
             session.event("wrist_set_done", set=set_n, views=dict(done), short_of=short_of)
             if (args.sets is None or set_n < args.sets) and \
-                    ask("Swap in the next set of tiles, then Enter to scan (q to finish): ").strip().lower() == "q":
+                    ask_next_set(ask, show, realsense, spots) == "q":
                 break
     except KeyboardInterrupt:
         print("Interrupted.")

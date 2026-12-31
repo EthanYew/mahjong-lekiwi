@@ -20,7 +20,7 @@ from datetime import datetime
 import cv2
 import numpy as np
 
-from . import config
+from . import config, window_input
 
 POSITION_TOLERANCE_MM = 5.0        # green within 5mm / 6° (4mm / 5° felt tight on hardware: the yaw reading
 YAW_TOLERANCE_DEG = 6.0            # alone can be ~2.5° off, see find_tile)
@@ -402,7 +402,30 @@ def draw_reach(image_bgr, masks):
     return out
 
 
-PLACE_HELP ="place the tile until its outline is green — Space/Enter: done, g: ghost on/off, s: skip spot, q: quit"
+def live_view(realsense, spots, by_eye=False, stacked=False, overlay=None):
+    """view() for window_input.showing: the live mat with each spot's outline. A face-up tile turns its outline green as it gets there;
+    by_eye (green backs, which give no reading): every outline green, lined up by eye. stacked: the top tile of two in yellow as well.
+    overlay(frame) draws on each frame."""
+    smoother, K, T = Smoother(), realsense.intrinsics, realsense.T_cam_to_base
+
+    def view():
+        image, found, states = realsense.snapshot(), {}, {s["id"]: "ok" for s in spots}
+        if not by_eye:
+            for s in spots:
+                found[s["id"]], states[s["id"]] = smoother.update(s, find_tile(image, s, K, T, boxes=realsense.tile_boxes))
+        out = draw(image, spots, K, T, found=found, states=states)
+        if stacked:
+            from .base_cam_collect import TOP_TILE_COLOUR
+            for s in spots:
+                outline(out, s, K, T, TOP_TILE_COLOUR, up_m=config.TILE_THICKNESS_M)
+        if overlay is not None:
+            overlay(out)
+        return out
+    return view
+
+
+PLACE_HELP = "place the tile until its outline is green — in the window or the terminal, Space/Enter: done, g: ghost on/off, s: skip spot, q: quit"
+PLACE_KEYS = "Space/Enter: done, g: ghost on/off, s: skip spot, q: quit (here or in the terminal)"
 
 
 def place(snapshot, spots, spot_id, intrinsics, T_cam_to_base, ghost=None, show=None, wait_key=None, window="layout",
@@ -410,25 +433,25 @@ def place(snapshot, spots, spot_id, intrinsics, T_cam_to_base, ghost=None, show=
     """Live view until the tile at `spot_id` is placed. Returns {"action": accept / skip / quit, "found",
     "status"}. Accepting a tile that isn't green is allowed (its status is logged)."""
     show = show or (lambda image: cv2.imshow(window, image))
-    wait_key = wait_key or (lambda: cv2.waitKey(30) & 0xFF)
     spot = next(s for s in spots if s["id"] == spot_id)
     use_ghost, smoother = False, Smoother()
-    while True:
-        image = snapshot()
-        found, state = smoother.update(spot, find_tile(image, spot, intrinsics, T_cam_to_base, boxes=boxes))
-        out = draw(image, spots, intrinsics, T_cam_to_base, found={spot_id: found}, active=spot_id,
-                   ghost=ghost if use_ghost else None, states={spot_id: state})
-        cv2.putText(out, PLACE_HELP, (10, out.shape[0] - 10), cv2.FONT_HERSHEY_SIMPLEX, 0.4, (255, 255, 255), 1)
-        show(out)
-        key = wait_key()
-        if key in (13, 10, 32):
-            return {"action": "accept", "found": found, "status": state}
-        if key == ord("g") and ghost is not None:
-            use_ghost = not use_ghost
-        elif key == ord("s"):
-            return {"action": "skip", "found": found, "status": state}
-        elif key in (ord("q"), 27):
-            return {"action": "quit", "found": found, "status": state}
+    with window_input.keys(wait_key=wait_key) as wait_key:
+        while True:
+            image = snapshot()
+            found, state = smoother.update(spot, find_tile(image, spot, intrinsics, T_cam_to_base, boxes=boxes))
+            out = draw(image, spots, intrinsics, T_cam_to_base, found={spot_id: found}, active=spot_id,
+                       ghost=ghost if use_ghost else None, states={spot_id: state})
+            cv2.putText(out, PLACE_KEYS, (10, out.shape[0] - 10), cv2.FONT_HERSHEY_SIMPLEX, 0.4, (255, 255, 255), 1)
+            show(out)
+            key = wait_key()
+            if key in (13, 10, 32):
+                return {"action": "accept", "found": found, "status": state}
+            if key == ord("g") and ghost is not None:
+                use_ghost = not use_ghost
+            elif key == ord("s"):
+                return {"action": "skip", "found": found, "status": state}
+            elif key in (ord("q"), 27):
+                return {"action": "quit", "found": found, "status": state}
 
 
 # --- layouts file ---
