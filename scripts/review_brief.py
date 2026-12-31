@@ -17,7 +17,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from mahjong import checkout, code_health, config
+from mahjong import checkout, code_health, config, run_limit
 
 # What the sim runs need to reach the end with no one at the keyboard (docs/usage.md, "Testing on the arm")
 SIM_RUNS = {"bench": ["--sim", "--trials", "3", "--tile", "8D", "--unattended"],
@@ -77,7 +77,11 @@ def checks_section(repo):
     lines += [f"ruff: {len(found)} finding(s)"] + [f"- {f['file']}:{f['line']} {f['code']} {f['message']}" for f in found[:30]]
     copies = code_health.copied_functions(repo)
     lines += [f"\nFunctions copied between files: {len(copies)}"] + [f"- {' = '.join(group)}" for group in copies]
-    code, tail = run_quietly([sys.executable, "-m", "pytest", "-m", "not slow", "-q", "-p", "no:cacheprovider", "-n", "8"], repo, TESTS_TIMEOUT_S)
+    try:
+        with run_limit.turn():
+            code, tail = run_quietly([sys.executable, "-m", "pytest", "-m", "not slow", "-q", "-p", "no:cacheprovider", "-n", "8"], repo, TESTS_TIMEOUT_S)
+    except TimeoutError as e:
+        code, tail = "none: not run", str(e)
     lines += [f"\nFast tests: exit {code}", "```", tail, "```"]
     for script, options in SIM_RUNS.items():
         if (Path(repo) / "scripts" / f"{script}.py").exists():

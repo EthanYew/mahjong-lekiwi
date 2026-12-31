@@ -2433,6 +2433,12 @@ python -m pytest                      # everything; slow tests load policies and
 Git hooks run the fast tests on every commit and every merge (in parallel when pytest-xdist is installed:
 `pip install pytest-xdist` in the lerobot env), so a broken invariant, or two branches that break each
 other, can't be committed. Turn them on once per clone: `git config core.hooksPath scripts/hooks`.
+
+**One parallel run at a time on this computer**, on at most 8 workers whatever `-n` says: a second one, from any checkout, the commit hook
+or the merge queue, prints "Waiting for another test run" and starts when the first ends (it gives up after 15 minutes, naming the run it
+waited for; the queue then skips the PR and leaves it ready). So splitting the tests into runs started together saves nothing. Three at once filled the memory on 2026-12-31, and Ubuntu closed the
+terminal with every session in it. A run without `-n` doesn't wait. The code is `mahjong/run_limit.py`.
+
 `tests/test_piq.py` checks `piq/` (the local model's prompt, skills and questions) against the scripts and docs they cite.
 `tests/test_docs.py` checks this file, README.md, CLAUDE.md and `.claude/rules/` against `data/` and the scripts: every option they
 mention exists, every script has a section, the default policy and every registered one are named right.

@@ -24,6 +24,24 @@ def _pin_calibration():
 _pin_calibration()
 
 
+@pytest.hookimpl(wrapper=True)       # a wrapper runs before xdist's own, which reads the options
+def pytest_cmdline_main(config):
+    """A parallel run (`-n`) gets at most 8 workers and waits for any other one on this computer (mahjong/run_limit.py). A run
+    without `-n` is one process: it doesn't wait."""
+    from mahjong import run_limit
+    if not getattr(config.option, "numprocesses", None):
+        return (yield)
+    config.option.maxprocesses = min(config.option.maxprocesses or run_limit.MAX_WORKERS, run_limit.MAX_WORKERS)
+    try:
+        lock = run_limit.take(say=lambda text: print(text, file=sys.stderr, flush=True))
+    except TimeoutError as e:
+        raise pytest.UsageError(str(e)) from None
+    try:
+        return (yield)
+    finally:
+        run_limit.release(lock)
+
+
 @pytest.fixture(autouse=True)
 def no_face_model(monkeypatch, request):
     """Base-camera photos are saved with faces blurred by a pose model (mahjong/privacy.py): tests that save them run without

@@ -121,6 +121,37 @@ def test_failing_tests_on_the_merged_tree_send_it_back_with_the_output(repo, mon
     assert "tests: exit 1" in hub.did("pr", "comment")[0][-1] and not hub.did("pr", "merge")
 
 
+def test_tests_that_never_got_a_turn_leave_the_pr_ready(repo, monkeypatch):
+    """Another test run held the computer (mahjong/run_limit.py): that says nothing about the PR."""
+    hub, _ = queue(repo, monkeypatch)
+
+    def verify(ref, slow=False, repo=None):
+        raise TimeoutError("waited 900 s for another test run to end: pid 1.")
+    monkeypatch.setattr(merge_pr, "verify_merged", verify)
+    assert merge_pr.auto_one(7, repo).startswith("skipped: its tests never got a turn")
+    assert not hub.did("pr", "comment") and not hub.did("pr", "ready") and not hub.did("pr", "merge")
+
+
+def test_the_queue_waits_for_its_turn_before_the_tests_clock_starts(repo, monkeypatch):
+    import contextlib
+    import review_brief
+    from mahjong import run_limit
+    monkeypatch.setattr(config, "REPO", repo)
+    branch_in_worktree(repo, "feature", "mahjong/x.py", "X = 1\n")
+    git(repo, "fetch", "-q", "origin")
+    seen = []
+
+    @contextlib.contextmanager
+    def turn():
+        seen.append("turn")
+        yield
+        seen.append("over")
+    monkeypatch.setattr(run_limit, "turn", turn)
+    monkeypatch.setattr(review_brief, "run_quietly", lambda command, cwd, timeout, answers="": (seen.append(timeout), (0, ""))[1])
+    assert merge_pr.verify_merged("origin/feature", repo=repo)[0]
+    assert seen[:3] == ["turn", review_brief.TESTS_TIMEOUT_S, "over"] and "turn" not in seen[3:]      # the sim runs don't hold it
+
+
 def test_main_moving_while_it_tests_is_tested_again(repo, monkeypatch):
     hub, tested = queue(repo, monkeypatch)
     calls = []
