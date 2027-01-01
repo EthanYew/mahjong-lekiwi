@@ -342,6 +342,30 @@ def station_aim(station, layer):
     return [float(station["xy"][0] - nearer * math.cos(a)), float(station["xy"][1] - nearer * math.sin(a))]
 
 
+STANDS = 0.6            # this much of a station's middle green: something stands there. On 51 pictures with the arm folded after a draw at L2 (20261226 to 20261229): 21 of the 22
+                        # emptied stations had 0.31 or less at a stack's height (the other still had its tile) and 0.5 at one tile's, the next stack a tile further on; 28 of 29 stacks had 0.72 or more
+
+
+def stands(frame, station, layer, intrinsics, T_cam_to_base):
+    """Whether a tile back shows on the station at `layer`'s height, with the arm folded too: only whether, not how it lies (wall)."""
+    corners = _outlines([(*station["xy"], station.get("yaw_deg") or 0.0)], config.TILE_THICKNESS_M if layer == "top" else 0.0, intrinsics, T_cam_to_base)[0]
+    along, across = np.meshgrid(np.linspace(0.13, 0.79, 15), np.linspace(0.13, 0.87, 11), indexing="ij")     # from its near end: short of the far one, where the next stack's may reach
+    left, right = corners[1] + along[..., None] * (corners[0] - corners[1]), corners[2] + along[..., None] * (corners[3] - corners[2])
+    points = left + across[..., None] * (right - left)
+    pic = _Picture(frame, corners.mean(axis=0))
+    lab = pic.at(pic.lab, points)
+    green = ((lab >= BACK_LAB[0]) & (lab <= BACK_LAB[1])).all(-1)
+    clear = green | (pic.at(pic.arm, points) < 0.3)
+    return bool(clear.mean() >= 0.5 and green.sum() >= STANDS * clear.sum())
+
+
+def alone(frame, station, layer, intrinsics, T_cam_to_base):
+    """Whether a tile stands on the station and none a tile nearer the robot, a wall pushed too far (none of those 51 pictures had one there, and none was taken for it)."""
+    a, length = math.radians(station.get("yaw_deg") or 0.0), config.TILE_FACE_M[0]
+    nearer = {**station, "xy": [station["xy"][0] - length * math.cos(a), station["xy"][1] - length * math.sin(a)]}
+    return stands(frame, station, layer, intrinsics, T_cam_to_base) and not any(stands(frame, nearer, level, intrinsics, T_cam_to_base) for level in ("top", "bottom"))
+
+
 def wall(frames, station, layer, intrinsics, T_cam_to_base):
     """Where the wall's nearest stack stands against its station: {"xy": what to aim at (FLAT_NEARER_M in it), "across_m", "along_m": how far it strays across the wall and along it
     (+ away from the robot; None: not read, as at every station outside WALL_ALONG_AT), "far": too far to go for, "read": measure's, "near": near_end's}. Along is read off the near end, which the parked

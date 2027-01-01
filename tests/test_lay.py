@@ -227,7 +227,7 @@ def test_a_stack_not_read_along_the_wall_is_looked_at_again_then_asked_about_or_
         folded.clear()
         left = iter(readings)
         monkeypatch.setattr(lay, "wall", lambda *_: next(left))
-        rig = SimpleNamespace(args=SimpleNamespace(sim=sim), learned=learned, realsense=SimpleNamespace(intrinsics=K, T_cam_to_base=T), arm=SimpleNamespace(rest=lambda: folded.append(1)),
+        rig = SimpleNamespace(args=SimpleNamespace(sim=sim), learned=learned, realsense=SimpleNamespace(intrinsics=K, T_cam_to_base=T), arm=SimpleNamespace(rest=lambda: folded.append(1)), wall_frame=None,
                               session=SimpleNamespace(event=lambda *a, **k: None))
         return face_down_rig.look_at_wall(rig, station, "top", lambda text: (said.append(text), answer)[1])
     assert look([unread, read]) == read and not said            # the second look read it
@@ -239,7 +239,13 @@ def test_a_stack_not_read_along_the_wall_is_looked_at_again_then_asked_about_or_
     pushed = {**unread, "near": {"why": "another stack stands nearer the robot", "nearer": True}}
     assert look([pushed, pushed, read], learned=policy) == {"": read, "g": pushed, "q": None}[answer] and len(said) == 1
     lost = {**unread, "across_m": None, "read": {"why": "no tile back's green there"}}         # not there at all: still a person's
-    assert look([lost, read], learned=policy) == {"": read, "g": lost, "q": None}[answer] and len(said) == 1
+    for stands in (False, True):
+        monkeypatch.setattr(lay, "alone", lambda *_, stands=stands: stands)
+        assert look([lost, read], learned=policy) == read and not said               # a hand was in the way, say
+    assert look([lost, lost], learned=policy) == {**lost, "learned": True} and not said          # there, if not how it lies: the policy sees it itself
+    assert look([lost, lost, read]) == {"": read, "g": lost, "q": None}[answer] and len(said) == 1           # no policy to go
+    monkeypatch.setattr(lay, "alone", lambda *_: False)
+    assert look([lost, lost, read], learned=policy) == {"": read, "g": lost, "q": None}[answer] and len(said) == 1
 
 
 @pytest.mark.parametrize("name", ["F4", "F7", "F3", "R2"])
@@ -295,6 +301,16 @@ def test_a_stacks_window_outlines_its_top_tile_where_the_camera_sees_it():
     assert not (flat[60:440] == base_cam_collect.TOP_TILE_COLOUR).all(2).any()
 
 
+@pytest.mark.parametrize("layer", ["top", "bottom"])
+def test_whether_a_stack_stands_on_the_station(layer):
+    """Not the next one, a tile further on: the person slides that up."""
+    level = "top" if layer == "top" else "flat"
+    for along_mm, there in ((0, True), (6, True), (-6, True), (35, False), (30, False), (28, False)):
+        assert lay.stands(stack(along_mm, level), STATION, layer, K, T) == there, along_mm
+    assert not lay.stands(mat(), STATION, layer, K, T)
+    assert lay.alone(stack(0, level), STATION, layer, K, T) and not lay.alone(stack(-35, level), STATION, layer, K, T)          # pushed a whole tile too far
+
+
 def test_the_arms_ring_hides_what_it_covers_and_a_stripe_doesnt():
     image = mat()
     cv2.rectangle(image, (400, 300), (440, 340), (180, 180, 30), 9)
@@ -326,12 +342,12 @@ def test_wall_test_asks_a_person_about_a_stack_too_far_off(monkeypatch):
     far = {"xy": list(STATION["xy"]), "across_m": 0.013, "along_m": 0.014, "far": True, "read": {}}
     near = {**far, "across_m": 0.001, "along_m": 0.001, "far": False}
     unread = {**near, "across_m": None, "read": {"why": "no tile back's green there"}}
-    seen, events = iter([far, near, far, far, unread, near, unread]), []
+    seen, events = iter([far, near, far, far, unread, unread, near, unread, unread]), []
     monkeypatch.setattr(lay, "wall", lambda *_: next(seen))
     monkeypatch.setattr(face_down_rig, "wall_pictures", lambda *_: [])
     folded, said = [], []
     camera = SimpleNamespace(intrinsics=K, T_cam_to_base=T)
-    rig = SimpleNamespace(args=SimpleNamespace(sim=False), realsense=camera, arm=SimpleNamespace(rest=lambda: folded.append(1)), session=SimpleNamespace(event=lambda *a, **k: events.append(k)))
+    rig = SimpleNamespace(args=SimpleNamespace(sim=False), learned=None, realsense=camera, arm=SimpleNamespace(rest=lambda: folded.append(1)), session=SimpleNamespace(event=lambda *a, **k: events.append(k)))
     assert face_down_rig.look_at_wall(rig, STATION, "top", lambda text: (said.append(text), "")[1]) == near           # straightened, looked at again
     assert folded and "Move the wall about 13 mm to the right and 14 mm toward the robot" in said[0]            # the arm out of a person's way first
     assert face_down_rig.look_at_wall(rig, STATION, "top", lambda _: "g") == far

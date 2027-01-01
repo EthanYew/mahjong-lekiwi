@@ -417,11 +417,12 @@ def wall_moves(seen, station_id):
 
 def look_at_wall(rig, station, layer, ask):
     """Where the overhead camera has the stack (lay.wall), a person asked about one that's strayed too far or can't be read; None: quit.
-    One not read along the wall where it should be (lay.WALL_ALONG_AT) is left to the default policy
+    One that can't be read is looked at once more, and gone for by the default policy if a tile does stand there, and none nearer the robot (lay.alone): in 20270101_194027_match a person was asked
+    7 times about one and all 32 draws held, the 3 told to go anyway too. One not read along the wall where it should be (lay.WALL_ALONG_AT) is left to the default policy
     ("learned" in the result, where the rig has one: rig.learned), or without one looked at once more, then asked about: gone for by the station, a stack 9 mm nearer the robot had its next
     column moved (20261229_201014_wall, draw 5)."""
     table, name = table_of(rig), station["id"]
-    looked_again = False
+    looked_again = lost = False
 
     def person(text):       # they reach in: the arm folded first
         rig.arm.rest()
@@ -433,11 +434,18 @@ def look_at_wall(rig, station, layer, ask):
         if seen["across_m"] is None:        # unclear, or so far off that there's no tile where it looks
             if rig.args.sim:                # the drawn tiles have no green backs
                 return seen
+            if not lost:
+                print("  The camera can't read where the stack stands: looking again.")
+                lost = True
+                continue
+            if rig.learned is not None and lay.alone(rig.wall_frame, station, layer, table.intrinsics, table.T_cam_to_base):
+                print(f"  Where the stack stands isn't read ({seen['read']['why']}), but one does: {rig.learned.id} picks this one, not the script.")
+                return {**seen, "learned": True}
             answer = person(f"The camera can't read where the stack stands ({seen['read']['why']}). Check it's on {name}, then Enter to look again "
                             "(g = go to the station anyway, q = quit): ")
             if answer in ("q", "g"):
                 return seen if answer == "g" else None
-            looked_again = False
+            looked_again = lost = False
             continue
         across, along = seen["across_m"], seen.get("along_m")
         where = f"{abs(across) * 1000:.0f} mm to the {'left' if across > 0 else 'right'} of {name}"

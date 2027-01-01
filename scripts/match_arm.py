@@ -20,7 +20,7 @@ import cv2
 import numpy as np
 
 import play_face_down
-from mahjong import base_cam, camera_poses, config, drift_guard, face_down_play, face_down_rig, game, hardware, identity, kinematics, layout, perception, privacy, rules, sort_hand, wall_test
+from mahjong import base_cam, camera_poses, config, drift_guard, face_down_play, face_down_rig, game, hardware, identity, kinematics, lay, layout, perception, privacy, rules, sort_hand, wall_test
 from mahjong.crude_run import HELD_WAIT_S
 from mahjong.match import CLAIMED, DRAWN
 from mahjong.match_screen import Stopped
@@ -35,7 +35,12 @@ DROP_M = 0.09               # the commanded tip above the grasp point at the dro
                             # 1-13 mm in the 12-20 to 12-30 logs (23 at most, none further out than x 0.20), 25 in the sim
 AREA = {"x": (0.27, 0.47), "y": (-0.24, 0.08)}
 AREA_MARGIN_M = 0.02
-PILE_CLEAR_M = 0.045        # the robot's last discard is off PILE once nothing lies nearer than this
+PILE_CLEAR_M = 0.045        # a tile nearer PILE than this lies on it
+SAME_PLACE_M = 0.01         # a tile of the same name this near where one lay hasn't been moved
+STILL_S, STILL_LEVELS, STILL_SHARE = 1.5, 30, 0.004      # the picture round the wall counts as still, no hand at it, when no more than that share of it has changed by so many levels for so
+                                                          # long. Judgments: not tried on the arm's table
+WALL_ROUND_M = {"along": (-0.07, 0.30), "across": (-0.06, 0.10)}        # what's watched for that: the station, the stacks behind it and where a hand comes in
+LOOKS_S = 1.0               # two looks further apart than this don't say what happened between them
 HOLD_CONFIRM_S = 0.5        # the scripted pick's wait with the tile lifted, policy.HOLD_CONFIRM_S elsewhere: none of its 345 picks to 2027-01-01 lost one in that wait
 SURE = 0.8                  # a discard's name is taken without asking when it has this share of the scan's votes. A judgment
 TILE_NAME = re.compile(r"\b(?:" + "|".join(game.NAMES) + r")\b")
@@ -135,7 +140,10 @@ class ArmTable:
         sort: the robot's 13 are laid roughly and the arm puts them on their slots (sort_hand.py): the scripted pick only, with its look."""
         self.on_table = state.get("on_table", False) if state else on_table
         self.sort = sort
-        self.before, self.before_of = [], None      # the tiles in AREA before the person's discard, and which turn that was
+        self.stillness = None           # (the wall's picture as it became still, when that was, when it was last looked at): stack_seen
+        self.by_itself = self.on_table and setup.get("seat") != "left"           # the arm may go to a new stack it sees. Not beside a person, nor where they reach over to a container: they press the button
+        self.must_ask = False           # the last name your_discard gave may be another tile's than the new one
+        self.before, self.on_pile, self.before_of = [], [], None      # the tiles in AREA before the person's discard, those on PILE, and which turn that was
         self.screen, self.secret, self.moving, self.rig, self.player = screen, secret, False, None, None
         self.mask = Masked(sys.stdout) if secret else None
         options = ["--unattended", "--no-view", *(["--policy", args.policy] if args.policy else []), *(["--sim"] if args.sim_arm else []),
@@ -297,37 +305,28 @@ class ArmTable:
 
     def your_turn_began(self, turn):
         """What lies in AREA before the person discards. `turn` says which turn it is: asked something else in between, they may have discarded
-        already. The robot's last discard may still lie on PILE, turned up or not: it isn't one of them, as they move it from there now, and it's
-        known by name (`thrown` in your_discard; clear_spot sees to it that it's gone before the next drop)."""
+        already. What lies on PILE is kept apart (`on_pile`): the robot's last discard, turned up or not, which they may move from there now, or older ones nobody moved."""
         if self.before_of == turn:
             return
+        tiles, self.before_of = self.in_area(self.look()), turn
+        self.on_pile = [t for t in tiles if math.dist(t["xy"], PILE["xy"]) <= PILE_CLEAR_M]
+        self.before = [t for t in tiles if t not in self.on_pile]
+
+    def look(self):
+        """scan, the arm folded first."""
         with self.arm_moves():
             self.rig.arm.rest()
-            tiles = self.scan()
-        self.before, self.before_of = [t for t in self.in_area(tiles) if math.dist(t["xy"], PILE["xy"]) > PILE_CLEAR_M], turn
-
-    def clear_spot(self, claimed=None):
-        """What the camera sees once nothing lies on PILE, where the next discard drops. `claimed`: the robot's discard the person took, which goes in
-        their meld and not in AREA."""
-        title, text = ("Move the tile off the robot's spot", "Anywhere else in the discard area: the robot's next discard is dropped there.") if claimed is None else \
-            (f"Take the robot's {claimed} for your meld", "Lay the meld face up on your side, out of the discard area.")
-        while True:
-            with self.arm_moves():
-                self.rig.arm.rest()
-                tiles = self.scan()
-            if layout.nearest_tile(tiles, PILE["xy"], PILE_CLEAR_M) is None:
-                return tiles
-            self.person_next()
-            if self.screen.ask(title, text, buttons=[("Done", False)], fixes=[("It's clear", True)], picture=self.picture, mark=["pile"]):
-                return [t for t in tiles if math.dist(t["xy"], PILE["xy"]) > PILE_CLEAR_M]
+            return self.scan()
 
     def your_discard(self, robots, yours=(), claimed=None):
-        """(the person's new discard as the camera names it, whether that's sure), or (None, False). `robots`, `yours`: the names each has thrown so far.
+        """(the person's new discard as the camera names it, whether that's sure), or (None, False). Not sure, it's still likely right, unless `must_ask`. `robots`, `yours`: the names each has thrown so far.
         Only the newest has to be in view: the area holds few tiles, so an older one may be gone, or the new one lie where it was. The robot's
         last they may only now have turned up and put there, the one they `claimed` too, which isn't among `robots`."""
         robots = [*robots, claimed] if claimed else robots
         thrown = robots[-1] if robots else None
-        seen = self.in_area(self.clear_spot(claimed))
+        seen = self.in_area(self.look())
+        lay_there = [(t, was) for t in seen for was in self.on_pile if math.dist(t["xy"], was["xy"]) < SAME_PLACE_M]
+        seen = [t for t in seen if not any(t is at and t["tile_name"] == was["tile_name"] for at, was in lay_there)]       # still there, unmoved
         before = [t["tile_name"] for t in self.before]
         why, gone, now, swapped = [], [], list(seen), []
         for was in self.before:             # by place first
@@ -359,19 +358,25 @@ class ArmTable:
         if len(found) > 1 and len(new) == 1:
             why.append("a tile there before reads as another now")
             found = new
-        elif not found and len(seen) == 1:  # the same kind again, where the last one was
+        self.must_ask = False
+        if not found and len(seen) == 1:  # the same kind again, where the last one was
             why.append("it may be the one from before")
-            found = seen
+            found, self.must_ask = seen, True
         name = found[0]["tile_name"] if len(found) == 1 else None
         if name:
+            if any(found[0] is at for at, _ in lay_there):
+                why.append("one lay right there on the robot's spot, and may read as another now")
+                self.must_ask = True
             why += self.doubts(found[0])
             # one tile read two ways looks the same as a new one: in its place, or slid along
             if any(name in identity.scan_votes(was) or name in identity.misread_from(was["tile_name"]) or was["tile_name"] in identity.scan_votes(found[0]) for was in gone) or \
                     any(tile is found[0] and self.doubts(was) for was, tile in swapped):
                 why.append("one there before may be this one")
+                self.must_ask = True
             if [*robots, *yours].count(name) > before.count(name):      # out of view, or missed: an old GD was, and then read as the new tile (20270101_114413_match)
                 why.append("one thrown before wasn't seen, and may be this one")
-        self.session.event("match_discard_read", before=before, new=names, thrown=thrown, name=name, unsure=why)
+                self.must_ask |= name == thrown        # the robot's last, turned up just now
+        self.session.event("match_discard_read", before=before, new=names, thrown=thrown, name=name, unsure=why, must_ask=self.must_ask)
         return name, bool(name) and not why
 
     @staticmethod
@@ -505,6 +510,40 @@ class ArmTable:
         """What a person does about that."""
         return ". ".join([" ".join(wall_test.feed_step(self.player.station["id"])["lines"][1:3]), *wall_test.feed_step(self.player.station["id"])["lines"][3:], ""]).strip()
 
+    def stack_seen(self):
+        """Whether the next stack stands on the station and nothing has moved round the wall for STILL_S: one look, with the arm folded, to be taken over and over.
+        It sees no hand that holds still, which is why the page says first that the arm will move."""
+        station, camera, now = self.player.station, face_down_rig.table_of(self.rig), time.monotonic()
+        try:
+            frame = camera.snapshot()
+        except RuntimeError:
+            self.stillness = None
+            return False
+        if not lay.stands(frame, station, "top", camera.intrinsics, camera.T_cam_to_base):
+            self.stillness = None
+            return False
+        (x0, x1), (y0, y1) = WALL_ROUND_M["along"], WALL_ROUND_M["across"]
+        x, y = station["xy"]
+        px = layout.table_to_pixel([(x + a, y + b, config.table_z(x + a, y + b)) for a, b in ((x0, y0), (x1, y0), (x1, y1), (x0, y1))], camera.intrinsics, camera.T_cam_to_base)
+        (u0, v0), (u1, v1) = np.maximum(px.min(axis=0), 0).astype(int), px.max(axis=0).astype(int)
+        small = cv2.GaussianBlur(frame[v0:v1, u0:u1], (0, 0), 2)
+        was, since, at = self.stillness or (None, now, now)
+        if was is None or now - at > LOOKS_S or (cv2.absdiff(was, small).max(axis=2) > STILL_LEVELS).mean() > STILL_SHARE:
+            was, since = small, now         # kept until then: against the look just before, a slow hand never changes enough
+        self.stillness = was, since, now
+        return now - since >= STILL_S
+
+    def stack_there(self):
+        """stack_seen, waited for: False as soon as there's no stack, or something keeps moving there."""
+        self.stillness, until = None, time.monotonic() + 2 * STILL_S
+        while time.monotonic() < until:
+            if self.stack_seen():
+                return True
+            if self.stillness is None:
+                return False
+            time.sleep(0.1)
+        return False
+
     def stack_laid(self):
         """A person has put the next stack on the station."""
         self.player.wall_left = 2
@@ -520,11 +559,15 @@ class ArmTable:
         off_the_wall()
         with self.arm_moves():
             self.rig.arm.rest()
-        if self.player.in_jaws is not None and not self.screen.answered(max(HELD_WAIT_S - (time.monotonic() - self.shown_since), 0)):
+        if self.player.in_jaws is not None and not self.screen.answered(self.may_hold_s()):
             with self.arm_moves() as p:
                 self.must(p.onto_zone())
                 self.rig.arm.rest()
                 p.reached_in()
+
+    def may_hold_s(self):
+        """How much longer the tile in the jaws may be gripped while a person answers."""
+        return max(HELD_WAIT_S - (time.monotonic() - self.shown_since), 0)
 
     def robots_turn(self):
         """After a turn of the person's the arm drew in: their hands are out of the way, and no picture from before it is good."""
@@ -552,7 +595,10 @@ class ArmTable:
             self.last = None
             plan = face_down_play.next_draw(p.turn_no, p.wall_left)
             if plan["feed_before"]:
-                if p.feed_wall() == "e":
+                self.rig.arm.rest()
+                if self.by_itself and self.stack_there():        # laid while they played, whether they said so or not
+                    p.reached_in()
+                elif p.feed_wall() == "e":
                     p.turn_no -= 1
                     return EMPTY
                 p.wall_left = 2

@@ -119,13 +119,18 @@ class Screen:
         with self._news:
             return self._news.wait_for(lambda: self.stopped or self._posted.answer is not None, timeout=timeout)
 
+    def reword(self, text):
+        """What the posted question says from now on, if it's still up."""
+        with self._news:
+            if self._posted.answer is None:
+                self._posted.shown["text"] = text
+                self._changed()
+
     def collect(self, text=None):
         """The posted question's answer, waited for. `text`: what it says from now on, if it's still up."""
         question = self._posted
-        with self._news:
-            if text is not None and question.answer is None:
-                question.shown["text"] = text
-                self._changed()
+        if text is not None:
+            self.reword(text)
         try:
             return self._wait(question)
         finally:
