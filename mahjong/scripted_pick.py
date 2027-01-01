@@ -363,12 +363,6 @@ class Picker:
 
 
 ROLL_ROOM_DEG = 2.0             # cant_reach: what the wrist hangs short by isn't known before the hover
-TURN_BACK_DEG = 82.0            # a tile looks the same turned round: past this the jaws take it the other way about, where the wrist has more roll left
-
-
-def jaws_yaw(yaw_deg):
-    """The turn the jaws take a tile at, lying anywhere at yaw_deg (lay.any_turn)."""
-    return yaw_deg - 180.0 if yaw_deg > TURN_BACK_DEG else yaw_deg
 
 
 def refused_by(run):

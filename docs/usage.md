@@ -1996,7 +1996,7 @@ python scripts/play_match.py --sim --misread 0.05   # the robot reads 1 tile in 
 
 - **Laying the robot's tiles roughly** (the menu's "Laying the robot's tiles", only with `--policy scripted_pick` and its look; the default is still one tile on each outline).
   Put 13 down green side up in the light blue outline, long side more or less away from the robot, two fingers between tiles side by side and one between their ends, and press the
-  button. The overhead camera counts them, and says which it can't read or the arm can't reach (at the robot's left, tiles turned clockwise). Then the arm takes each to a slot near it,
+  button. The overhead camera counts them, and says which it can't read or the arm can't reach (tiles turned over 30 degrees, and at the robot's left any turned far clockwise). Then the arm takes each to a slot near it,
   reading it on the way, and looks at the table again before every one, while you build the walls and your hand **on your own side**. At the end the page asks you to lay any it couldn't
   get at (on average about 1 hand in 10, in a simulation of the plan), then for the robot's wall, which stands beside S1 and S2, so not before. **Not run on the arm yet.** To try the
   sorting alone: press Stop at "Build the robot's wall"; the terminal says how far off the slots the tiles landed.

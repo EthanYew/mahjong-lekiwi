@@ -14,7 +14,6 @@ import numpy as np
 from . import config, drift_guard, lay, layout, return_place
 from .face_down_rig import table_of
 from .perception import is_back
-from .scripted_pick import jaws_yaw
 
 AREA = {"x": (0.075, 0.215), "y": (-0.190, 0.165)}      # where they're laid: the hand's two rows and the row beyond. To the left is the wall, further out the discards
 LAY = {"x": (0.082, 0.222), "y": AREA["y"]}            # the outline they're asked to lie in: nearer the robot than this the middle is out of reach. AREA goes by a tile's middle
@@ -24,6 +23,8 @@ STRAY_M = 0.010         # a tile that landed further than this off its slot is p
 SHIFT_M, SHIFT_LAST_M = 0.006, 0.012    # a slot is clear if there's room this near it (the second: when no tile has any nearer)...
 CLEAR_M = 0.002         # ...with so much left round the tile and the jaws
 LOOKS = 3               # scans before the first count: one can miss a back
+TURN_MOST_DEG = 30.0    # one turned further is left for the person. It would go down off its slot: part of where the jaws hold it turns with them, and the set-down
+                        # takes them square (computed: 2 mm off at 25 degrees, 5 at 60)
 TRIES = 2               # picks (of two goes each) before a tile is left for a person. One that has moved since gets its second
 MOVES = 40              # no sort goes on for longer
 
@@ -40,10 +41,10 @@ def around(tiles, but):
 
 
 def can_pick(tile, tiles):
-    """Whether the jaws go down round it without landing on another."""
-    if tile["stuck"] or tile["yaw_deg"] is None:
+    """Whether it lies straight enough, and the jaws go down round it without landing on another."""
+    if tile["stuck"] or tile["yaw_deg"] is None or abs(tile["yaw_deg"]) > TURN_MOST_DEG:
         return False
-    return return_place.jaw_room(tile["xy"], jaws_yaw(tile["yaw_deg"]), around(tiles, tile))[0] >= -lay.JAWS_INTO_M
+    return return_place.jaw_room(tile["xy"], tile["yaw_deg"], around(tiles, tile))[0] >= -lay.JAWS_INTO_M
 
 
 def room_at(spot, spots, others, shift_m=SHIFT_M):
@@ -104,6 +105,8 @@ def follow(tiles, seen):
     that could be one on a slot, which tile is which isn't known any more, so it's loose again and its read is dropped. Returns (the [xy] that are
     nobody's, the tiles that lost their slot)."""
     seen, missed = [list(map(float, xy)) for xy in seen], list(tiles)
+    for t in tiles:
+        t["seen"] = False
     for d, i, t in sorted(((math.dist(t["xy"], xy), i, t) for t in tiles for i, xy in enumerate(seen)), key=lambda p: p[0]):
         if d <= SAME_M and t in missed and seen[i] is not None:
             missed.remove(t)
@@ -126,13 +129,13 @@ def follow(tiles, seen):
 def put(tile, xy):
     if math.dist(tile["xy"], xy) > MOVED_M:
         tile.update(yaw_deg=None, stuck=tile["stuck"] and tile["tries"] >= TRIES)
-    tile["xy"] = xy
+    tile.update(xy=xy, seen=True)
 
 
 def new_tile(n, xy, **known):
-    """photos: (frames, poses) once it's been shown; guess: the reader's, once it's on its slot; extra: not one of the 13, only kept clear of."""
+    """photos: (frames, poses) once it's been shown; guess: the reader's, once it's on its slot; extra: not one of the 13, only kept clear of; seen: by the last scan."""
     return {"id": f"T{n}", "xy": [float(v) for v in xy], "yaw_deg": None, "slot": None, "stuck": False, "tries": 0, "parked": False,
-            "straightened": False, "photos": None, "guess": None, "landed": None, "extra": False, **known}
+            "straightened": False, "photos": None, "guess": None, "landed": None, "extra": False, "seen": True, **known}
 
 
 def in_area(xy):
@@ -146,6 +149,7 @@ class HandSort:
         """scan: () -> the overhead camera's tiles, the arm at rest."""
         self.p, self.scan = player, scan
         self.spots, self.zone, self.tiles = [player.spot_of[s] for s in player.slots], player.zone_spot, []
+        self.held = None        # the tile being moved, until it's read
 
     def event(self, kind, **fields):
         self.p.rig.session.event(kind, **fields)
@@ -170,7 +174,13 @@ class HandSort:
             return f"The camera sees {len(found)} tiles there, numbered in the picture. The robot needs {want}."
         bad = []
         for t in self.tiles:
-            if why := "lying so the camera can't read its outline" if t["yaw_deg"] is None else self.p.rig.policy.cant_reach(t["xy"], jaws_yaw(t["yaw_deg"])):
+            if t["yaw_deg"] is None:
+                why = "lying so the camera can't read its outline"
+            elif abs(t["yaw_deg"]) > TURN_MOST_DEG:
+                why = "turned too far"
+            else:
+                why = self.p.rig.policy.cant_reach(t["xy"], t["yaw_deg"])
+            if why:
                 t.update(stuck=True, tries=TRIES - 1)
                 bad.append(f"{t['id'][1:]} is {why}")
         self.event("sort_cant", tiles=bad)
@@ -194,7 +204,7 @@ class HandSort:
             for t in lost:
                 self.p.broke("sort", f"{t['id']} isn't where the arm left it: it will be read again")
             for t in self.tiles:
-                if t["slot"] and t["landed"] is None:
+                if t["slot"] and t["landed"] is None and t["seen"]:       # not where it was sent, for one the scan missed
                     t["landed"] = off_slot(t, self.spots)
                     self.event("sort_landed", tile=t["id"], slot=t["slot"], off_m=t["landed"], carried_m=t["carried_m"], straightened=t["straightened"])
             while new and sum(not t["extra"] for t in self.tiles) < len(self.spots):       # one of the 13 that the first looks missed
@@ -220,7 +230,12 @@ class HandSort:
                 break
             if not self.move(*move):
                 return None
+        self.held = None
+        for s in self.spots:            # a loose tile may have been seen near a slot since emptied
+            self.p.rig.where.pop(s["id"], None)
         for t in self.tiles:            # play looks for each where it really lies
+            if t["slot"]:
+                self.p.rig.where[t["slot"]] = list(t["xy"])
             if t["slot"] and off_slot(t, self.spots) > lay.HOVER_OVER_M:
                 self.p.rig.beside[t["slot"]] = list(t["xy"])
         seen = {t["slot"]: (*t["photos"], t["guess"]) for t in self.tiles if t["slot"]}
@@ -235,9 +250,11 @@ class HandSort:
         """Picks `tile`, shows it if it hasn't been, and sets it on `to`. False if a person quit; a miss only leaves it for the next look."""
         p, spot = self.p, {"id": tile["id"], "xy": list(tile["xy"]), "yaw_deg": tile["yaw_deg"], "loose": tile}
         print(f"\n--- Sorting the hand: {tile['id']} to {'the drop zone' if to is self.zone else to['id']} ({sum(bool(t['slot']) for t in self.tiles)} of {len(self.spots)} done)")
+        self.held = tile
         pick = p.pick("sort", spot, f"sort_{tile['id']}_{to['id']}", ask=False)
         if pick is None:
-            tile.update(stuck=True, tries=tile["tries"] + 1)
+            self.held = None
+            tile.update(stuck=can_pick(tile, self.tiles), tries=tile["tries"] + 1)
             return not p.quitting
         if tile["photos"] is None:
             photos = p.show_held(pick, "sort_show")
@@ -254,8 +271,7 @@ class HandSort:
         if to is not self.zone and room_at(to, self.spots, around(self.tiles, tile), SHIFT_LAST_M) is None:       # a second try's look found something there
             p.broke("sort", f"{to['id']} isn't clear any more")
             to = {**spot, "yaw_deg": self.spots[0]["yaw_deg"]}          # back where it was, for the next look
-        others = [{"xy": list(xy), "yaw_deg": yaw, "seen": True, "back": True} for xy, yaw in around(self.tiles, tile)]
-        if not p.set_down("sort_set_down", pick, spot, to, ask=False, neighbours=others) and not p.by_hand("sort_set_down", "not set down", spot=to, where=to["id"]):
+        if not p.set_down("sort_set_down", pick, spot, to, ask=False) and not p.by_hand("sort_set_down", "not set down", spot=to, where=to["id"]):
             return False
         at = p.rig.where.get(to["id"]) or to["xy"]
         tile.update(xy=list(at), yaw_deg=to["yaw_deg"], landed=None, carried_m=math.dist(was, at))
@@ -266,6 +282,11 @@ class HandSort:
         if not again:
             return self.read(tile, to)
         return True
+
+    def neighbours(self):
+        """What lies round the tile being moved, for its set-downs (Rig.set_down), the reader's second look's and a Stop's too. Rig.place_for takes every
+        slot it sees no tile on for taken, and here most are empty."""
+        return [{"xy": list(xy), "yaw_deg": yaw, "seen": True, "back": True} for xy, yaw in around(self.tiles, self.held)]
 
     def read(self, tile, spot):
         p, (frames, poses) = self.p, tile["photos"]
@@ -304,7 +325,7 @@ class HandSort:
         if not can_pick(tile, self.tiles):
             p.broke("sort", f"there's no room for the jaws round {tile['id']}")
             return None
-        return {"stack": {"level_m": 0.0, "beside_m": 0.0}, "aim_xy": seen["aim_xy"], "yaw_deg": jaws_yaw(seen["yaw_deg"])}
+        return {"stack": {"level_m": 0.0, "beside_m": 0.0}, "aim_xy": seen["aim_xy"], "yaw_deg": seen["yaw_deg"]}
 
 
 # --- the sim's mat, and what the plan is tried on ---

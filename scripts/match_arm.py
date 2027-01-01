@@ -101,6 +101,8 @@ class MatchPlayer(play_face_down.Player):
         return got
 
     def set_down(self, *args, **kwargs):
+        if self.sorter and self.sorter.held:
+            kwargs["neighbours"] = self.sorter.neighbours()
         done = super().set_down(*args, **kwargs)
         if done:
             self.carried = None

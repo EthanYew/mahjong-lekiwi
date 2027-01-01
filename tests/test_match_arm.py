@@ -534,9 +534,10 @@ def test_the_wrong_number_of_tiles_is_asked_about(monkeypatch, tmp_path):
 
 def test_a_tile_the_wrist_cant_follow_is_said_while_the_person_is_there(monkeypatch, tmp_path):
     lay = laid()
-    lay[0] = (lay[0][0], -40.0)         # the robot's left, clockwise
+    lay[0] = (lay[0][0], -26.0)         # the robot's left, clockwise
+    lay[-1] = (lay[-1][0], 84.0)
     _, person, _ = rough(monkeypatch, tmp_path, lay, stop_at="Check the robot's tiles")
-    assert "is turned too far for its wrist" in person.asked[-1]["text"]
+    assert "is turned too far for its wrist" in person.asked[-1]["text"] and re.search(r"is turned too far[;.]", person.asked[-1]["text"])
 
 
 def test_a_tile_knocked_off_its_slot_is_read_again(monkeypatch, tmp_path):
@@ -622,3 +623,23 @@ def test_a_tile_the_first_looks_missed_is_one_of_the_thirteen(monkeypatch, tmp_p
     folder, person, table = rough(monkeypatch, tmp_path, laid())
     assert "The robot needs a hand" not in [q["title"] for q in person.asked]
     assert sorted(on_slots(table)) == sorted(table.slots) and events(folder, "sort_done")[0]["empty"] == []
+
+
+def test_a_stop_while_sorting_puts_the_tile_back_where_it_was(monkeypatch, tmp_path):
+    """Beside empty slots, which an ordinary set-down takes for taken."""
+    at = []
+
+    def stopped(self, *args):
+        at.append(list(self.sorter.held["xy"]))
+        raise match_arm.Stopped
+    monkeypatch.setattr(match_arm.MatchPlayer, "show_held", stopped)
+    folder, _, _ = rough(monkeypatch, tmp_path, laid())
+    (down,) = events(folder, "crude_set_down")
+    assert down["step"] == "set_on_zone_at_stop" and down["spot_xy"] == pytest.approx(at[0]) and down["off_spot_m"] == 0
+
+
+def test_an_unsure_tile_is_shown_again_without_asking_anyone(monkeypatch, tmp_path):
+    """Put back among slots still empty, with loose tiles near them."""
+    folder, person, table = rough(monkeypatch, tmp_path, laid(), reads=[("1C", 0.3), "1C", ("2C", 0.3), *HAND[1:], "NW"])
+    assert len(events(folder, "crude_regrip")) == 2 and "The robot needs a hand" not in [q["title"] for q in person.asked]
+    assert sorted(on_slots(table)) == sorted(table.slots)

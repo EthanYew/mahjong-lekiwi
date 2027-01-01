@@ -84,3 +84,11 @@ def test_a_slots_tile_that_may_have_moved_loses_its_name():
     new, lost = sort_hand.follow([a, b], [[0.15, 0.05], [0.2, 0.0]])
     assert new == [] and lost == [a] and a["slot"] is None and a["guess"] is None and math.dist(a["xy"], [0.15, 0.05]) < 1e-9
     assert sort_hand.follow([a, b], [[0.15, 0.05], [0.2, 0.0], [0.1, 0.1]]) == ([[0.1, 0.1]], [])       # one too many
+
+
+def test_only_a_tile_that_was_seen_has_landed():
+    a, b = tile(1, [0.1, 0.0], slot="S8"), tile(2, [0.2, 0.0])
+    sort_hand.follow([a, b], [[0.2, 0.0]])
+    assert b["seen"] and not a["seen"]
+    sort_hand.follow([a, b], [[0.2, 0.0], [0.11, 0.0]])
+    assert a["seen"] and a["slot"] == "S8"
