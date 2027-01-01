@@ -57,6 +57,21 @@ def test_seven_pairs_can_be_off():
 
 # --- rules.py ---
 
+def test_seven_pairs_waits_for_five_pairs():
+    """Turn 4 of 20270101_194027_match: with four pairs the robot threw a third 1B."""
+    held, seen = tiles("9C 9C 1D 1D 7D 8D 8D 1B 1B 2B 5B 9B WD"), tiles("NW 3D 1C 4D 6B 9D")
+    thrown = {on: game.choose_discard(held, "1B", seen, **rules.Rules(five_pairs=on).shapes())[0]["tile_name"] for on in (True, False)}
+    assert thrown[False] == "1B" != thrown[True]
+    five = game.counts(tiles("9C 9C 1D 1D 7D 7D 8D 8D 1B 1B 2B 5B WD"))
+    assert game.shanten(five, pairs_from=5) == game.shanten(five) == 1
+    assert game.shanten(five, pairs_from=6) == game.shanten(five, seven_pairs=False) == 3
+    m = Match(dict(zip([f"S{i}" for i in range(1, 14)], tiles("9C 9C 1D 1D 7D 7D 8D 8D 1B 1B 2B 2B WD"))), rules.HK, first=HUMAN)
+    m.human_discards("8D")
+    assert m.robot_offer() == {"do": "pass"}            # six pairs, one tile from winning: a pong would set it back
+    old = {k: v for k, v in rules.HK.to_dict().items() if k != "five_pairs"}
+    assert rules.Rules(**old) == rules.HK               # a checkpoint from before the rule
+
+
 def test_claims():
     names = tiles("3C 4C 6C 7C 5C 5C 5C")
     assert rules.claims(names, "5C", rules.CHICKEN) == [("kong", ["5C"] * 3), ("pong", ["5C"] * 2), ("chow", ["3C", "4C"]),

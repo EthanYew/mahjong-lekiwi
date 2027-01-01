@@ -51,6 +51,7 @@ MENU = [
     {"name": "min_faan", "label": "Fewest faan to win", "options": [(str(n), n) for n in (0, 1, 2, 3)], "default": rules.HK.min_faan, "only_if": ("rules", "hk")},
     {"name": "chow", "label": "Chow", "options": [("On", True), ("Off", False)], "default": rules.HK.chow, "only_if": ("rules", "hk")},
     {"name": "seven_pairs", "label": "Seven pairs", "options": [("On", True), ("Off", False)], "default": rules.HK.seven_pairs, "only_if": ("rules", "hk")},
+    {"name": "five_pairs", "label": "The robot's five-pairs rule: it goes for seven pairs only once it has five", "options": [("On", True), ("Off", False)], "default": rules.CHICKEN.five_pairs},
     *({"name": f"play_{key}", "label": f"Play with {label}", "options": [("Yes", True), ("No", False)], "default": True} for key, label in rules.GROUPS.items()),
     {"name": "first", "label": "Who goes first (East)", "options": [("The robot", ROBOT), ("You", HUMAN)], "default": ROBOT},
 ]
@@ -754,8 +755,8 @@ def rules_from(chosen):
     """The menu's answers as Rules. ValueError: too few tiles."""
     tiles = tuple(key for key in rules.GROUPS if chosen[f"play_{key}"])
     if chosen["rules"] == "chicken":
-        return rules.Rules(tiles=tiles)
-    return rules.Rules("hk", chosen["min_faan"], chosen["chow"], chosen["seven_pairs"], tiles)
+        return rules.Rules(five_pairs=chosen["five_pairs"], tiles=tiles)
+    return rules.Rules("hk", chosen["min_faan"], chosen["chow"], chosen["seven_pairs"], chosen["five_pairs"], tiles)
 
 
 def menu(screen, arm=False, sorts=False):

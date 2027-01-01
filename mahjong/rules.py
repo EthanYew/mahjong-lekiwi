@@ -21,6 +21,9 @@ LIMITS = {"thirteen orphans": 13, "big four winds": 13, "all honours": 10, "all 
 
 
 GROUPS = {"C": "characters", "D": "dots", "B": "bamboo", "H": "honours"}
+PAIRS_FROM = 5          # the robot's five-pairs rule: it goes for seven pairs only holding this many. That hand can't claim, so it's slower than four sets as far from
+                        # ready: with four pairs it threw a third 1B (20270101_194027_match, turn 4), 33% wins to 43-44% for keeping it, 3000 simulated hands each.
+                        # Over whole hands 51.5% wins to 50.2% without the rule (18000 each, against the robot's own play; standard error 0.4)
 LEAST_GROUPS = 2        # one suit is 36 tiles: 5 each to draw once both hands are dealt
 
 
@@ -34,6 +37,7 @@ class Rules:
     min_faan: int = 0
     chow: bool = True
     seven_pairs: bool = True
+    five_pairs: bool = True             # not a rule of the game but of the robot's own play (PAIRS_FROM)
     tiles: tuple = tuple(GROUPS)        # which of GROUPS are played with
 
     def __post_init__(self):
@@ -53,8 +57,8 @@ class Rules:
         return [n for n in game.NAMES if group(n) in self.tiles]
 
     def shapes(self):
-        """Which special hands count, as game.py's options."""
-        return {"seven_pairs": self.seven_pairs, "orphans": len(self.tiles) == len(GROUPS)}
+        """Which special hands the robot goes for, as game.py's options."""
+        return {"seven_pairs": self.seven_pairs, "pairs_from": PAIRS_FROM if self.five_pairs else 0, "orphans": len(self.tiles) == len(GROUPS)}
 
     def wall_tiles(self):
         """Tiles in each player's wall once both hands are dealt."""

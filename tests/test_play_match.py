@@ -19,7 +19,7 @@ from mahjong.match_screen import Screen, Stopped  # noqa: E402
 from mahjong.session import read_events  # noqa: E402
 
 TILE = re.compile(r"\b(?:[1-9][CDB]|EW|SW|WW|NW|WD|GD|RD)\b")
-MENU = {"table": 0, "rules": 0, "min_faan": 1, "chow": 0, "seven_pairs": 0, "play_C": 0, "play_D": 0, "play_B": 0, "play_H": 0, "first": 0, "seat": 0}
+MENU = {"table": 0, "rules": 0, "min_faan": 1, "chow": 0, "seven_pairs": 0, "five_pairs": 0, "play_C": 0, "play_D": 0, "play_B": 0, "play_H": 0, "first": 0, "seat": 0}
 
 
 @pytest.fixture(autouse=True)
