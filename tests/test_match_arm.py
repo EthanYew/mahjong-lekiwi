@@ -214,27 +214,108 @@ def test_the_robot_draws_while_the_person_has_their_turn(monkeypatch, tmp_path):
 
 
 def test_the_early_draw_stays_clear_of_the_discard_area():
-    """Where the person's hands may be as the arm moves: every move of it, to a drop zone at any of the 14 places, by the FK of its commands."""
+    """Where the person's hands may be as the arm moves: every move of it, to a drop zone at any of the 14 places and a second grip there, by the FK of its
+    commands. Sideways too: a person may sit beside the robot's wall, which it has to go to."""
     from mahjong import camera_poses, kinematics, layout, sim
     poses = ("base_view_5", "base_view_6", "base_view_7")
-    arm, far, quiet = sim.connect(tiles=[])["arm"], [], {"log": lambda *_: None}
+    arm, far, aside, quiet = sim.connect(tiles=[])["arm"], [], [], {"log": lambda *_: None}
     arm.sleep, send = (lambda s: None), arm.send
 
     def watched(*args, **kwargs):
         out = send(*args, **kwargs)
-        far.append(kinematics.pincer_tip(arm.commanded())[0])
+        x, y = kinematics.pincer_tip(arm.commanded())[:2]
+        far.append(x)
+        aside.append(y)
         return out
     arm.send = watched
+    arm.fold_by = camera_poses.get(poses[-1])["pose"]
     wall = next(s for s in layout.load("wall-stations-fwd")["spots"] if s["id"] == "L2")["xy"]
+
+    def show():
+        for name in poses:
+            arm.go_to_pose(camera_poses.get(name)["pose"], direct=True)
     for spot in layout.load("even-hand14-fwd")["spots"]:
         x, y = spot["xy"]
         arm.rest()
+        arm.step_aside()
+        arm.step_back()
         arm.hover(wall[0] + 0.031, wall[1] - 0.005, 0.06, 0.045, 26, direct=True, **quiet)        # with the hover corrections of 20270101_114413_match
-        for name in poses:
-            arm.go_to_pose(camera_poses.get(name)["pose"], direct=True)
+        show()
         arm.place(x + 0.048, y + 0.036, 0.045, direct=True, rest_after=False, **quiet)
-        match_arm.back_by_the_base(arm, poses[-1])
+        arm.rest()                                                                              # look_over, before it grips it again
+        arm.place(x + 0.048, y + 0.036, 0.045, direct=True, rest_after=False, **quiet)          # held folded until HELD_WAIT_S was up
+        arm.rest()
+        arm.hover(x + 0.048, y + 0.036, 0.06, 0.045, 26, direct=True, **quiet)
+        arm.rest()                                                                              # a miss
+        arm.hover(x + 0.048, y + 0.036, 0.06, 0.045, 26, direct=True, **quiet)
+        show()
+        arm.place(x + 0.048, y + 0.036, 0.045, direct=True, rest_after=False, **quiet)
+        arm.rest()
         assert max(far) < match_arm.AREA["x"][0] - 0.04, (spot["id"], max(far))
+    assert max(aside) < wall[1] + 0.03, max(aside)
+
+
+def test_until_the_robots_turn_the_arm_folds_past_the_base_camera(monkeypatch, tmp_path):
+    from mahjong.arm import Arm
+    rest, folds = Arm.rest, []
+    monkeypatch.setattr(Arm, "rest", lambda self: (folds.append((persons[-1], self.fold_by is not None)), rest(self))[1])
+    persons, ahead, draw = [False], match_arm.ArmTable.draw_ahead, match_arm.ArmTable.draw
+    monkeypatch.setattr(match_arm.ArmTable, "draw_ahead", lambda self, *a: (persons.append(True), ahead(self, *a))[1])
+    monkeypatch.setattr(match_arm.ArmTable, "draw", lambda self: (persons.append(False), draw(self))[1])
+    hand(monkeypatch, tmp_path, [*HAND, "5C", "NW", "4D"], throws=["RD", "GD"])
+    assert any(theirs for theirs, _ in folds) and all(past for theirs, past in folds if theirs)
+    assert not any(past for theirs, past in folds if not theirs)
+
+
+def test_a_person_beside_the_robots_wall_is_told_of_it(monkeypatch, tmp_path):
+    from mahjong.match_screen import Screen
+    post, posted = Screen.post, []
+    monkeypatch.setattr(Screen, "post", lambda self, title, text="", **kwargs: (posted.append(text), post(self, title, text, **kwargs))[1])
+    hand(monkeypatch, tmp_path, [*HAND, "NW"], stop_at="Your discard", menu={"seat": 1})
+    assert play_match.BESIDE_WALL in posted[-1]
+
+
+def leaves_it(monkeypatch, times):
+    """The person leaves the robot's discard on its spot the first `times` they have their turn."""
+    answer, left = Person.answer, [times]
+
+    def leaving(self, q):
+        mat = self.tables[0].rig.mat if self.tables else None
+        on_spot = [t for t in mat.tiles if math.dist(t["xy"], match_arm.PILE["xy"]) < 0.045] if mat else []
+        got = answer(self, q)
+        if on_spot and left[0] and q["title"] == "Your discard":
+            left[0] -= 1
+            mat.tiles.extend(t for t in on_spot if t not in mat.tiles)
+        elif on_spot and q["title"].startswith(("Move the tile", "Take the robot's")):
+            mat.tiles[:] = [t for t in mat.tiles if t not in on_spot]
+        return got
+    monkeypatch.setattr(Person, "answer", leaving)
+
+
+def test_a_discard_named_by_hand_has_the_spot_cleared_too(monkeypatch, tmp_path):
+    """Or the robot drops its next one onto its last."""
+    leaves_it(monkeypatch, 1)
+    folder, person, _ = hand(monkeypatch, tmp_path, [*HAND, "NW"], on={"Your discard": {"button": 4}}, stop_at="Which tile did you discard?")
+    titles = [q["title"] for q in person.asked]
+    assert person.asked[titles.index("Your discard")]["buttons"][4] == "Name my discard myself"
+    assert titles.index("Move the tile off the robot's spot") < titles.index("Which tile did you discard?")
+
+
+def test_a_question_about_the_spot_isnt_asked_with_a_tile_in_the_jaws(monkeypatch, tmp_path):
+    leaves_it(monkeypatch, 1)
+    ask, held = match_arm.ArmTable.clear_spot, []
+    from mahjong.match_screen import Screen
+    screen_ask = Screen.ask
+
+    def asking(self, title, *args, **kwargs):
+        if title.startswith("Move the tile"):
+            held.append(tables[0].player.in_jaws)
+        return screen_ask(self, title, *args, **kwargs)
+    tables = []
+    monkeypatch.setattr(match_arm.ArmTable, "clear_spot", lambda self, *a: (tables.append(self), ask(self, *a))[1])
+    monkeypatch.setattr(Screen, "ask", asking)
+    hand(monkeypatch, tmp_path, [*HAND, "NW", "4D"], throws=["RD"])
+    assert held == [None]
 
 
 def test_a_tile_drawn_ahead_isnt_held_for_long(monkeypatch, tmp_path):
@@ -298,9 +379,11 @@ def test_a_discard_the_camera_cant_be_sure_of_is_asked_about(monkeypatch, tmp_pa
         return {"tile_name": name, "xy": (x, y), "confidence": 0.9, "votes": votes or {name: 1.0}}
     table.before = [tile("1C")]
 
-    def read(*now, yours=("1C",), robots=("NW",)):
+    def read(*now, yours=("1C",), robots=("NW",), claimed=None):
         seen[:] = now
-        return table.your_discard(robots, yours)
+        return table.your_discard(robots, yours, claimed)
+    assert read(tile("1C"), tile("SW", 0.35), robots=(), claimed="SW") == ("SW", False)                            # the robot's they took, for the meld: theirs isn't seen
+    assert read(tile("1C"), tile("SW", 0.35), tile("5D", 0.4), robots=(), claimed="SW") == ("5D", True)
     assert read(tile("1C"), tile("5D", 0.35)) == ("5D", True)
     assert read(tile("1C"), tile("1C", 0.35)) == ("1C", True)                       # another copy of one that's there
     assert read(tile("1C", 0.45), tile("5D", 0.35)) == ("5D", True)                 # the old one nudged along

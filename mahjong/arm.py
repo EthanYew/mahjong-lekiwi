@@ -179,6 +179,8 @@ class Arm:
     recoveries = 0          # times on_lost got it back: a pickup or an episode running across one doesn't count
     last_sent = None        # every joint's last command, to tell on reopening whether the servos got it
 
+    fold_by = None      # a pose the arm folds and unfolds past while it's set, for a person's hands on the far side of the mat (match_arm.py)
+
     def __init__(self, robot, sleep=time.sleep):
         self.robot = robot
         self.sleep = sleep
@@ -370,6 +372,15 @@ class Arm:
         if self.is_at_rest():
             self.move_to({j: config.RAISED_REST[j] for j in config.ARM_JOINTS}, RAISE_TIME_S)
 
+    def swing_out(self, target, y):
+        """From rest to `target` over the mat at y. With `fold_by`, past that pose to the far half (y < 0): in one move the jaws swing out to x 0.27 on the way."""
+        self.raise_from_rest()
+        if self.fold_by is not None and y < 0:
+            self.move_to({j: self.fold_by[j] for j in config.ARM_JOINTS}, MOVE_TIME_S)
+            self.travel(target)
+        else:
+            self.move_to(target, MOVE_TIME_S)
+
     def step_aside(self):
         """From rest, out of the overhead camera's view of the wall's near end, which the folded arm's jaws cover: the raised rest, turned toward the
         hand and no lower. step_back returns to the raised rest, so the next hover leaves by the way it always has."""
@@ -473,6 +484,8 @@ class Arm:
         if self.is_at_rest():           # at the other rest: only the wrist differs, so turn it in place
             self.move_to({j: rest[j] for j in config.ARM_JOINTS}, RAISE_TIME_S)
             return
+        if self.fold_by is not None:
+            self.go_to_pose(self.fold_by, direct=True)
         self.lift()
         self.move_to({j: config.RAISED_REST[j] for j in config.ARM_JOINTS}, MOVE_TIME_S)
         self.move_to({j: rest[j] for j in config.ARM_JOINTS}, RAISE_TIME_S)
@@ -497,8 +510,7 @@ class Arm:
             log("  straight to the hover, not via rest")
             self.travel(first)
         else:
-            self.raise_from_rest()
-            self.move_to(first, MOVE_TIME_S)
+            self.swing_out(first, y)
         self.sleep(SETTLE_S)
         settled = self._settle(x, y, offset_m + extra, clearance_m, gripper,
                                offset_m - MAX_LOWER_M, offset_m + MAX_EXTRA_RAISE_M, log, heading_deg)
@@ -595,8 +607,7 @@ class Arm:
         if direct and not self.is_at_rest():
             self.travel(above)
         else:
-            self.raise_from_rest()
-            self.move_to(above, MOVE_TIME_S)
+            self.swing_out(above, y)
         self.sleep(SETTLE_S)
         settled = self._set_down(x, y, above_offset, target, held, heading_deg)
         released_at = settled["clearance_m"]

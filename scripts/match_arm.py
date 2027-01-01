@@ -60,13 +60,6 @@ def choices(question):
     return HOW_TO_ANSWER.sub("", question).strip(), buttons
 
 
-def back_by_the_base(arm, pose_name):
-    """To rest from a set-down on the drop zone with the person's hands about: past the base camera's pose. Straight from the far slots, where the
-    zone can be now (ArmTable.trade), the jaws swing out to x 0.27, the edge of AREA; this way they stay under 0.22 (simulated arm, FK)."""
-    arm.go_to_pose(camera_poses.get(pose_name)["pose"], direct=True)
-    arm.rest()
-
-
 class Masked:
     """The terminal, with every tile's name blotted out while `on`: face-down play prints what it reads. The session's log, which is
     written beside it, keeps them."""
@@ -305,7 +298,7 @@ class ArmTable:
     def your_turn_began(self, turn):
         """What lies in AREA before the person discards. `turn` says which turn it is: asked something else in between, they may have discarded
         already. The robot's last discard may still lie on PILE, turned up or not: it isn't one of them, as they move it from there now, and it's
-        known by name (`thrown` in your_discard, which sees to it that PILE is clear before the next drop)."""
+        known by name (`thrown` in your_discard; clear_spot sees to it that it's gone before the next drop)."""
         if self.before_of == turn:
             return
         with self.arm_moves():
@@ -313,18 +306,28 @@ class ArmTable:
             tiles = self.scan()
         self.before, self.before_of = [t for t in self.in_area(tiles) if math.dist(t["xy"], PILE["xy"]) > PILE_CLEAR_M], turn
 
-    def your_discard(self, robots, yours=()):
+    def clear_spot(self, claimed=None):
+        """What the camera sees once nothing lies on PILE, where the next discard drops. `claimed`: the robot's discard the person took, which goes in
+        their meld and not in AREA."""
+        title, text = ("Move the tile off the robot's spot", "Anywhere else in the discard area: the robot's next discard is dropped there.") if claimed is None else \
+            (f"Take the robot's {claimed} for your meld", "Lay the meld face up on your side, out of the discard area.")
+        while True:
+            with self.arm_moves():
+                self.rig.arm.rest()
+                tiles = self.scan()
+            if layout.nearest_tile(tiles, PILE["xy"], PILE_CLEAR_M) is None:
+                return tiles
+            self.person_next()
+            if self.screen.ask(title, text, buttons=[("Done", False)], fixes=[("It's clear", True)], picture=self.picture, mark=["pile"]):
+                return [t for t in tiles if math.dist(t["xy"], PILE["xy"]) > PILE_CLEAR_M]
+
+    def your_discard(self, robots, yours=(), claimed=None):
         """(the person's new discard as the camera names it, whether that's sure), or (None, False). `robots`, `yours`: the names each has thrown so far.
         Only the newest has to be in view: the area holds few tiles, so an older one may be gone, or the new one lie where it was. The robot's
-        last they may only now have turned up and put there."""
+        last they may only now have turned up and put there, the one they `claimed` too, which isn't among `robots`."""
+        robots = [*robots, claimed] if claimed else robots
         thrown = robots[-1] if robots else None
-        with self.arm_moves():
-            self.rig.arm.rest()
-            tiles = self.scan()
-        if layout.nearest_tile(tiles, PILE["xy"], PILE_CLEAR_M) is not None:    # the next drop would land on it
-            self.screen.ask("Move the tile off the robot's spot", "Anywhere else in the discard area: the robot's next discard is dropped there.",
-                            buttons=[("Done", True)], picture=self.picture, mark=["pile"])
-        seen = self.in_area(tiles)
+        seen = self.in_area(self.clear_spot(claimed))
         before = [t["tile_name"] for t in self.before]
         why, gone, now, swapped = [], [], list(seen), []
         for was in self.before:             # by place first
@@ -510,7 +513,9 @@ class ArmTable:
     def draw_ahead(self, off_the_wall=lambda: None):
         """The robot's next tile, drawn and read while the person has their turn (the owner's call, 2027-01-01), a question to them already up
         (Screen.post). Its name waits for `draw`: nothing the robot decides before then may go by it. Afterwards the arm is folded, the tile in
-        its jaws for as long as HELD_WAIT_S allows, then on the drop zone. `off_the_wall`: called once the tile is, for the checkpoint."""
+        its jaws for as long as HELD_WAIT_S allows, then on the drop zone. Until the robot's turn every fold goes past the base camera (Arm.fold_by):
+        straight from the far slots, where the zone can be now (trade), the jaws swing out to x 0.27, the edge of AREA. `off_the_wall`: called once the tile is, for the checkpoint."""
+        self.rig.arm.fold_by = camera_poses.get(self.rig.pose_list[-1])["pose"]
         self.ahead = {"read": self.take_next()}
         off_the_wall()
         with self.arm_moves():
@@ -518,11 +523,12 @@ class ArmTable:
         if self.player.in_jaws is not None and not self.screen.answered(max(HELD_WAIT_S - (time.monotonic() - self.shown_since), 0)):
             with self.arm_moves() as p:
                 self.must(p.onto_zone())
-                back_by_the_base(self.rig.arm, self.rig.pose_list[-1])
+                self.rig.arm.rest()
                 p.reached_in()
 
     def draw(self):
         """The robot's next tile: the one drawn ahead, or the wall's. As take_next."""
+        self.rig.arm.fold_by = None
         if self.ahead is None:
             return self.take_next()
         ahead, self.ahead = self.ahead, None
@@ -569,6 +575,7 @@ class ArmTable:
         """The tile at `slot` among the discards. A drawn tile that's kept stays where it is, on the drop zone: its place is `slot`'s now, and the emptied one
         is the drop zone (`trade`). `claimed`: the person's tile the robot took, which they lay in the emptied place: the drop zone may have
         the robot's next one."""
+        self.rig.arm.fold_by = None
         with self.arm_moves() as p:
             p.emptied = None
             if slot == DRAWN and p.in_jaws is not None:         # straight from the base camera to the discards

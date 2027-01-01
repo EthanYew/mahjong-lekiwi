@@ -56,6 +56,7 @@ MENU = [
 ]
 SEAT = {"name": "seat", "label": "Where you sit", "options": [("Across from the robot", "across"), ("At its left", "left"), ("At its right", "right")], "default": "across"}
 DISCARDS = {"name": "on_table", "label": "Where discards go", "options": [("On the table", True), ("In a container", False)], "default": True}      # the arm's only
+BESIDE_WALL = "The robot's wall is on your side of the table: keep your hands and your own tiles well clear of it until the arm has folded."      # for the seat at its left
 SORT = {"name": "sort", "label": "Laying the robot's tiles", "options": [("You put them on their outlines", False), ("You put them down roughly, the arm sorts them", True)], "default": False}     # on the arm with the scripted pick only
 
 
@@ -672,17 +673,20 @@ class Play:
             return self.ask("Your discard", text, **options)
         text = self.with_refusal(text)
         self.now(HUMAN, "you", what, "Draws its next tile: keep your hands clear of its rows and its wall")
-        self.screen.post("Your discard", "THE ARM IS MOVING: it draws its next tile. Keep your hands on your side and in the discard area.\n" + text, **options)
+        self.screen.post("Your discard", "THE ARM IS MOVING: it draws its next tile. " + (BESIDE_WALL if self.seat == "left" else "Keep your hands on your side and in the discard area.") + "\n" + text,
+                         **options)
         self.table.draw_ahead(self.checkpoint)          # nothing in the game has changed since this step's, but the tile has left the wall
         self.now(HUMAN, "you", what, "Has its next tile, and waits for you")
         return self.screen.collect(text)
 
     def read_discard(self, by_hand):
         """The person's discard: the camera's name for it when it's sure of one, else theirs. None: they went back."""
-        name, sure = None, False
+        name, sure, claimed = None, False, None if self.match.phase == "draw" else self.match.claimed[-1]["name"]
+        if by_hand and self.on_table():
+            self.table.clear_spot(claimed)
         if not by_hand:
             self.now(HUMAN, "robot", "Keep your hands off the table", "Reads your discard")
-            name, sure = self.table.your_discard(self.match.discards[ROBOT], self.match.discards[HUMAN])
+            name, sure = self.table.your_discard(self.match.discards[ROBOT], self.match.discards[HUMAN], claimed)
             name = name if name in self.names() else None
         if name and sure:
             return name
