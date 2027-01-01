@@ -151,7 +151,7 @@ def test_a_stop_at_the_straighten_question_still_sets_the_tile_down():
     run = crude_run.Run.__new__(crude_run.Run)
     run.turn_no, run.in_jaws, run.broke, run.moved = 1, None, lambda *a, **k: None, set()
     run.ask = lambda q: (_ for _ in ()).throw(KeyboardInterrupt)
-    run.rig = types.SimpleNamespace(set_down=lambda pick, frm, spot, layer, ask: ask("?"))
+    run.rig = types.SimpleNamespace(set_down=lambda pick, frm, spot, layer, ask, **_: ask("?"))
     with pytest.raises(KeyboardInterrupt):
         run.set_down("set_on_zone", "the pick", None, ZONE, "top")
     assert run.in_jaws == ("the pick", "top")

@@ -28,14 +28,13 @@ import numpy as np  # noqa: E402
 from mahjong import config, drift_guard, layout, lay, return_place  # noqa: E402
 from mahjong.config import BACK  # noqa: E402
 from mahjong.perception import drain_stdin, is_back  # noqa: E402
-from mahjong.scripted_pick import ScriptedPick  # noqa: E402
+from mahjong.scripted_pick import ScriptedPick, jaws_yaw  # noqa: E402
 from mahjong.sim import SimPolicy  # noqa: E402
 
 LAYOUT = bench.SCRIPT_LAYOUT        # where the arm is now
 
 
 NAME_LOOKS = 3                  # scans for --tile's name before a person is asked
-TURN_BACK_DEG = 82.0            # a tile looks the same turned round: past this the jaws take it the other way about, where the wrist has more roll left
 
 
 def outside_m(xy):
@@ -214,7 +213,7 @@ class Scripted:
             return self.leave_alone(tile, f"{beside['id']}'s tile is too close for the jaws. Move them apart", "no_room_for_jaws")
         hover = super().hover_over(tile, perturb, spot)
         if hover is not None:
-            self.policy.aim(tile["xy"], yaw - 180.0 if yaw > TURN_BACK_DEG else yaw)
+            self.policy.aim(tile["xy"], jaws_yaw(yaw))
         return hover
 
     def check_landing(self, held, placed, tiles, scan_n):
