@@ -634,15 +634,15 @@ class Arm:
         self.raise_from_rest()
         self.move_to({j: pose[j] for j in config.ARM_JOINTS}, duration)
 
-    def discard(self, pose, direct=False, rest_after=True):
+    def discard(self, pose, direct=False, rest_after=True, still_held=None):
         """Let the held tile go over the discard container (`pose`: config.discard_pose()), then rest. Goes via rest
         first (go_to_pose doesn't lift from over the mat) unless `direct`, where the caller has lifted clear (play).
         `rest_after` False: stay over the container, jaws open (face-down play's next move starts there).
-        Returns whether the jaws still read as holding a tile on arrival. Bench, record, wall_test and crude_run share it."""
+        Returns whether the jaws still read as holding a tile on arrival (`still_held()`, for a caller that knows of shallow grips; else `holding`). Bench, record, wall_test and crude_run share it."""
         if not direct:
             self.rest()
         self.go_to_pose(pose, direct=direct)
-        held = self.holding()[0]
+        held = still_held() if still_held else self.holding()[0]
         self.set_gripper(config.GRIPPER_RELEASE)
         if rest_after:
             self.rest()

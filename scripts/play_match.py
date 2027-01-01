@@ -10,9 +10,9 @@
    "You and the robot": nothing on the page or in the terminal gives away the robot's tiles. "With an operator": someone at the terminal,
    out of the player's sight, checks every tile the robot reads (Enter if it's right, or its name). mahjong/rules.py says what scores.
 2. You lay the tiles as the page says. The arm picks up each of its 13, reads it and puts it back.
-3. The robot draws, and lays its discard green side up in front of its hand: turn it up and slide it into the discard area. For each one
+3. The robot draws, and drops its discard on its spot in the discard area: turn it up and move it off the spot. For each one
    you press Pass, a claim or Win; there's no timer. (Or play with a container: the menu asks.)
-4. On your turn you draw from your own wall, lay your discard face up anywhere in the area, take your hands away and press the button: the
+4. On your turn you draw from your own wall, lay your discard face up in the area, off that spot, take your hands away and press the button: the
    overhead camera names it. If the robot takes it, you put it on the drop zone, either side up, and the arm puts it in its hand.
 5. It ends with a win, or when a wall runs out.
 
@@ -497,7 +497,7 @@ class Play:
         buttons.append(("Win", ("win",)))
         fixes = [(f"It isn't {tile}", ("name",)), ("Another tile on the table has the wrong name", ("rename",))]
         self.now(ROBOT, "you", "Pass, or take the tile", f"Has discarded {tile} and waits for you")
-        text = "Turn it face up and slide it into the discard area, or take it." if self.on_table() else self.sim_thrown()
+        text = "Turn it face up and move it off its spot, anywhere out of the arm's way, or take it." if self.on_table() else self.sim_thrown()
         do, *more = self.ask(f"The robot discarded {tile}", text, mark=["pile"] if self.on_table() else [], buttons=buttons, fixes=fixes)
         if do == "pass":
             m.human_passes()
@@ -592,7 +592,7 @@ class Play:
         self.now(HUMAN, "you", "Draw a tile, then discard one" if draws else "Lay out your meld, then discard a tile", "Waits for you")
         first = "Draw a tile from your wall." if draws else f"Take the robot's tile and lay the meld {' '.join(m.melds[HUMAN][-1]['tiles'])} face up on your side."
         if self.on_table():
-            got = self.ask("Your discard", f"{first}\nLay your discard FACE UP anywhere in the discard area and take your hands away: the arm moves next.",
+            got = self.ask("Your discard", f"{first}\nLay your discard FACE UP in the discard area, off the robot's spot, and take your hands away: the arm moves next.",
                            buttons=[("I've discarded", ("read",)), *buttons], fixes=[("Name my discard myself", ("name",)), *fixes])
         else:
             got = self.ask("Your discard", f"{first}\nDrop your discard in the container and take your hands away. Then press which tile it was: the arm moves next.",
@@ -616,8 +616,7 @@ class Play:
         name, sure = None, False
         if not by_hand:
             self.now(HUMAN, "robot", "Keep your hands off the table", "Reads your discard")
-            thrown = self.match.discards[ROBOT]
-            name, sure = self.table.your_discard(thrown[-1] if thrown else None, [*thrown, *self.match.discards[HUMAN]])
+            name, sure = self.table.your_discard(self.match.discards[ROBOT], self.match.discards[HUMAN])
             name = name if name in self.names() else None
         if name and sure:
             return name

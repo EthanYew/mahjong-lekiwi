@@ -72,8 +72,9 @@ Autonomous play: names, questions, the window and the drop zone. Evidence in `do
   On the arm, `match_arm.py` blots tile names out of face-down play's questions
   and terminal lines unless there's an operator (`Masked`): a new print or `ask` is covered only if it goes through `ArmTable.tell`/`ask`.
   `tests/test_match.py` swaps the concealed tiles at every step of whole hands and compares what's shown: a new step goes in its list.
-- **Without a container the arm sets its discard down, it doesn't drop it** (`match_arm.PILE`). The taught container pose lets go 255 mm above the mat (computed 2026-12-31). A
-  person's discard is found as the one new face-up tile in `AREA` since their turn began, so the "before" scan is taken once a turn. Neither has been tried on the arm.
+- **Without a container the arm drops its discard from about 70 mm up, in the discard area** (`match_arm.PILE`, `DROP_M`; the owner's call, 2027-01-01): no set-down, no look for
+  room, and it reaches x 0.33 there where a set-down stops at 0.24. Where it rolls isn't known. Its discards needn't stay in view, only leave the spot, so one gone from `AREA` mustn't make the person's read unsure, unless the names match. The drop isn't tried on the arm. A
+  person's discard is found as the one new face-up tile in `AREA` since their turn began, so the "before" scan is taken once a turn. On the arm (`20270101_114413_match`, 14 discards) it named 4 without asking and asked about 10.
 - **Sorting tiles laid roughly goes by a new look before every move, never by where a tile was sent** (`sort_hand.HandSort`, 2027-01-01). Tiles put back where they came from landed 4 mm
   off (median of 12), but ones carried from the wall to the drop zone 17 mm (5), and a slot leaves the jaws 6 mm: by memory one bad landing would be closed on. The arm folds before each look, which
   costs its travel. A tile on a slot that may have moved unseen loses its name and is read again: two swapped would be a silent wrong name. So does one shown but not yet on a slot; and a slot no look has seen its tile on goes to the person. One landing over `STRAY_M` off is set down again, once.

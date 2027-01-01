@@ -157,6 +157,7 @@ class SimPerception:
     back where the jaws opened (one higher up, e.g. over the discard container, doesn't), and tests can
     nudge() tiles as a knock or a person would, or flicker() one: left out of the next scans while still there."""
     intrinsics = {"fx": 590.0, "fy": 590.0, "ppx": 424.0, "ppy": 244.0}   # fitted to a real overview frame
+    lands_below_m = LANDS_ON_MAT_BELOW_M    # match_arm raises it: it drops its discards on the mat
     tile_boxes = None       # no detector on a rendered frame: layout.find_tile reads the colour alone
 
     def __init__(self, tiles=SIM_TILES, sees_backs=True):
@@ -220,7 +221,7 @@ class SimPerception:
         self.held = tile
 
     def release(self, xy, clearance_m):
-        if self.held is not None and clearance_m < LANDS_ON_MAT_BELOW_M:
+        if self.held is not None and clearance_m < self.lands_below_m:
             self.tiles.append({**self.held, "xy": self.in_camera_frame(xy)})
         self.held = None
 
