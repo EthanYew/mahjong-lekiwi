@@ -109,6 +109,7 @@ def test_the_target_needs_ten_hands_with_eight_clean_and_no_silent_error():
 def test_a_hand_revealed_at_the_start_is_its_own_setup():
     start = {"policy": "p", "layout": "l", "station": "L2"}
     assert hand_tally.setup_of({**start, "reveal": False}) == hand_tally.setup_of(start) != hand_tally.setup_of({**start, "reveal": True})
+    assert len({hand_tally.setup_of({**start, **w}) for w in ({}, {"wall_policy": "v20"}, {"wall_policy": "v21"})}) == 3
 
 
 def test_a_revealed_hand_neither_fills_nor_blocks_the_other_hands_ten():

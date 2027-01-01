@@ -401,7 +401,7 @@ class SimPolicy:
         closed_at = arm.tip_clearance()[0]
         arm.move_to({"gripper": 0.0}, 0.5)
         arm.robot.holding = True
-        if tile is not None:
+        if tile is not None and self.mat.held is not tile:      # a SimRobot that `grasps` has it already
             self.mat.grasp(tile)
         for height in (0.13, 0.10, 0.08):       # out to the side the IK runs out of height first (the left wall station)
             up, _ = kinematics.hover_command(x, y, height, 0.0)

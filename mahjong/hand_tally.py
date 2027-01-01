@@ -87,9 +87,10 @@ def _start(folder):
 def setup_of(start):
     """What has to be the same for hands to be counted together, from a session's start: the policy, the hand's layout and
     where the wall was (a station's id is in both wall layouts; one that doesn't say is from when there was one). A hand revealed at
-    the start (--reveal) is its own setup: its 13 starting tiles weren't picked, read and set back by the robot."""
+    the start (--reveal) is its own setup, and so is one whose unread stacks another policy picked (wall_policy): its 13 starting tiles weren't picked, read and set back by the robot."""
     return (f"{start.get('policy')}, {start.get('layout')}, station {start.get('station')} of "
-            f"{start.get('wall_layout') or wall_test.LAYOUT}" + (", hand revealed" if start.get("reveal") else ""))
+            f"{start.get('wall_layout') or wall_test.LAYOUT}" + (", hand revealed" if start.get("reveal") else "")
+            + (f", unread stacks by {start['wall_policy']}" if start.get("wall_policy") else ""))
 
 
 def carried_over(folder):

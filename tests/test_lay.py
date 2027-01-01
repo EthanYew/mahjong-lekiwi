@@ -212,7 +212,7 @@ def test_the_stations_around_the_hand_are_read_along_too_beside_a_hand_of_backs(
 
 
 @pytest.mark.parametrize("answer", ["", "g", "q"])
-def test_a_stack_not_read_along_the_wall_is_looked_at_again_then_asked_about(monkeypatch, answer):
+def test_a_stack_not_read_along_the_wall_is_looked_at_again_then_asked_about_or_left_to_the_policy(monkeypatch, answer):
     """Draw 5 of 20261229_201014_wall went by the station, 9 mm off, and moved the next stack."""
     from types import SimpleNamespace
 
@@ -222,18 +222,25 @@ def test_a_stack_not_read_along_the_wall_is_looked_at_again_then_asked_about(mon
     monkeypatch.setattr(face_down_rig, "wall_pictures", lambda *_: [])
     said, folded = [], []
 
-    def look(readings, station=STATION, sim=False):
+    def look(readings, station=STATION, sim=False, learned=None):
         said.clear()
         folded.clear()
         left = iter(readings)
         monkeypatch.setattr(lay, "wall", lambda *_: next(left))
-        rig = SimpleNamespace(args=SimpleNamespace(sim=sim), realsense=SimpleNamespace(intrinsics=K, T_cam_to_base=T), arm=SimpleNamespace(rest=lambda: folded.append(1)),
+        rig = SimpleNamespace(args=SimpleNamespace(sim=sim), learned=learned, realsense=SimpleNamespace(intrinsics=K, T_cam_to_base=T), arm=SimpleNamespace(rest=lambda: folded.append(1)),
                               session=SimpleNamespace(event=lambda *a, **k: None))
         return face_down_rig.look_at_wall(rig, station, "top", lambda text: (said.append(text), answer)[1])
     assert look([unread, read]) == read and not said            # the second look read it
     assert look([unread, unread, unread, read]) == {"": read, "g": unread, "q": None}[answer]        # Enter: two more looks before asking again
     assert len(said) == len(folded) == 1 and "forward or back" in said[0]
     assert look([unread], sim=True) == unread and not said
+    policy = SimpleNamespace(id="pickup_mat_cl_v20")            # the play scripts': no question
+    assert look([unread, unread], learned=policy) == {**unread, "learned": True} and not said and not folded
+    assert look([unread, read], learned=policy) == read and not said
+    pushed = {**unread, "near": {"why": "another stack stands nearer the robot", "nearer": True}}
+    assert look([pushed, pushed, read], learned=policy) == {"": read, "g": pushed, "q": None}[answer] and len(said) == 1
+    lost = {**unread, "across_m": None, "read": {"why": "no tile back's green there"}}         # not there at all: still a person's
+    assert look([lost, read], learned=policy) == {"": read, "g": lost, "q": None}[answer] and len(said) == 1
 
 
 @pytest.mark.parametrize("name", ["F4", "F7", "F3", "R2"])

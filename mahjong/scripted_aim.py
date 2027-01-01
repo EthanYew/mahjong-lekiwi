@@ -89,6 +89,8 @@ class Aims:
             if seen is None:
                 self.quitting = True
                 return None
+            if seen.get("learned"):         # not read forward and back: the default policy sees the tile itself, from over where the camera has it across the wall
+                return {"learned": True, "aim_xy": seen["xy"]}
             placed = seen["across_m"] is not None and not seen["far"]
             self.wall_read = placed and (self.args.sim or seen.get("along_m") is not None or spot["id"] not in lay.WALL_ALONG_AT)       # not a "g"
             return {"stack": stack, "aim_xy": seen["xy"]}
