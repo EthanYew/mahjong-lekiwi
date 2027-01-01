@@ -140,7 +140,8 @@ class ArmTable:
         sort: the robot's 13 are laid roughly and the arm puts them on their slots (sort_hand.py): the scripted pick only, with its look."""
         self.on_table = state.get("on_table", False) if state else on_table
         self.sort = sort
-        self.stillness = None           # (the wall's last picture, since when it has been still, when it was taken): stack_seen
+        self.stillness = None           # (the wall's picture as it became still, when that was, when it was last looked at): stack_seen
+        self.by_itself = self.on_table and setup.get("seat") != "left"           # the arm may go to a new stack it sees. Not beside a person, nor where they reach over to a container: they press the button
         self.must_ask = False           # the last name your_discard gave may be another tile's than the new one
         self.before, self.on_pile, self.before_of = [], [], None      # the tiles in AREA before the person's discard, those on PILE, and which turn that was
         self.screen, self.secret, self.moving, self.rig, self.player = screen, secret, False, None, None
@@ -324,7 +325,8 @@ class ArmTable:
         robots = [*robots, claimed] if claimed else robots
         thrown = robots[-1] if robots else None
         seen = self.in_area(self.look())
-        seen = [t for t in seen if not any(t["tile_name"] == was["tile_name"] and math.dist(t["xy"], was["xy"]) < SAME_PLACE_M for was in self.on_pile)]       # still there, unmoved
+        lay_there = [(t, was) for t in seen for was in self.on_pile if math.dist(t["xy"], was["xy"]) < SAME_PLACE_M]
+        seen = [t for t in seen if not any(t is at and t["tile_name"] == was["tile_name"] for at, was in lay_there)]       # still there, unmoved
         before = [t["tile_name"] for t in self.before]
         why, gone, now, swapped = [], [], list(seen), []
         for was in self.before:             # by place first
@@ -362,6 +364,9 @@ class ArmTable:
             found, self.must_ask = seen, True
         name = found[0]["tile_name"] if len(found) == 1 else None
         if name:
+            if any(found[0] is at for at, _ in lay_there):
+                why.append("one lay right there on the robot's spot, and may read as another now")
+                self.must_ask = True
             why += self.doubts(found[0])
             # one tile read two ways looks the same as a new one: in its place, or slid along
             if any(name in identity.scan_votes(was) or name in identity.misread_from(was["tile_name"]) or was["tile_name"] in identity.scan_votes(found[0]) for was in gone) or \
@@ -524,8 +529,8 @@ class ArmTable:
         small = cv2.GaussianBlur(frame[v0:v1, u0:u1], (0, 0), 2)
         was, since, at = self.stillness or (None, now, now)
         if was is None or now - at > LOOKS_S or (cv2.absdiff(was, small).max(axis=2) > STILL_LEVELS).mean() > STILL_SHARE:
-            since = now
-        self.stillness = small, since, now
+            was, since = small, now         # kept until then: against the look just before, a slow hand never changes enough
+        self.stillness = was, since, now
         return now - since >= STILL_S
 
     def stack_there(self):
@@ -591,7 +596,7 @@ class ArmTable:
             plan = face_down_play.next_draw(p.turn_no, p.wall_left)
             if plan["feed_before"]:
                 self.rig.arm.rest()
-                if self.stack_there():        # laid while they played, whether they said so or not
+                if self.by_itself and self.stack_there():        # laid while they played, whether they said so or not
                     p.reached_in()
                 elif p.feed_wall() == "e":
                     p.turn_no -= 1

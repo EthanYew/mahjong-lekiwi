@@ -359,6 +359,13 @@ def stands(frame, station, layer, intrinsics, T_cam_to_base):
     return bool(clear.mean() >= 0.5 and green.sum() >= STANDS * clear.sum())
 
 
+def alone(frame, station, layer, intrinsics, T_cam_to_base):
+    """Whether a tile stands on the station and none a tile nearer the robot, a wall pushed too far (none of those 51 pictures had one there, and none was taken for it)."""
+    a, length = math.radians(station.get("yaw_deg") or 0.0), config.TILE_FACE_M[0]
+    nearer = {**station, "xy": [station["xy"][0] - length * math.cos(a), station["xy"][1] - length * math.sin(a)]}
+    return stands(frame, station, layer, intrinsics, T_cam_to_base) and not any(stands(frame, nearer, level, intrinsics, T_cam_to_base) for level in ("top", "bottom"))
+
+
 def wall(frames, station, layer, intrinsics, T_cam_to_base):
     """Where the wall's nearest stack stands against its station: {"xy": what to aim at (FLAT_NEARER_M in it), "across_m", "along_m": how far it strays across the wall and along it
     (+ away from the robot; None: not read, as at every station outside WALL_ALONG_AT), "far": too far to go for, "read": measure's, "near": near_end's}. Along is read off the near end, which the parked

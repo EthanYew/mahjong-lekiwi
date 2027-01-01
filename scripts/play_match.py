@@ -339,11 +339,11 @@ class Play:
         new.write_text(json.dumps(state))
         new.replace(path)
 
-    def ask(self, title, text="", a_click=False, **kwargs):
-        """a_click: answered with nothing but a click, so a tile drawn ahead stays in the jaws for as long as it may be held. Set down and picked up again it cost about 40 s
+    def ask(self, title, text="", hold=False, **kwargs):
+        """hold: nothing in it needs the arm's rows clear, so a tile drawn ahead stays in the jaws for as long as it may be held. Set down and picked up again it cost about 40 s
         on 11 of 30 turns (20270101_194027_match)."""
         text = self.with_refusal(text)
-        if a_click and self.table.kind != "sim" and self.table.has_next():
+        if hold and self.table.kind != "sim" and self.table.has_next():
             self.screen.post(title, text, **kwargs)
             if not self.screen.answered(self.table.may_hold_s()):
                 was = self.status
@@ -365,9 +365,9 @@ class Play:
         self.refused = ""
         return text
 
-    def pick_one(self, title, text="", buttons=(), a_click=False, **pick):
+    def pick_one(self, title, text="", buttons=(), hold=False, **pick):
         """One tile's name, or the value of a button pressed instead."""
-        got = self.ask(title, text, a_click, buttons=buttons, pick={"count": 1, "names": self.names(), **pick})
+        got = self.ask(title, text, hold, buttons=buttons, pick={"count": 1, "names": self.names(), **pick})
         return got[0] if isinstance(got, list) else got
 
     def names(self):
@@ -679,7 +679,7 @@ class Play:
         m, more = self.match, self.match.left[ROBOT] > 0
         stack = more and self.table.needs_stack()
         ahead = more and not stack and self.on_table() and self.table.ahead is None      # not with a container: they reach to where the arm goes
-        watch = stack and self.on_table() and self.seat != "left"
+        watch = stack and self.table.by_itself
         buttons = [("Win", ("win",)), ("Kong", ("kong",)), ("My wall is empty", ("empty",))] if draws else []
         if stack:
             buttons.insert(0, ("The robot's stack is laid", ("stack",)))
@@ -696,20 +696,21 @@ class Play:
             lines.append("Drop your discard in the container and take your hands away. Then press which tile it was: the arm moves next.")
             options = {"buttons": buttons, "fixes": fixes, "pick": {"count": 1, "names": self.names(), "label": "Discard"}}
         what, text = "Draw a tile, then discard one" if draws else "Lay out your meld, then discard a tile", "\n".join(lines)
+        refused = self.with_refusal("")
+        text = "\n".join(t for t in (refused, text) if t)
         if watch:
             self.now(HUMAN, "you", "Lay the robot's next stack. " + what, "Waits for its stack: it draws as soon as that stands there")
             self.table.person_next()
-            self.screen.post("Your discard", self.with_refusal(text), **options)
+            self.screen.post("Your discard", text, **options)
             while not self.screen.answered(0.2) and not self.table.stack_seen():
                 pass
             if self.screen.answered():
                 return self.screen.collect()
             self.table.stack_laid()
-            text = "\n".join(lines[1:])
+            text = "\n".join(t for t in (refused, *lines[1:]) if t)
         elif not ahead:
             self.now(HUMAN, "you", what, "Waits for you")
-            return self.ask("Your discard", text, **options)
-        text = self.with_refusal(text)
+            return self.ask("Your discard", text, hold=self.on_table(), **options)
         self.now(HUMAN, "you", what, "Draws its next tile: keep your hands clear of its rows and its wall")
         moving = ("THE ARM IS MOVING: it draws its next tile. " + (BESIDE_WALL if self.seat == "left" else "Keep your hands on your side and in the discard area.") + "\n" + text)
         if watch:
@@ -732,7 +733,7 @@ class Play:
             return name
         self.now(HUMAN, "you", "Say which tile you discarded", "Isn't sure of it" if name else "Waits for you")
         text = "" if by_hand else f"The camera thinks it's {name}." if name else "The camera can't tell which tile is new."
-        return self.pick_one("Which tile did you discard?", text, a_click=True, buttons=[*([(f"Yes, {name}", name)] if name else []), ("Back", None)])
+        return self.pick_one("Which tile did you discard?", text, hold=True, buttons=[*([(f"Yes, {name}", name)] if name else []), ("Back", None)])
 
     def check_end(self):
         """The robot's tiles against what it took them for, once the hand is over and there's nothing left to give away."""

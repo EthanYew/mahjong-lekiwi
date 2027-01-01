@@ -240,11 +240,11 @@ def test_a_stack_not_read_along_the_wall_is_looked_at_again_then_asked_about_or_
     assert look([pushed, pushed, read], learned=policy) == {"": read, "g": pushed, "q": None}[answer] and len(said) == 1
     lost = {**unread, "across_m": None, "read": {"why": "no tile back's green there"}}         # not there at all: still a person's
     for stands in (False, True):
-        monkeypatch.setattr(lay, "stands", lambda *_, stands=stands: stands)
+        monkeypatch.setattr(lay, "alone", lambda *_, stands=stands: stands)
         assert look([lost, read], learned=policy) == read and not said               # a hand was in the way, say
     assert look([lost, lost], learned=policy) == {**lost, "learned": True} and not said          # there, if not how it lies: the policy sees it itself
     assert look([lost, lost, read]) == {"": read, "g": lost, "q": None}[answer] and len(said) == 1           # no policy to go
-    monkeypatch.setattr(lay, "stands", lambda *_: False)
+    monkeypatch.setattr(lay, "alone", lambda *_: False)
     assert look([lost, lost, read], learned=policy) == {"": read, "g": lost, "q": None}[answer] and len(said) == 1
 
 
@@ -308,6 +308,7 @@ def test_whether_a_stack_stands_on_the_station(layer):
     for along_mm, there in ((0, True), (6, True), (-6, True), (35, False), (30, False), (28, False)):
         assert lay.stands(stack(along_mm, level), STATION, layer, K, T) == there, along_mm
     assert not lay.stands(mat(), STATION, layer, K, T)
+    assert lay.alone(stack(0, level), STATION, layer, K, T) and not lay.alone(stack(-35, level), STATION, layer, K, T)          # pushed a whole tile too far
 
 
 def test_the_arms_ring_hides_what_it_covers_and_a_stripe_doesnt():

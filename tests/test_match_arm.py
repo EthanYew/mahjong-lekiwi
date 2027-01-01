@@ -367,6 +367,40 @@ def test_beside_the_robots_wall_the_arm_waits_for_the_button(monkeypatch, tmp_pa
     assert any('press "The robot\'s stack is laid"' in q["text"] and "by itself" not in q["text"] for q in person.asked)
 
 
+def test_beside_the_robots_wall_a_stack_not_told_of_is_asked_for(monkeypatch, tmp_path):
+    waited = stack_appears(monkeypatch, seen=False)
+    monkeypatch.setattr(match_arm.ArmTable, "stack_seen", lambda self: pytest.fail("looked"))
+    _, person, _ = hand(monkeypatch, tmp_path, [*HAND, "NW", "4D", "6B", "8C"], throws=["RD", "GD"], menu={"seat": 1})
+    assert waited and "The robot needs a hand" in [q["title"] for q in person.asked]
+
+
+def test_the_button_pressed_once_the_arm_has_drawn_costs_nothing(monkeypatch, tmp_path):
+    """And why the last thing wasn't allowed stays on the page when the stack is seen."""
+    answer, late = Person.answer, []
+
+    def presses_late(self, q):
+        if q["title"] == "Your discard" and "The robot's stack is laid" in q["buttons"] and not late:
+            while "THE ARM IS MOVING" not in (shown := json.loads(fetch(self.url, "/state", seen=-1)[1])["question"])["text"]:
+                time.sleep(0.02)
+            late.append(shown)
+        return answer(self, q)
+    monkeypatch.setattr(Person, "answer", presses_late)
+    monkeypatch.setattr(match_arm.lay, "stands", lambda *_: True)
+    monkeypatch.setattr(match_arm, "STILL_S", 0.05)
+    monkeypatch.setattr(match_arm, "HELD_WAIT_S", 600)
+    ask = play_match.Play.ask_discard
+
+    def refused_before(self, draws):
+        if self.table.needs_stack():
+            self.refused = "Not that."
+        return ask(self, draws)
+    monkeypatch.setattr(play_match.Play, "ask_discard", refused_before)
+    folder, person, _ = hand(monkeypatch, tmp_path, [*HAND, "NW", "4D", "6B", "8C"], throws=["RD", "GD"])
+    assert late and "Not that." in late[0]["text"]
+    assert not [e for e in events(folder, "crude_set_down") if e["step"] == "set_on_zone" and e["turn"] == 3]
+    assert len([e for e in events(folder, "crude_pick") if e["step"] == "draw" and e["turn"] == 3]) == 1
+
+
 def test_a_hand_moving_at_the_wall_keeps_the_arm_waiting(monkeypatch, tmp_path):
     _, _, table = hand(monkeypatch, tmp_path, [*HAND, "NW"], stop_at="Your discard")
     camera, now = face_down_rig.table_of(table.rig), [100.0]
@@ -386,6 +420,8 @@ def test_a_hand_moving_at_the_wall_keeps_the_arm_waiting(monkeypatch, tmp_path):
         return table.stack_seen()
     assert [look() for _ in range(5)] == [False, False, False, True, True]
     assert [look(at) for at in (0, 10, 20, 30)] == [False] * 4                  # a hand comes in, and moves
+    assert [look() for _ in range(4)] == [False, False, False, True]
+    assert [look(at) for at in range(40, 52, 2)] == [False] * 6                 # slowly: too little from one look to the next
     assert [look() for _ in range(4)] == [False, False, False, True]
     assert not look(after=5)                                                    # nobody looked in between
     standing[0] = False
@@ -529,6 +565,7 @@ def test_a_discard_the_camera_cant_be_sure_of_is_asked_about(monkeypatch, tmp_pa
     table.on_pile = [tile("3B", x, y), tile("NW", x + 0.03, y)]                     # nobody moved the robot's from its spot
     assert read(tile("3B", x, y), tile("NW", x + 0.03, y), tile("5D", 0.4), yours=()) == ("5D", True)
     assert read(tile("3B", x, y), tile("NW", x + 0.03, y), yours=()) == (None, False)
+    assert read(tile("8B", x, y), tile("NW", x + 0.03, y), yours=()) == ("8B", False) and table.must_ask       # that 3B read another way, or theirs right on it
     table.on_pile = []
     table.before = [tile("7C")]
     assert read(tile("8C", 0.35)) == ("8C", False)                                  # identity.ALWAYS_ASK_READS: that 7C may have been an 8C
@@ -617,7 +654,7 @@ def test_a_discard_lost_on_the_swing_to_its_spot_is_asked_about(monkeypatch, tmp
 def test_tiles_on_the_robots_spot_hold_nothing_up(monkeypatch, tmp_path):
     """The owner's call (2027-01-01): the person's discard, or the robot's last, may lie where the next one drops."""
     lay = Person.lay
-    monkeypatch.setattr(Person, "lay", lambda self, name: self.tables[0].rig.mat.tiles.append({"tile_name": name, "xy": list(match_arm.PILE["xy"]), "yaw_deg": 0.0})
+    monkeypatch.setattr(Person, "lay", lambda self, name: self.tables[0].rig.mat.tiles.append({"tile_name": name, "xy": [match_arm.PILE["xy"][0] + 0.02, match_arm.PILE["xy"][1]], "yaw_deg": 0.0})
                         if self.asked[-1]["title"] == "Your discard" and name == "RD" else lay(self, name))
     folder, person, _ = hand(monkeypatch, tmp_path, [*HAND, "NW", "4D"], throws=["RD"])
     titles = [q["title"] for q in person.asked]
