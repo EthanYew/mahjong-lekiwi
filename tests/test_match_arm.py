@@ -643,3 +643,53 @@ def test_an_unsure_tile_is_shown_again_without_asking_anyone(monkeypatch, tmp_pa
     folder, person, table = rough(monkeypatch, tmp_path, laid(), reads=[("1C", 0.3), "1C", ("2C", 0.3), *HAND[1:], "NW"])
     assert len(events(folder, "crude_regrip")) == 2 and "The robot needs a hand" not in [q["title"] for q in person.asked]
     assert sorted(on_slots(table)) == sorted(table.slots)
+
+
+def dropped(monkeypatch, land):
+    """The first tile the sort sets on a slot comes out of the jaws on the way instead: `land(mat, tile)` puts it somewhere."""
+    read, done = sort_hand.HandSort.read, []
+
+    def then_dropped(self, tile, spot):
+        got = read(self, tile, spot)
+        if not done:
+            done.append(spot["id"])
+            mat = self.p.rig.mat
+            land(mat, mat.nearest(*spot["xy"], within_m=0.03))
+        return got
+    monkeypatch.setattr(sort_hand.HandSort, "read", then_dropped)
+    return done
+
+
+def test_a_tile_that_fell_off_the_mat_leaves_its_slot_to_the_person(monkeypatch, tmp_path):
+    """Nothing was seen on the slot it was sent to: without this the hand starts with a name for a tile that isn't there."""
+    done = dropped(monkeypatch, lambda mat, tile: mat.tiles.remove(tile))
+    answer = Person.answer
+
+    def lay_it(self, q):
+        if q["title"].startswith("Put "):
+            for s in q["mark"]:
+                self.tables[0].rig.mat.tiles.append({"tile_name": config.BACK, "xy": list(self.tables[0].player.spot_of[s]["xy"]), "yaw_deg": 2.7, "back_up_m": 0.0})
+        return answer(self, q)
+    monkeypatch.setattr(Person, "answer", lay_it)
+    folder, person, table = rough(monkeypatch, tmp_path, laid())
+    (put,) = [q for q in person.asked if q["title"].startswith("Put ")]
+    assert put["mark"] == done == events(folder, "sort_done")[0]["empty"]
+    assert sorted(on_slots(table)) == sorted(table.slots)
+
+
+def test_a_tile_that_fell_face_up_is_turned_over_before_the_arm_goes_on(monkeypatch, tmp_path):
+    """The sort goes by backs, so it would have set the next tile down on it."""
+    done = dropped(monkeypatch, lambda mat, tile: tile.update(tile_name="5B"))
+    scan, answer, sets = sort_hand.HandSort.sides, Person.answer, []
+    monkeypatch.setattr(sort_hand.HandSort, "sides", lambda self: (lambda got: (sets.append(len(got[1])), got)[1])(scan(self)))
+
+    def turn_it(self, q):
+        if "face up in the robot's area" in q["text"]:
+            for t in self.tables[0].rig.mat.tiles:
+                if sort_hand.in_area(t["xy"]):
+                    t["tile_name"] = config.BACK
+        return answer(self, q)
+    monkeypatch.setattr(Person, "answer", turn_it)
+    folder, person, table = rough(monkeypatch, tmp_path, laid())
+    assert done and sum("face up in the robot's area" in q["text"] for q in person.asked) == 1 and sum(sets) == 2
+    assert sorted(on_slots(table)) == sorted(table.slots)

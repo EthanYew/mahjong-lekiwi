@@ -76,6 +76,6 @@ Autonomous play: names, questions, the window and the drop zone. Evidence in `do
   person's discard is found as the one new face-up tile in `AREA` since their turn began, so the "before" scan is taken once a turn. Neither has been tried on the arm.
 - **Sorting tiles laid roughly goes by a new look before every move, never by where a tile was sent** (`sort_hand.HandSort`, 2027-01-01). Tiles put back where they came from landed 4 mm
   off (median of 12), but ones carried from the wall to the drop zone 17 mm (5), and a slot leaves the jaws 6 mm: by memory one bad landing would be closed on. The arm folds before each look, which
-  costs its travel. A tile on a slot that may have moved unseen loses its name and is read again: two swapped would be a silent wrong name. One landing over `STRAY_M` off is set down again, once.
+  costs its travel. A tile on a slot that may have moved unseen loses its name and is read again: two swapped would be a silent wrong name. So does one shown but not yet on a slot; and a slot no look has seen its tile on goes to the person. One landing over `STRAY_M` off is set down again, once.
   The robot's wall goes in after, since it stands beside S1 and S2 and the person's hands would be in the arm's way. Not shown in the simulator: tiles lying under about 8 mm apart end to end
   (the sim's jaws are out by more than that), and how far a tile carried across the mat lands. Unconfirmed on the arm.

@@ -105,3 +105,10 @@ def test_a_refused_tile_waits_for_room_only_while_its_loose(slot, stuck):
     sort.tiles = [tile(1, [AT["S5"]["xy"][0], AT["S5"]["xy"][1] + 0.014], slot=slot)]
     assert sort.move(sort.tiles[0], AT["S5"])
     assert sort.tiles[0]["stuck"] is stuck and sort.held is None
+
+
+def test_a_tile_shown_but_not_on_a_slot_loses_its_photos_when_it_may_be_another():
+    """Parked and missed by the scan, while a loose one was pushed next to it: picked up again it would be named by the other's photos."""
+    parked, loose = tile(1, ZONE["xy"], photos=([], [])), tile(2, [ZONE["xy"][0], ZONE["xy"][1] + 0.07])
+    sort_hand.follow([parked, loose], [[ZONE["xy"][0], ZONE["xy"][1] + 0.03]])
+    assert parked["photos"] is None

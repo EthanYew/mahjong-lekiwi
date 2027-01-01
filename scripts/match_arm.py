@@ -402,7 +402,7 @@ class ArmTable:
         if empty:
             ask(f"Put {'a tile' if len(empty) == 1 else f'{len(empty)} tiles'} on {' and '.join(empty)}",
                 f"The arm can't get at {'it' if len(empty) == 1 else 'them'}. Without looking at the faces, lay what's left in its area (numbered in the picture) on "
-                f"{'that outline' if len(empty) == 1 else 'those outlines'}, GREEN side up, and take your hands away.", buttons=[("Done", True)], mark=empty)
+                f"{'that outline' if len(empty) == 1 else 'those outlines'}, GREEN side up, and take your hands away. If there aren't enough, one may have fallen off: look for it, or take one from the rest.", buttons=[("Done", True)], mark=empty)
             self.sorted = True
             self.player.reached_in()
             for slot in empty:
