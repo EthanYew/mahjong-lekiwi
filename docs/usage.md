@@ -1824,7 +1824,9 @@ overhead camera finds each tile first, with the arm parked: once for the whole h
 turned up to 45 degrees. The drop zone's tile is looked for up to 28 mm off, so one that landed close to S5's or S9's is still found, and looked for twice before you're asked. If the tile beside
 it leaves the jaws no room (they need about 9 mm on the S5 side, 19 mm on the S9 side), it says which one is in the way. The picture it asked you about is kept in the session folder (`unread_*.jpg`). A tile it can't place is asked about before the arm goes: lay it
 straight and press Enter, `g` goes to its saved place anyway, `h` you do it, `q` quits. A miss on the mat is looked for again and tried
-once more without asking; after Esc you're asked, and at the wall too unless the stack turns out one tile high (step 4). `--no-look` goes by the saved places. No `--dagger-dataset` or `--top-back-mm`.
+once more without asking; after Esc you're asked, and at the wall too unless the stack turns out one tile high (step 4).
+If the camera can't read how far forward or back the wall's stack stands, it looks once more and then the default policy (`status.py`) picks that tile instead of the script, without asking; its `attempt` event
+names the policy. So the policy is loaded at the start too: without a GPU it prints a warning and you're asked instead. You're still asked about a stack it can't find at all, one too far off, or a wall with another stack nearer the robot. The tally counts these hands as their own setup, by that policy. `crude_run.py` and `play_match.py` do the same. `--no-look` goes by the saved places. No `--dagger-dataset` or `--top-back-mm`.
 
 **Has the overhead camera moved?** Before the hand is laid, the script compares the camera's picture of the parked robot with the setup reference (as `setup_check.py` does). Over 2 mm off, or
 turned 1.5 degrees or more, it stops and says which way: nudge it back and press Enter to look again, `g` goes on anyway, `q` quits (then line it up in a window with
@@ -1888,7 +1890,7 @@ python scripts/wall_test.py --sim --cases flat --trials 2  # simulated arm and c
 
 With `--policy scripted_pick` the overhead camera looks where a face-down stack or tile stands before each draw, and prints it. At `L2` and `L3` the arm swings aside for the picture (about 4 seconds), as folded at rest it covers the stack's near end.
 - **Sideways**: up to 4 mm off `L2` it goes to `L2`, from 4 to 8 mm it aims at the stack.
-- **Forward and back**: up to 3 mm it goes to `L2`, from 3 to 10 mm it aims at the stack, to keep the jaws off the next column. If it can't read the stack's near end it looks once more, then asks (Enter looks again, `g` goes by the station that way, `q` quits). At every station.
+- **Forward and back**: up to 3 mm it goes to `L2`, from 3 to 10 mm it aims at the stack, to keep the jaws off the next column. If it can't read the stack's near end it looks once more, then asks (Enter looks again, `g` goes by the station that way, `q` quits). At every station. In play the default policy picks that one instead of asking; here it asks, since the test scores one policy.
 - **A flat tile** (`--cases flat`) at the stations around the hand is aimed at 5 mm nearer the robot than it lies, as the jaws closed about 6 mm too far out on those. It expects nothing touching it: for one tile with a stack behind it, use `--cases bottom`.
 - **Further off, or a stack it can't read**: it says how far to move the wall and which way, and asks (Enter looks again, `g` goes anyway, `q` quits). It looks up to about 45 mm to each side, and 22 mm forward and back.
 

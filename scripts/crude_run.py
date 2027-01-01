@@ -45,7 +45,7 @@ def parse_args(argv=None):
     p.add_argument("--via-rest", action="store_true", help=crude_run.VIA_REST_HELP)
     p.add_argument("--sim", action="store_true", help="simulated arm, cameras and policy: no hardware")
     takeover.add_argument(p)
-    p.set_defaults(script_ok=True, empty=False, no_view=False, hover_lower_mm=None, frames=1, settle_s=1.0, gap_s=0.25, jitter_deg=0.0)       # what base_cam_collect's Rig reads
+    p.set_defaults(script_ok=True, wall_policy=True, empty=False, no_view=False, hover_lower_mm=None, frames=1, settle_s=1.0, gap_s=0.25, jitter_deg=0.0)       # what base_cam_collect's Rig reads
     args = p.parse_args(argv)
     if args.policy == ScriptedPick.id and (problem := scripted_aim.hand_problem(args)):
         p.error(problem)

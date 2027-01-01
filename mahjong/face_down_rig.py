@@ -30,6 +30,9 @@ class Rig:
         self.scripted = scripted = args.policy == ScriptedPick.id
         if scripted and not getattr(args, "script_ok", False):
             raise SystemExit(f"{ScriptedPick.id} doesn't run here: it can't see, so a script has to tell it what lies under and around the tile (mahjong/scripted_aim.py)")
+        # the default policy, for a wall draw the script can't be aimed at (look_at_wall): the play scripts' only (wall_policy), as wall_test.py scores one policy
+        self.learned = None
+        wall_policy = scripted and getattr(args, "wall_policy", False) and args.look
         self.desk_camera = None         # the RealSense, whatever it was opened for: the above, a desk video (--record-desk) or the scripted pick's look: what look() sees with
         if args.sim:
             from mahjong import sim
@@ -39,6 +42,8 @@ class Rig:
             self.desk_camera = self.mat
             self.base = sim.SimBaseCamera()
             self.policy = ScriptedPick(sim=True) if scripted else sim.SimPolicy(mat=self.mat, policy_id=args.policy or "sim")
+            if wall_policy:
+                self.learned = sim.SimPolicy(mat=self.mat)
             if scripted:                # it moves the sim arm itself: the jaws have to take hold of a tile
                 self.arm.robot.grasps = self.arm.robot.leads = True
             self.takeover = takeover.make(getattr(args, "dagger_dataset", None), None)     # nothing to hand over in the sim
@@ -46,6 +51,8 @@ class Rig:
             from mahjong.policy import Policy
             self.policy = ScriptedPick() if scripted else Policy(args.policy)             # before connecting, so a mistyped id fails fast
             layout.check_turnable(self.policy.hover, spots)
+            if wall_policy:
+                self.learned = self.load_learned(Policy, spots)
             guided = not (args.no_view or args.empty)
             repo = getattr(args, "dagger_dataset", None)
             desk = getattr(args, "record_desk", False) or getattr(args, "reveal", False) or scripted and getattr(args, "look", False)
@@ -72,7 +79,20 @@ class Rig:
         self.wall_frame = None          # the last picture of the wall with the arm swung aside (wall_pictures)
         self.view_map = None            # {laying: upright / turned}, learned from the person's answer on the session's first photo
 
+    @staticmethod
+    def load_learned(load, spots):
+        """The registry's default policy, or None with a warning when it can't be loaded (no GPU, not downloaded): the script plays without it, and a person is asked."""
+        try:
+            learned = load(None)
+        except Exception as error:
+            print(f"WARNING: the default policy didn't load ({error}). A stack the camera can't read forward and back will be asked about.")
+            return None
+        layout.check_turnable(learned.hover, spots)
+        return learned
+
     def open_session(self, kind, **setup):
+        if self.learned:
+            setup["wall_policy"] = self.learned.id
         if self.takeover:
             setup["dagger_dataset"] = self.takeover.repo_id
         self.session = Session(kind, ask_setup=False, sim=self.args.sim, policy=self.policy.id, layout=self.args.layout, **setup)
@@ -162,21 +182,23 @@ class Rig:
 
     # --- one hold ---
 
-    def pick(self, name, spot, raise_m=0.0, back_m=0.0, stack=None, aim_xy=None, yaw_deg=None):
+    def pick(self, name, spot, raise_m=0.0, back_m=0.0, stack=None, aim_xy=None, yaw_deg=None, learned=False):
         """Hover over the spot (the layout's xy stands for a detection; or where set_down left its tile beside it) and run the policy.
         raise_m: a hover this much higher, for a tile on top of another; back_m: this much nearer the robot along x (wall_test.py).
         stack: for the scripted pick, how high the tile lies and what stands beside it (scripted_pick.Picker's level_m and beside_m);
         aim_xy, yaw_deg: where the camera has it and how it's turned there, if not as the spot has it (lay.wall, lay.flat).
-        Returns {"hover", "run", "attempt", "holding", ...} or {"unreachable": True}. The arm is left holding at rest, or with
+        learned: the default policy makes this pick, not the script (`self.learned`), from a hover over aim_xy.
+        Returns {"hover", "run", "attempt", "holding", "policy", ...} or {"unreachable": True}. The arm is left holding at rest, or with
         `direct` lifted clear over the spot (a miss, an abort or a takeover still rests: a person is asked next)."""
-        if self.scripted and stack is None:         # it would go where the last tile was
+        policy = self.learned if learned else self.policy
+        if self.scripted and not learned and stack is None:         # it would go where the last tile was
             raise ValueError("the scripted pick has to be told where the tile lies: give stack (mahjong/scripted_aim.py)")
         if (self.direct or self.beside) and self.arm.is_at_rest():       # the arm's out of the picture now, and won't be at the set-down
             self.look()
         x, y = at = [float(v) for v in self.beside.get(spot["id"], spot["xy"])]
-        hx, hy = self.correction.apply(x, y)
+        hx, hy = self.correction.apply(*(aim_xy if learned and aim_xy else at))         # the script goes to aim_xy itself; the policy starts over it
         hx -= back_m
-        h = dict(self.policy.hover)
+        h = dict(policy.hover)
         lower = (self.args.hover_lower_mm or 0.0) / 1000 - raise_m      # bench.py --hover-lower-mm: offset and clearance together
         h["offset_m"] -= lower
         h["clearance_m"] -= lower
@@ -190,10 +212,10 @@ class Rig:
                 return {"unreachable": True, "attempt": attempt}
             self.abort.clear()
             if stack is not None:
-                self.policy.aim(aim_xy or at, (spot.get("yaw_deg") or 0.0) if yaw_deg is None else yaw_deg, **stack)
+                policy.aim(aim_xy or at, (spot.get("yaw_deg") or 0.0) if yaw_deg is None else yaw_deg, **stack)
                 if self.args.sim:
                     self.arm.robot.level_m = stack["level_m"]
-            run = self.policy.run(self.arm, self.wrist, attempt, abort=self.abort,
+            run = policy.run(self.arm, self.wrist, attempt, abort=self.abort,
                                   **({"takeover": self.takeover} if self.takeover else {}))
             squeezed = self.arm.squeeze()
         finally:
@@ -203,8 +225,8 @@ class Rig:
             self.arm.rest()
         lost_in_it = self.arm.recoveries != recoveries      # the squeeze, the lift, the rest too: not trained on
         if self.takeover:       # a recovery a person showed: saved, and logged as a rescue, before anything else is asked
-            self.takeover.save({**run, "takeover_end": "arm"} if lost_in_it and run.get("takeover_step") is not None else run, self.session, self.policy.id, tile_name=name, detection_xy=at,
-                               hover=dict(self.policy.hover), hover_xy=hover["hover_xy"], hover_offset_m=h["offset_m"],
+            self.takeover.save({**run, "takeover_end": "arm"} if lost_in_it and run.get("takeover_step") is not None else run, self.session, policy.id, tile_name=name, detection_xy=at,
+                               hover=dict(policy.hover), hover_xy=hover["hover_xy"], hover_offset_m=h["offset_m"],
                                hover_clearance_m=hover["clearance_m"], hover_raise_m=raise_m, hover_back_m=back_m,
                                hover_lower_mm=self.args.hover_lower_mm, hover_correction=self.correction.name,
                                attempt_dir=attempt.name, layout=self.args.layout, spot=spot["id"], spot_xy=spot["xy"],
@@ -217,7 +239,7 @@ class Rig:
             run = {**run, "stop_reason": "arm"}
         if holding:
             self.beside.pop(spot["id"], None)
-        return {"hover": hover, "picked_xy": [float(v) for v in aim_xy or at], "run": run, "attempt": attempt, "holding": holding, "squeezed_from": squeezed,
+        return {"policy": policy.id, "hover": hover, "picked_xy": [float(v) for v in aim_xy or at], "run": run, "attempt": attempt, "holding": holding, "squeezed_from": squeezed,
                 "gripper_command": command, "gripper_measured": measured, "offset_m": h["offset_m"], "arm_lost": arm_lost}
 
     def show(self, rng, still_held=None):
@@ -386,8 +408,9 @@ def wall_moves(seen, station_id):
 
 def look_at_wall(rig, station, layer, ask):
     """Where the overhead camera has the stack (lay.wall), a person asked about one that's strayed too far or can't be read; None: quit.
-    One not read along the wall where it should be (lay.WALL_ALONG_AT) is looked at once more, then asked about: gone for by the station, a stack
-    9 mm nearer the robot had its next column moved (20261229_201014_wall, draw 5)."""
+    One not read along the wall where it should be (lay.WALL_ALONG_AT) is looked at once more, then left to the default policy
+    ("learned" in the result, where the rig has one: rig.learned), or asked about without one: gone for by the station, a stack 9 mm nearer the robot had its next
+    column moved (20261229_201014_wall, draw 5)."""
     table, name = table_of(rig), station["id"]
     looked_again = False
 
@@ -415,6 +438,9 @@ def look_at_wall(rig, station, layer, ask):
                 print("  The camera can't read how far forward or back the stack stands: looking again.")
                 looked_again = True
                 continue
+            if rig.learned is not None and not seen["near"].get("nearer"):         # a stack pushed too far is a person's to move
+                print(f"  Still not read ({seen['near']['why']}): {rig.learned.id} picks this one, not the script.")
+                return {**seen, "learned": True}
             answer = person(f"The camera can't read how far forward or back the stack stands ({seen['near']['why']}). Check the nearest stack is on {name}, "
                             "then Enter to look again (g = go by the station that way, q = quit): ")
             if answer in ("q", "g"):
