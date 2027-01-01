@@ -254,7 +254,8 @@ class HandSort:
         pick = p.pick("sort", spot, f"sort_{tile['id']}_{to['id']}", ask=False)
         if pick is None:
             self.held = None
-            tile.update(stuck=can_pick(tile, self.tiles), tries=tile["tries"] + 1)
+            # refused for what lies beside it, a loose tile isn't stuck: it's gone for once that has moved. One on a slot is: each look takes it for straight again
+            tile.update(stuck=tile["slot"] is not None or can_pick(tile, self.tiles), tries=tile["tries"] + 1)
             return not p.quitting
         if tile["photos"] is None:
             photos = p.show_held(pick, "sort_show")

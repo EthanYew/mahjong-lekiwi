@@ -1,5 +1,6 @@
 """The plan for sorting tiles laid roughly (mahjong/sort_hand.py), with no arm. tests/test_match_arm.py has the arm's side."""
 import math
+import types
 
 import numpy as np
 import pytest
@@ -92,3 +93,15 @@ def test_only_a_tile_that_was_seen_has_landed():
     assert b["seen"] and not a["seen"]
     sort_hand.follow([a, b], [[0.2, 0.0], [0.11, 0.0]])
     assert a["seen"] and a["slot"] == "S8"
+
+
+@pytest.mark.parametrize("slot, stuck", [("S5", True), (None, False)])
+def test_a_refused_tile_waits_for_room_only_while_its_loose(slot, stuck):
+    """One on a slot would be gone for at every look, up to MOVES: each takes it to lie straight again."""
+    def refused(step, spot, *args, **kwargs):
+        spot["loose"]["yaw_deg"] = 40.0         # what aim read, and wouldn't go for
+    player = types.SimpleNamespace(pick=refused, quitting=False, slots=list(AT), spot_of=AT, zone_spot=ZONE)
+    sort = sort_hand.HandSort(player, None)
+    sort.tiles = [tile(1, [AT["S5"]["xy"][0], AT["S5"]["xy"][1] + 0.014], slot=slot)]
+    assert sort.move(sort.tiles[0], AT["S5"])
+    assert sort.tiles[0]["stuck"] is stuck and sort.held is None
