@@ -324,46 +324,71 @@ class ArmTable:
 
     def your_discard(self, robots, yours=()):
         """(the person's new discard as the camera names it, whether that's sure), or (None, False). `robots`, `yours`: the names each has thrown so far.
-        The robot's needn't stay in view, so one that's gone doesn't make another name unsure. One of the same name does: it may be that one, seen only now."""
+        Only the newest has to be in view: the area holds few tiles, so an older one may be gone, or the new one lie where it was. The robot's
+        last they may only now have turned up and put there."""
         thrown = robots[-1] if robots else None
         with self.arm_moves():
             self.rig.arm.rest()
-            seen = self.scan()
-        if layout.nearest_tile(seen, PILE["xy"], PILE_CLEAR_M) is not None:     # the next drop would land on it
+            tiles = self.scan()
+        if layout.nearest_tile(tiles, PILE["xy"], PILE_CLEAR_M) is not None:    # the next drop would land on it
             self.screen.ask("Move the tile off the robot's spot", "Anywhere else in the discard area: the robot's next discard is dropped there.",
                             buttons=[("Done", True)], picture=self.picture, mark=["pile"])
-        now = self.in_area(seen)
-        why, moved = [], []
-        for was in self.before:             # by place first: a tile that stayed put is the same one, whatever it reads as now
+        seen = self.in_area(tiles)
+        before = [t["tile_name"] for t in self.before]
+        why, gone, now, swapped = [], [], list(seen), []
+        for was in self.before:             # by place first
             tile = layout.nearest_tile(now, was["xy"])
-            if tile is None:
-                moved.append(was["tile_name"])
-                continue
-            now.remove(tile)
-            if tile["tile_name"] != was["tile_name"]:
-                why.append(f"the {was['tile_name']} there reads {tile['tile_name']} now")
-        new = []
-        for tile in now:                    # then those that were nudged along, by name
-            if tile["tile_name"] in moved:
-                moved.remove(tile["tile_name"])
-            else:
-                new.append(tile)
-        found = [t["tile_name"] for t in new]
-        if len(new) > 1 and thrown in found:
-            new.pop(found.index(thrown))
-        name = new[0]["tile_name"] if len(new) == 1 else None
+            if tile is not None:
+                now.remove(tile)
+            if tile is None or tile["tile_name"] != was["tile_name"]:
+                gone.append(was)
+                if tile is not None:
+                    swapped.append((was, tile))
+
+        def moved_along(tile):
+            """Whether it's one that was there before, by its name: that one is then accounted for."""
+            was = next((w for w in gone if w["tile_name"] == tile["tile_name"]), None)
+            if was is None:
+                return False
+            gone.remove(was)
+            if any(was is w for w, _ in swapped):
+                why.append(f"the {was['tile_name']} there before was moved aside, or reads as another tile now")
+            return True
+        new = [t for t in now if not moved_along(t)]
+        swapped = [(was, t) for was, t in swapped if not moved_along(t)]
+        found = [*new, *(tile for _, tile in swapped)]
+        names = [t["tile_name"] for t in found]
+        if len(found) > 1 and thrown in names and thrown not in before:
+            found.pop(names.index(thrown))
+            if gone:
+                why.append(f"the {thrown} may be theirs, and one there before may read as another tile now")
+        if len(found) > 1 and len(new) == 1:
+            why.append("a tile there before reads as another now")
+            found = new
+        elif not found and len(seen) == 1:  # the same kind again, where the last one was
+            why.append("it may be the one from before")
+            found = seen
+        name = found[0]["tile_name"] if len(found) == 1 else None
         if name:
-            votes = identity.scan_votes(new[0])
-            if votes.get(name, 0.0) < SURE * sum(votes.values()):
-                why.append("other names have votes too")
-            if name in identity.ALWAYS_ASK_READS or new[0]["confidence"] < identity.CONFIDENCE_FLOOR:
-                why.append("a read play.py asks about too")
-            if [*yours, *robots].count(name) > [t["tile_name"] for t in self.before].count(name):
+            why += self.doubts(found[0])
+            # one tile read two ways looks the same as a new one: in its place, or slid along
+            if any(name in identity.scan_votes(was) or name in identity.misread_from(was["tile_name"]) or was["tile_name"] in identity.scan_votes(found[0]) for was in gone) or \
+                    any(tile is found[0] and self.doubts(was) for was, tile in swapped):
+                why.append("one there before may be this one")
+            if [*robots, *yours].count(name) > before.count(name):      # out of view, or missed: an old GD was, and then read as the new tile (20270101_114413_match)
                 why.append("one thrown before wasn't seen, and may be this one")
-            if any(moved.count(n) > list(robots).count(n) for n in moved):
-                why.append("a tile there before is gone")
-        self.session.event("match_discard_read", before=[t["tile_name"] for t in self.before], new=found, thrown=thrown, name=name, unsure=why)
+        self.session.event("match_discard_read", before=before, new=names, thrown=thrown, name=name, unsure=why)
         return name, bool(name) and not why
+
+    @staticmethod
+    def doubts(tile):
+        """Why a tile's name isn't to be taken without asking."""
+        name, votes, why = tile["tile_name"], identity.scan_votes(tile), []
+        if votes.get(name, 0.0) < SURE * sum(votes.values()):
+            why.append("other names have votes too")
+        if name in identity.ALWAYS_ASK_READS or tile["confidence"] < identity.CONFIDENCE_FLOOR:
+            why.append("a read play.py asks about too")
+        return why
 
     # --- the hand ---
 

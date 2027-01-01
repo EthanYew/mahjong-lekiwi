@@ -592,7 +592,7 @@ class Play:
         self.now(HUMAN, "you", "Draw a tile, then discard one" if draws else "Lay out your meld, then discard a tile", "Waits for you")
         first = "Draw a tile from your wall." if draws else f"Take the robot's tile and lay the meld {' '.join(m.melds[HUMAN][-1]['tiles'])} face up on your side."
         if self.on_table():
-            got = self.ask("Your discard", f"{first}\nLay your discard FACE UP in the discard area, off the robot's spot, and take your hands away: the arm moves next.",
+            got = self.ask("Your discard", f"{first}\nLay your discard FACE UP in the discard area, off the robot's spot, and take your hands away: the arm moves next.\nOlder discards can go anywhere out of the arm's way: only the new one has to be in the area.",
                            buttons=[("I've discarded", ("read",)), *buttons], fixes=[("Name my discard myself", ("name",)), *fixes])
         else:
             got = self.ask("Your discard", f"{first}\nDrop your discard in the container and take your hands away. Then press which tile it was: the arm moves next.",

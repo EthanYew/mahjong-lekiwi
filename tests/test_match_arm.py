@@ -198,16 +198,50 @@ def test_a_discard_the_camera_cant_be_sure_of_is_asked_about(monkeypatch, tmp_pa
     assert read(tile("1C", 0.45), tile("5D", 0.35)) == ("5D", True)                 # the old one nudged along
     assert read(tile("1C"), tile("5D", 0.35), tile("6D", 0.4)) == (None, False)
     assert read(tile("1C"), tile("5D", 0.35), tile("NW", 0.4)) == ("5D", True)      # the robot's, turned up late
-    assert read(tile("1C"), tile("NW", 0.4), yours=("1C",)) == ("NW", False)
-    assert read(tile("7C"), tile("1C", 0.35)) == ("1C", False)                      # the one that stayed put reads as another: not the new one
+    assert read(tile("1C"), tile("NW", 0.4)) == ("NW", False)
+    assert read(tile("6D"), tile("5D", 0.35)) == ("5D", False)                      # the one that stayed put reads as another, or they moved two
     assert read(tile("1C"), tile("5D", 0.35, votes={"5D": 1.0, "6D": 0.9})) == ("5D", False)
     assert read(tile("1C"), tile("7C", 0.35)) == ("7C", False)                      # identity.ALWAYS_ASK_READS
     assert read(tile("1C"), tile("8D", 0.35), yours=("1C", "8D")) == ("8D", False)  # an 8D from before the first scan missed
-    assert read(tile("1C")) == (None, False)
-    # the robot's own needn't stay in view: gone since the first scan, or never there
-    assert read(tile("5D", 0.35)) == ("5D", False)                                  # the person's 1C is gone
-    assert read(tile("5D", 0.35), yours=(), robots=("1C", "NW")) == ("5D", True)
-    assert read(tile("1C"), tile("8D", 0.35), robots=("8D", "NW")) == ("8D", False)     # ...unless it's the same name: that one, seen only now?
+    assert read(tile("1C"), tile("8D", 0.35), yours=("8D", "1C")) == read(tile("1C"), tile("8D", 0.35), robots=("8D", "NW")) == ("8D", False)     # an older one too, whoever's
+    assert read() == (None, False)
+    # the new one replaces the last, which may be out of view
+    assert read(tile("5D", 0.35)) == ("5D", True)
+    assert read(tile("5D")) == ("5D", True)                                         # right where it lay
+    assert read(tile("5D"), tile("NW", 0.4)) == ("5D", False)                       # or the NW is theirs, and the 1C reads 5D
+    assert read(tile("5D", 0.35), tile("NW", 0.4)) == ("5D", False)
+    assert read(tile("5D", votes={"5D": 0.85, "1C": 0.15})) == ("5D", False)        # the 1C still has votes
+    assert read(tile("5D"), tile("1C", 0.35)) == ("5D", False)                      # the 1C slid aside, or read as 5D with a second 1C thrown
+    assert read(tile("1C")) == ("1C", False)                                        # the same kind again, or nothing thrown yet
+    assert read(tile("1C"), tile("1C", 0.35), yours=("1C", "1C")) == ("1C", False)  # the first scan saw one of two
+    table.before = [tile("1C"), tile("NW", 0.4)]
+    assert read(tile("6D"), tile("NW", 0.4), tile("NW", 0.35)) == ("NW", False)     # theirs is the robot's kind, and the 1C reads 6D
+    table.before = [tile("1C"), tile("5D", 0.4)]
+    assert read(tile("5D")) == ("5D", False)                                        # an old one slid to where another was
+    assert read(tile("5D"), tile("8D", 0.45)) == ("8D", True)
+    table.before = [tile("1C", votes={"1C": 1.0, "5D": 0.9})]
+    assert read(tile("5D")) == read(tile("5D", 0.35)) == ("5D", False)              # the same tile, maybe, read two ways
+    assert read(tile("6D", 0.35)) == ("6D", True)
+    # two turns of 20270101_114413_match, asked about with the old tile's name suggested: theirs lay where a WW had been, then where a 5D had
+    table.before = [tile("WW"), tile("9C", 0.4)]
+    assert read(tile("5D"), tile("9C", 0.4), tile("WW", 0.35), yours=("WW",)) == ("5D", False)
+    table.before = [tile("5D"), tile("9C", 0.4)]
+    assert read(tile("8B"), tile("9C", 0.4), tile("5D", 0.35), yours=("5D",)) == ("8B", False)
+    table.before = [tile("7C")]
+    assert read(tile("8C", 0.35)) == ("8C", False)                                  # identity.ALWAYS_ASK_READS: that 7C may have been an 8C
+
+
+def test_each_discard_may_replace_the_last_one(monkeypatch, tmp_path):
+    """One place for the person's discards, all others off the table: every read is sure and nothing is asked."""
+    def lay(self, name):
+        tiles = self.tables[0].rig.mat.tiles
+        tiles[:] = [t for t in tiles if t["xy"] != [0.40, 0.0]]
+        if not self.asked[-1]["title"].startswith("The robot discarded"):
+            tiles.append({"tile_name": name, "xy": [0.40, 0.0], "yaw_deg": 0.0})
+    monkeypatch.setattr(Person, "lay", lay)
+    folder, person, _ = hand(monkeypatch, tmp_path, [*HAND, "NW", "4D", "6B"], throws=["RD", "GD"])
+    assert [(e["name"], e["unsure"]) for e in events(folder, "match_discard_read")] == [("RD", []), ("GD", [])]
+    assert "Which tile did you discard?" not in [q["title"] for q in person.asked]
 
 
 def test_a_claim_on_a_misread_discard_is_taken_back(monkeypatch, tmp_path):

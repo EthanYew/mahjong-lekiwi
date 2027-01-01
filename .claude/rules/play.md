@@ -73,8 +73,10 @@ Autonomous play: names, questions, the window and the drop zone. Evidence in `do
   and terminal lines unless there's an operator (`Masked`): a new print or `ask` is covered only if it goes through `ArmTable.tell`/`ask`.
   `tests/test_match.py` swaps the concealed tiles at every step of whole hands and compares what's shown: a new step goes in its list.
 - **Without a container the arm drops its discard from about 70 mm up, in the discard area** (`match_arm.PILE`, `DROP_M`; the owner's call, 2027-01-01): no set-down, no look for
-  room, and it reaches x 0.33 there where a set-down stops at 0.24. Where it rolls isn't known. Its discards needn't stay in view, only leave the spot, so one gone from `AREA` mustn't make the person's read unsure, unless the names match. The drop isn't tried on the arm. A
-  person's discard is found as the one new face-up tile in `AREA` since their turn began, so the "before" scan is taken once a turn. On the arm (`20270101_114413_match`, 14 discards) it named 4 without asking and asked about 10.
+  room, and it reaches x 0.33 there where a set-down stops at 0.24. Where it rolls isn't known. Its discards needn't stay in view, only leave the spot. The drop isn't tried on the arm. A
+  person's discard is found as the one new face-up tile in `AREA` since their turn began, so the "before" scan is taken once a turn. Only the newest has to be
+  in view (the owner, 2027-01-01: the area is small and discards sprawl past it): an older one gone, whoever's, is no doubt unless the names match (an old GD the first scan missed
+  was taken for the new tile), and another tile where one lay is the new one, unless the old read was unsure. Before that, on the arm (`20270101_114413_match`, 14 discards) it named 4 without asking and asked about 10.
 - **Sorting tiles laid roughly goes by a new look before every move, never by where a tile was sent** (`sort_hand.HandSort`, 2027-01-01). Tiles put back where they came from landed 4 mm
   off (median of 12), but ones carried from the wall to the drop zone 17 mm (5), and a slot leaves the jaws 6 mm: by memory one bad landing would be closed on. The arm folds before each look, which
   costs its travel. A tile on a slot that may have moved unseen loses its name and is read again: two swapped would be a silent wrong name. So does one shown but not yet on a slot; and a slot no look has seen its tile on goes to the person. One landing over `STRAY_M` off is set down again, once.
