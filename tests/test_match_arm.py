@@ -206,6 +206,8 @@ def test_a_discard_the_camera_cant_be_sure_of_is_asked_about(monkeypatch, tmp_pa
     assert read(tile("5D", 0.35)) == ("5D", True)
     assert read(tile("5D")) == ("5D", True)                                         # right where it lay
     assert read(tile("5D"), tile("NW", 0.4)) == ("5D", False)                       # or the NW is theirs, and the 1C reads 5D
+    assert read(tile("5D", 0.35), tile("NW", 0.4)) == ("5D", False)
+    assert read(tile("5D", votes={"5D": 0.85, "1C": 0.15})) == ("5D", False)        # the 1C still has votes
     assert read(tile("5D"), tile("1C", 0.35)) == ("5D", False)                      # the 1C slid aside, or read as 5D with a second 1C thrown
     assert read(tile("1C")) == ("1C", False)                                        # the same kind again, or nothing thrown yet
     assert read(tile("1C"), tile("1C", 0.35), yours=("1C", "1C")) == ("1C", False)  # the first scan saw one of two

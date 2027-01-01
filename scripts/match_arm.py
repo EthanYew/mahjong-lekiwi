@@ -349,8 +349,8 @@ class ArmTable:
         names = [t["tile_name"] for t in found]
         if len(found) > 1 and thrown in names and thrown not in before:
             found.pop(names.index(thrown))
-            if not any(t in new for t in found):
-                why.append(f"the {thrown} may be theirs, and a tile there before read as another")
+            if gone:
+                why.append(f"the {thrown} may be theirs, and one there before may read as another tile now")
         if len(found) > 1 and len(new) == 1:
             why.append("a tile there before reads as another now")
             found = new
@@ -361,7 +361,7 @@ class ArmTable:
         if name:
             why += self.doubts(found[0])
             # one tile read two ways looks the same as a new one: in its place, or slid along
-            if any(name in identity.scan_votes(was) or name in identity.misread_from(was["tile_name"]) for was in gone) or \
+            if any(name in identity.scan_votes(was) or name in identity.misread_from(was["tile_name"]) or was["tile_name"] in identity.scan_votes(found[0]) for was in gone) or \
                     any(tile is found[0] and self.doubts(was) for was, tile in swapped):
                 why.append("one there before may be this one")
             if [*robots, *yours].count(name) > before.count(name):      # out of view, or missed: an old GD was, and then read as the new tile (20270101_114413_match)
