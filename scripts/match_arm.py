@@ -318,27 +318,34 @@ class ArmTable:
         with self.arm_moves():
             self.rig.arm.rest()
             seen = self.in_area(self.scan())
+        before = [t["tile_name"] for t in self.before]
         why, gone, now, swapped = [], [], list(seen), []
         for was in self.before:             # by place first
             tile = layout.nearest_tile(now, was["xy"])
-            if tile is None or tile["tile_name"] != was["tile_name"]:
-                gone.append(was["tile_name"])
             if tile is not None:
                 now.remove(tile)
-                if tile["tile_name"] != was["tile_name"]:
+            if tile is None or tile["tile_name"] != was["tile_name"]:
+                gone.append(was)
+                if tile is not None:
                     swapped.append((was, tile))
-        new = []
-        for tile in now:                    # then those that were moved along, by name
-            if tile["tile_name"] in gone:
-                gone.remove(tile["tile_name"])
-                if any(was["tile_name"] == tile["tile_name"] for was, _ in swapped):
-                    why.append(f"the {tile['tile_name']} there before was moved aside, or reads as another tile now")
-            else:
-                new.append(tile)
+
+        def moved_along(tile):
+            """Whether it's one that was there before, by its name: that one is then accounted for."""
+            was = next((w for w in gone if w["tile_name"] == tile["tile_name"]), None)
+            if was is None:
+                return False
+            gone.remove(was)
+            if any(was is w for w, _ in swapped):
+                why.append(f"the {was['tile_name']} there before was moved aside, or reads as another tile now")
+            return True
+        new = [t for t in now if not moved_along(t)]
+        swapped = [(was, t) for was, t in swapped if not moved_along(t)]
         found = [*new, *(tile for _, tile in swapped)]
         names = [t["tile_name"] for t in found]
-        if len(found) > 1 and thrown in names:
+        if len(found) > 1 and thrown in names and thrown not in before:
             found.pop(names.index(thrown))
+            if not any(t in new for t in found):
+                why.append(f"the {thrown} may be theirs, and a tile there before read as another")
         if len(found) > 1 and len(new) == 1:
             why.append("a tile there before reads as another now")
             found = new
@@ -348,12 +355,13 @@ class ArmTable:
         name = found[0]["tile_name"] if len(found) == 1 else None
         if name:
             why += self.doubts(found[0])
-            for was, tile in swapped:       # one tile read two ways looks the same as a new one in its place
-                if tile is found[0] and self.doubts(was):
-                    why.append(f"the {was['tile_name']} there before may be this one")
-            if name in (thrown, last) and name not in [t["tile_name"] for t in self.before]:
+            # one tile read two ways looks the same as a new one: in its place, or slid along
+            if any(name in identity.scan_votes(was) or name in identity.misread_from(was["tile_name"]) for was in gone) or \
+                    any(tile is found[0] and self.doubts(was) for was, tile in swapped):
+                why.append("one there before may be this one")
+            if name in (thrown, last) and [*robots, *yours].count(name) > before.count(name):
                 why.append("the last one thrown wasn't seen, and may be this one")
-        self.session.event("match_discard_read", before=[t["tile_name"] for t in self.before], new=names, thrown=thrown, name=name, unsure=why)
+        self.session.event("match_discard_read", before=before, new=names, thrown=thrown, name=name, unsure=why)
         return name, bool(name) and not why
 
     @staticmethod

@@ -205,11 +205,20 @@ def test_a_discard_the_camera_cant_be_sure_of_is_asked_about(monkeypatch, tmp_pa
     # the new one replaces the last, which may be out of view
     assert read(tile("5D", 0.35)) == ("5D", True)
     assert read(tile("5D")) == ("5D", True)                                         # right where it lay
-    assert read(tile("5D"), tile("NW", 0.4)) == ("5D", True)
+    assert read(tile("5D"), tile("NW", 0.4)) == ("5D", False)                       # or the NW is theirs, and the 1C reads 5D
     assert read(tile("5D"), tile("1C", 0.35)) == ("5D", False)                      # the 1C slid aside, or read as 5D with a second 1C thrown
     assert read(tile("1C")) == ("1C", False)                                        # the same kind again, or nothing thrown yet
+    assert read(tile("1C"), tile("1C", 0.35), yours=("1C", "1C")) == ("1C", False)  # the first scan saw one of two
+    table.before = [tile("1C"), tile("NW", 0.4)]
+    assert read(tile("6D"), tile("NW", 0.4), tile("NW", 0.35)) == ("NW", False)     # theirs is the robot's kind, and the 1C reads 6D
+    table.before = [tile("1C"), tile("5D", 0.4)]
+    assert read(tile("5D")) == ("5D", False)                                        # an old one slid to where another was
+    assert read(tile("5D"), tile("8D", 0.45)) == ("8D", True)
     table.before = [tile("1C", votes={"1C": 1.0, "5D": 0.9})]
-    assert read(tile("5D")) == ("5D", False)                                        # the same tile, maybe, read two ways
+    assert read(tile("5D")) == read(tile("5D", 0.35)) == ("5D", False)              # the same tile, maybe, read two ways
+    assert read(tile("6D", 0.35)) == ("6D", True)
+    table.before = [tile("7C")]
+    assert read(tile("8C", 0.35)) == ("8C", False)                                  # identity.ALWAYS_ASK_READS: that 7C may have been an 8C
 
 
 def test_each_discard_may_replace_the_last_one(monkeypatch, tmp_path):
