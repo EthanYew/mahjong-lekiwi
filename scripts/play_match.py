@@ -329,6 +329,7 @@ class Play:
 
     def now(self, turn, on, you, robot, operator=None):
         """Whose turn it is and who has to do what, for the top of the page."""
+        self.status = (turn, on, you, robot, operator)
         self.screen.now(turn, on, you=you, robot=robot, **({"operator": operator or "Nothing now"} if self.operator else {}))
 
     def checkpoint(self):
@@ -340,7 +341,13 @@ class Play:
 
     def ask(self, title, text="", **kwargs):
         text = self.with_refusal(text)
-        self.table.person_next()
+        if self.table.kind != "sim" and self.table.has_next():
+            was = self.status
+            self.now(HUMAN, "robot", "Keep your hands clear of its tiles: THE ARM IS MOVING", "Sets its next tile down")
+            self.table.person_next()
+            self.now(*was)
+        else:
+            self.table.person_next()
         return self.screen.ask(title, text, **kwargs)
 
     def with_refusal(self, text):
@@ -650,17 +657,17 @@ class Play:
 
     def ask_discard(self, draws):
         """The question their turn comes down to. Meanwhile the arm draws the robot's next tile, if its wall has one on the station; if not, they're
-        asked for the next stack on the same page, whenever it suits them."""
+        asked for the next stack on the same page, whenever it suits them. With a container it draws after their turn."""
         m, more = self.match, self.match.left[ROBOT] > 0
         stack = more and self.table.needs_stack()
-        ahead = more and not stack and self.table.ahead is None
+        ahead = more and not stack and self.on_table() and self.table.ahead is None      # not with a container: they reach to where the arm goes
         buttons = [("Win", ("win",)), ("Kong", ("kong",)), ("My wall is empty", ("empty",))] if draws else []
         if stack:
             buttons.insert(0, ("The robot's stack is laid", ("stack",)))
         fixes = [("A tile on the table has the wrong name", ("rename",))]
         lines = ["Draw a tile from your wall." if draws else f"Take the robot's tile and lay the meld {' '.join(m.melds[HUMAN][-1]['tiles'])} face up on your side."]
         if stack:
-            lines.insert(0, f"The robot needs its next stack, to draw while you play. {self.table.stack_text()} Take your hands away and press \"The robot's stack is laid\".")
+            lines.insert(0, f"The robot needs its next stack{', to draw while you play' if self.on_table() else ''}. {self.table.stack_text()} Take your hands away and press \"The robot's stack is laid\".")
         if self.on_table():
             lines.append("Lay your discard FACE UP anywhere in the discard area but the robot's spot, and take your hands away: the arm moves next.")
             options = {"buttons": [("I've discarded", ("read",)), *buttons], "fixes": [("Name my discard myself", ("name",)), *fixes]}
@@ -683,6 +690,7 @@ class Play:
         """The person's discard: the camera's name for it when it's sure of one, else theirs. None: they went back."""
         name, sure, claimed = None, False, self.match.just_claimed()
         if by_hand and self.on_table():
+            self.now(HUMAN, "robot", "Keep your hands off the table", "Checks that its spot is clear")
             self.table.clear_spot(claimed)
         if not by_hand:
             self.now(HUMAN, "robot", "Keep your hands off the table", "Reads your discard")

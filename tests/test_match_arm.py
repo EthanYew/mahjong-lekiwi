@@ -364,6 +364,38 @@ def test_discards_in_a_container(monkeypatch, tmp_path):
     folder, person, _ = hand(monkeypatch, tmp_path, [*HAND, "NW", "4D"], throws=["RD"], menu={"on_table": 1})
     assert not events(folder, "match_discard_read") and "discard" not in [e["step"] for e in events(folder, "crude_set_down")]
     assert events(folder, "match_human_discarded")[0]["public"]["tile"] == "RD"
+    assert not any("THE ARM IS MOVING" in q["text"] for q in person.asked)          # the robot doesn't draw while they reach to the container
+    order = [e["type"] for e in read_events(folder) if e["type"] == "match_human_discarded" or e["type"] == "crude_guess" and e["turn"] > 0]
+    assert order[:3] == ["crude_guess", "match_human_discarded", "crude_guess"]
+
+
+def test_the_page_warns_before_the_arm_sets_down_what_it_drew(monkeypatch, tmp_path):
+    """Their answer came while the tile was still in the jaws, and there's another question for them."""
+    onto, said = match_arm.ArmTable.person_next, []
+
+    def person_next(self):
+        if self.has_next():
+            said.append(str(self.screen._now))
+        onto(self)
+    monkeypatch.setattr(match_arm.ArmTable, "person_next", person_next)
+    _, person, _ = hand(monkeypatch, tmp_path, [*HAND, "NW"], on={"Your discard": {"button": 4}}, stop_at="Which tile did you discard?")
+    assert said and all("keep your hands" in s.lower() for s in said)
+
+
+def test_pictures_from_before_the_persons_turn_arent_aimed_by_after_it(monkeypatch, tmp_path):
+    """They laid a tile meanwhile, and may have nudged another."""
+    views, turn = [], match_arm.ArmTable.robots_turn
+
+    def robots_turn(self):
+        theirs = self.rig.arm.fold_by is not None
+        if theirs:
+            self.player.view = "from before"
+        turn(self)
+        if theirs:
+            views.append(self.player.view)
+    monkeypatch.setattr(match_arm.ArmTable, "robots_turn", robots_turn)
+    hand(monkeypatch, tmp_path, [*HAND, "NW", "4D"], throws=["RD"])
+    assert views == [None]
 
 
 def test_a_discard_the_camera_cant_be_sure_of_is_asked_about(monkeypatch, tmp_path):

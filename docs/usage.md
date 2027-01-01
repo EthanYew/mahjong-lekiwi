@@ -2011,7 +2011,7 @@ python scripts/play_match.py --sim --misread 0.05   # the robot reads 1 tile in 
   It asks about a kind already thrown when the earlier one is out of view or lay in the same place. Keep your melds and your wall out of the area. A discard it named wrong: "Name my discard myself", or "My discard isn't 5C" once the robot takes it.
 - **The arm moves during your turn**: it draws the robot's next tile while you play, and the page says so. Keep your hands on your side and in the discard area, clear of the robot's
   tiles and its wall (which is on your side if you sit at its left); Stop (or Esc) stops it. The robot doesn't go by that tile until its turn: it decides on your discard first. When its wall needs the next stack, the same page asks: lay it and press
-  "The robot's stack is laid", or leave it and the arm draws after your turn.
+  "The robot's stack is laid", or leave it and the arm draws after your turn. With a discard container it always waits for your turn to end: you'd be reaching where the arm goes.
 - **The drop zone moves.** A tile the robot keeps stays where it was set down, and the place its discard came from is the next drop zone. The page's map and outlines follow.
 - **The robot takes your discard.** The page marks which of its tiles to turn up, on a map drawn from where you sit: you or the operator turn them face up
   and check them (they stay there). The arm throws a tile, and you lay yours face up in the gap it leaves (the page marks it). A kong's fourth tile you put aside.

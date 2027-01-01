@@ -526,9 +526,19 @@ class ArmTable:
                 self.rig.arm.rest()
                 p.reached_in()
 
+    def robots_turn(self):
+        """After a turn of the person's the arm drew in: their hands are out of the way, and no picture from before it is good."""
+        if self.rig.arm.fold_by is not None:
+            self.rig.arm.fold_by = None
+            self.player.reached_in()
+
+    def has_next(self):
+        """Whether the robot's next tile is in the jaws: any question to the person has it set down first (person_next)."""
+        return self.ahead is not None and self.player.in_jaws is not None
+
     def draw(self):
         """The robot's next tile: the one drawn ahead, or the wall's. As take_next."""
-        self.rig.arm.fold_by = None
+        self.robots_turn()
         if self.ahead is None:
             return self.take_next()
         ahead, self.ahead = self.ahead, None
@@ -575,7 +585,7 @@ class ArmTable:
         """The tile at `slot` among the discards. A drawn tile that's kept stays where it is, on the drop zone: its place is `slot`'s now, and the emptied one
         is the drop zone (`trade`). `claimed`: the person's tile the robot took, which they lay in the emptied place: the drop zone may have
         the robot's next one."""
-        self.rig.arm.fold_by = None
+        self.robots_turn()
         with self.arm_moves() as p:
             p.emptied = None
             if slot == DRAWN and p.in_jaws is not None:         # straight from the base camera to the discards
