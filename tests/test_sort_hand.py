@@ -176,3 +176,25 @@ def test_what_isnt_a_tile_doesnt_stop_the_sort_from_starting(monkeypatch):
     assert "face up" in sort.find()
     sort.not_tiles += sort.up
     assert "face up" not in sort.find() and not sort.up
+
+
+def test_a_tile_called_no_tile_by_mistake_counts_once_its_turned(monkeypatch):
+    """The button covers everything face up at once: a mark on the mat, and a tile."""
+    mark, xy = ("5B", [0.10, 0.0]), [0.18, 0.0]
+    sort, _ = sorter(monkeypatch, [*[[mark, ("7D", xy)]] * sort_hand.LOOKS, [mark, (config.BACK, xy)]], [])
+    sort.find()
+    sort.not_tiles += sort.up
+    sort.find()
+    assert [t["xy"] for t in sort.tiles] == [xy] and sort.not_tiles == [mark[1]] and not sort.up
+
+
+def test_a_persons_word_lasts_until_the_tile_is_seen(monkeypatch):
+    """Seen later and then gone, its slot is empty, whatever was said of it before."""
+    seen = [(config.BACK, AT["S3"]["xy"])]
+    sort, asked = sorter(monkeypatch, [*[[]] * sort_hand.LOOKS, seen, []], ["g"])
+    sort.tiles = [set_down_at("S3")]
+    monkeypatch.setattr(sort_hand, "MOVES", 0)
+    assert sort.look() and len(asked) == 1 and sort.tiles[0]["seen"]
+    sort.look()
+    got, empty = sort.run()
+    assert not got and "S3" in empty

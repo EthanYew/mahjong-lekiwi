@@ -130,11 +130,11 @@ def follow(tiles, seen):
 def put(tile, xy):
     if math.dist(tile["xy"], xy) > MOVED_M:
         tile.update(yaw_deg=None, stuck=tile["stuck"] and tile["tries"] >= TRIES)
-    tile.update(xy=xy, seen=True)
+    tile.update(xy=xy, seen=True, sure=False)
 
 
 def new_tile(n, xy, **known):
-    """photos: (frames, poses) once it's been shown; guess: the reader's, once it's on its slot; extra: not one of the 13, only kept clear of; seen: by the last look; sure: a person said it's on its slot."""
+    """photos: (frames, poses) once it's been shown; guess: the reader's, once it's on its slot; extra: not one of the 13, only kept clear of; seen: by the last look; sure: a person said it's on its slot, until it's seen."""
     return {"id": f"T{n}", "xy": [float(v) for v in xy], "yaw_deg": None, "slot": None, "stuck": False, "tries": 0, "parked": False,
             "straightened": False, "photos": None, "guess": None, "landed": None, "extra": False, "seen": True, "sure": False, **known}
 
@@ -165,9 +165,8 @@ class HandSort:
                 known = found if is_back(t) else up
                 if in_area(t["xy"]) and all(math.dist(t["xy"], xy) > config.TILE_MERGE_RADIUS_M / 2 for xy in known):
                     known.append(t["xy"])
-        nothing = lambda xy: any(math.dist(xy, n) <= SAME_M for n in self.not_tiles)
-        found = [xy for xy in found if not nothing(xy)]
-        self.up = up = [xy for xy in up if not nothing(xy) and all(math.dist(xy, b) > config.TILE_MERGE_RADIUS_M / 2 for b in found)]
+        self.not_tiles = [n for n in self.not_tiles if all(math.dist(n, b) > SAME_M for b in found)]       # one was a tile after all: it's been turned over
+        self.up = up = [xy for xy in up if all(math.dist(xy, n) > SAME_M for n in self.not_tiles) and all(math.dist(xy, b) > config.TILE_MERGE_RADIUS_M / 2 for b in found)]
         self.tiles = [new_tile(n, xy) for n, xy in enumerate(sorted(found, key=lambda xy: -xy[1]), 1)]
         self.read_turns()
         self.event("sort_found", tiles=[{k: t[k] for k in ("id", "xy", "yaw_deg")} for t in self.tiles], face_up=[list(xy) for xy in up])
