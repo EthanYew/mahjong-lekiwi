@@ -353,7 +353,7 @@ def test_human_claims_and_kongs():
         with pytest.raises(NotAllowed):
             m.human_claims(kind, own)
     m.human_claims("pong", ["5B", "5B"])
-    assert (m.turn, m.phase) == (HUMAN, "discard") and m.discards[ROBOT] == []
+    assert (m.turn, m.phase) == (HUMAN, "discard") and m.discards[ROBOT] == [] and m.just_claimed() == "5B"
     with pytest.raises(NotAllowed):
         m.human_kongs("9C")                     # a kong needs a drawn tile
     m.human_discards("RD")
@@ -361,10 +361,21 @@ def test_human_claims_and_kongs():
     m.robot_drew("RD")
     m.robot_discards(DRAWN)
     m.human_passes()
-    m.human_kongs("5B")
+    assert m.just_claimed() is None
+    m.human_kongs("5B")                         # the fourth to a pong claimed a turn ago: the robot's RD is no claim of this turn's
+    assert m.just_claimed() is None
     assert m.melds[HUMAN][0]["kind"] == "kong" and m.phase == "draw" and m.left[HUMAN] == 55 - 1
     with pytest.raises(NotAllowed):
         m.human_discards("5B")                  # a fifth
+
+
+def test_a_discard_taken_for_a_kong_is_this_turns_claim_after_the_replacement_too():
+    m = Match(hand(NOTHING))
+    m.robot_drew("5B")
+    m.robot_discards(DRAWN)
+    assert m.just_claimed() is None
+    m.human_claims("kong", ["5B", "5B", "5B"])
+    assert m.phase == "draw" and m.just_claimed() == "5B"
 
 
 def test_human_win_is_checked():

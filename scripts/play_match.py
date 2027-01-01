@@ -679,16 +679,9 @@ class Play:
         self.now(HUMAN, "you", what, "Has its next tile, and waits for you")
         return self.screen.collect(text)
 
-    def just_claimed(self):
-        """The robot's discard they took this turn, or None. After a kong they draw again, so the phase alone doesn't say."""
-        m = self.match
-        if m.claimed and (m.phase == "discard" or m.replacement) and m.claimed[-1]["meld"] == len(m.melds[HUMAN]) - 1:
-            return m.claimed[-1]["name"]
-        return None
-
     def read_discard(self, by_hand):
         """The person's discard: the camera's name for it when it's sure of one, else theirs. None: they went back."""
-        name, sure, claimed = None, False, self.just_claimed()
+        name, sure, claimed = None, False, self.match.just_claimed()
         if by_hand and self.on_table():
             self.table.clear_spot(claimed)
         if not by_hand:

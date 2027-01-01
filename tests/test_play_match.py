@@ -372,16 +372,6 @@ def test_stop_ends_a_posted_question(screen):
         screen.collect()
 
 
-@pytest.mark.parametrize("kind, phase, replacement, melds, claimed, expected", [
-    ("a pong", "discard", False, 1, 0, "NW"), ("a kong, drawing again", "draw", True, 1, 0, "NW"), ("an ordinary turn", "draw", False, 1, 0, None),
-    ("a kong of their own, after an older claim", "draw", True, 2, 0, None), ("no claims", "draw", False, 0, None, None)])
-def test_which_of_the_robots_discards_they_took_this_turn(kind, phase, replacement, melds, claimed, expected):
-    play = play_match.Play.__new__(play_match.Play)
-    play.match = type("M", (), {"phase": phase, "replacement": replacement, "melds": {play_match.HUMAN: [{}] * melds},
-                                "claimed": [] if claimed is None else [{"meld": claimed, "name": "NW"}]})()
-    assert play.just_claimed() == expected, kind
-
-
 def test_the_page_draws_every_tile():
     page = match_screen.PAGE.read_text()
     for name in game.HONORS:
