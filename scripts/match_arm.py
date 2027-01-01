@@ -405,15 +405,19 @@ class ArmTable:
             f"Put {n} of them roughly in the robot's area (light blue), GREEN side up: its {100 * (area['y'][1] - area['y'][0]):.0f} x {100 * (area['x'][1] - area['x'][0]):.0f} cm in front of it. They needn't be on the outlines.",
             "Long side pointing away from the robot, more or less. Leave two fingers' width between tiles side by side, one between their ends.",
             "At the robot's left, lay them straight or turned anticlockwise: its wrist can't follow the other way.",
-            "No other tiles in there, and keep your hands out once you've pressed the button: the arm starts."]), buttons=[("They're there", True)])
+            "No other tiles in there, and keep your hands out once you've pressed the button: the arm starts.",
+            *(["Then build your own wall and hand, clear of the area marked DISCARDS: the arm drops tiles there."] if self.on_table else [])]), buttons=[("They're there", True)])
         sorter = self.player.sorter = sort_hand.HandSort(self.player, self.scan)
         if self.rig.args.sim:
             sort_hand.sim_lay(self.rig.mat, sort_hand.scatter(np.random.default_rng(0), n))
         while True:
             with self.arm_moves():
                 wrong = sorter.find()
-            if not wrong or ask("Check the robot's tiles", wrong, buttons=[("Look again", False)],
-                                fixes=[("Go on: I'll lay those the arm can't", True)] if len(sorter.tiles) <= n and "face up" not in wrong else []):
+            fixes = [("It isn't a tile", "nothing")] if sorter.up else [("Go on: I'll lay those the arm can't", True)] if len(sorter.tiles) <= n else []
+            answer = not wrong or ask("Check the robot's tiles", wrong, buttons=[("Look again", False)], fixes=fixes)
+            if answer == "nothing":
+                sorter.not_tiles += sorter.up
+            elif answer:
                 break
         with self.arm_moves():
             self.seen, empty = self.must(sorter.run())

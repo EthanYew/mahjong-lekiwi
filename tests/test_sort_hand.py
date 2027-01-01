@@ -123,3 +123,56 @@ def test_what_a_person_says_is_no_tile_stays_where_it_is(monkeypatch):
     monkeypatch.setattr(sort, "read_turns", lambda: None)
     assert sort.look() and sort.look() and len(asked) == 1
     assert [(t["extra"], t["xy"]) for t in sort.tiles] == [(True, [0.10, 0.0]), (False, [0.18, 0.0])]
+
+
+def test_a_thing_that_isnt_a_tile_is_never_taken_for_one_that_moved():
+    """The detector sees it now and then. Missed, it stayed kept clear of, and the back that turned up is a tile."""
+    thing, t = tile(1, [0.10, 0.0], extra=True), tile(2, [0.18, 0.0])
+    new, _ = sort_hand.follow([thing, t], [[0.18, 0.0], [0.12, 0.05]])
+    assert new == [[0.12, 0.05]] and thing["xy"] == [0.10, 0.0]
+
+
+def sorter(monkeypatch, scans, answers):
+    """A HandSort whose camera gives `scans` in turn (then the last one for good) and whose person gives `answers`."""
+    scans, answers, asked = list(scans), list(answers), []
+    player = types.SimpleNamespace(slots=list(AT), spot_of=AT, zone_spot=ZONE, look_over=lambda: None, ask=lambda q: asked.append(q) or answers.pop(0),
+                                   answered=lambda *a: None, broke=lambda *a: None, rig=types.SimpleNamespace(session=types.SimpleNamespace(event=lambda *a, **k: None), where={}, beside={}))
+    sort = sort_hand.HandSort(player, lambda: [{"tile_name": n, "xy": xy} for n, xy in (scans.pop(0) if len(scans) > 1 else scans[0])])
+    monkeypatch.setattr(sort, "read_turns", lambda: None)
+    return sort, asked
+
+
+def set_down_at(slot, **known):
+    return tile(1, AT[slot]["xy"], slot=slot, seen=False, photos=([], []), carried_m=0.0, **known)
+
+
+def test_a_back_one_scan_misses_is_looked_for_again(monkeypatch):
+    """Where it landed comes from the camera, not from where it was sent."""
+    x, y = AT["S3"]["xy"]
+    sort, asked = sorter(monkeypatch, [[], [(config.BACK, [x, y + 0.012])]], [])
+    sort.tiles = [set_down_at("S3")]
+    assert sort.look() and not asked and sort.tiles[0]["xy"] == [x, y + 0.012] and sort.tiles[0]["landed"] == pytest.approx(0.012)
+
+
+@pytest.mark.parametrize("answer, slot", [("", None), ("g", "S3")])
+def test_a_landing_no_scan_sees_is_asked_about_once(monkeypatch, answer, slot):
+    sort, asked = sorter(monkeypatch, [[]], [answer])
+    sort.tiles = [set_down_at("S3")]
+    assert sort.look() and sort.look() and len(asked) == 1
+    assert sort.tiles[0]["slot"] == slot and (sort.tiles[0]["photos"] is None) == (slot is None)
+
+
+def test_the_last_move_is_looked_at_too(monkeypatch):
+    """It fell, and there were no moves left to notice it by."""
+    sort, asked = sorter(monkeypatch, [[]], [""])
+    sort.tiles = [set_down_at("S3")]
+    monkeypatch.setattr(sort_hand, "MOVES", 0)
+    seen, empty = sort.run()
+    assert len(asked) == 1 and not seen and "S3" in empty
+
+
+def test_what_isnt_a_tile_doesnt_stop_the_sort_from_starting(monkeypatch):
+    sort, _ = sorter(monkeypatch, [[("5B", [0.10, 0.0])]], [])
+    assert "face up" in sort.find()
+    sort.not_tiles += sort.up
+    assert "face up" not in sort.find() and not sort.up

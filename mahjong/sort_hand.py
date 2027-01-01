@@ -118,6 +118,7 @@ def follow(tiles, seen):
             if t["slot"] or t["photos"]:
                 t.update(slot=None, photos=None, guess=None, straightened=False)
                 lost.append(t)
+    missed = [t for t in missed if not t["extra"]]          # those don't move
     while new and missed:
         t, xy = min(((t, xy) for t in missed for xy in new), key=lambda p: math.dist(p[0]["xy"], p[1]))
         missed.remove(t)
@@ -133,9 +134,9 @@ def put(tile, xy):
 
 
 def new_tile(n, xy, **known):
-    """photos: (frames, poses) once it's been shown; guess: the reader's, once it's on its slot; extra: not one of the 13, only kept clear of; seen: by the last scan."""
+    """photos: (frames, poses) once it's been shown; guess: the reader's, once it's on its slot; extra: not one of the 13, only kept clear of; seen: by the last look; sure: a person said it's on its slot."""
     return {"id": f"T{n}", "xy": [float(v) for v in xy], "yaw_deg": None, "slot": None, "stuck": False, "tries": 0, "parked": False,
-            "straightened": False, "photos": None, "guess": None, "landed": None, "extra": False, "seen": True, **known}
+            "straightened": False, "photos": None, "guess": None, "landed": None, "extra": False, "seen": True, "sure": False, **known}
 
 
 def in_area(xy):
@@ -149,6 +150,7 @@ class HandSort:
         """scan: () -> the overhead camera's tiles, the arm at rest."""
         self.p, self.scan = player, scan
         self.spots, self.zone, self.tiles = [player.spot_of[s] for s in player.slots], player.zone_spot, []
+        self.up, self.not_tiles = [], []       # [xy] of what the first look had face up, and of what a person then said isn't a tile
         self.held = None        # the tile being moved, until it's read
 
     def event(self, kind, **fields):
@@ -163,7 +165,9 @@ class HandSort:
                 known = found if is_back(t) else up
                 if in_area(t["xy"]) and all(math.dist(t["xy"], xy) > config.TILE_MERGE_RADIUS_M / 2 for xy in known):
                     known.append(t["xy"])
-        up = [xy for xy in up if all(math.dist(xy, b) > config.TILE_MERGE_RADIUS_M / 2 for b in found)]
+        nothing = lambda xy: any(math.dist(xy, n) <= SAME_M for n in self.not_tiles)
+        found = [xy for xy in found if not nothing(xy)]
+        self.up = up = [xy for xy in up if not nothing(xy) and all(math.dist(xy, b) > config.TILE_MERGE_RADIUS_M / 2 for b in found)]
         self.tiles = [new_tile(n, xy) for n, xy in enumerate(sorted(found, key=lambda xy: -xy[1]), 1)]
         self.read_turns()
         self.event("sort_found", tiles=[{k: t[k] for k in ("id", "xy", "yaw_deg")} for t in self.tiles], face_up=[list(xy) for xy in up])
@@ -203,6 +207,10 @@ class HandSort:
         known = [t["xy"] for t in tiles if is_back(t) or any(math.dist(t["xy"], xy) <= SAME_M for xy in extra)]
         return known, [t["xy"] for t in tiles if all(math.dist(t["xy"], xy) > config.TILE_MERGE_RADIUS_M / 2 for xy in known)]
 
+    def keep_clear(self, places):
+        """What a person says isn't a tile, at `places` [xy]: never gone for, and never set down on."""
+        self.tiles += [new_tile(f"X{i}", xy, stuck=True, tries=TRIES, extra=True) for i, xy in enumerate(places, len(self.tiles))]
+
     def look(self):
         """The mat as it is now, the arm folded. False if a person quit."""
         while True:
@@ -215,8 +223,12 @@ class HandSort:
                     return False
                 if answer != "g":
                     continue
-                self.tiles += [new_tile(f"X{i}", xy, stuck=True, tries=TRIES, extra=True) for i, xy in enumerate(up, len(self.tiles))]      # kept clear of
+                self.keep_clear(up)
                 backs += up         # found where they are, so none is taken for a tile that moved
+            for _ in range(LOOKS - 1):          # one scan can miss a back
+                if all(any(math.dist(t["xy"], xy) <= SAME_M for xy in backs) for t in self.tiles if not t["extra"]):
+                    break
+                backs += [xy for xy in self.sides()[0] if all(math.dist(xy, b) > config.TILE_MERGE_RADIUS_M / 2 for b in backs)]
             new, lost = follow(self.tiles, backs)
             for t in lost:
                 self.p.broke("sort", f"{t['id']} isn't where the arm left it: it will be read again")
@@ -233,12 +245,25 @@ class HandSort:
                     return False
                 if answer != "g":
                     continue
-                self.tiles += [new_tile(f"X{i}", xy, stuck=True, tries=TRIES, extra=True) for i, xy in enumerate(new, len(self.tiles))]      # kept clear of
+                self.keep_clear(new)
+            if t := next((t for t in self.tiles if t["slot"] and t["landed"] is None and not t["seen"] and not t["sure"]), None):       # the next may go beside it
+                self.p.broke("sort", f"the camera doesn't see {t['id']} on {t['slot']}, where the arm set it down")
+                answer = self.p.ask(f"The camera can't see the tile the arm set down on {t['slot']}. If it fell, lay it on {t['slot']}, GREEN side up, then Enter to look again "
+                                    "(g = it's there, q = quit): ").strip().lower()
+                self.p.answered("sort", "a tile not seen on its slot")
+                if answer == "q":
+                    return False
+                if answer == "g":
+                    t["sure"] = True
+                else:           # which tile that is isn't known: it's read again
+                    t.update(slot=None, photos=None, guess=None, straightened=False)
+                continue
             self.read_turns()
             return True
 
     def run(self):
         """({slot: (frames, poses, guess)}, [the slots left empty]), or None if a person quit."""
+        self.keep_clear(self.not_tiles)
         for _ in range(MOVES):
             if not self.look():
                 return None
@@ -248,14 +273,10 @@ class HandSort:
             if not self.move(*move):
                 return None
         self.held = None
-        gone = [t for t in self.tiles if t["slot"] and not t["seen"]]
-        for _ in range(LOOKS - 1):
-            if gone:
-                if not self.look():
-                    return None
-                gone = [t for t in gone if t["slot"] and not t["seen"]]
-        for t in gone:                  # it may have dropped on the way: a person lays one there, and it's read
-            self.p.broke("sort", f"the camera doesn't see {t['id']} on {t['slot']}, where the arm set it down")
+        if any(t["slot"] and not t["seen"] and not t["sure"] for t in self.tiles) and not self.look():        # set down by the last move there was, say
+            return None
+        for t in [t for t in self.tiles if t["slot"] and not t["seen"] and not t["sure"]]:       # it was there, and isn't now: a person lays one there, and it's read
+            self.p.broke("sort", f"the camera doesn't see {t['id']} on {t['slot']}, any more")
             t.update(slot=None, photos=None, guess=None)
         for s in self.spots:            # a loose tile may have been seen near a slot since emptied
             self.p.rig.where.pop(s["id"], None)
@@ -301,7 +322,7 @@ class HandSort:
         if not p.set_down("sort_set_down", pick, spot, to, ask=False) and not p.by_hand("sort_set_down", "not set down", spot=to, where=to["id"]):
             return False
         at = p.rig.where.get(to["id"]) or to["xy"]
-        tile.update(xy=list(at), yaw_deg=to["yaw_deg"], landed=None, carried_m=math.dist(was, at))
+        tile.update(xy=list(at), yaw_deg=to["yaw_deg"], landed=None, seen=False, sure=False, carried_m=math.dist(was, at))
         if to is self.zone or "loose" in to:
             tile.update(slot=None, parked=tile["parked"] or to is self.zone)
             return True

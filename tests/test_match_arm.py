@@ -701,19 +701,20 @@ def dropped(monkeypatch, land):
 
 
 def test_a_tile_that_fell_off_the_mat_leaves_its_slot_to_the_person(monkeypatch, tmp_path):
-    """Nothing was seen on the slot it was sent to: without this the hand starts with a name for a tile that isn't there."""
+    """Nothing was seen on the slot it was sent to. It's asked about before another goes beside it, and what the person lays there is read."""
     done = dropped(monkeypatch, lambda mat, tile: mat.tiles.remove(tile))
     answer = Person.answer
 
     def lay_it(self, q):
-        if q["title"].startswith("Put "):
-            for s in q["mark"]:
+        if at := re.search(r"set down on (S\d+)", q["text"]):
+            for s in [at[1]]:
                 self.tables[0].rig.mat.tiles.append({"tile_name": config.BACK, "xy": list(self.tables[0].player.spot_of[s]["xy"]), "yaw_deg": 2.7, "back_up_m": 0.0})
         return answer(self, q)
     monkeypatch.setattr(Person, "answer", lay_it)
     folder, person, table = rough(monkeypatch, tmp_path, laid())
-    (put,) = [q for q in person.asked if q["title"].startswith("Put ")]
-    assert put["mark"] == done == events(folder, "sort_done")[0]["empty"]
+    (asked,) = [q for q in person.asked if "set down on" in q["text"]]
+    assert f"set down on {done[0]}." in asked["text"] and events(folder, "sort_done")[0]["empty"] == []
+    assert len(events(folder, "fd_register_read")) == 14
     assert sorted(on_slots(table)) == sorted(table.slots)
 
 
