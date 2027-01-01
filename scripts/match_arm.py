@@ -297,43 +297,61 @@ class ArmTable:
                 break
         self.before, self.before_of = self.in_area(tiles), turn
 
-    def your_discard(self, thrown, known=()):
-        """(the person's new discard as the camera names it, whether that's sure), or (None, False). `thrown`: the robot's last discard, which
-        they may only now have turned up and put there. `known`: the names of all the discards so far."""
+    def your_discard(self, robots, yours=()):
+        """(the person's new discard as the camera names it, whether that's sure), or (None, False). `robots`, `yours`: the names each has thrown so far.
+        Only the newest has to be in view: the area holds few tiles, so an older one may be gone, or the new one lie where it was. The robot's
+        last they may only now have turned up and put there."""
+        thrown, last = robots[-1] if robots else None, yours[-1] if yours else None
         with self.arm_moves():
             self.rig.arm.rest()
-            now = self.in_area(self.scan())
-        why, moved = [], []
-        for was in self.before:             # by place first: a tile that stayed put is the same one, whatever it reads as now
+            seen = self.in_area(self.scan())
+        why, gone, now, swapped = [], [], list(seen), []
+        for was in self.before:             # by place first
             tile = layout.nearest_tile(now, was["xy"])
-            if tile is None:
-                moved.append(was["tile_name"])
-                continue
-            now.remove(tile)
-            if tile["tile_name"] != was["tile_name"]:
-                why.append(f"the {was['tile_name']} there reads {tile['tile_name']} now")
+            if tile is None or tile["tile_name"] != was["tile_name"]:
+                gone.append(was["tile_name"])
+            if tile is not None:
+                now.remove(tile)
+                if tile["tile_name"] != was["tile_name"]:
+                    swapped.append((was, tile))
         new = []
-        for tile in now:                    # then those that were nudged along, by name
-            if tile["tile_name"] in moved:
-                moved.remove(tile["tile_name"])
+        for tile in now:                    # then those that were moved along, by name
+            if tile["tile_name"] in gone:
+                gone.remove(tile["tile_name"])
+                if any(was["tile_name"] == tile["tile_name"] for was, _ in swapped):
+                    why.append(f"the {tile['tile_name']} there before was moved aside, or reads as another tile now")
             else:
                 new.append(tile)
-        found = [t["tile_name"] for t in new]
-        if len(new) > 1 and thrown in found:
-            new.pop(found.index(thrown))
-        name = new[0]["tile_name"] if len(new) == 1 else None
+        found = [*new, *(tile for _, tile in swapped)]
+        names = [t["tile_name"] for t in found]
+        if len(found) > 1 and thrown in names:
+            found.pop(names.index(thrown))
+        if len(found) > 1 and len(new) == 1:
+            why.append("a tile there before reads as another now")
+            found = new
+        elif not found and len(seen) == 1:  # the same kind again, where the last one was
+            why.append("it may be the one from before")
+            found = seen
+        name = found[0]["tile_name"] if len(found) == 1 else None
         if name:
-            votes = identity.scan_votes(new[0])
-            if votes.get(name, 0.0) < SURE * sum(votes.values()):
-                why.append("other names have votes too")
-            if name in identity.ALWAYS_ASK_READS or new[0]["confidence"] < identity.CONFIDENCE_FLOOR:
-                why.append("a read play.py asks about too")
-            if list(known).count(name) > [t["tile_name"] for t in self.before].count(name):
-                why.append("one thrown before wasn't seen, and may be this one")
-            if moved:
-                why.append("a tile there before is gone")
-        self.session.event("match_discard_read", before=[t["tile_name"] for t in self.before], new=found, thrown=thrown, name=name, unsure=why)
+            why += self.doubts(found[0])
+            for was, tile in swapped:       # one tile read two ways looks the same as a new one in its place
+                if tile is found[0] and self.doubts(was):
+                    why.append(f"the {was['tile_name']} there before may be this one")
+            if name in (thrown, last) and name not in [t["tile_name"] for t in self.before]:
+                why.append("the last one thrown wasn't seen, and may be this one")
+        self.session.event("match_discard_read", before=[t["tile_name"] for t in self.before], new=names, thrown=thrown, name=name, unsure=why)
         return name, bool(name) and not why
+
+    @staticmethod
+    def doubts(tile):
+        """Why a tile's name isn't to be taken without asking."""
+        name, votes, why = tile["tile_name"], identity.scan_votes(tile), []
+        if votes.get(name, 0.0) < SURE * sum(votes.values()):
+            why.append("other names have votes too")
+        if name in identity.ALWAYS_ASK_READS or tile["confidence"] < identity.CONFIDENCE_FLOOR:
+            why.append("a read play.py asks about too")
+        return why
 
     # --- the hand ---
 

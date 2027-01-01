@@ -72,4 +72,5 @@ Autonomous play: names, questions, the window and the drop zone. Evidence in `do
   and terminal lines unless there's an operator (`Masked`): a new print or `ask` is covered only if it goes through `ArmTable.tell`/`ask`.
   `tests/test_match.py` swaps the concealed tiles at every step of whole hands and compares what's shown: a new step goes in its list.
 - **Without a container the arm sets its discard down, it doesn't drop it** (`match_arm.PILE`). The taught container pose lets go 255 mm above the mat (computed 2026-12-31). A
-  person's discard is found as the one new face-up tile in `AREA` since their turn began, so the "before" scan is taken once a turn. Neither has been tried on the arm.
+  person's discard is found as the one new face-up tile in `AREA` since their turn began, so the "before" scan is taken once a turn. Only the newest has to be
+  in view (the owner, 2027-01-01: the area is small and discards sprawl past it): an older one gone is no doubt, and another tile where one lay is the new one, unless the old read was unsure. Neither has been tried on the arm.
