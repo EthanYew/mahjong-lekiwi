@@ -18,19 +18,21 @@ import cv2
 import numpy as np
 
 import play_face_down
-from mahjong import base_cam, config, drift_guard, face_down_play, face_down_rig, game, hardware, identity, layout, perception, privacy, rules, wall_test
+from mahjong import base_cam, config, drift_guard, face_down_play, face_down_rig, game, hardware, identity, kinematics, layout, perception, privacy, rules, wall_test
 from mahjong.crude_run import HELD_WAIT_S
 from mahjong.match import CLAIMED, DRAWN
 from mahjong.match_screen import Stopped
 
 KIND = "match"
 EMPTY = "empty"             # play_match.EMPTY
-# without a container: where the arm lays what it throws, and where the discards then go. Computed (2026-12-31), not tried on the arm: it can set a tile
-# down as far as x 0.24 there and nowhere in the area, so a hand in it is out of a set-down's way; all of it is in the overhead camera's view.
-PILE = {"id": "discard", "xy": [0.225, -0.11], "yaw_deg": 2.7}
+# without a container: where the arm drops what it throws, in the area the discards go in (all of it in the overhead camera's view). Computed (2027-01-01), not
+# tried on the arm: DROP_M up it reaches x 0.33 there, 140 mm past the hand's front row, and its way there from any slot stays over 75 mm.
+PILE = {"id": "discard", "xy": [0.30, -0.05], "yaw_deg": 2.7}
+DROP_M = 0.09               # the commanded tip above the grasp point at the drop, for about 70 mm over the table (the owner's height): the arm hangs under its command, a median
+                            # 1-13 mm in the 12-20 to 12-30 logs (23 at most, none further out than x 0.20), 25 in the sim
 AREA = {"x": (0.27, 0.47), "y": (-0.24, 0.08)}
 AREA_MARGIN_M = 0.02
-PILE_CLEAR_M = 0.045        # nothing nearer PILE than this, for the next one to go there
+PILE_CLEAR_M = 0.045        # the robot's last discard is off PILE once nothing lies nearer than this
 SURE = 0.8                  # a discard's name is taken without asking when it has this share of the scan's votes. A judgment
 TILE_NAME = re.compile(r"\b(?:" + "|".join(game.NAMES) + r")\b")
 ANSWER = r"(?:\b(?:Enter|[A-Za-z0-9]) = |(?<=\()[a-z]: )"            # "h = by hand", "(g: go ahead anyway)"
@@ -68,6 +70,12 @@ class Masked:
         return getattr(self.out, name)
 
 
+def drop_pose():
+    """The arm over PILE, where it lets a discard fall: for Arm.discard, as the taught pose over a container is."""
+    pose, _ = kinematics.hover_command(*PILE["xy"], DROP_M, 0.0, heading_deg=layout.jaw_heading(PILE))
+    return pose
+
+
 class MatchPlayer(play_face_down.Player):
     """Face-down play that knows of every tile it carries where it came from, so a stop mid-carry can put it back."""
     carried = None          # (the pick, the spot it was picked at, its layer)
@@ -103,8 +111,11 @@ class MatchPlayer(play_face_down.Player):
         return done
 
     def to_container(self, *args):
+        """The held tile let go over the discards: the container, or PILE (`pose`)."""
         super().to_container(*args)
         self.carried = None
+        if self.rig.direct:         # still over them
+            self.rig.session.event("match_let_go", tip_above_m=self.rig.arm.tip_clearance()[0])
 
     def put_down_held(self, onto=None):
         if self.carried and self.jaws_have_tile():      # back where it was: the drop zone may have a tile waiting. A wall's can't: that goes on the zone
@@ -126,7 +137,7 @@ class ArmTable:
 
     def __init__(self, args, screen, secret, on_table=True, state=None, **setup):
         """secret: no operator, so nothing on the terminal or the page may name the robot's tiles. state: to_dict's, of a stopped hand.
-        on_table: no container. The arm lays what it throws on PILE, and the camera reads the person's discards in AREA."""
+        on_table: no container. The arm drops what it throws over PILE, and the camera reads the person's discards in AREA."""
         self.on_table = state.get("on_table", False) if state else on_table
         self.before, self.before_of = [], None      # the tiles in AREA before the person's discard, and which turn that was
         self.screen, self.secret, self.moving, self.rig, self.player = screen, secret, False, None, None
@@ -153,6 +164,10 @@ class ArmTable:
                 self.rig.session.event("zone_test", **play_face_down.check_zone(self.zone, setup_["spots"], options.layout))
                 self.player = MatchPlayer(self.rig, options, self.ask, self.slots, setup_["station"], self.zone, setup_["reader"], self.boxes)
                 self.player.scan = self.scan
+                if self.on_table:
+                    self.player.pose = drop_pose()
+                    if args.sim_arm:
+                        self.rig.mat.lands_below_m = DROP_M
                 self.player.hardware_ask = self.hardware_ask
                 self.rig.arm.on_lost = functools.partial(hardware.recover_arm, ask=self.hardware_ask)
                 if state:
@@ -206,8 +221,6 @@ class ArmTable:
         if self.secret:
             question = TILE_NAME.sub("tile", question)
         text, buttons = choices(question)
-        if f" at {PILE['id']}:" in question:         # no room there: what's in the way is its own last discard
-            text = "Slide the robot's last discard into the discard area: the arm has the next one in its jaws"
         moving, self.moving = self.moving, False
         try:
             answer = self.screen.ask("The robot needs a hand", text, buttons=buttons, picture=self.picture)
@@ -286,7 +299,7 @@ class ArmTable:
         else in between, they may have discarded already. `claimed`: the robot's discard they took, which goes in their meld and not in AREA."""
         if self.before_of == turn:
             return
-        title, text = ("Slide the robot's discard into the discard area", "Face up. The arm needs its place for the next one.") if claimed is None else \
+        title, text = ("Move the robot's discard off its spot", "Anywhere out of the arm's way: the next one is dropped there.") if claimed is None else \
             (f"Take the robot's {claimed} for your meld", "Lay the meld face up on your side, out of the discard area.")
         while True:
             with self.arm_moves():
@@ -297,9 +310,10 @@ class ArmTable:
                 break
         self.before, self.before_of = self.in_area(tiles), turn
 
-    def your_discard(self, thrown, known=()):
-        """(the person's new discard as the camera names it, whether that's sure), or (None, False). `thrown`: the robot's last discard, which
-        they may only now have turned up and put there. `known`: the names of all the discards so far."""
+    def your_discard(self, robots, yours=()):
+        """(the person's new discard as the camera names it, whether that's sure), or (None, False). `robots`, `yours`: the names each has thrown so far.
+        The robot's needn't stay in view, so one that's gone says nothing; its last, they may only now have turned up and put there."""
+        thrown = robots[-1] if robots else None
         with self.arm_moves():
             self.rig.arm.rest()
             now = self.in_area(self.scan())
@@ -328,9 +342,9 @@ class ArmTable:
                 why.append("other names have votes too")
             if name in identity.ALWAYS_ASK_READS or new[0]["confidence"] < identity.CONFIDENCE_FLOOR:
                 why.append("a read play.py asks about too")
-            if list(known).count(name) > [t["tile_name"] for t in self.before].count(name):
+            if [*yours, thrown].count(name) > [t["tile_name"] for t in self.before].count(name):
                 why.append("one thrown before wasn't seen, and may be this one")
-            if moved:
+            if any(moved.count(n) > list(robots).count(n) for n in moved):
                 why.append("a tile there before is gone")
         self.session.event("match_discard_read", before=[t["tile_name"] for t in self.before], new=found, thrown=thrown, name=name, unsure=why)
         return name, bool(name) and not why
@@ -355,7 +369,7 @@ class ArmTable:
             *face_down_play.lay_lines(self.player.station["id"], self.player.args.wall_stacks, self.slots),
             f"The robot's whole wall is {rule_set.wall_tiles()} tiles: keep the rest in stacks of 2 behind that. Yours is {rule_set.wall_tiles()} too, on your side.",
             "Take 13 tiles for yourself.",
-            "Discards go FACE UP in the area marked DISCARDS. Keep your own wall and melds out of it." if self.on_table else "Everything thrown goes in the discard container.",
+            "Your discards go FACE UP in the area marked DISCARDS, off the robot's spot in it. Keep your own wall and melds out of it." if self.on_table else "Everything thrown goes in the discard container.",
             "If you sit beside the robot, check that you can't see the tile it holds up."]), buttons=[("Everything is laid", True)], picture=self.picture)
         with self.arm_moves() as p:
             self.seen = self.must(p.register())
@@ -431,13 +445,13 @@ class ArmTable:
         self.last = None
 
     def discard(self, slot):
-        """The tile at `slot` into the container; the one on the drop zone, drawn or claimed, takes its place."""
+        """The tile at `slot` among the discards; the one on the drop zone, drawn or claimed, takes its place."""
         with self.arm_moves() as p:
             p.emptied = None
-            if slot == DRAWN and p.in_jaws is not None:         # straight from the base camera to the container
-                held, p.in_jaws = (p.in_jaws[0], p.station, p.in_jaws[1]), None
+            if slot == DRAWN and p.in_jaws is not None:         # straight from the base camera to the discards
+                p.in_jaws = None
                 if p.jaws_have_tile():
-                    self.let_go(*held)
+                    self.let_go()
                 else:
                     self.must(p.by_hand("discard", "the drawn tile came out of the jaws", f"Find the robot's drawn tile and put it {self.pile_text()}"))
                 return
@@ -455,21 +469,19 @@ class ArmTable:
         if pick is None:
             self.must(p.by_hand(step, f"the tile at {where} wasn't picked", f"Put the tile at {where} {self.pile_text()}"))
         else:
-            self.let_go(pick, spot, pick["layer"])
+            self.let_go()
 
     def pile_text(self):
         return "with the discards" if self.on_table else "in the discard container"
 
-    def let_go(self, pick, spot, layer):
-        """The held tile, picked at `spot`, among the discards."""
+    def let_go(self):
+        """The held tile, dropped among the discards."""
         p = self.player
         if not p.jaws_have_tile():
             p.carried = None
             self.must(p.by_hand("discard", "the discard came out of the jaws", f"The robot dropped its discard on the way: find it and put it {self.pile_text()}"))
-        elif not self.on_table:
+        else:
             p.to_container("discard", "the tile")
-        elif not p.set_down("discard", pick, spot, PILE, layer):
-            self.must(p.by_hand("discard", "the discard wasn't set down", "Take the tile from the jaws and put it with the discards"))
 
     def fill(self, slot):
         """The tile on the drop zone into the empty `slot`."""

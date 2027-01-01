@@ -59,7 +59,7 @@ class Person(threading.Thread):
 
     def lay(self, name):
         """A tile face up in the discard area."""
-        self.tables[0].rig.mat.tiles.append({"tile_name": name, "xy": [0.30 + 0.05 * (self.laid // 5), 0.05 - 0.05 * (self.laid % 5)], "yaw_deg": 0.0})
+        self.tables[0].rig.mat.tiles.append({"tile_name": name, "xy": [0.36 + 0.05 * (self.laid // 5), 0.05 - 0.05 * (self.laid % 5)], "yaw_deg": 0.0})
         self.laid += 1
 
     def answer(self, q):
@@ -164,7 +164,7 @@ def test_a_claimed_tile_is_picked_off_the_zone_either_side_up(monkeypatch, tmp_p
     folder, _, _ = hand(monkeypatch, tmp_path, reads, "--policy", policy, throws=["WD"], menu={"first": 1}, zone_side=side)
     (look,) = events(folder, "match_zone_look")
     assert look["seen"] == (side or "WD") and bool(look["face_up"]) == (side is None)
-    assert [e["step"] for e in events(folder, "crude_set_down")][-2:] == ["discard", "place_in_hand"]
+    assert [e["step"] for e in events(folder, "crude_set_down")][-2:] == ["register_return", "place_in_hand"]       # the discard is dropped: no set-down
     assert not events(folder, "crude_break")
 
 
@@ -187,20 +187,24 @@ def test_a_discard_the_camera_cant_be_sure_of_is_asked_about(monkeypatch, tmp_pa
         return {"tile_name": name, "xy": (x, y), "confidence": 0.9, "votes": votes or {name: 1.0}}
     table.before = [tile("1C")]
 
-    def read(*now, known=("1C",)):
+    def read(*now, yours=("1C",), robots=("NW",)):
         seen[:] = now
-        return table.your_discard("NW", known)
+        return table.your_discard(robots, yours)
     assert read(tile("1C"), tile("5D", 0.35)) == ("5D", True)
     assert read(tile("1C"), tile("1C", 0.35)) == ("1C", True)                       # another copy of one that's there
     assert read(tile("1C", 0.45), tile("5D", 0.35)) == ("5D", True)                 # the old one nudged along
     assert read(tile("1C"), tile("5D", 0.35), tile("6D", 0.4)) == (None, False)
     assert read(tile("1C"), tile("5D", 0.35), tile("NW", 0.4)) == ("5D", True)      # the robot's, turned up late
-    assert read(tile("1C"), tile("NW", 0.4), known=("1C", "NW")) == ("NW", False)
+    assert read(tile("1C"), tile("NW", 0.4), yours=("1C",)) == ("NW", False)
     assert read(tile("7C"), tile("1C", 0.35)) == ("1C", False)                      # the one that stayed put reads as another: not the new one
     assert read(tile("1C"), tile("5D", 0.35, votes={"5D": 1.0, "6D": 0.9})) == ("5D", False)
     assert read(tile("1C"), tile("7C", 0.35)) == ("7C", False)                      # identity.ALWAYS_ASK_READS
-    assert read(tile("1C"), tile("8D", 0.35), known=("1C", "8D")) == ("8D", False)  # an 8D from before the first scan missed
+    assert read(tile("1C"), tile("8D", 0.35), yours=("1C", "8D")) == ("8D", False)  # an 8D from before the first scan missed
     assert read(tile("1C")) == (None, False)
+    # the robot's own needn't stay in view: gone since the first scan, or never there
+    assert read(tile("5D", 0.35)) == ("5D", False)                                  # the person's 1C is gone
+    assert read(tile("5D", 0.35), yours=(), robots=("1C", "NW")) == ("5D", True)
+    assert read(tile("1C"), tile("8D", 0.35), robots=("8D", "NW")) == ("8D", True)
 
 
 def test_a_claim_on_a_misread_discard_is_taken_back(monkeypatch, tmp_path):
@@ -215,17 +219,30 @@ def test_a_claim_on_a_misread_discard_is_taken_back(monkeypatch, tmp_path):
 CLAIM = ["WD", "WD", "1C", "2C", "3C", "7D", "8D", "9D", "2B", "3B", "5D", "5D", "9C"]
 
 
-def test_a_stop_with_the_pile_blocked_puts_the_tile_back_in_its_slot(monkeypatch, tmp_path):
-    """Not on the drop zone, where the claimed tile waits."""
-    look = match_arm.ArmTable.look_at_zone
+def test_a_discard_is_dropped_from_7_cm_up_on_its_spot(monkeypatch, tmp_path):
+    folder, _, table = hand(monkeypatch, tmp_path, [*HAND, "NW"], stop_at="The robot discarded NW")
+    (let_go,) = events(folder, "match_let_go")
+    assert 0.06 < let_go["tip_above_m"] < 0.09
+    assert table.rig.mat.nearest(*match_arm.PILE["xy"], within_m=0.02) and "discard" not in [e["step"] for e in events(folder, "crude_set_down")]
+    (x0, x1), (y0, y1) = match_arm.AREA["x"], match_arm.AREA["y"]
+    assert x0 < match_arm.PILE["xy"][0] < x1 and y0 < match_arm.PILE["xy"][1] < y1
 
-    def then_blocked(self):
-        look(self)
-        x, y = match_arm.PILE["xy"]
-        self.rig.mat.tiles += [{"tile_name": "9B", "xy": [x + dx, y + dy], "yaw_deg": 2.7} for dx in (-0.02, 0.0, 0.02, 0.04) for dy in (-0.04, 0.0, 0.04)]
-    monkeypatch.setattr(match_arm.ArmTable, "look_at_zone", then_blocked)
-    folder, person, table = hand(monkeypatch, tmp_path, CLAIM, throws=["WD"], menu={"first": 1}, stop_at="The robot needs a hand")
-    assert "Slide the robot's last discard" in person.asked[-1]["text"]
+
+def test_a_robots_discard_taken_off_the_table_holds_nothing_up(monkeypatch, tmp_path):
+    lay = Person.lay
+    monkeypatch.setattr(Person, "lay", lambda self, name: None if self.asked[-1]["title"].startswith("The robot discarded") else lay(self, name))
+    folder, person, _ = hand(monkeypatch, tmp_path, [*HAND, "NW", "4D", "6B"], throws=["RD", "GD"])
+    titles = [q["title"] for q in person.asked]
+    assert "Move the robot's discard off its spot" not in titles and "Which tile did you discard?" not in titles
+    assert [e["unsure"] for e in events(folder, "match_discard_read")] == [[], []]
+
+
+def test_a_stop_before_the_drop_puts_the_tile_back_in_its_slot(monkeypatch, tmp_path):
+    """Not on the drop zone, where the claimed tile waits."""
+    def stopped(self, *args):
+        raise KeyboardInterrupt
+    monkeypatch.setattr(match_arm.MatchPlayer, "to_container", stopped)
+    folder, _, table = hand(monkeypatch, tmp_path, CLAIM, throws=["WD"], menu={"first": 1})
     slot = events(folder, "crude_pick")[-1]["spot"]
     down = events(folder, "crude_set_down")[-1]
     assert down["step"] == "set_on_zone_at_stop" and down["asked_xy"] == pytest.approx(table.player.spot_of[slot]["xy"], abs=0.04)
@@ -249,7 +266,7 @@ def test_a_robots_discard_left_on_its_place_is_asked_about(monkeypatch, tmp_path
     lay = Person.lay
     monkeypatch.setattr(Person, "lay", lambda self, name: self.tables[0].rig.mat.tiles.append({"tile_name": name, "xy": list(match_arm.PILE["xy"]), "yaw_deg": 0.0})
                         if self.asked[-1]["title"].startswith("The robot discarded") else lay(self, name))
-    folder, person, _ = hand(monkeypatch, tmp_path, [*HAND, "NW"], stop_at="Slide the robot's discard into the discard area")
+    folder, person, _ = hand(monkeypatch, tmp_path, [*HAND, "NW"], stop_at="Move the robot's discard off its spot")
     assert person.asked[-1]["mark"] == ["pile"]
 
 
