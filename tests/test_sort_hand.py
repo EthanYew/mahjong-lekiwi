@@ -198,3 +198,13 @@ def test_a_persons_word_lasts_until_the_tile_is_seen(monkeypatch):
     sort.look()
     got, empty = sort.run()
     assert not got and "S3" in empty
+
+
+def test_a_tile_a_person_says_is_there_isnt_taken_for_one_that_turned_up(monkeypatch):
+    """It would have left its slot for the stray's place, and the next tile gone down on it."""
+    stray = [AT["S3"]["xy"][0], AT["S3"]["xy"][1] + 0.05]
+    sort, asked = sorter(monkeypatch, [[(config.BACK, stray)]], ["g"])
+    sort.spots = sort.spots[:1]
+    sort.tiles = [set_down_at("S3", sure=True)]
+    assert sort.look() and ["a tile more" in q for q in asked] == [True]
+    assert sort.tiles[0]["slot"] == "S3" and sort.tiles[0]["xy"] == list(AT["S3"]["xy"]) and sort.tiles[0]["photos"] is not None

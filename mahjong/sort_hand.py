@@ -113,12 +113,12 @@ def follow(tiles, seen):
             put(t, seen[i])
             seen[i] = None
     new, lost = [xy for xy in seen if xy is not None], []
+    missed = [t for t in missed if not t["extra"] and not t["sure"]]        # those a person spoke for are where they said: with one tile too many, look asks
     if new:
         for t in missed:
             if t["slot"] or t["photos"]:
                 t.update(slot=None, photos=None, guess=None, straightened=False)
                 lost.append(t)
-    missed = [t for t in missed if not t["extra"]]          # those don't move
     while new and missed:
         t, xy = min(((t, xy) for t in missed for xy in new), key=lambda p: math.dist(p[0]["xy"], p[1]))
         missed.remove(t)
