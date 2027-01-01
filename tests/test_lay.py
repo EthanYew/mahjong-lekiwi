@@ -235,8 +235,7 @@ def test_a_stack_not_read_along_the_wall_is_looked_at_again_then_asked_about_or_
     assert len(said) == len(folded) == 1 and "forward or back" in said[0]
     assert look([unread], sim=True) == unread and not said
     policy = SimpleNamespace(id="pickup_mat_cl_v20")            # the play scripts': no question
-    assert look([unread, unread], learned=policy) == {**unread, "learned": True} and not said and not folded
-    assert look([unread, read], learned=policy) == read and not said
+    assert look([unread], learned=policy) == {**unread, "learned": True} and not said and not folded          # nor a second look
     pushed = {**unread, "near": {"why": "another stack stands nearer the robot", "nearer": True}}
     assert look([pushed, pushed, read], learned=policy) == {"": read, "g": pushed, "q": None}[answer] and len(said) == 1
     lost = {**unread, "across_m": None, "read": {"why": "no tile back's green there"}}         # not there at all: still a person's

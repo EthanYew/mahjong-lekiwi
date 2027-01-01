@@ -10,10 +10,13 @@
    "You and the robot": nothing on the page or in the terminal gives away the robot's tiles. "With an operator": someone at the terminal,
    out of the player's sight, checks every tile the robot reads (Enter if it's right, or its name). mahjong/rules.py says what scores.
 2. You lay the tiles as the page says. The arm picks up each of its 13, reads it and puts it back.
-3. The robot draws, and drops its discard on its spot in the discard area: turn it up and move it off the spot. For each one
-   you press Pass, a claim or Win; there's no timer. (Or play with a container: the menu asks.)
+3. The robot draws, and drops its discard on its spot in the discard area. The page names it as soon as it's chosen: press Pass, a claim or Win
+   while the arm brings it, or later; there's no timer. Once the arm has folded, turn it up and move it off the spot. (Or play with a
+   container: the menu asks.)
 4. On your turn you draw from your own wall, lay your discard face up in the area, off that spot, take your hands away and press the button: the
-   overhead camera names it. If the robot takes it, you put it on the drop zone, either side up, and the arm puts it in its hand.
+   overhead camera names it. MEANWHILE THE ARM DRAWS THE ROBOT'S NEXT TILE: keep your hands on your side and in the discard area. It doesn't go by
+   that tile before its turn. When its wall needs a stack, the same page asks for it. If the robot takes your discard, you lay it
+   where the tile it throws was.
 5. It ends with a win, or when a wall runs out.
 
 Stop (or Esc) stops the hand and the arm; --resume carries on from the start of the step it was in. In sessions/<time>_match/:
@@ -53,6 +56,7 @@ MENU = [
 ]
 SEAT = {"name": "seat", "label": "Where you sit", "options": [("Across from the robot", "across"), ("At its left", "left"), ("At its right", "right")], "default": "across"}
 DISCARDS = {"name": "on_table", "label": "Where discards go", "options": [("On the table", True), ("In a container", False)], "default": True}      # the arm's only
+BESIDE_WALL = "The robot's wall is on your side of the table: keep your hands and your own tiles well clear of it until the arm has folded."      # for the seat at its left
 SORT = {"name": "sort", "label": "Laying the robot's tiles", "options": [("You put them on their outlines", False), ("You put them down roughly, the arm sorts them", True)], "default": False}     # on the arm with the scripted pick only
 
 
@@ -116,8 +120,8 @@ class SimTable:
     def really(self, place):
         return self.drawn if place == DRAWN else self.robot[place]
 
-    def discard(self, slot):
-        """The tile at `slot` is thrown; the drawn one, or the one claimed onto the drop zone, takes its place."""
+    def discard(self, slot, claimed=None):
+        """The tile at `slot` is thrown; the drawn one, or the one claimed, takes its place."""
         self.thrown = self.really(slot)
         if slot != DRAWN:
             self.robot[slot] = self.drawn or self.zone
@@ -307,19 +311,25 @@ class Play:
     def __init__(self, screen, session, table, operator=None):
         self.screen, self.session, self.table, self.operator = screen, session, table, operator
         self.match, self.seat = None, "across"
+        self.posted = False         # the robot's discard is asked about already, from before the arm had thrown it
+        self.passed_on = None       # the person's discard the robot has just left, until they're told where it goes
         self.refused = ""           # why the last thing asked for wasn't allowed: shown with the next question
 
     def on_event(self, kind, public, private):
         self.session.event(f"match_{kind}", public=public, private=private)
+        if kind == "robot_passed":
+            self.passed_on = public["tile"]
         if line := said(kind, public):
             self.table.tell(line)
             self.screen.say(line)
 
     def show(self):
         self.screen.show({**self.match.public_view(), "yours": self.table.yours and list(self.table.yours)})
+        self.screen.map(self.table.map(), self.seat)        # the drop zone moves (ArmTable.trade)
 
     def now(self, turn, on, you, robot, operator=None):
         """Whose turn it is and who has to do what, for the top of the page."""
+        self.status = (turn, on, you, robot, operator)
         self.screen.now(turn, on, you=you, robot=robot, **({"operator": operator or "Nothing now"} if self.operator else {}))
 
     def checkpoint(self):
@@ -330,10 +340,20 @@ class Play:
         new.replace(path)
 
     def ask(self, title, text="", **kwargs):
+        text = self.with_refusal(text)
+        if self.table.kind != "sim" and self.table.has_next():
+            was = self.status
+            self.now(HUMAN, "robot", "Keep your hands clear of its tiles: THE ARM IS MOVING", "Sets its next tile down")
+            self.table.person_next()
+            self.now(*was)
+        else:
+            self.table.person_next()
+        return self.screen.ask(title, text, **kwargs)
+
+    def with_refusal(self, text):
         text = "\n".join(t for t in (self.refused, text) if t)
         self.refused = ""
-        self.table.person_next()
-        return self.screen.ask(title, text, **kwargs)
+        return text
 
     def pick_one(self, title, text="", buttons=(), **pick):
         """One tile's name, or the value of a button pressed instead."""
@@ -429,8 +449,23 @@ class Play:
         elif move["do"] == "kong":
             m.robot_kongs(move["tile"])
         else:
-            self.table.discard(move["slot"])
-            m.robot_discards(move["slot"])
+            self.robot_throws(move["slot"])
+
+    def robot_throws(self, slot):
+        """The robot's discard. At a real table it's named as soon as it's chosen: the person can answer while the arm carries it."""
+        m, claimed = self.match, self.match.taken
+        if self.table.kind == "sim":
+            self.table.discard(slot, claimed)
+            m.robot_discards(slot)
+            return
+        m.robot_discards(slot)
+        self.show()
+        if m.phase == "claim":
+            self.now(ROBOT, "you", "Pass, or take the tile. Touch nothing until the arm has folded", f"Is discarding {m.offered()}")
+            title, text, options = self.offer()
+            self.screen.post(title, "The arm is bringing it. You can answer now: wait until it has folded before you touch anything.\n" + text, **options)
+            self.posted = True
+        self.table.discard(slot, claimed)
 
     def robot_answers(self):
         self.now(HUMAN, "robot", "Wait", "Decides whether to take your discard")
@@ -485,8 +520,8 @@ class Play:
 
     # --- the person's side ---
 
-    def you_answer(self):
-        """The robot's discard, on offer to the person."""
+    def offer(self):
+        """The question about the robot's discard: (title, text, what else Screen.ask takes)."""
         m, tile = self.match, self.match.offered()
         if self.table.yours is None:        # nobody has told the page what they hold: whatever they could
             found = rules.possible_claims(tile, m.rules, m.table()) if len(m.melds[HUMAN]) < 4 else []
@@ -496,9 +531,25 @@ class Play:
         buttons += [(f"{kind.capitalize()} with {' '.join(own)}", ("claim", kind, own)) for kind, own in found]
         buttons.append(("Win", ("win",)))
         fixes = [(f"It isn't {tile}", ("name",)), ("Another tile on the table has the wrong name", ("rename",))]
+        text = self.sim_thrown()
+        if self.on_table():
+            text = "Turn it face up and move it off its spot, or take it."
+            if self.passed_on:
+                text += f"\nThe robot left your {self.passed_on}: put it in with the earlier discards."
+        return f"The robot discarded {tile}", text, {"mark": ["pile"] if self.on_table() else [], "buttons": buttons, "fixes": fixes}
+
+    def you_answer(self):
+        """The robot's discard, on offer to the person."""
+        m, tile = self.match, self.match.offered()
         self.now(ROBOT, "you", "Pass, or take the tile", f"Has discarded {tile} and waits for you")
-        text = "Turn it face up and move it off its spot, anywhere out of the arm's way, or take it." if self.on_table() else self.sim_thrown()
-        do, *more = self.ask(f"The robot discarded {tile}", text, mark=["pile"] if self.on_table() else [], buttons=buttons, fixes=fixes)
+        title, text, options = self.offer()
+        if self.posted:             # up since the robot chose it
+            self.posted = False
+            self.table.person_next()
+            do, *more = self.screen.collect(text)
+        else:
+            do, *more = self.ask(title, text, **options)
+        self.passed_on = None
         if do == "pass":
             m.human_passes()
         elif do == "claim":
@@ -585,18 +636,11 @@ class Play:
         m, draws = self.match, self.match.phase == "draw"
         if self.on_table():
             self.now(HUMAN, "robot", "Wait a moment", "Looks at the discards")
-            self.table.your_turn_began([len(m.discards[HUMAN]), len(m.discards[ROBOT]), m.left[HUMAN], m.phase],
-                                        None if draws else m.claimed[-1]["name"])
-        buttons = [("Win", ("win",)), ("Kong", ("kong",)), ("My wall is empty", ("empty",))] if draws else []
-        fixes = [("A tile on the table has the wrong name", ("rename",))]
-        self.now(HUMAN, "you", "Draw a tile, then discard one" if draws else "Lay out your meld, then discard a tile", "Waits for you")
-        first = "Draw a tile from your wall." if draws else f"Take the robot's tile and lay the meld {' '.join(m.melds[HUMAN][-1]['tiles'])} face up on your side."
-        if self.on_table():
-            got = self.ask("Your discard", f"{first}\nLay your discard FACE UP in the discard area, off the robot's spot, and take your hands away: the arm moves next.\nOlder discards can go anywhere out of the arm's way: only the new one has to be in the area.",
-                           buttons=[("I've discarded", ("read",)), *buttons], fixes=[("Name my discard myself", ("name",)), *fixes])
-        else:
-            got = self.ask("Your discard", f"{first}\nDrop your discard in the container and take your hands away. Then press which tile it was: the arm moves next.",
-                           buttons=buttons, fixes=fixes, pick={"count": 1, "names": self.names(), "label": "Discard"})
+            self.table.your_turn_began([len(m.discards[HUMAN]), len(m.discards[ROBOT]), m.left[HUMAN], m.phase])
+        got = self.ask_discard(draws)
+        while got[0] == "stack":
+            self.table.stack_laid()
+            got = self.ask_discard(draws)
         if isinstance(got, list):
             m.human_discards(got[0])
         elif got[0] in ("read", "name"):
@@ -611,12 +655,46 @@ class Play:
         elif tile := self.pick_one("Which tile is your kong of?", "Lay it out on your side. You draw another tile next.", buttons=[("Back", None)]):
             m.human_kongs(tile)
 
+    def ask_discard(self, draws):
+        """The question their turn comes down to. Meanwhile the arm draws the robot's next tile, if its wall has one on the station; if not, they're
+        asked for the next stack on the same page, whenever it suits them. With a container it draws after their turn."""
+        m, more = self.match, self.match.left[ROBOT] > 0
+        stack = more and self.table.needs_stack()
+        ahead = more and not stack and self.on_table() and self.table.ahead is None      # not with a container: they reach to where the arm goes
+        buttons = [("Win", ("win",)), ("Kong", ("kong",)), ("My wall is empty", ("empty",))] if draws else []
+        if stack:
+            buttons.insert(0, ("The robot's stack is laid", ("stack",)))
+        fixes = [("A tile on the table has the wrong name", ("rename",))]
+        lines = ["Draw a tile from your wall." if draws else f"Take the robot's tile and lay the meld {' '.join(m.melds[HUMAN][-1]['tiles'])} face up on your side."]
+        if stack:
+            lines.insert(0, f"The robot needs its next stack{', to draw while you play' if self.on_table() else ''}. {self.table.stack_text()} Take your hands away and press \"The robot's stack is laid\".")
+        if self.on_table():
+            lines.append("Lay your discard FACE UP anywhere in the discard area but the robot's spot, and take your hands away: the arm moves next.")
+            options = {"buttons": [("I've discarded", ("read",)), *buttons], "fixes": [("Name my discard myself", ("name",)), *fixes]}
+        else:
+            lines.append("Drop your discard in the container and take your hands away. Then press which tile it was: the arm moves next.")
+            options = {"buttons": buttons, "fixes": fixes, "pick": {"count": 1, "names": self.names(), "label": "Discard"}}
+        what, text = "Draw a tile, then discard one" if draws else "Lay out your meld, then discard a tile", "\n".join(lines)
+        if not ahead:
+            self.now(HUMAN, "you", what, "Waits for you")
+            return self.ask("Your discard", text, **options)
+        text = self.with_refusal(text)
+        self.now(HUMAN, "you", what, "Draws its next tile: keep your hands clear of its rows and its wall")
+        self.screen.post("Your discard", "THE ARM IS MOVING: it draws its next tile. " + (BESIDE_WALL if self.seat == "left" else "Keep your hands on your side and in the discard area.") + "\n" + text,
+                         **options)
+        self.table.draw_ahead(self.checkpoint)          # nothing in the game has changed since this step's, but the tile has left the wall
+        self.now(HUMAN, "you", what, "Has its next tile, and waits for you")
+        return self.screen.collect(text)
+
     def read_discard(self, by_hand):
         """The person's discard: the camera's name for it when it's sure of one, else theirs. None: they went back."""
-        name, sure = None, False
+        name, sure, claimed = None, False, self.match.just_claimed()
+        if by_hand and self.on_table():
+            self.now(HUMAN, "robot", "Keep your hands off the table", "Checks that its spot is clear")
+            self.table.clear_spot(claimed)
         if not by_hand:
             self.now(HUMAN, "robot", "Keep your hands off the table", "Reads your discard")
-            name, sure = self.table.your_discard(self.match.discards[ROBOT], self.match.discards[HUMAN])
+            name, sure = self.table.your_discard(self.match.discards[ROBOT], self.match.discards[HUMAN], claimed)
             name = name if name in self.names() else None
         if name and sure:
             return name
@@ -629,7 +707,7 @@ class Play:
         hand, wrong = dict(self.match.hand), {}
         while True:
             says = ", ".join(f"{s} is {wrong.get(s, n)}" for s, n in hand.items())
-            slot = self.ask("Turn up the robot's tiles", f"It took them for: {says}.", buttons=[("They're all right" if not wrong else "The rest are right", None)],
+            slot = self.ask("Turn up the robot's tiles", f"It took them for: {says}." + (" The tile on the drop zone is only its next draw." if self.table.ahead else ""), buttons=[("They're all right" if not wrong else "The rest are right", None)],
                             fixes=[(f"{s} is another tile", s) for s in hand])
             if slot is None:
                 break
@@ -715,9 +793,10 @@ def main(argv=None, on_screen=lambda screen: None, ask=terminal_ask):
             screen.now(None, "robot", you="Keep your hands off the table", robot="Starts up: any question about that is in the terminal")
             table = ArmTable(args, screen, secret=not operator, on_table=resumed is not None or chosen["on_table"], sort=resumed is None and chosen.get("sort", False), state=state, **about)
             session, screen.on_stop = table.session, table.stop
+        screen.log = session.event
         play = Play(screen, session, table, None)
         play.seat = seat
-        screen.map(table.map(), seat)
+        screen.map(table.map(), seat)      # Play.show does from then on
         if operator:
             play.operator = Operator(lambda prompt: ask(prompt, lambda: (table.waiting(), screen.stopped)[1]))
         if resumed:

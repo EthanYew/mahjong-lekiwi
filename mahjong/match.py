@@ -52,7 +52,7 @@ class Match:
         self.melds = {ROBOT: [], HUMAN: []}
         self.discards = {ROBOT: [], HUMAN: []}
         self.reads = []             # the robot's own read of each tile in its pile, None where it had none
-        self.claimed = []           # each robot discard the person took: {"meld": which of theirs, "read": the robot's, "name"}
+        self.claimed = []           # each robot discard the person took: {"meld": which of theirs, "read": the robot's, "name", "after": how many it had left on the table}
         self.left = {ROBOT: wall_tiles, HUMAN: wall_tiles}
         self.pending = None
         self.result = None
@@ -380,11 +380,16 @@ class Match:
         self._event("robot_passed", {"tile": self.offered()})
         self._begin(ROBOT)
 
+    def just_claimed(self):
+        """The robot's discard the person took this turn, or None: the robot has thrown none since."""
+        last = self.claimed[-1] if self.claimed else None
+        return last["name"] if last and last.get("after") == len(self.discards[ROBOT]) else None
+
     def _meld(self, who, kind, own):
         """The discard on offer joins `own` as `who`'s meld."""
         tile = self.discards[OTHER[who]].pop()
         if who == HUMAN:
-            self.claimed.append({"meld": len(self.melds[HUMAN]), "read": self.reads.pop(), "name": tile})
+            self.claimed.append({"meld": len(self.melds[HUMAN]), "read": self.reads.pop(), "name": tile, "after": len(self.discards[ROBOT])})
         self.melds[who].append({"kind": kind, "tiles": sorted([*own, tile], key=game.INDEX.get), "concealed": False})
 
     def _declare(self, what, bring, snapshot, then=None, aside=None):

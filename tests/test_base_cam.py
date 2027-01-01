@@ -66,3 +66,17 @@ def test_check_summary_compares_with_chance_and_a_constant_answer():
     s = base_cam.check_summary(rows, [r["truth"] if r["truth"] != "2C" else "5C" for r in rows])
     assert s["tiles"] == 3 and abs(s["right"] - 2 / 3) < 1e-9 and abs(s["chance"] - 1 / 3) < 1e-9
     assert s["per_tile"]["2C"] == 0.0 and s["confusions"][0][0] == "2C->5C"
+
+
+def test_two_photos_that_agree_are_enough():
+    reads = []
+    reader = type("Reader", (), {"read_many": lambda self, crops: reads[:len(crops)]})()
+    frame, boxes = np.zeros((40, 40, 3), np.uint8), {"a": [0, 0, 20, 20], "b": [0, 0, 20, 20]}
+
+    def agree(*got, poses=("a", "b")):
+        reads[:] = [{"name": n, "confidence": c} for n, c in got]
+        return base_cam.photos_agree(reader, [frame] * len(poses), poses, boxes)
+    assert agree(("5C", 0.95), ("5C", 0.8))
+    assert not agree(("5C", 0.95), ("6C", 0.95)) and not agree(("5C", 0.95), ("5C", 0.7))
+    assert not agree(("5C", 0.95), poses=("a",)) and not agree(("5C", 0.95), ("5C", 0.95), poses=("a", "no box"))
+    assert not base_cam.photos_agree(None, [frame] * 2, ("a", "b"), boxes)

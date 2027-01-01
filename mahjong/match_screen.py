@@ -9,12 +9,16 @@ game logic: a question arrives with its buttons, and the answer has to be one of
     screen.show(match.public_view())
     answer = screen.ask("Your turn", buttons=[("Done", "done")])     # blocks until the player answers
 
+`post` puts up a question without waiting, for one answered while the arm moves; `collect` then waits for its answer. An `ask` in between takes its
+place for as long as it's up.
+
 Stop (the button, or Esc) raises Stopped at the question being asked, or the next one, and calls `on_stop` at once.
 """
 import contextlib
 import json
 import secrets
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
@@ -32,6 +36,13 @@ class Stopped(Exception):
     """Someone pressed Stop."""
 
 
+class Question:
+    """One on the page: `shown`, what the page gets; `buttons`, [(label, value)]; `picture`, as `ask` has it; its `answer`, as the page sent it."""
+
+    def __init__(self, shown, buttons, picture):
+        self.shown, self.buttons, self.picture, self.answer, self.since = shown, buttons, picture, None, None
+
+
 class Screen:
     def __init__(self, port=0, on_stop=None):
         self.key = secrets.token_urlsafe(12)
@@ -39,7 +50,9 @@ class Screen:
         self._news = threading.Condition()
         self._version, self._question_id = 0, 0
         self._view, self._now, self._said, self._map = {}, {}, [], None
-        self._question, self._answer = None, None
+        self._up = None             # the question on the page (Question)
+        self._posted = None         # the one `post` put up, until it's collected
+        self.log = lambda kind, **fields: None      # told of each question as it's put up and as it's answered (the session's event)
         self._picture = None
         self.stopped = False
         self._server = ThreadingHTTPServer(("127.0.0.1", port), self._handler())
@@ -88,31 +101,69 @@ class Screen:
         - `form` [{"name", "label", "options": [(label, value)], "default", "only_if": (name, value)}]: {name: value}
         - `picture`: called over and over while it waits, on this thread, for a JPEG to show with it (None: no picture this time)
         - `mark`: the places on the map it's about (a slot's name, "zone")"""
+        question = self._make(title, text, buttons, fixes, pick, form, picture, mark)
+        with self._news:
+            self._put_up(question)
+        return self._wait(question)
+
+    def post(self, title, text="", **kwargs):
+        """A question like `ask`'s, put up without waiting: the arm moves while the person reads and answers it. One at a time."""
+        with self._news:
+            if self._posted:
+                raise RuntimeError("one posted question at a time")
+            self._posted = self._make(title, text, **kwargs)
+            self._put_up(self._posted)
+
+    def answered(self, timeout=0):
+        """Whether the posted question has its answer, or Stop was pressed: waits up to `timeout` s for it."""
+        with self._news:
+            return self._news.wait_for(lambda: self.stopped or self._posted.answer is not None, timeout=timeout)
+
+    def collect(self, text=None):
+        """The posted question's answer, waited for. `text`: what it says from now on, if it's still up."""
+        question = self._posted
+        with self._news:
+            if text is not None and question.answer is None:
+                question.shown["text"] = text
+                self._changed()
+        try:
+            return self._wait(question)
+        finally:
+            self._posted = None
+
+    def _make(self, title, text="", buttons=(), fixes=(), pick=None, form=None, picture=None, mark=()):
         fields = [{**f, "options": [list(o) for o in f["options"]]} for f in form or ()]
         if pick:
             pick = {"count": pick["count"], "from": list(pick.get("from") or pick.get("names") or game.NAMES), "once": "from" in pick, "label": pick.get("label", "OK")}
         buttons = [*buttons, *fixes]
-        with self._news:
-            self._question_id += 1
-            self._question = {"id": self._question_id, "title": title, "text": text, "buttons": [label for label, _ in buttons], "fixes": len(fixes),
-                              "pick": pick, "form": fields or None, "picture": picture is not None, "mark": list(mark)}
-            self._answer = None
-            self._changed()
-        answered = lambda: self._answer is not None or self.stopped  # noqa: E731
-        while picture:
-            self._picture = picture() or self._picture
+        self._question_id += 1
+        return Question({"id": self._question_id, "title": title, "text": text, "buttons": [label for label, _ in buttons], "fixes": len(fixes),
+                         "pick": pick, "form": fields or None, "picture": picture is not None, "mark": list(mark)}, buttons, picture)
+
+    def _put_up(self, question):
+        self._up = question
+        if question.since is None:
+            question.since = time.monotonic()
+            self.log("page_asked", id=question.shown["id"], title=question.shown["title"])
+        self._changed()
+
+    def _wait(self, question):
+        answered = lambda: question.answer is not None or self.stopped  # noqa: E731
+        while question.picture and not answered():
+            self._picture = question.picture() or self._picture
             with self._news:
                 if self._news.wait_for(answered, timeout=PICTURE_S):
                     break
         with self._news:
             self._news.wait_for(answered)
             self._picture = None
-            question, answer = self._question, self._answer
-            self._question = None
+            if self._up is question or self._up is None:        # the posted one it had taken the place of is back
+                self._up = self._posted if self._posted and self._posted is not question and self._posted.answer is None else None
             self._changed()
             if self.stopped:
                 raise Stopped
-        return buttons[answer["button"]][1] if "button" in answer else answer["pick"] if "pick" in answer else self._filled(question, answer["form"])
+        answer = question.answer
+        return question.buttons[answer["button"]][1] if "button" in answer else answer["pick"] if "pick" in answer else self._filled(question.shown, answer["form"])
 
     def check_stop(self):
         """Raise Stopped if Stop was pressed: between moves, where nothing is asked."""
@@ -161,11 +212,17 @@ class Screen:
     def _take(self, body):
         """An answer from the page. False if it isn't one to the question being asked."""
         with self._news:
-            q = self._question
-            if not isinstance(body, dict) or not isinstance(body.get("answer"), dict) or q is None or self._answer is not None \
-                    or body.get("id") != q["id"] or not self._valid(q, body["answer"]):
+            up = self._up
+            if not isinstance(body, dict) or not isinstance(body.get("answer"), dict) or up is None or up.answer is not None \
+                    or body.get("id") != up.shown["id"] or not self._valid(up.shown, body["answer"]):
                 return False
-            self._answer = body["answer"]
+            up.answer = body["answer"]
+            # a question's words are public, and so is a button's; the tiles a person picks are in the game's own events
+            pressed = up.shown["buttons"][up.answer["button"]] if "button" in up.answer else next(iter(up.answer))
+            self.log("page_answered", id=up.shown["id"], title=up.shown["title"], pressed=pressed, after_s=round(time.monotonic() - up.since, 1))
+            if up is self._posted:          # nobody may be waiting for it yet: it's off the page now
+                self._up = None
+                self._changed()
             self._news.notify_all()
             return True
 
@@ -174,7 +231,7 @@ class Screen:
         with self._news:
             self._news.wait_for(lambda: self._version != seen, timeout=POLL_S)
             return json.dumps({"version": self._version, "view": self._view, "now": self._now, "map": self._map, "said": self._said, "stopped": self.stopped,
-                               "question": self._question}).encode()
+                               "question": self._up and self._up.shown}).encode()
 
     def _handler(screen):
         class Handler(BaseHTTPRequestHandler):

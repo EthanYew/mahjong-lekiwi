@@ -61,6 +61,15 @@ def test_stops_once_the_tile_is_held_and_lifted(tmp_path):
     assert (tmp_path / "act_trace.npz").exists()
 
 
+def test_a_policy_may_have_its_own_hold_confirm(tmp_path):
+    """match_arm.py shortens the scripted pick's."""
+    arm = hovering_arm()
+    script = ScriptedPickup(arm)
+    script.hold_confirm_s = 0.5
+    summary = run(script, arm, SimCamera(), tmp_path, log=lambda *a: None)
+    assert summary["stop_reason"] == "done" and 0.45 <= summary["duration_s"] - summary["held_at_s"] < 0.7
+
+
 def test_a_script_that_gave_up_ends_the_attempt(tmp_path):
     """The scripted pick's misses waited out the 16 s cap (2026-12-27)."""
     class GivesUp(ScriptedPickup):

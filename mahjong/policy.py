@@ -218,7 +218,7 @@ def next_command(policy, frame, state, anchor_vec, limits, last_safe):
 
 def run(policy, arm, camera, trace_dir, abort=None, mark=None, duration_s=config.ACT_DURATION_S, log=print, takeover=None):
     """Run `policy` from wherever the arm is (the hover) until the tile is held and lifted for
-    HOLD_CONFIRM_S, `abort` (an Event) is set, or duration_s runs out. `mark` (an Event with clear())
+    HOLD_CONFIRM_S (or the policy's own hold_confirm_s), `abort` (an Event) is set, or duration_s runs out. `mark` (an Event with clear())
     is a person saying "something happened here": each time it's set the time is noted and it's
     cleared, and the policy carries on. Saves to trace_dir: act_trace.npz, wrist.mp4 (every frame; frame k
     is the image behind act_trace row k, plus one more when it stops on the done check) and a wrist jpg
@@ -251,7 +251,8 @@ def run(policy, arm, camera, trace_dir, abort=None, mark=None, duration_s=config
     failed_reads = blank_frames = takeover_blank = 0
     previous, torn_frames, ever_held, camera_problem = None, 0, False, None
     stall_step = int(STALL_CHECK_S * config.FPS)
-    confirm_steps = int(HOLD_CONFIRM_S * config.FPS)
+    confirm_s = getattr(policy, "hold_confirm_s", HOLD_CONFIRM_S)
+    confirm_steps = int(confirm_s * config.FPS)
     log(f"{getattr(policy, 'kind', 'ACT')} ({policy.id}) for up to {duration_s:.0f}s, stopping once the tile is held and lifted — Esc stops it"
         + ("; A on the gamepad takes over" if takeover is not None else ""))
     taken, taken_end, end = None, None, int(duration_s * config.FPS)
@@ -347,7 +348,7 @@ def run(policy, arm, camera, trace_dir, abort=None, mark=None, duration_s=config
                 elif step - done_since >= confirm_steps:
                     stop_reason = "done"
                     taken_end = "done" if taken is not None else None
-                    log(f"  t={step / config.FPS:4.1f}s tile held and lifted for {HOLD_CONFIRM_S:.1f}s — done")
+                    log(f"  t={step / config.FPS:4.1f}s tile held and lifted for {confirm_s:.1f}s — done")
                     break
             elif done_since is not None:
                 done_since, slipped = None, True

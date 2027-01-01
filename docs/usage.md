@@ -1890,7 +1890,7 @@ python scripts/wall_test.py --sim --cases flat --trials 2  # simulated arm and c
 
 With `--policy scripted_pick` the overhead camera looks where a face-down stack or tile stands before each draw, and prints it. At `L2` and `L3` the arm swings aside for the picture (about 4 seconds), as folded at rest it covers the stack's near end.
 - **Sideways**: up to 4 mm off `L2` it goes to `L2`, from 4 to 8 mm it aims at the stack.
-- **Forward and back**: up to 3 mm it goes to `L2`, from 3 to 10 mm it aims at the stack, to keep the jaws off the next column. If it can't read the stack's near end it looks once more, then asks (Enter looks again, `g` goes by the station that way, `q` quits). At every station. In play the default policy picks that one instead of asking; here it asks, since the test scores one policy.
+- **Forward and back**: up to 3 mm it goes to `L2`, from 3 to 10 mm it aims at the stack, to keep the jaws off the next column. If it can't read the stack's near end the default policy takes that pick, with no second look (`play_face_down.py`, `play_match.py` and `crude_run.py` with the scripted pick); with no policy to take it, it looks once more, then asks (Enter looks again, `g` goes by the station that way, `q` quits). At every station. In play the default policy picks that one instead of asking; here it asks, since the test scores one policy.
 - **A flat tile** (`--cases flat`) at the stations around the hand is aimed at 5 mm nearer the robot than it lies, as the jaws closed about 6 mm too far out on those. It expects nothing touching it: for one tile with a stack behind it, use `--cases bottom`.
 - **Further off, or a stack it can't read**: it says how far to move the wall and which way, and asks (Enter looks again, `g` goes anyway, `q` quits). It looks up to about 45 mm to each side, and 22 mm forward and back.
 
@@ -1986,7 +1986,7 @@ shared with `wrist_review.py` (`mahjong/photo_review.py`).
 ### A hand against the robot: `scripts/play_match.py`
 
 The robot plays its hand face down as `play_face_down.py` does (`scripts/match_arm.py`, which isn't run by itself; same slots, wall station and drop zone); you play yours
-from your own wall. **Not run on the arm yet.** Before the first hand: `play_face_down.py` runs, and the drop zone and discard pose are taught.
+from your own wall. Run on the arm once (2027-01-01); the arm drawing in your turn and the moving drop zone only on the simulated one. Before the first hand: `play_face_down.py` runs, and the drop zone and discard pose are taught.
 
 ```
 python scripts/play_match.py                        # on the arm, the default policy: opens the page
@@ -2004,12 +2004,17 @@ python scripts/play_match.py --sim --misread 0.05   # the robot reads 1 tile in 
   sorting alone: press Stop at "Build the robot's wall"; the terminal says how far off the slots the tiles landed.
 - **Tiles the robot can't use** (from a suit left out, or unread) are swapped in one go: the page names their slots.
 - **Discards, on the table** (the menu's default; "In a container" works as in `play_face_down.py`). The robot drops its discard, from about 7 cm up, on its own spot in the
-  discard area (the page's live picture outlines both). Turn it face up and move it off the spot, wherever you like out of the arm's way: it needn't stay in the area.
+  discard area (the page's live picture outlines both). The page names it as soon as it's chosen, so you can answer while the arm brings it. Once the arm has folded, turn it face up
+  and move it off the spot, wherever you like out of the arm's way: it needn't stay in the area.
 - **Your turn.** Draw from your own wall, lay your discard face up in that area, off the robot's spot, take your hands away and press "I've discarded": the overhead camera
   names it, and asks if it isn't sure. Only the newest has to be there: older ones can go anywhere out of the arm's way, and the new one can lie where your last one was.
   It asks about a kind already thrown when the earlier one is out of view or lay in the same place. Keep your melds and your wall out of the area. A discard it named wrong: "Name my discard myself", or "My discard isn't 5C" once the robot takes it.
+- **The arm moves during your turn**: it draws the robot's next tile while you play, and the page says so. Keep your hands on your side and in the discard area, clear of the robot's
+  tiles and its wall (which is on your side if you sit at its left); Stop (or Esc) stops it. The robot doesn't go by that tile until its turn: it decides on your discard first. When its wall needs the next stack, the same page asks: lay it and press
+  "The robot's stack is laid", or leave it and the arm draws after your turn. With a discard container it always waits for your turn to end: you'd be reaching where the arm goes.
+- **The drop zone moves.** A tile the robot keeps stays where it was set down, and the place its discard came from is the next drop zone. The page's map and outlines follow.
 - **The robot takes your discard.** The page marks which of its tiles to turn up, on a map drawn from where you sit: you or the operator turn them face up
-  and check them (they stay there). Then lay your tile on the drop zone, either side up. The arm throws a tile and puts yours in its place, as with a drawn one. A kong's fourth tile you put aside.
+  and check them (they stay there). The arm throws a tile, and you lay yours face up in the gap it leaves (the page marks it). A kong's fourth tile you put aside.
 - **When the arm needs a hand** (a miss, the next stack on the wall) the page says what to do, over the live picture from above with the outlines.
 - **Stop** (or Esc) stops the arm where it is, sets a held tile down (a drawn one on the drop zone, any other where it was), and folds it. `--resume` says how the table should be first.
 - **Which tiles.** Leave out characters, dots, bamboo or honours for a shorter game; at least two of the four stay. With two suits' tiles out each wall is much
