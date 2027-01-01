@@ -71,6 +71,10 @@ Autonomous play: names, questions, the window and the drop zone. Evidence in `do
   On the arm, `match_arm.py` blots tile names out of face-down play's questions
   and terminal lines unless there's an operator (`Masked`): a new print or `ask` is covered only if it goes through `ArmTable.tell`/`ask`.
   `tests/test_match.py` swaps the concealed tiles at every step of whole hands and compares what's shown: a new step goes in its list.
+- **In a match the robot draws its next tile during the person's turn** (`ArmTable.draw_ahead`, the owner's call, 2027-01-01), so the arm moves with their hands about: the page says so first, and every move of it stays 4 cm+ short of `AREA`
+  (`tests/test_match_arm.py`, FK on the simulated arm; straight to rest from a far slot reached x 0.27, hence `back_by_the_base`). A new move in the person's turn goes in that test. **The tile's name stays out of the match until the robot's turn**: a claim decided knowing its next draw would be cheating.
+- **The drop zone isn't a fixed place in a match**: a kept tile stays where it was set down and the slot its discard left is the next zone (`ArmTable.trade`; the carry between took 25-38 s in `20270101_114413_match`). Go by `spot_of` and `self.zone`, never a slot's layout place. The checkpoint keeps the places.
+- **A question can go up before it can be waited for** (`Screen.post`, `collect`), so the person answers while the arm works: 64% of that hand's 38.5 min was spent on their side. `page_asked` / `page_answered` log each one's wait.
 - **Without a container the arm drops its discard from about 70 mm up, in the discard area** (`match_arm.PILE`, `DROP_M`; the owner's call, 2027-01-01): no set-down, no look for
   room, and it reaches x 0.33 there where a set-down stops at 0.24. Where it rolls isn't known. Its discards needn't stay in view, only leave the spot. The drop isn't tried on the arm. A
   person's discard is found as the one new face-up tile in `AREA` since their turn began, so the "before" scan is taken once a turn. Only the newest has to be

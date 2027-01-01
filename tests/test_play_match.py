@@ -292,7 +292,7 @@ def asking(screen, *args, **kwargs):
     before = screen._question_id
     t.start()
     with screen._news:
-        assert screen._news.wait_for(lambda: screen._question_id > before, timeout=5)
+        assert screen._news.wait_for(lambda: screen._question_id > before and screen._up, timeout=5)
     return got, t
 
 
@@ -307,7 +307,7 @@ def test_no_page_without_its_key(screen):
 
 def test_only_an_answer_to_the_question_counts(screen):
     got, t = asking(screen, "Which?", buttons=[("A", "a"), ("B", "b")], pick={"count": 2})
-    q = screen._question["id"]
+    q = screen._up.shown["id"]
     bad = [{"button": 2}, {"button": -1}, {"button": True}, {"button": "0"}, {"pick": ["5C"]}, {"pick": ["5C", "nope"]}, {"pick": "5C"}, {"form": {}}, {}, None]
     for answer in bad:
         assert fetch(screen.url(), "/answer", {"id": q, "answer": answer})[0] == 409, answer
@@ -326,6 +326,50 @@ def test_stop_ends_the_question_and_tells_the_arm(screen):
     assert got == [Stopped] and told == [True]
     with pytest.raises(Stopped):
         screen.ask("Another", buttons=[("Done", True)])
+
+
+def press(screen, title, button=0):
+    up = screen._up.shown
+    assert up["title"] == title
+    return fetch(screen.url(), "/answer", {"id": up["id"], "answer": {"button": button}})[0]
+
+
+def test_a_posted_question_is_answered_before_anyone_waits_for_it(screen):
+    """The arm is moving: the answer comes off the page at once, and is there when it's asked for. Each question is logged, with how long it took."""
+    log = []
+    screen.log = lambda kind, **fields: log.append((kind, fields))
+    screen.post("Pass?", "The arm is moving.", buttons=[("Pass", "pass"), ("Win", "win")])
+    assert not screen.answered()
+    assert press(screen, "Pass?", 1) == 200 and screen._up is None and screen.answered()
+    assert screen.collect("Now.") == "win"
+    assert [k for k, _ in log] == ["page_asked", "page_answered"] and log[1][1]["pressed"] == "Win" and log[1][1]["after_s"] >= 0
+    screen.post("Another", buttons=[("A", "a")])          # the last one is done with
+    with pytest.raises(RuntimeError):
+        screen.post("A third", buttons=[("A", "a")])
+
+
+def test_the_arms_question_takes_a_posted_ones_place_and_gives_it_back(screen):
+    screen.post("Pass?", "The arm is moving.", buttons=[("Pass", "pass")])
+    got, t = asking(screen, "The robot needs a hand", buttons=[("Done", "done")])
+    assert press(screen, "The robot needs a hand") == 200
+    t.join(5)
+    assert got == ["done"] and screen._up.shown["title"] == "Pass?"
+    done = []
+    t = threading.Thread(target=lambda: done.append(screen.collect("It has folded.")), daemon=True)
+    t.start()
+    with screen._news:
+        assert screen._news.wait_for(lambda: screen._up.shown["text"] == "It has folded.", timeout=5)
+    assert press(screen, "Pass?") == 200
+    t.join(5)
+    assert done == ["pass"]
+
+
+def test_stop_ends_a_posted_question(screen):
+    screen.post("Pass?", buttons=[("Pass", "pass")])
+    screen.stop()
+    assert screen.answered()
+    with pytest.raises(Stopped):
+        screen.collect()
 
 
 def test_the_page_draws_every_tile():

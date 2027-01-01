@@ -117,7 +117,11 @@ function drawMap(s) {     // from the player's seat: across from the robot, the 
 
 function drawAsk(s) {
   const id = s.stopped ? "stopped" : s.question ? s.question.id : "none";
-  if (id === drawn) return;
+  if (id === drawn) {       // the same question: only its words can have changed (the arm has come to rest)
+    const words = $("words");
+    if (words && s.question) words.textContent = s.question.text;
+    return;
+  }
   drawn = id;
   const box = $("ask"), q = s.question;
   if (s.stopped) return box.replaceChildren(el("h2", {}, "Stopped"), el("p", {}, "The hand is saved. The terminal says how to carry on."));
@@ -127,7 +131,7 @@ function drawAsk(s) {
     const r = await post("/answer", { id: q.id, answer });
     if (!r.ok) { drawn = null; poll.again(); }
   };
-  box.replaceChildren(el("h2", {}, q.title), el("p", {}, q.text));
+  box.replaceChildren(el("h2", {}, q.title), el("p", { id: "words" }, q.text));
   if (q.picture) {        // the next one is asked for once the last has come, as long as this question is up
     const img = el("img", { className: "live", alt: "The table from above", hidden: true });
     const next = ms => setTimeout(() => { if (img.isConnected) img.src = `/picture?key=${key}&n=${Date.now()}`; }, ms);
