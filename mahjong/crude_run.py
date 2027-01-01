@@ -317,11 +317,11 @@ class Run(Aims):
         return True
 
     def to_container(self, step, what):
-        """The held tile into the discard container."""
+        """The held tile into the discard container. Whether it was still held over it."""
         if self.jaws_have_tile():
-            self.rig.arm.discard(self.pose, direct=self.rig.direct, rest_after=not self.rig.direct)
-        else:
-            self.broke(step, f"lost {what} before the container")
+            return self.rig.arm.discard(self.pose, direct=self.rig.direct, rest_after=not self.rig.direct, still_held=self.jaws_have_tile)
+        self.broke(step, f"lost {what} before the container")
+        return False
 
     def show_held(self, pick, step):
         """The held tile at every saved pose (Rig.show), each photo face-blurred into the

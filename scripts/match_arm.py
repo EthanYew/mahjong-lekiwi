@@ -111,11 +111,12 @@ class MatchPlayer(play_face_down.Player):
         return done
 
     def to_container(self, *args):
-        """The held tile let go over the discards: the container, or PILE (`pose`)."""
-        super().to_container(*args)
+        """The held tile let go over the discards: the container, or PILE (`pose`). Whether it was still held on getting there."""
+        held = super().to_container(*args)
         self.carried = None
         if self.rig.direct:         # still over them
-            self.rig.session.event("match_let_go", tip_above_m=self.rig.arm.tip_clearance()[0])
+            self.rig.session.event("match_let_go", tip_above_m=self.rig.arm.tip_clearance()[0], held=held)
+        return held
 
     def put_down_held(self, onto=None):
         if self.carried and self.jaws_have_tile():      # back where it was: the drop zone may have a tile waiting. A wall's can't: that goes on the zone
@@ -312,11 +313,15 @@ class ArmTable:
 
     def your_discard(self, robots, yours=()):
         """(the person's new discard as the camera names it, whether that's sure), or (None, False). `robots`, `yours`: the names each has thrown so far.
-        The robot's needn't stay in view, so one that's gone says nothing; its last, they may only now have turned up and put there."""
+        The robot's needn't stay in view, so one that's gone doesn't make another name unsure. One of the same name does: it may be that one, seen only now."""
         thrown = robots[-1] if robots else None
         with self.arm_moves():
             self.rig.arm.rest()
-            now = self.in_area(self.scan())
+            seen = self.scan()
+        if layout.nearest_tile(seen, PILE["xy"], PILE_CLEAR_M) is not None:     # the next drop would land on it
+            self.screen.ask("Move the tile off the robot's spot", "Anywhere else in the discard area: the robot's next discard is dropped there.",
+                            buttons=[("Done", True)], picture=self.picture, mark=["pile"])
+        now = self.in_area(seen)
         why, moved = [], []
         for was in self.before:             # by place first: a tile that stayed put is the same one, whatever it reads as now
             tile = layout.nearest_tile(now, was["xy"])
@@ -342,7 +347,7 @@ class ArmTable:
                 why.append("other names have votes too")
             if name in identity.ALWAYS_ASK_READS or new[0]["confidence"] < identity.CONFIDENCE_FLOOR:
                 why.append("a read play.py asks about too")
-            if [*yours, thrown].count(name) > [t["tile_name"] for t in self.before].count(name):
+            if [*yours, *robots].count(name) > [t["tile_name"] for t in self.before].count(name):
                 why.append("one thrown before wasn't seen, and may be this one")
             if any(moved.count(n) > list(robots).count(n) for n in moved):
                 why.append("a tile there before is gone")
@@ -477,11 +482,9 @@ class ArmTable:
     def let_go(self):
         """The held tile, dropped among the discards."""
         p = self.player
-        if not p.jaws_have_tile():
+        if not p.jaws_have_tile() or not p.to_container("discard", "the tile"):
             p.carried = None
             self.must(p.by_hand("discard", "the discard came out of the jaws", f"The robot dropped its discard on the way: find it and put it {self.pile_text()}"))
-        else:
-            p.to_container("discard", "the tile")
 
     def fill(self, slot):
         """The tile on the drop zone into the empty `slot`."""

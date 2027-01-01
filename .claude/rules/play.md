@@ -72,5 +72,5 @@ Autonomous play: names, questions, the window and the drop zone. Evidence in `do
   and terminal lines unless there's an operator (`Masked`): a new print or `ask` is covered only if it goes through `ArmTable.tell`/`ask`.
   `tests/test_match.py` swaps the concealed tiles at every step of whole hands and compares what's shown: a new step goes in its list.
 - **Without a container the arm drops its discard from about 70 mm up, in the discard area** (`match_arm.PILE`, `DROP_M`; the owner's call, 2027-01-01): no set-down, no look for
-  room, and it reaches x 0.33 there where a set-down stops at 0.24. Where it rolls isn't known. Its discards needn't stay in view, only leave the spot, so one gone from `AREA` mustn't make the person's read unsure. A
-  person's discard is found as the one new face-up tile in `AREA` since their turn began, so the "before" scan is taken once a turn. Neither has been tried on the arm.
+  room, and it reaches x 0.33 there where a set-down stops at 0.24. Where it rolls isn't known. Its discards needn't stay in view, only leave the spot, so one gone from `AREA` mustn't make the person's read unsure, unless the names match. The drop isn't tried on the arm. A
+  person's discard is found as the one new face-up tile in `AREA` since their turn began, so the "before" scan is taken once a turn. On the arm (`20270101_114413_match`, 14 discards) it named 4 without asking and asked about 10.

@@ -204,7 +204,7 @@ def test_a_discard_the_camera_cant_be_sure_of_is_asked_about(monkeypatch, tmp_pa
     # the robot's own needn't stay in view: gone since the first scan, or never there
     assert read(tile("5D", 0.35)) == ("5D", False)                                  # the person's 1C is gone
     assert read(tile("5D", 0.35), yours=(), robots=("1C", "NW")) == ("5D", True)
-    assert read(tile("1C"), tile("8D", 0.35), robots=("8D", "NW")) == ("8D", True)
+    assert read(tile("1C"), tile("8D", 0.35), robots=("8D", "NW")) == ("8D", False)     # ...unless it's the same name: that one, seen only now?
 
 
 def test_a_claim_on_a_misread_discard_is_taken_back(monkeypatch, tmp_path):
@@ -260,6 +260,29 @@ def test_a_discard_that_slips_on_the_way_is_asked_about(monkeypatch, tmp_path):
     monkeypatch.setattr(match_arm.ArmTable, "let_go", slips)
     folder, person, _ = hand(monkeypatch, tmp_path, CLAIM, throws=["WD"], menu={"first": 1})
     assert any("dropped its discard" in q["text"] for q in person.asked) and events(folder, "crude_break")
+
+
+def test_a_discard_lost_on_the_swing_to_its_spot_is_asked_about(monkeypatch, tmp_path):
+    from mahjong.arm import Arm
+    go, lost = Arm.go_to_pose, []
+
+    def slips(self, pose, *args, **kwargs):
+        go(self, pose, *args, **kwargs)
+        if pose == match_arm.drop_pose() and not lost:
+            lost.append(1)
+            self.robot.holding = False
+    monkeypatch.setattr(Arm, "go_to_pose", slips)
+    folder, person, _ = hand(monkeypatch, tmp_path, CLAIM, throws=["WD"], menu={"first": 1})
+    assert lost and any("dropped its discard" in q["text"] for q in person.asked)
+    assert events(folder, "match_let_go")[0]["held"] is False
+
+
+def test_a_persons_discard_on_the_robots_spot_is_moved_before_the_next_drop(monkeypatch, tmp_path):
+    lay = Person.lay
+    monkeypatch.setattr(Person, "lay", lambda self, name: self.tables[0].rig.mat.tiles.append({"tile_name": name, "xy": list(match_arm.PILE["xy"]), "yaw_deg": 0.0})
+                        if self.asked[-1]["title"] == "Your discard" else lay(self, name))
+    folder, person, _ = hand(monkeypatch, tmp_path, [*HAND, "NW"], throws=["RD"], stop_at="Move the tile off the robot's spot")
+    assert person.asked[-1]["mark"] == ["pile"] and events(folder, "match_human_discarded") == []
 
 
 def test_a_robots_discard_left_on_its_place_is_asked_about(monkeypatch, tmp_path):
