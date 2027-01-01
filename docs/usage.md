@@ -2026,7 +2026,7 @@ python scripts/play_match.py --sim --misread 0.05   # the robot reads 1 tile in 
   (`S3=5C S9=EW` for the hand; the photos are in the session's `hand_check.jpg`, a drawn tile's in `tile_check.jpg`). `q` there stops the hand. Don't open those, `session.log`, `checkpoint.json` or `events.jsonl` mid-hand if you're playing.
 - **Rules.** Chicken hand: any complete hand wins. Hong Kong: a minimum of faan (points, 1 to start with), chow and seven pairs on or off. No flowers. `mahjong/rules.py` says what scores.
 - **The robot's five-pairs rule** (in the menu, on unless you turn it off): it goes for seven pairs only once it holds five pairs, as that hand can't claim your discards. Off, it goes for
-  seven pairs whenever that looks closest. It changes only how the robot plays, not what wins: your seven pairs still count.
+  seven pairs whenever that looks closest. With a minimum of 3 faan it's off either way: seven pairs is then one of its few ways to win. It changes only how the robot plays, not what wins: your seven pairs still count.
 - **Each robot discard waits for you**: Pass, Chow, Pong, Kong or Win. Under "Something wrong?", "It isn't 7C" puts its name right, and the other button does that for any tile thrown before and for your melds.
 - **A claim or win by the robot is checked by you**: say which tile is another one, and the claim is undone. Those count as its silent errors.
 - **Stop** (or Esc) stops the hand. `--port N` fixes the page's address, `--no-browser` only prints it, `--seed N` deals the same tiles again.

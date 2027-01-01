@@ -23,7 +23,9 @@ LIMITS = {"thirteen orphans": 13, "big four winds": 13, "all honours": 10, "all 
 GROUPS = {"C": "characters", "D": "dots", "B": "bamboo", "H": "honours"}
 PAIRS_FROM = 5          # the robot's five-pairs rule: it goes for seven pairs only holding this many. That hand can't claim, so it's slower than four sets as far from
                         # ready: with four pairs it threw a third 1B (20270101_194027_match, turn 4), 33% wins to 43-44% for keeping it, 3000 simulated hands each.
-                        # Over whole hands 51.5% wins to 50.2% without the rule (18000 each, against the robot's own play; standard error 0.4)
+                        # Over whole hands at 1 faan 51.5% wins to 50.2% without the rule (18000 each, against the robot's own play; standard error 0.4)
+PAIRS_BELOW_FAAN = 3    # the rule is off from this minimum on, where few claims can be made anyway and seven pairs has the 4 faan: 41.9% wins with it to 44.7% (5000 each, standard error 0.7).
+                        # At 2 faan it makes no difference (51.0 to 50.7), for a chicken hand 52.5 to 50.2
 LEAST_GROUPS = 2        # one suit is 36 tiles: 5 each to draw once both hands are dealt
 
 
@@ -58,7 +60,7 @@ class Rules:
 
     def shapes(self):
         """Which special hands the robot goes for, as game.py's options."""
-        return {"seven_pairs": self.seven_pairs, "pairs_from": PAIRS_FROM if self.five_pairs else 0, "orphans": len(self.tiles) == len(GROUPS)}
+        return {"seven_pairs": self.seven_pairs, "pairs_from": PAIRS_FROM if self.five_pairs and self.min_faan < PAIRS_BELOW_FAAN else 0, "orphans": len(self.tiles) == len(GROUPS)}
 
     def wall_tiles(self):
         """Tiles in each player's wall once both hands are dealt."""

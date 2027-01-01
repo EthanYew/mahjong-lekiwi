@@ -68,6 +68,7 @@ def test_seven_pairs_waits_for_five_pairs():
     m = Match(dict(zip([f"S{i}" for i in range(1, 14)], tiles("9C 9C 1D 1D 7D 7D 8D 8D 1B 1B 2B 2B WD"))), rules.HK, first=HUMAN)
     m.human_discards("8D")
     assert m.robot_offer() == {"do": "pass"}            # six pairs, one tile from winning: a pong would set it back
+    assert HK3.shapes()["pairs_from"] == 0            # seven pairs is one of the few hands worth that
     old = {k: v for k, v in rules.HK.to_dict().items() if k != "five_pairs"}
     assert rules.Rules(**old) == rules.HK               # a checkpoint from before the rule
 
