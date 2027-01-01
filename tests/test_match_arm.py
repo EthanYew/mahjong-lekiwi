@@ -8,6 +8,7 @@ import threading
 import time
 from pathlib import Path
 
+import numpy as np
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
@@ -17,7 +18,7 @@ import play_match  # noqa: E402
 from test_play_face_down import script_in  # noqa: E402
 from test_play_match import MENU, TILE, fetch  # noqa: E402
 
-from mahjong import face_down_play, face_down_rig, return_place, wall_test  # noqa: E402
+from mahjong import config, face_down_play, face_down_rig, return_place, sort_hand, wall_test, wrist_shadow  # noqa: E402
 from mahjong.session import read_events  # noqa: E402
 
 HAND = ["1C", "2C", "3C", "5C", "5C", "7D", "7D", "9D", "9D", "1B", "1B", "EW", "SW"]
@@ -29,7 +30,7 @@ class Person(threading.Thread):
 
     def __init__(self, url, throws=(), on=None, menu=None, stop_at=None):
         super().__init__(daemon=True)
-        self.url, self.throws, self.on, self.menu, self.stop_at = url, list(throws), on or {}, {**MENU, "on_table": 0, **(menu or {})}, stop_at
+        self.url, self.throws, self.on, self.menu, self.stop_at = url, list(throws), on or {}, {**MENU, "on_table": 0, "sort": 0, **(menu or {})}, stop_at
         self.laid = 0
         self.states, self.asked, self.error, self.pictures = [], [], None, 0
 
@@ -58,7 +59,7 @@ class Person(threading.Thread):
             return
         except Exception as e:  # kept for the test's own thread
             self.error = e
-            fetch(self.url, "/stop", {})
+            fetch(self.url, "/stop", {})         # or the game waits for an answer for ever
 
     def lay(self, name):
         """A tile face up in the discard area."""
@@ -66,7 +67,7 @@ class Person(threading.Thread):
         self.laid += 1
 
     def answer(self, q):
-        assert len(self.asked) < 60, "asked over and over"
+        assert len(self.asked) < 60, f"asked over and over: {q['title']}: {q['text']}"
         if at := re.search(r"Take the robot's tile at (S\d+) and", q["text"]):       # as a person would, off the simulated mat
             table = self.tables[0]
             table.rig.mat.tiles.remove(table.rig.mat.nearest(*table.player.spot_of[at[1]]["xy"], within_m=0.03))
@@ -491,10 +492,10 @@ def test_a_tile_the_operator_thinks_about_isnt_held_for_long(monkeypatch, tmp_pa
 
 
 def test_an_unread_tile_is_thrown_and_an_unread_slot_swapped(monkeypatch, tmp_path):
-    reads = [None, None, *HAND[1:], "1C", None, None]         # S1 twice unread (its second look too), then its swap; the draw twice
+    reads = [None, None, *HAND[1:], "1C", None, None]         # S1 and S2 unread, then both swapped; the draw twice
     folder, person, _ = hand(monkeypatch, tmp_path, reads)
     titles = [q["title"] for q in person.asked]
-    assert "Swap the robot's tile at S1" in titles
+    assert "Swap the robot's tiles at S1 and S2" in titles
     assert "Which tile did the robot discard?" in titles
 
 
@@ -624,3 +625,237 @@ def test_an_arm_that_stopped_answering_is_asked_about_on_the_page(monkeypatch, t
     monkeypatch.setattr(match_arm.ArmTable, "draw", lost)
     _, person, _ = hand(monkeypatch, tmp_path, [*HAND, "NW"])
     assert seen == [""] and any("servo cable" in q["text"] and q["buttons"] == ["Done"] for q in person.asked)
+
+
+# --- the 13 laid roughly, sorted by the arm ---
+
+def laid(seed=0, n=13):
+    """Tiles laid roughly, as far apart end to end as the slots are: nearer, where the sim's jaws are is out by more than the gap. None in the near right corner,
+    where the tests' table (conftest's, of before the move the script was measured after) lies above the script's."""
+    rng = np.random.default_rng(seed)
+    spots = [(x, y) for x in (0.105, 0.155, 0.205) for y in (0.14, 0.064, -0.012, -0.0885, -0.165) if x > 0.11 or y > -0.05]
+    return [([x + rng.uniform(-0.001, 0.001), y + rng.uniform(-0.01, 0.01)], rng.uniform(0 if y > 0.05 else -25, 25)) for x, y in spots[:n]]
+
+
+
+def rough(monkeypatch, tmp_path, lay, reads=(*HAND, "NW"), stop_at="Your discard", **person):
+    """A hand with the robot's tiles laid at `lay` [(xy, yaw)], stopped at the person's first discard."""
+    monkeypatch.setattr(sort_hand, "scatter", lambda rng, n: lay)
+    monkeypatch.setattr(wrist_shadow.Drift, "add", lambda *a: None)        # the sim's wrist camera and jaws don't agree, so it says something has moved
+    return hand(monkeypatch, tmp_path, reads, "--policy", "scripted_pick", stop_at=stop_at, menu={"sort": 1}, **person)
+
+
+def on_slots(table, within_m=0.012):
+    backs = [t["xy"] for t in table.rig.mat.tiles if sort_hand.in_area(t["xy"])]
+    return [s for s in table.slots if any(math.dist(xy, table.player.spot_of[s]["xy"]) <= within_m for xy in backs)]
+
+
+def test_tiles_laid_roughly_are_sorted_and_read(monkeypatch, tmp_path, capsys):
+    """Every tile ends on a slot, straight, read once, with one trip for both; then the wall is asked for and the hand goes on."""
+    folder, person, table = rough(monkeypatch, tmp_path, laid(5))
+    titles = [q["title"] for q in person.asked]
+    assert titles[1:3] == ["Lay the robot's tiles", "Build the robot's wall"]
+    assert sorted(on_slots(table)) == sorted(table.slots)
+    (done,) = events(folder, "sort_done")
+    assert done["empty"] == [] and not events(folder, "crude_break")
+    reads = events(folder, "fd_register_read")
+    assert len(reads) == 13 and {r["slot"] for r in reads} == set(table.slots)
+    state = json.loads((folder / "checkpoint.json").read_text())["match"]
+    named = {r["slot"]: r["guess"]["name"] for r in reads}
+    thrown = next((e["private"]["slot"] for e in events(folder, "match_robot_discarded")), None)
+    assert all(state["hand"].get(s) == n for s, n in named.items() if s != thrown)        # the name went with the tile
+    landed = [e for e in events(folder, "sort_landed") if not e["straightened"]]
+    assert len(landed) == 13 and max(e["off_m"] for e in landed) < 0.012
+    assert all(abs(t["yaw_deg"] - 2.7) < 7 for t in table.rig.mat.tiles if sort_hand.in_area(t["xy"]))        # from up to 25; the camera reads a turn to a few degrees
+    assert not {t for line in capsys.readouterr().out.splitlines() if not re.match(r"(The robot|You) discarded", line) for t in TILE.findall(line)}
+
+
+def test_two_tiles_touching_are_left_for_the_person(monkeypatch, tmp_path):
+    """The arm sorts the rest, then asks once, for all the slots it couldn't fill."""
+    tiles = [(xy, 0.0) for xy, _ in laid()]
+    (x, y), _ = tiles[-1]          # the far right corner, and the one beside it pushed up against it
+    tiles[-2] = ([x, y + 0.028], 0.0)
+    answer = Person.answer
+
+    def by_hand(self, q):
+        if q["title"].startswith("Put "):
+            table, empty = self.tables[0], q["mark"]
+            loose = [t for t in table.rig.mat.tiles if sort_hand.in_area(t["xy"]) and all(math.dist(t["xy"], table.player.spot_of[s]["xy"]) > 0.014 for s in table.slots if s not in empty)]
+            for tile, slot in zip(loose, empty, strict=True):
+                tile.update(xy=list(table.player.spot_of[slot]["xy"]), yaw_deg=2.7)
+        return answer(self, q)
+    monkeypatch.setattr(Person, "answer", by_hand)
+    folder, person, table = rough(monkeypatch, tmp_path, tiles)
+    (asked,) = [q for q in person.asked if q["title"].startswith("Put ")]
+    assert set(asked["mark"]) == set(events(folder, "sort_done")[0]["empty"]) and 1 <= len(asked["mark"]) <= 2
+    assert sorted(on_slots(table)) == sorted(table.slots) and len(events(folder, "fd_register_read")) + len(asked["mark"]) >= 13
+
+
+def test_the_wrong_number_of_tiles_is_asked_about(monkeypatch, tmp_path):
+    lay = laid(n=12)
+    _, person, _ = rough(monkeypatch, tmp_path, lay, stop_at="Check the robot's tiles")
+    assert "sees 12 tiles" in person.asked[-1]["text"] and person.asked[-1]["buttons"] == ["Look again", "Go on: I'll lay those the arm can't"]
+
+
+def test_a_tile_the_wrist_cant_follow_is_said_while_the_person_is_there(monkeypatch, tmp_path):
+    lay = laid()
+    lay[0] = (lay[0][0], -26.0)         # the robot's left, clockwise
+    lay[-1] = (lay[-1][0], 84.0)
+    _, person, _ = rough(monkeypatch, tmp_path, lay, stop_at="Check the robot's tiles")
+    assert "is turned too far for its wrist" in person.asked[-1]["text"] and re.search(r"is turned too far[;.]", person.asked[-1]["text"])
+
+
+def test_a_tile_knocked_off_its_slot_is_read_again(monkeypatch, tmp_path):
+    """Which of two tiles is which isn't known once one has moved unseen: the name isn't carried over."""
+    read, knocked = sort_hand.HandSort.read, []
+
+    def then_knocked(self, tile, spot):
+        done = read(self, tile, spot)
+        if not knocked:
+            knocked.append(spot["id"])
+            mat = self.p.rig.mat
+            at = mat.nearest(*spot["xy"], within_m=0.03)
+            free = next(xy for xy in ([0.19, y / 100] for y in range(-17, 16)) if all(math.dist(xy, t["xy"]) > 0.05 for t in mat.tiles))
+            at["xy"] = free
+        return done
+    monkeypatch.setattr(sort_hand.HandSort, "read", then_knocked)
+    folder, _, table = rough(monkeypatch, tmp_path, [([x, y], 0.0) for x in (0.105, 0.155) for y in (-0.16, -0.11, -0.06, 0.0, 0.05, 0.10, 0.145)][:13])
+    assert knocked and len(events(folder, "fd_register_read")) == 14
+    assert sorted(on_slots(table)) == sorted(table.slots)
+
+
+def test_the_sort_is_offered_only_with_the_scripted_pick(monkeypatch, tmp_path):
+    _, person, _ = hand(monkeypatch, tmp_path, [*HAND, "NW"], stop_at="Lay the tiles")
+    assert "sort" not in [f["name"] for f in person.asked[0]["form"]]
+
+
+def test_tiles_the_game_leaves_out_are_swapped_in_one_go(monkeypatch, tmp_path):
+    """Honours left out, two of them in the hand: one question, as it took two stops in 20270101_112506_match."""
+    folder, person, _ = hand(monkeypatch, tmp_path, [*HAND[:11], "EW", "SW", "2B", "3B", "4D"], menu={"play_H": 1}, stop_at="Your discard")
+    assert [q["title"] for q in person.asked if q["title"].startswith("Swap")] == ["Swap the robot's tiles at S13 and S14"]
+    assert [e["slot"] for e in events(folder, "match_swapped")] == ["S13", "S14"]
+
+
+def test_a_miss_is_looked_for_again_and_a_slot_filled_meanwhile_isnt_set_down_on(monkeypatch, tmp_path):
+    """The first try pushes its tile 15 mm along, and another lands in the slot it was meant for: back down it goes, and every tile still finds a slot."""
+    aim, pushed = sort_hand.HandSort.aim, []
+
+    def then_pushed(self, spot, again):
+        if again and not pushed:
+            mat = self.p.rig.mat
+            tile = mat.nearest(*spot["xy"], within_m=0.01)
+            tile["xy"] = [tile["xy"][0], tile["xy"][1] + 0.015]
+            pushed.append(list(tile["xy"]))
+        got = aim(self, spot, again)
+        if again and len(pushed) == 1:
+            pushed.append((list(got["aim_xy"]), list(spot["xy"])))
+        return got
+    monkeypatch.setattr(sort_hand.HandSort, "aim", then_pushed)
+    pick, calls, room = face_down_rig.Rig.pick, [], sort_hand.room_at
+
+    def misses_once(self, name, spot, **how):
+        calls.append(name)
+        if len(calls) == 1:
+            got = pick(self, name, spot, **how)
+            x, y = spot["xy"]
+            self.mat.release([x, y], 0.0)
+            self.arm.robot.holding = False
+            self.arm.rest()
+            return {**got, "holding": False, "gripper_measured": 0.0, "run": {**got["run"], "stop_reason": "gave up"}}
+        return pick(self, name, spot, **how)
+    monkeypatch.setattr(face_down_rig.Rig, "pick", misses_once)
+
+    def taken_once(to, spots, others, shift_m=sort_hand.SHIFT_M):
+        if len(calls) == 2 and "blocked" not in calls and shift_m == sort_hand.SHIFT_LAST_M:
+            calls.append("blocked")
+            return None
+        return room(to, spots, others, shift_m)
+    monkeypatch.setattr(sort_hand, "room_at", taken_once)
+    folder, _, table = rough(monkeypatch, tmp_path, laid())
+    assert math.dist(pushed[1][0], pushed[0]) < 0.004 and math.dist(pushed[1][1], pushed[0]) < 0.004
+    assert any("isn't clear any more" in e["what"] for e in events(folder, "crude_break"))
+    assert sorted(on_slots(table)) == sorted(table.slots) and len(events(folder, "fd_register_read")) == 13
+
+
+def test_a_tile_the_first_looks_missed_is_one_of_the_thirteen(monkeypatch, tmp_path):
+    find = sort_hand.HandSort.find
+
+    def misses_one(self):
+        find(self)
+        self.tiles.pop()
+        return ""
+    monkeypatch.setattr(sort_hand.HandSort, "find", misses_one)
+    folder, person, table = rough(monkeypatch, tmp_path, laid())
+    assert "The robot needs a hand" not in [q["title"] for q in person.asked]
+    assert sorted(on_slots(table)) == sorted(table.slots) and events(folder, "sort_done")[0]["empty"] == []
+
+
+def test_a_stop_while_sorting_puts_the_tile_back_where_it_was(monkeypatch, tmp_path):
+    """Beside empty slots, which an ordinary set-down takes for taken."""
+    at = []
+
+    def stopped(self, *args):
+        at.append(list(self.sorter.held["xy"]))
+        raise match_arm.Stopped
+    monkeypatch.setattr(match_arm.MatchPlayer, "show_held", stopped)
+    folder, _, _ = rough(monkeypatch, tmp_path, laid())
+    (down,) = events(folder, "crude_set_down")
+    assert down["step"] == "set_on_zone_at_stop" and down["spot_xy"] == pytest.approx(at[0]) and down["off_spot_m"] == 0
+
+
+def test_an_unsure_tile_is_shown_again_without_asking_anyone(monkeypatch, tmp_path):
+    """Put back among slots still empty, with loose tiles near them."""
+    folder, person, table = rough(monkeypatch, tmp_path, laid(), reads=[("1C", 0.3), "1C", ("2C", 0.3), *HAND[1:], "NW"])
+    assert len(events(folder, "crude_regrip")) == 2 and "The robot needs a hand" not in [q["title"] for q in person.asked]
+    assert sorted(on_slots(table)) == sorted(table.slots)
+
+
+def dropped(monkeypatch, land):
+    """The first tile the sort sets on a slot comes out of the jaws on the way instead: `land(mat, tile)` puts it somewhere."""
+    read, done = sort_hand.HandSort.read, []
+
+    def then_dropped(self, tile, spot):
+        got = read(self, tile, spot)
+        if not done:
+            done.append(spot["id"])
+            mat = self.p.rig.mat
+            land(mat, mat.nearest(*spot["xy"], within_m=0.03))
+        return got
+    monkeypatch.setattr(sort_hand.HandSort, "read", then_dropped)
+    return done
+
+
+def test_a_tile_that_fell_off_the_mat_leaves_its_slot_to_the_person(monkeypatch, tmp_path):
+    """Nothing was seen on the slot it was sent to. It's asked about before another goes beside it, and what the person lays there is read."""
+    done = dropped(monkeypatch, lambda mat, tile: mat.tiles.remove(tile))
+    answer = Person.answer
+
+    def lay_it(self, q):
+        if at := re.search(r"set down on (S\d+)", q["text"]):
+            for s in [at[1]]:
+                self.tables[0].rig.mat.tiles.append({"tile_name": config.BACK, "xy": list(self.tables[0].player.spot_of[s]["xy"]), "yaw_deg": 2.7, "back_up_m": 0.0})
+        return answer(self, q)
+    monkeypatch.setattr(Person, "answer", lay_it)
+    folder, person, table = rough(monkeypatch, tmp_path, laid())
+    (asked,) = [q for q in person.asked if "set down on" in q["text"]]
+    assert f"set down on {done[0]}." in asked["text"] and events(folder, "sort_done")[0]["empty"] == []
+    assert len(events(folder, "fd_register_read")) == 14
+    assert sorted(on_slots(table)) == sorted(table.slots)
+
+
+def test_a_tile_that_fell_face_up_is_turned_over_before_the_arm_goes_on(monkeypatch, tmp_path):
+    """The sort goes by backs, so it would have set the next tile down on it."""
+    done = dropped(monkeypatch, lambda mat, tile: tile.update(tile_name="5B"))
+    scan, answer, sets = sort_hand.HandSort.sides, Person.answer, []
+    monkeypatch.setattr(sort_hand.HandSort, "sides", lambda self: (lambda got: (sets.append(len(got[1])), got)[1])(scan(self)))
+
+    def turn_it(self, q):
+        if "face up in the robot's area" in q["text"]:
+            for t in self.tables[0].rig.mat.tiles:
+                if sort_hand.in_area(t["xy"]):
+                    t["tile_name"] = config.BACK
+        return answer(self, q)
+    monkeypatch.setattr(Person, "answer", turn_it)
+    folder, person, table = rough(monkeypatch, tmp_path, laid())
+    assert done and sum("face up in the robot's area" in q["text"] for q in person.asked) == 1 and sum(sets) == 2
+    assert sorted(on_slots(table)) == sorted(table.slots)

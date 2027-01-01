@@ -37,6 +37,7 @@ from mahjong.identity import parse_fixes
 from mahjong.match import CLAIMED, DRAWN, HUMAN, ROBOT, Match, NotAllowed
 from mahjong.match_screen import Screen, Stopped
 from mahjong.perception import drain_stdin
+from mahjong.scripted_pick import ScriptedPick
 from mahjong.session import Session, is_sim, read_events
 
 KIND = "match"             # base_cam_collect.PLAY_KINDS has it too
@@ -55,6 +56,7 @@ MENU = [
 ]
 SEAT = {"name": "seat", "label": "Where you sit", "options": [("Across from the robot", "across"), ("At its left", "left"), ("At its right", "right")], "default": "across"}
 DISCARDS = {"name": "on_table", "label": "Where discards go", "options": [("On the table", True), ("In a container", False)], "default": True}      # the arm's only
+SORT = {"name": "sort", "label": "Laying the robot's tiles", "options": [("You put them on their outlines", False), ("You put them down roughly, the arm sorts them", True)], "default": False}     # on the arm with the scripted pick only
 
 
 def parse_args(argv=None):
@@ -364,7 +366,11 @@ class Play:
     # --- the start ---
 
     def start(self, rule_set, first):
-        self.now(None, "you", "Lay the tiles, then keep your hands off the table", "Picks up its 13 tiles to read them")
+        if getattr(self.table, "sort", False):
+            self.now(None, "you", "Lay the robot's tiles roughly. While the arm sorts them, build the walls and your hand on your own side, out of its reach",
+                     "Puts its 13 tiles on their places and reads them")
+        else:
+            self.now(None, "you", "Lay the tiles, then keep your hands off the table", "Picks up its 13 tiles to read them")
         reads = self.table.deal(rule_set)
         if self.operator:
             self.now(None, "operator", "Wait for the operator", "Has read its 13 tiles", "Checks them in the terminal")
@@ -372,18 +378,20 @@ class Play:
             self.session.event("match_operator_hand", read=reads, named={s: n for s, n in names.items() if n != reads[s]})
             reads = names
         while bad := [s for s in self.table.slots if reads[s] not in rule_set.names() or reads[s] in game.too_many(n for n in reads.values() if n)]:
-            slot = bad[0]
+            # those it can't name or this game leaves out, all in one go, else one of a fifth copy's: the person swaps them without looking, so nothing is given away
+            bad = [s for s in bad if reads[s] not in rule_set.names()] or bad[:1]
             self.screen.check_stop()
-            # one it can't name, or a fifth copy: the person swaps it without looking, so nothing is given away
-            self.now(None, "you", f"Swap the robot's tile at {slot}", "Waits: it can't read that tile")
+            tiles = f"tile{'s' if len(bad) > 1 else ''} at {' and '.join(bad)}"
+            self.now(None, "you", f"Swap the robot's {tiles}", f"Waits: it can't use {'those tiles' if len(bad) > 1 else 'that tile'}")
             self.table.person_next()
-            self.screen.ask(f"Swap the robot's tile at {slot}", "Without looking at its face, put it back in the robot's wall and lay another there face down.",
-                            buttons=[("Done", True)])
-            self.session.event("match_swapped", slot=slot, read=reads[slot])
-            reads[slot] = self.table.swap(slot)
-            if self.operator:       # it alone, the way a drawn one is
-                self.now(None, "operator", "Wait for the operator", "Has read the new tile", "Checks its name in the terminal")
-                reads[slot] = self.operator.drawn(reads[slot], self.table.robot.get(slot), self.table.photo(reads[slot], slot))
+            self.screen.ask(f"Swap the robot's {tiles}", "Without looking at the faces, put them back in the robot's wall and lay others there face down." if len(bad) > 1 else
+                            "Without looking at its face, put it back in the robot's wall and lay another there face down.", buttons=[("Done", True)], mark=bad)
+            for slot in bad:
+                self.session.event("match_swapped", slot=slot, read=reads[slot])
+                reads[slot] = self.table.swap(slot)
+                if self.operator:       # it alone, the way a drawn one is
+                    self.now(None, "operator", "Wait for the operator", "Has read the new tile", "Checks its name in the terminal")
+                    reads[slot] = self.operator.drawn(reads[slot], self.table.robot.get(slot), self.table.photo(reads[slot], slot))
         self.table.hand_named(reads, "person" if self.operator else "reader")
         self.match = Match(reads, rules=rule_set, first=first, on_event=self.on_event)
 
@@ -738,11 +746,11 @@ def rules_from(chosen):
     return rules.Rules("hk", chosen["min_faan"], chosen["chow"], chosen["seven_pairs"], tiles)
 
 
-def menu(screen, arm=False):
-    """(the menu's answers, its Rules)."""
+def menu(screen, arm=False, sorts=False):
+    """(the menu's answers, its Rules). sorts: the pick can take tiles laid roughly."""
     why = ""
     while True:
-        chosen = screen.ask("A hand against the robot", why, form=[*MENU, SEAT, *([DISCARDS] if arm else [])])
+        chosen = screen.ask("A hand against the robot", why, form=[*MENU, SEAT, *([DISCARDS] if arm else []), *([SORT] if sorts else [])])
         try:
             return chosen, rules_from(chosen)
         except ValueError as e:
@@ -761,7 +769,7 @@ def main(argv=None, on_screen=lambda screen: None, ask=terminal_ask):
         if resumed:
             operator, seat, rule_set = resumed[1]["operator"], resumed[1].get("seat", "across"), rules.Rules(**resumed[1]["match"]["rules"])
         else:
-            chosen, rule_set = menu(screen, kind == "arm")
+            chosen, rule_set = menu(screen, kind == "arm", kind == "arm" and args.policy == ScriptedPick.id and args.look)
             operator, seat = chosen["table"] == "operator", chosen["seat"]
         about = {"operator": operator, "seat": seat, "resumed_from": resumed[0].name if resumed else None, "rules": rule_set.to_dict()}
         state = resumed[1]["table"] if resumed else None
@@ -771,7 +779,7 @@ def main(argv=None, on_screen=lambda screen: None, ask=terminal_ask):
         else:
             from match_arm import ArmTable
             screen.now(None, "robot", you="Keep your hands off the table", robot="Starts up: any question about that is in the terminal")
-            table = ArmTable(args, screen, secret=not operator, on_table=resumed is not None or chosen["on_table"], state=state, **about)
+            table = ArmTable(args, screen, secret=not operator, on_table=resumed is not None or chosen["on_table"], sort=resumed is None and chosen.get("sort", False), state=state, **about)
             session, screen.on_stop = table.session, table.stop
         screen.log = session.event
         play = Play(screen, session, table, None)

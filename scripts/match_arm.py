@@ -20,7 +20,7 @@ import cv2
 import numpy as np
 
 import play_face_down
-from mahjong import base_cam, camera_poses, config, drift_guard, face_down_play, face_down_rig, game, hardware, identity, kinematics, layout, perception, privacy, rules, wall_test
+from mahjong import base_cam, camera_poses, config, drift_guard, face_down_play, face_down_rig, game, hardware, identity, kinematics, layout, perception, privacy, rules, sort_hand, wall_test
 from mahjong.crude_run import HELD_WAIT_S
 from mahjong.match import CLAIMED, DRAWN
 from mahjong.match_screen import Stopped
@@ -90,6 +90,11 @@ def drop_pose():
 class MatchPlayer(play_face_down.Player):
     """Face-down play that knows of every tile it carries where it came from, so a stop mid-carry can put it back."""
     carried = None          # (the pick, the spot it was picked at, its layer)
+    sorter = None           # the sort_hand.HandSort, when the 13 were laid roughly
+
+    def aim(self, step, spot, layer, again):
+        return self.sorter.aim(spot, again) if "loose" in spot else super().aim(step, spot, layer, again)
+
     def pick(self, step, spot, *args, **kwargs):
         self.carried = None
         got = super().pick(step, spot, *args, **kwargs)
@@ -97,6 +102,8 @@ class MatchPlayer(play_face_down.Player):
         return got
 
     def set_down(self, *args, **kwargs):
+        if self.sorter and self.sorter.held:
+            kwargs["neighbours"] = self.sorter.neighbours()
         done = super().set_down(*args, **kwargs)
         if done:
             self.carried = None
@@ -127,11 +134,14 @@ class ArmTable:
     yours = None
     robot = {}          # what the tiles really are: nobody knows
     kind = "arm"
+    sorted = False      # the 13 are on their slots
 
-    def __init__(self, args, screen, secret, on_table=True, state=None, **setup):
+    def __init__(self, args, screen, secret, on_table=True, sort=False, state=None, **setup):
         """secret: no operator, so nothing on the terminal or the page may name the robot's tiles. state: to_dict's, of a stopped hand.
-        on_table: no container. The arm drops what it throws over PILE, and the camera reads the person's discards in AREA."""
+        on_table: no container. The arm drops what it throws over PILE, and the camera reads the person's discards in AREA.
+        sort: the robot's 13 are laid roughly and the arm puts them on their slots (sort_hand.py): the scripted pick only, with its look."""
         self.on_table = state.get("on_table", False) if state else on_table
+        self.sort = sort
         self.before, self.before_of = [], None      # the tiles in AREA before the person's discard, and which turn that was
         self.screen, self.secret, self.moving, self.rig, self.player = screen, secret, False, None, None
         self.mask = Masked(sys.stdout) if secret else None
@@ -150,7 +160,7 @@ class ArmTable:
             self.rig = face_down_rig.Rig(options, [setup_["station"], self.zone, *setup_["spots"]], setup_["poses"], sim_empty=[self.zone])
             try:
                 self.rig.direct = not options.via_rest
-                self.rig.open_session(KIND, **setup, station=options.station, wall_layout=options.wall_layout, zone_xy=self.zone["xy"],
+                self.rig.open_session(KIND, **setup, station=options.station, wall_layout=options.wall_layout, zone_xy=self.zone["xy"], sort=sort,
                                       reader=base_cam.READER.name)
                 conditions = base_cam.previous_conditions()     # not asked again: the photos are filed under the last answers
                 self.rig.session.conditions = conditions
@@ -238,6 +248,8 @@ class ArmTable:
         try:
             image = face_down_play.lay_hand_frame(camera.snapshot(), [self.player.spot_of[s] for s in self.slots], self.player.station, self.zone,
                                                   camera.intrinsics, camera.T_cam_to_base, [], keys=False)
+            if self.sort and not self.sorted:
+                sort_hand.outline(image, self.player.sorter.tiles if self.player.sorter else [], camera.intrinsics, camera.T_cam_to_base)
             if self.on_table:
                 for (x0, x1), (y0, y1), name in ((AREA["x"], AREA["y"], "DISCARDS"), (*(((v - 0.02, v + 0.02)) for v in PILE["xy"]), "robot's discard")):
                     corners = [(x, y, config.table_z(x, y)) for x, y in ((x0, y0), (x1, y0), (x1, y1), (x0, y1))]
@@ -382,6 +394,8 @@ class ArmTable:
     def deal(self, rule_set):
         """The person lays the hand and the walls, the arm picks up each of its 13 and reads it. {slot: name, or None if it couldn't}."""
         self.check_camera()
+        if self.sort:
+            return self.deal_rough(rule_set)
         out = [label for key, label in rules.GROUPS.items() if key not in rule_set.tiles]
         self.screen.ask("Lay the tiles", "\n".join([
             f"Take out all the {' and '.join(out)}, and the flowers." if out else "Take out the flowers.",
@@ -394,6 +408,55 @@ class ArmTable:
         with self.arm_moves() as p:
             self.seen = self.must(p.register())
             return {slot: guess and guess["name"] for slot, (_, _, guess) in self.seen.items()}
+
+    def deal_rough(self, rule_set):
+        """deal, with the 13 laid roughly: the arm puts each on a slot, reading it on the way, while the person builds the walls on their own side.
+        Its wall stands beside S1 and S2, so it goes in once the arm is done."""
+        out = [label for key, label in rules.GROUPS.items() if key not in rule_set.tiles]
+        area, n = sort_hand.LAY, len(self.slots)
+        ask = functools.partial(self.screen.ask, picture=self.picture)
+        ask("Lay the robot's tiles", "\n".join([
+            f"Take out all the {' and '.join(out)}, and the flowers." if out else "Take out the flowers.",
+            "Shuffle the rest GREEN side up.",
+            f"Put {n} of them roughly in the robot's area (light blue), GREEN side up: its {100 * (area['y'][1] - area['y'][0]):.0f} x {100 * (area['x'][1] - area['x'][0]):.0f} cm in front of it. They needn't be on the outlines.",
+            "Long side pointing away from the robot, more or less. Leave two fingers' width between tiles side by side, one between their ends.",
+            "At the robot's left, lay them straight or turned anticlockwise: its wrist can't follow the other way.",
+            "No other tiles in there, and keep your hands out once you've pressed the button: the arm starts.",
+            *(["Then build your own wall and hand, clear of the area marked DISCARDS: the arm drops tiles there."] if self.on_table else [])]), buttons=[("They're there", True)])
+        sorter = self.player.sorter = sort_hand.HandSort(self.player, self.scan)
+        if self.rig.args.sim:
+            sort_hand.sim_lay(self.rig.mat, sort_hand.scatter(np.random.default_rng(0), n))
+        while True:
+            with self.arm_moves():
+                wrong = sorter.find()
+            fixes = [("It isn't a tile", "nothing")] if sorter.up else [("Go on: I'll lay those the arm can't", True)] if len(sorter.tiles) <= n else []
+            answer = not wrong or ask("Check the robot's tiles", wrong, buttons=[("Look again", False)], fixes=fixes)
+            if answer == "nothing":
+                sorter.not_tiles += sorter.up
+            elif answer:
+                break
+        with self.arm_moves():
+            self.seen, empty = self.must(sorter.run())
+            self.rig.arm.rest()
+        if empty:
+            ask(f"Put {'a tile' if len(empty) == 1 else f'{len(empty)} tiles'} on {' and '.join(empty)}",
+                f"The arm can't get at {'it' if len(empty) == 1 else 'them'}. Without looking at the faces, lay what's left in its area (numbered in the picture) on "
+                f"{'that outline' if len(empty) == 1 else 'those outlines'}, GREEN side up, and take your hands away. If there aren't enough, one may have fallen off: look for it, or take one from the rest.", buttons=[("Done", True)], mark=empty)
+            self.sorted = True
+            self.player.reached_in()
+            for slot in empty:
+                self.read_slot(slot)
+        self.sorted = True
+        self.person_next()
+        ask("Build the robot's wall", "\n".join([
+            "The robot has read its tiles.",
+            *face_down_play.lay_lines(self.player.station["id"], self.player.args.wall_stacks, self.slots)[1:],
+            f"The robot's whole wall is {rule_set.wall_tiles()} tiles: keep the rest in stacks of 2 behind that. Yours is {rule_set.wall_tiles()} too, on your side.",
+            "Take 13 tiles for yourself.",
+            "Your discards go FACE UP in the area marked DISCARDS, off the robot's spot in it. Keep your own wall and melds out of it." if self.on_table else "Everything thrown goes in the discard container.",
+            "If you sit beside the robot, check that you can't see the tile it holds up."]), buttons=[("Everything is laid", True)])
+        self.player.reached_in()
+        return {slot: self.seen[slot][2] and self.seen[slot][2]["name"] for slot in self.slots}
 
     def sheet(self, reads, seen=None):
         """The photos of its tiles beside the reads, faces of people blurred, for the operator: the file's path."""
@@ -417,6 +480,10 @@ class ArmTable:
 
     def swap(self, slot):
         """The person has laid another tile at `slot`: read."""
+        return self.read_slot(slot)
+
+    def read_slot(self, slot):
+        """Picks up the tile a person laid at `slot`, reads it and puts it back: its name, or None."""
         with self.arm_moves() as p:
             self.rig.laid(slot)
             frames, poses = self.must(p.register_slot(slot))

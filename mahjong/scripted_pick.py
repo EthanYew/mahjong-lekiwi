@@ -362,6 +362,9 @@ class Picker:
         return self.phase == "gave up"
 
 
+ROLL_ROOM_DEG = 2.0             # cant_reach: what the wrist hangs short by isn't known before the hover
+
+
 def refused_by(run):
     """Why the script never left its hover in this run (policy.run's result), or None. It's no attempt then, unless a person took over."""
     return run.get("refused") if run.get("takeover_step") is None else None
@@ -402,6 +405,16 @@ class ScriptedPick:
             deg = yaw_deg + turn
             self.shift = turned_shift(deg)
             self.tile = R @ np.array(scan_xy) + t + self.shift, deg
+
+    def cant_reach(self, scan_xy, yaw_deg):
+        """Why it wouldn't go down on a tile lying flat there, or "": Picker.start's two refusals, worked out without the arm over it (ROLL_ROOM_DEG sooner)."""
+        kept = self.tile, self.stack, self.shift, self.refusal
+        self.aim(scan_xy, yaw_deg)
+        (xy, deg), (self.tile, self.stack, self.shift, self.refusal) = self.tile, kept
+        path = [path_to([0.0] * 5 + [self.hover["gripper"]], xy, up, deg) for up in (OVER_M, CLOSE_UP_M - FEEL_PAST_M, LIFT_M)]
+        if any(q is None for q in path):
+            return "out of the arm's reach"
+        return "turned too far for its wrist" if max(abs(q[4]) for q in path) > ROLL_LIMIT_DEG - ROLL_ROOM_DEG else ""
 
     def reset(self):
         self.picker = None

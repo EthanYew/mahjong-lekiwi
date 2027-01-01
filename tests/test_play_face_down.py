@@ -1287,7 +1287,7 @@ def test_a_tile_left_beside_its_slot_is_looked_for_there_and_straightening_drops
     monkeypatch.setattr(lay, "flat", lambda view, xy, yaw, *a, **k: (looked.append(xy), {"xy": list(xy), "aim_xy": list(xy), "yaw_deg": yaw, "turned_deg": 0.0, "read": {}})[1])
     assert p.aim("pick_from_hand", slot, "flat", False)["aim_xy"] == left and looked == [left]
     assert p.view is not None
-    monkeypatch.setattr(p.rig, "set_down", lambda pick, frm, spot, layer, ask: (ask("Straighten them"), ({"ok": True}, (0.0, 0.0), {"spot": "S9"}))[1])
+    monkeypatch.setattr(p.rig, "set_down", lambda pick, frm, spot, layer, ask, **_: (ask("Straighten them"), ({"ok": True}, (0.0, 0.0), {"spot": "S9"}))[1])
     assert p.set_down("place_in_hand", {}, p.zone_spot, slot) and p.view is None
 
 

@@ -1986,7 +1986,7 @@ shared with `wrist_review.py` (`mahjong/photo_review.py`).
 ### A hand against the robot: `scripts/play_match.py`
 
 The robot plays its hand face down as `play_face_down.py` does (`scripts/match_arm.py`, which isn't run by itself; same slots, wall station and drop zone); you play yours
-from your own wall. **Not run on the arm yet.** Before the first hand: `play_face_down.py` runs, and the drop zone and discard pose are taught.
+from your own wall. Run on the arm once (2027-01-01); the arm drawing in your turn and the moving drop zone only on the simulated one. Before the first hand: `play_face_down.py` runs, and the drop zone and discard pose are taught.
 
 ```
 python scripts/play_match.py                        # on the arm, the default policy: opens the page
@@ -1996,6 +1996,13 @@ python scripts/play_match.py --sim                  # no hardware: the computer 
 python scripts/play_match.py --sim --misread 0.05   # the robot reads 1 tile in 20 wrong (--unread 0.05: can't read it)
 ```
 
+- **Laying the robot's tiles roughly** (the menu's "Laying the robot's tiles", only with `--policy scripted_pick` and its look; the default is still one tile on each outline).
+  Put 13 down green side up in the light blue outline, long side more or less away from the robot, two fingers between tiles side by side and one between their ends, and press the
+  button. The overhead camera counts them, and says which it can't read or the arm can't reach (tiles turned over 30 degrees, and at the robot's left any turned far clockwise). Then the arm takes each to a slot near it,
+  reading it on the way, and looks at the table again before every one, while you build the walls and your hand **on your own side**. At the end the page asks you to lay any it couldn't
+  get at (on average about 1 hand in 10, in a simulation of the plan), then for the robot's wall, which stands beside S1 and S2, so not before. **Not run on the arm yet.** To try the
+  sorting alone: press Stop at "Build the robot's wall"; the terminal says how far off the slots the tiles landed.
+- **Tiles the robot can't use** (from a suit left out, or unread) are swapped in one go: the page names their slots.
 - **Discards, on the table** (the menu's default; "In a container" works as in `play_face_down.py`). The robot drops its discard, from about 7 cm up, on its own spot in the
   discard area (the page's live picture outlines both). The page names it as soon as it's chosen, so you can answer while the arm brings it. Once the arm has folded, turn it face up
   and move it off the spot, wherever you like out of the arm's way: it needn't stay in the area.
