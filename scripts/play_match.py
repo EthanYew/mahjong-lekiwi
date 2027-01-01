@@ -13,7 +13,8 @@
 3. The robot draws, and lays its discard green side up in front of its hand: turn it up and slide it into the discard area. For each one
    you press Pass, a claim or Win; there's no timer. (Or play with a container: the menu asks.)
 4. On your turn you draw from your own wall, lay your discard face up anywhere in the area, take your hands away and press the button: the
-   overhead camera names it. If the robot takes it, you put it on the drop zone, either side up, and the arm puts it in its hand.
+   overhead camera names it. If the robot takes it, you put it on the drop zone, either side up, and the arm puts it in its hand. If it
+   doesn't, the page has you move it to the discard area, and the arm waits until you press Done.
 5. It ends with a win, or when a wall runs out.
 
 Stop (or Esc) stops the hand and the arm; --resume carries on from the start of the step it was in. In sessions/<time>_match/:
@@ -433,6 +434,16 @@ class Play:
             self.match.robot_claims(offer["kind"], offer["tiles"])
         else:
             self.match.robot_passes()
+            self.put_away()
+
+    def put_away(self):
+        """The robot has left the person's discard: they see it into the discard area before the arm moves on. In a container it's there already."""
+        if not self.on_table():
+            return
+        tile = self.match.discards[HUMAN][-1]
+        self.now(HUMAN, "you", "Move your discard to the discard area", "Doesn't take it, and waits for you")
+        self.ask(f"Move your {tile} to the discard area", "The robot doesn't take it. Put it with the earlier discards, face up: they needn't stay in the camera's view. "
+                 "Then take your hands away: the robot draws next.", buttons=[("Done", True)])
 
     def name_discard(self):
         self.now(ROBOT, "you", "Turn up its discard and name it" if self.on_table() else "Look in the container and name the tile",
@@ -474,6 +485,8 @@ class Play:
         m.shown_wrong(real)
         if m.phase != "over":
             self.table.turned_back(list(names))
+            if shown["claimed"]:        # so it passed
+                self.put_away()
 
     # --- the person's side ---
 
