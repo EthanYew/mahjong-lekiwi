@@ -339,8 +339,18 @@ class Play:
         new.write_text(json.dumps(state))
         new.replace(path)
 
-    def ask(self, title, text="", **kwargs):
+    def ask(self, title, text="", a_click=False, **kwargs):
+        """a_click: answered with nothing but a click, so a tile drawn ahead stays in the jaws for as long as it may be held. Set down and picked up again it cost about 40 s
+        on 11 of 30 turns (20270101_194027_match)."""
         text = self.with_refusal(text)
+        if a_click and self.table.kind != "sim" and self.table.has_next():
+            self.screen.post(title, text, **kwargs)
+            if not self.screen.answered(self.table.may_hold_s()):
+                was = self.status
+                self.now(HUMAN, "robot", "Answer, and keep your hands clear of its tiles: THE ARM IS MOVING", "Sets its next tile down")
+                self.table.person_next()
+                self.now(*was)
+            return self.screen.collect()
         if self.table.kind != "sim" and self.table.has_next():
             was = self.status
             self.now(HUMAN, "robot", "Keep your hands clear of its tiles: THE ARM IS MOVING", "Sets its next tile down")
@@ -355,9 +365,9 @@ class Play:
         self.refused = ""
         return text
 
-    def pick_one(self, title, text="", buttons=(), **pick):
+    def pick_one(self, title, text="", buttons=(), a_click=False, **pick):
         """One tile's name, or the value of a button pressed instead."""
-        got = self.ask(title, text, buttons=buttons, pick={"count": 1, "names": self.names(), **pick})
+        got = self.ask(title, text, a_click, buttons=buttons, pick={"count": 1, "names": self.names(), **pick})
         return got[0] if isinstance(got, list) else got
 
     def names(self):
@@ -536,6 +546,7 @@ class Play:
             text = "Turn it face up and move it off its spot, or take it."
             if self.passed_on:
                 text += f"\nThe robot left your {self.passed_on}: put it in with the earlier discards."
+                fixes.insert(0, (f"My {self.passed_on} is another tile", ("mine",)))
         return f"The robot discarded {tile}", text, {"mark": ["pile"] if self.on_table() else [], "buttons": buttons, "fixes": fixes}
 
     def you_answer(self):
@@ -549,7 +560,7 @@ class Play:
             do, *more = self.screen.collect(text)
         else:
             do, *more = self.ask(title, text, **options)
-        self.passed_on = None
+        passed_on, self.passed_on = self.passed_on, None
         if do == "pass":
             m.human_passes()
         elif do == "claim":
@@ -559,6 +570,11 @@ class Play:
             self.you_win()
         elif do == "rename":
             self.rename()
+        elif do == "mine":          # the camera's name for it, which nobody was asked about
+            name = self.pick_one("Which tile did you discard?", f"The camera took it for {passed_on}.", buttons=[("Back", None)])
+            if name:
+                m.rename_discard(HUMAN, len(m.discards[HUMAN]) - 1, name)
+            self.passed_on = name or passed_on
         else:
             name = self.pick_one("Which tile did the robot discard?", self.sim_thrown(), buttons=[("Back", None)])
             if name:
@@ -639,7 +655,8 @@ class Play:
             self.table.your_turn_began([len(m.discards[HUMAN]), len(m.discards[ROBOT]), m.left[HUMAN], m.phase])
         got = self.ask_discard(draws)
         while got[0] == "stack":
-            self.table.stack_laid()
+            if self.table.needs_stack():        # the arm may have seen it, and drawn from it, before the button was pressed
+                self.table.stack_laid()
             got = self.ask_discard(draws)
         if isinstance(got, list):
             m.human_discards(got[0])
@@ -656,18 +673,22 @@ class Play:
             m.human_kongs(tile)
 
     def ask_discard(self, draws):
-        """The question their turn comes down to. Meanwhile the arm draws the robot's next tile, if its wall has one on the station; if not, they're
-        asked for the next stack on the same page, whenever it suits them. With a container it draws after their turn."""
+        """The question their turn comes down to. Meanwhile the arm draws the robot's next tile, if its wall has one on the station; if not, they're asked for the next stack on
+        the same page, and it draws once the camera sees that stand there, nothing moving round it. Not by itself with the person beside the wall: they press the button.
+        With a container it draws after their turn."""
         m, more = self.match, self.match.left[ROBOT] > 0
         stack = more and self.table.needs_stack()
         ahead = more and not stack and self.on_table() and self.table.ahead is None      # not with a container: they reach to where the arm goes
+        watch = stack and self.on_table() and self.seat != "left"
         buttons = [("Win", ("win",)), ("Kong", ("kong",)), ("My wall is empty", ("empty",))] if draws else []
         if stack:
             buttons.insert(0, ("The robot's stack is laid", ("stack",)))
         fixes = [("A tile on the table has the wrong name", ("rename",))]
         lines = ["Draw a tile from your wall." if draws else f"Take the robot's tile and lay the meld {' '.join(m.melds[HUMAN][-1]['tiles'])} face up on your side."]
         if stack:
-            lines.insert(0, f"The robot needs its next stack{', to draw while you play' if self.on_table() else ''}. {self.table.stack_text()} Take your hands away and press \"The robot's stack is laid\".")
+            lines.insert(0, f"The robot needs its next stack{', to draw while you play' if self.on_table() else ''}. {self.table.stack_text()} " + (
+                "Then keep your hands away from its wall: THE ARM MOVES by itself as soon as the camera sees the stack (or press \"The robot's stack is laid\")." if watch else
+                "Take your hands away and press \"The robot's stack is laid\"."))
         if self.on_table():
             lines.append("Lay your discard FACE UP anywhere in the discard area but the robot's spot, and take your hands away: the arm moves next.")
             options = {"buttons": [("I've discarded", ("read",)), *buttons], "fixes": [("Name my discard myself", ("name",)), *fixes]}
@@ -675,32 +696,43 @@ class Play:
             lines.append("Drop your discard in the container and take your hands away. Then press which tile it was: the arm moves next.")
             options = {"buttons": buttons, "fixes": fixes, "pick": {"count": 1, "names": self.names(), "label": "Discard"}}
         what, text = "Draw a tile, then discard one" if draws else "Lay out your meld, then discard a tile", "\n".join(lines)
-        if not ahead:
+        if watch:
+            self.now(HUMAN, "you", "Lay the robot's next stack. " + what, "Waits for its stack: it draws as soon as that stands there")
+            self.table.person_next()
+            self.screen.post("Your discard", self.with_refusal(text), **options)
+            while not self.screen.answered(0.2) and not self.table.stack_seen():
+                pass
+            if self.screen.answered():
+                return self.screen.collect()
+            self.table.stack_laid()
+            text = "\n".join(lines[1:])
+        elif not ahead:
             self.now(HUMAN, "you", what, "Waits for you")
             return self.ask("Your discard", text, **options)
         text = self.with_refusal(text)
         self.now(HUMAN, "you", what, "Draws its next tile: keep your hands clear of its rows and its wall")
-        self.screen.post("Your discard", "THE ARM IS MOVING: it draws its next tile. " + (BESIDE_WALL if self.seat == "left" else "Keep your hands on your side and in the discard area.") + "\n" + text,
-                         **options)
+        moving = ("THE ARM IS MOVING: it draws its next tile. " + (BESIDE_WALL if self.seat == "left" else "Keep your hands on your side and in the discard area.") + "\n" + text)
+        if watch:
+            self.screen.reword(moving)
+        else:
+            self.screen.post("Your discard", moving, **options)
         self.table.draw_ahead(self.checkpoint)          # nothing in the game has changed since this step's, but the tile has left the wall
         self.now(HUMAN, "you", what, "Has its next tile, and waits for you")
         return self.screen.collect(text)
 
     def read_discard(self, by_hand):
-        """The person's discard: the camera's name for it when it's sure of one, else theirs. None: they went back."""
+        """The person's discard: the camera's name for it, else theirs. None: they went back. One it isn't sure of is only asked about when something hangs on it: the robot would
+        take it, or it may be another tile than the new one (must_ask). Otherwise the page says what it was taken for, with a button to put that right (offer)."""
         name, sure, claimed = None, False, self.match.just_claimed()
-        if by_hand and self.on_table():
-            self.now(HUMAN, "robot", "Keep your hands off the table", "Checks that its spot is clear")
-            self.table.clear_spot(claimed)
         if not by_hand:
             self.now(HUMAN, "robot", "Keep your hands off the table", "Reads your discard")
             name, sure = self.table.your_discard(self.match.discards[ROBOT], self.match.discards[HUMAN], claimed)
             name = name if name in self.names() else None
-        if name and sure:
+        if name and (sure or not self.table.must_ask and not self.match.robot_wants(name)):
             return name
         self.now(HUMAN, "you", "Say which tile you discarded", "Isn't sure of it" if name else "Waits for you")
         text = "" if by_hand else f"The camera thinks it's {name}." if name else "The camera can't tell which tile is new."
-        return self.pick_one("Which tile did you discard?", text, buttons=[*([(f"Yes, {name}", name)] if name else []), ("Back", None)])
+        return self.pick_one("Which tile did you discard?", text, a_click=True, buttons=[*([(f"Yes, {name}", name)] if name else []), ("Back", None)])
 
     def check_end(self):
         """The robot's tiles against what it took them for, once the hand is over and there's nothing left to give away."""

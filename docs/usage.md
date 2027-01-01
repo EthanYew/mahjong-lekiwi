@@ -1826,7 +1826,7 @@ it leaves the jaws no room (they need about 9 mm on the S5 side, 19 mm on the S9
 straight and press Enter, `g` goes to its saved place anyway, `h` you do it, `q` quits. A miss on the mat is looked for again and tried
 once more without asking; after Esc you're asked, and at the wall too unless the stack turns out one tile high (step 4).
 If the camera can't read how far forward or back the wall's stack stands, it looks once more and then the default policy (`status.py`) picks that tile instead of the script, without asking; its `attempt` event
-names the policy. So the policy is loaded at the start too: without a GPU it prints a warning and you're asked instead. You're still asked about a stack it can't find at all, one too far off, or a wall with another stack nearer the robot. The tally counts these hands as their own setup, by that policy. `crude_run.py` and `play_match.py` do the same. `--no-look` goes by the saved places. No `--dagger-dataset` or `--top-back-mm`.
+names the policy. So the policy is loaded at the start too: without a GPU it prints a warning and you're asked instead. One whose place isn't read at all is looked at twice, and then picked that way too if a tile does show on the station. You're still asked about a stack it can't find, one too far off, or a wall with another stack nearer the robot. The tally counts these hands as their own setup, by that policy. `crude_run.py` and `play_match.py` do the same. `--no-look` goes by the saved places. No `--dagger-dataset` or `--top-back-mm`.
 
 **Has the overhead camera moved?** Before the hand is laid, the script compares the camera's picture of the parked robot with the setup reference (as `setup_check.py` does). Over 2 mm off, or
 turned 1.5 degrees or more, it stops and says which way: nudge it back and press Enter to look again, `g` goes on anyway, `q` quits (then line it up in a window with
@@ -2005,13 +2005,15 @@ python scripts/play_match.py --sim --misread 0.05   # the robot reads 1 tile in 
 - **Tiles the robot can't use** (from a suit left out, or unread) are swapped in one go: the page names their slots.
 - **Discards, on the table** (the menu's default; "In a container" works as in `play_face_down.py`). The robot drops its discard, from about 7 cm up, on its own spot in the
   discard area (the page's live picture outlines both). The page names it as soon as it's chosen, so you can answer while the arm brings it. Once the arm has folded, turn it face up
-  and move it off the spot, wherever you like out of the arm's way: it needn't stay in the area.
+  and move it off the spot, wherever you like out of the arm's way: it needn't stay in the area. Nothing checks that you did: the next one is dropped there all the same, and may land on it.
+  Don't let three pile up there: the arm lets go only about 7 cm up.
 - **Your turn.** Draw from your own wall, lay your discard face up in that area, off the robot's spot, take your hands away and press "I've discarded": the overhead camera
-  names it, and asks if it isn't sure. Only the newest has to be there: older ones can go anywhere out of the arm's way, and the new one can lie where your last one was.
+  names it, and asks only if it can't tell, or isn't sure and the robot would take that tile. What it took yours for is on the page with the robot's next discard, and "My 5D is another tile" puts it right. Only the newest has to be there: older ones can go anywhere out of the arm's way, and the new one can lie where your last one was.
   It asks about a kind already thrown when the earlier one is out of view or lay in the same place. Keep your melds and your wall out of the area. A discard it named wrong: "Name my discard myself", or "My discard isn't 5C" once the robot takes it.
 - **The arm moves during your turn**: it draws the robot's next tile while you play, and the page says so. Keep your hands on your side and in the discard area, clear of the robot's
-  tiles and its wall (which is on your side if you sit at its left); Stop (or Esc) stops it. The robot doesn't go by that tile until its turn: it decides on your discard first. When its wall needs the next stack, the same page asks: lay it and press
-  "The robot's stack is laid", or leave it and the arm draws after your turn. With a discard container it always waits for your turn to end: you'd be reaching where the arm goes.
+  tiles and its wall (which is on your side if you sit at its left); Stop (or Esc) stops it. The robot doesn't go by that tile until its turn: it decides on your discard first. When its wall needs the next stack, the same page asks: lay it and take your hands away. **The arm moves
+  by itself** once the camera has seen the stack stand there for 1.5 s with nothing moving round the wall (it can't see a hand that holds still). "The robot's stack is laid" does the same, and is the only way if you sit at its left.
+  Leave it and the arm draws after your turn. With a discard container it always waits for your turn to end: you'd be reaching where the arm goes.
 - **The drop zone moves.** A tile the robot keeps stays where it was set down, and the place its discard came from is the next drop zone. The page's map and outlines follow.
 - **The robot takes your discard.** The page marks which of its tiles to turn up, on a map drawn from where you sit: you or the operator turn them face up
   and check them (they stay there). The arm throws a tile, and you lay yours face up in the gap it leaves (the page marks it). A kong's fourth tile you put aside.

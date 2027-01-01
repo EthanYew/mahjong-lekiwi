@@ -359,6 +359,15 @@ class Match:
         _, _, kind, own = min(found)
         return {"do": "claim", "kind": kind, "tiles": own, "bring": self._places(own)}
 
+    def robot_wants(self, name):
+        """Whether the robot would take or win on `name` if the person discarded it now, or couldn't accept it: a read it isn't sure of is worth a question then."""
+        other = Match.from_dict(self.to_dict())
+        try:
+            other.human_discards(name)
+        except NotAllowed:
+            return True
+        return other.robot_offer()["do"] != "pass"
+
     def robot_claims(self, kind, own):
         """The robot claims the person's discard with its tiles named `own`. They're checked next. Returns their slots."""
         self._need("claim", HUMAN)
