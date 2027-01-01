@@ -293,7 +293,7 @@ HAND_END_M = 0.029                      # the hand's own tiles end 32 mm nearer 
 
 
 def near_end(frames, xy, yaw_deg, up_m, intrinsics, T_cam_to_base, by_arm=True, by_hand=False):
-    """How far along the wall (m, + away from the robot) its nearest stack stands from xy: {"along_m", "score"} or {"why"}. By its near end alone,
+    """How far along the wall (m, + away from the robot) its nearest stack stands from xy: {"along_m", "score"} or {"why"} ("nearer": a stack pushed too far). By its near end alone,
     where the back's green stops and the mat, or the stack's own white, starts. The other ends touch the next tile, green to green, and say little.
     by_arm: the folded arm may hide it. Elsewhere it hides nothing: two of the mat's stripes side by side are taken for it (7 of 20 tries of 20261229_221602_wall).
     by_hand: the hand's tiles lie just nearer the robot, and aren't a stack pushed too far."""
@@ -330,7 +330,7 @@ def near_end(frames, xy, yaw_deg, up_m, intrinsics, T_cam_to_base, by_arm=True, 
         inner = middle[:, None] + np.linspace(-0.3, 0.3, 7)[None, :, None] * wide[:, None]
         green = (_own(pic.at(pic.lab, inner), ref) > 0.5).mean(axis=1)
         if green.mean() > NEARER_GREEN and (not by_hand or green[-1] > NEARER_GREEN):           # up to the found end: one of the hand's that strayed out leaves a gap there
-            return {"why": "another stack stands nearer the robot", "score": round(float(score[i]), 3)}
+            return {"why": "another stack stands nearer the robot", "nearer": True, "score": round(float(score[i]), 3)}
     top = np.flatnonzero(score >= 0.9 * score[i])           # the middle of the peak
     top = top[np.abs(off[top] - off[i]) <= 0.003]
     return {"along_m": float(np.average(off[top], weights=score[top])), "score": round(float(score[i]), 3)}

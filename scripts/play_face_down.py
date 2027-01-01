@@ -95,7 +95,7 @@ def parse_args(argv=None):
     p.add_argument("--via-rest", action="store_true", help=crude_run.VIA_REST_HELP)
     p.add_argument("--sim", action="store_true", help="simulated arm, cameras and policy: no hardware")
     takeover.add_argument(p)
-    p.set_defaults(script_ok=True, empty=False, hover_lower_mm=None, frames=1, settle_s=1.0, gap_s=0.25, jitter_deg=0.0, stacked=True)     # what face_down_rig's Rig and crude_run's Run read
+    p.set_defaults(script_ok=True, wall_policy=True, empty=False, hover_lower_mm=None, frames=1, settle_s=1.0, gap_s=0.25, jitter_deg=0.0, stacked=True)     # what face_down_rig's Rig and crude_run's Run read
     args = p.parse_args(argv)
     if args.on_my_word is not None and (args.end_check is None or not args.on_my_word.strip()):
         p.error("--on-my-word goes with --end-check and says why")

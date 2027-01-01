@@ -741,6 +741,39 @@ def test_the_scripted_pick_plays_an_unattended_hand_of_crooked_tiles_asking_noth
     assert events_of(folder, "hand_end")[0]["result"] == "end" and not events_of(folder, "crude_break")
 
 
+def test_a_stack_not_read_forward_and_back_is_picked_by_the_default_policy_without_asking(monkeypatch, tmp_path):
+    from mahjong import scripted_aim
+    script, aimed, rigs = scripted_hand(monkeypatch, tmp_path)
+    real, looks = scripted_aim.look_at_wall, []
+
+    def look(rig, station, layer, ask):
+        seen = real(rig, station, layer, ask)
+        looks.append(layer)
+        return {**seen, "xy": [seen["xy"][0], seen["xy"][1] + 0.005], "along_m": None, "learned": True} if layer == "top" else seen
+    monkeypatch.setattr(scripted_aim, "look_at_wall", look)
+    folder, prompts = run(script, [*FWD, "--unattended"], [*LIGHT, "", "e", ""])
+    assert len(prompts) == 6 and looks == ["top", "bottom"]         # no more than a hand with every stack read
+    assert all(p["held"] for p in events_of(folder, "crude_pick")) and not events_of(folder, "crude_break")
+    by = {(a["turn"], a["step"]): a["policy"] for a in events_of(folder, "attempt")}
+    assert by.pop((1, "draw")) == rigs[0].learned.id != "scripted_pick" and set(by.values()) == {"scripted_pick"}
+    draw = next(a for a in events_of(folder, "attempt") if a["step"] == "draw")
+    at = next(s["xy"] for s in layout.load("wall-stations-fwd")["spots"] if s["id"] == "L2")
+    assert draw["picked_xy"] == pytest.approx([at[0], at[1] + 0.005], abs=0.002)         # its hover starts where the camera had it
+    assert not any(a[2]["level_m"] for a in aimed)              # the script was never sent to the top tile
+
+
+def test_the_script_plays_on_when_the_default_policy_doesnt_load(capsys):
+    from types import SimpleNamespace
+
+    from mahjong.face_down_rig import Rig
+
+    def no_gpu(_):
+        raise RuntimeError("no CUDA GPUs are available")
+    assert Rig.load_learned(no_gpu, []) is None and "will be asked about" in capsys.readouterr().out
+    policy = SimpleNamespace(hover={})
+    assert Rig.load_learned(lambda _: policy, []) is policy
+
+
 def test_the_scripted_pick_looks_with_the_arm_parked_or_aside_for_the_wall_and_after_a_tile_was_set_down(monkeypatch, tmp_path):
     from mahjong import lay
     script, _, rigs = scripted_hand(monkeypatch, tmp_path, reads=HAND[:12] + ["EW", "3C", "8B"])      # the 3C takes EW's place
