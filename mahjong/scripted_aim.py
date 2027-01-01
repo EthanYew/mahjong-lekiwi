@@ -32,12 +32,6 @@ class Aims:
     at_wall = False         # the last aim was at the wall's station
     wall_read = False       # whether the camera placed the stack the last wall pick went for
 
-    face_up = None          # where a tile a person laid face up lies
-
-    def face_up_at(self, spot, again):
-        """Where a tile lies face up at `spot`, by the scan that saw it. None: it lies green side up, as all do in face-down play."""
-        return None
-
     def look_over(self):
         """Pictures of the whole table, with the arm parked out of the way: good for every tile not touched since."""
         self.rig.arm.rest()
@@ -53,9 +47,6 @@ class Aims:
             mat.tiles.append({"tile_name": "5C", "xy": list(at), "yaw_deg": self.station.get("yaw_deg") or 0.0})
         wall = mat.nearest(*at, within_m=0.03)
         for tile in mat.tiles:
-            if self.face_up and math.dist(tile["xy"], self.face_up) < 0.01:
-                tile["back_up_m"] = None
-                continue
             tile["back_up_m"] = wall_test.LEVEL_M[layer] if tile is wall else 0.0
 
     def aim(self, step, spot, layer, again):
@@ -104,13 +95,8 @@ class Aims:
             left = self.rig.beside.get(spot["id"], spot["xy"])          # looked for where it was set down
             zone = spot["id"] == markers.ZONE_ID
             taken = self.beside_zone(table) if zone else []
-            face = self.face_up_at(spot, again)
-            if face:            # its outline gives the turn; the place is the scan's (lay.flat)
-                seen = lay.flat(self.view, face, spot.get("yaw_deg") or 0.0, False, table.intrinsics, table.T_cam_to_base, taken=[at for _, at in taken])
-                seen = {**seen, "xy": seen["aim_xy"]}
-            else:
-                seen = lay.flat(self.view, left, spot.get("yaw_deg") or 0.0, True, table.intrinsics, table.T_cam_to_base, saved=True,
-                                **({"reach_m": lay.ZONE_REACH_M, "taken": [at for _, at in taken]} if zone else {}))
+            seen = lay.flat(self.view, left, spot.get("yaw_deg") or 0.0, True, table.intrinsics, table.T_cam_to_base, saved=True,
+                            **({"reach_m": lay.ZONE_REACH_M, "taken": [at for _, at in taken]} if zone else {}))
             tight = self.no_room_for_jaws(seen, taken) if zone and seen["xy"] and not seen["read"].get("past") else None
             self.rig.session.event("lay_check", turn=self.turn_no, step=step, spot=spot["id"], layout_yaw_deg=spot.get("yaw_deg") or 0.0, **seen)
             why = seen["read"].get("why")

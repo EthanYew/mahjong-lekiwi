@@ -77,6 +77,7 @@ class Rig:
         self.beside = {}                # {spot id: xy}: a tile set down beside its spot, for its neighbours' sake: it's picked from there
         self.tiles = []                 # look's last scan
         self.wall_frame = None          # the last picture of the wall with the arm swung aside (wall_pictures)
+        self.enough = None              # (frames, poses) -> whether a held tile needn't be shown at the poses left (show); None: every pose
         self.view_map = None            # {laying: upright / turned}, learned from the person's answer on the session's first photo
 
     @staticmethod
@@ -271,6 +272,8 @@ class Rig:
                 return frames, from_pose, "the base camera gave no frames"
             frames += got
             from_pose += [name] * len(got)
+            if self.enough and name != self.pose_list[-1] and self.enough(frames, from_pose):
+                break
         return frames, from_pose, ""
 
     def set_down(self, pick, picked_from, to=None, layer="flat", ask=None):
@@ -408,8 +411,8 @@ def wall_moves(seen, station_id):
 
 def look_at_wall(rig, station, layer, ask):
     """Where the overhead camera has the stack (lay.wall), a person asked about one that's strayed too far or can't be read; None: quit.
-    One not read along the wall where it should be (lay.WALL_ALONG_AT) is looked at once more, then left to the default policy
-    ("learned" in the result, where the rig has one: rig.learned), or asked about without one: gone for by the station, a stack 9 mm nearer the robot had its next
+    One not read along the wall where it should be (lay.WALL_ALONG_AT) is left to the default policy
+    ("learned" in the result, where the rig has one: rig.learned), or without one looked at once more, then asked about: gone for by the station, a stack 9 mm nearer the robot had its next
     column moved (20261229_201014_wall, draw 5)."""
     table, name = table_of(rig), station["id"]
     looked_again = False
@@ -434,12 +437,13 @@ def look_at_wall(rig, station, layer, ask):
         where = f"{abs(across) * 1000:.0f} mm to the {'left' if across > 0 else 'right'} of {name}"
         where += " (forward and back not read)" if along is None else f" and {abs(along) * 1000:.0f} mm {'further from' if along > 0 else 'nearer'} the robot"
         if not seen["far"] and along is None and name in lay.WALL_ALONG_AT and not rig.args.sim:
-            if not looked_again:
+            by_policy = rig.learned is not None and not seen["near"].get("nearer")         # a stack pushed too far is a person's to move
+            if not looked_again and not by_policy:          # worth its 10 s only before a person is called: it read 3 of 17 (to 2027-01-01)
                 print("  The camera can't read how far forward or back the stack stands: looking again.")
                 looked_again = True
                 continue
-            if rig.learned is not None and not seen["near"].get("nearer"):         # a stack pushed too far is a person's to move
-                print(f"  Still not read ({seen['near']['why']}): {rig.learned.id} picks this one, not the script.")
+            if by_policy:
+                print(f"  How far forward or back the stack stands isn't read ({seen['near']['why']}): {rig.learned.id} picks this one, not the script.")
                 return {**seen, "learned": True}
             answer = person(f"The camera can't read how far forward or back the stack stands ({seen['near']['why']}). Check the nearest stack is on {name}, "
                             "then Enter to look again (g = go by the station that way, q = quit): ")
