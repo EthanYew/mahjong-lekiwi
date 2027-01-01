@@ -216,6 +216,7 @@ class HandSort:
                 if answer != "g":
                     continue
                 self.tiles += [new_tile(f"X{i}", xy, stuck=True, tries=TRIES, extra=True) for i, xy in enumerate(up, len(self.tiles))]      # kept clear of
+                backs += up         # found where they are, so none is taken for a tile that moved
             new, lost = follow(self.tiles, backs)
             for t in lost:
                 self.p.broke("sort", f"{t['id']} isn't where the arm left it: it will be read again")

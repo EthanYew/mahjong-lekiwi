@@ -5,7 +5,7 @@ import types
 import numpy as np
 import pytest
 
-from mahjong import layout, sort_hand
+from mahjong import config, layout, sort_hand
 
 SPOTS = layout.load("even-hand13-fwd")["spots"]
 AT = {s["id"]: s for s in SPOTS}
@@ -112,3 +112,14 @@ def test_a_tile_shown_but_not_on_a_slot_loses_its_photos_when_it_may_be_another(
     parked, loose = tile(1, ZONE["xy"], photos=([], [])), tile(2, [ZONE["xy"][0], ZONE["xy"][1] + 0.07])
     sort_hand.follow([parked, loose], [[ZONE["xy"][0], ZONE["xy"][1] + 0.03]])
     assert parked["photos"] is None
+
+
+def test_what_a_person_says_is_no_tile_stays_where_it_is(monkeypatch):
+    """A tile the first looks missed turns up in the same scan: it's a tile to sort, not the thing that isn't one."""
+    layout_tiles = [{"tile_name": "5B", "xy": [0.10, 0.0]}, {"tile_name": config.BACK, "xy": [0.18, 0.0]}]
+    asked = []
+    player = types.SimpleNamespace(slots=list(AT), spot_of=AT, zone_spot=ZONE, look_over=lambda: None, ask=lambda q: asked.append(q) or "g", answered=lambda *a: None)
+    sort = sort_hand.HandSort(player, lambda: layout_tiles)
+    monkeypatch.setattr(sort, "read_turns", lambda: None)
+    assert sort.look() and sort.look() and len(asked) == 1
+    assert [(t["extra"], t["xy"]) for t in sort.tiles] == [(True, [0.10, 0.0]), (False, [0.18, 0.0])]
