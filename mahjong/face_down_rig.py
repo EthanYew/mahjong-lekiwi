@@ -273,10 +273,11 @@ class Rig:
             from_pose += [name] * len(got)
         return frames, from_pose, ""
 
-    def set_down(self, pick, picked_from, to=None, layer="flat", ask=None):
+    def set_down(self, pick, picked_from, to=None, layer="flat", ask=None, neighbours=None):
         """Set the held tile on spot `to` (default: back on `picked_from`), or beside it if its neighbours have drifted (place_for), turned
         as the spot has it. Where it was picked (the camera's reading, else its saved place) stands for its detection. A `layer` "top" pick's raise is taken off, so it's let go at the mat and not a tile's height above it.
-        ask: a person to straighten the neighbours when they leave no room; None asks nothing. Returns (Arm.place's result, None if out
+        ask: a person to straighten the neighbours when they leave no room; None asks nothing. neighbours: how the tiles around it lie (return_place.near's), from a look
+        before the pick with the arm folded, to go by instead of looking now. Returns (Arm.place's result, None if out
         of reach; the (x, y) asked; what the event says of the place)."""
         to = to or picked_from
         held = {"detection_xy": pick.get("picked_xy") or [float(v) for v in picked_from["xy"]],
@@ -286,7 +287,12 @@ class Rig:
                 "heading_deg": layout.jaw_heading(to)}
         if not self.direct:
             self.arm.rest()
-        place = self.place_for(held, to, ask)
+        if neighbours is None:
+            place = self.place_for(held, to, ask)
+        else:
+            place = return_place.choose_beside(to, [s for s in self.spots if s["id"] != markers.ZONE_ID], neighbours,
+                                               reachable=lambda xy: return_place.can_put_down(self.arm, self.returns, held, xy))
+            return_place.say(place, to["id"])
         placed, asked = return_place.put_down(self.arm, self.returns, held, place["xy"], direct=self.direct, rest_after=not self.direct)
         if placed is not None:
             self.laid(to["id"])

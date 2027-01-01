@@ -220,8 +220,8 @@ class Run(Aims):
     def found_one_high(self, by):
         """The stack on the station is one tile high."""
 
-    def pick(self, step, spot, label, raise_m=0.0, back_m=0.0, tile=None, layer="flat"):
-        """The pick at `spot`, tried twice unless a person says otherwise. Its result with the tile held at rest, else None.
+    def pick(self, step, spot, label, raise_m=0.0, back_m=0.0, tile=None, layer="flat", ask=True):
+        """The pick at `spot`, tried twice unless a person says otherwise (ask=False: nobody is asked, a miss is just None). Its result with the tile held at rest, else None.
         layer: on the mat ("flat"), or the wall's "top" or "bottom". tile: its name where the hand knows it (None for a face-down tile not yet read). Each try is logged as an `attempt`, as
         the bench's and face-up play's are (play_log.pickup_fields), and as a `crude_pick` with what's particular to it here.
         A wall found one tile high at a "top" pick turns it into a "bottom" one, with its own two tries: "layer" in the result says which it was."""
@@ -277,6 +277,8 @@ class Run(Aims):
             self.broke(step, f"didn't go down at {spot['id']} ({refused})" if refused else f"missed at {spot['id']} (stop: {pick['run']['stop_reason']})")
             if tries < 2 and self.goes_again(pick, layer):
                 continue
+            if not ask:
+                return None
             drain_stdin()
             beside = self.rig.beside.get(spot["id"])
             where = f"{math.dist(beside, spot['xy']) * 1000:.0f}mm off {spot['id']}, where the arm left it (don't square it)" if beside else "where it should be"
@@ -297,9 +299,9 @@ class Run(Aims):
         """What a "top" pick goes on as once the stack is known to be one tile high: (layer, label, raise_m, back_m) of a tile lying on the mat."""
         return "bottom", label.replace("_top", "_bottom"), wall_test.HOVER_RAISE_M["bottom"], 0.0
 
-    def set_down(self, step, pick, picked_from, spot, layer="flat", ask=True):
+    def set_down(self, step, pick, picked_from, spot, layer="flat", ask=True, neighbours=None):
         """Set the held tile on `spot`, as the bench does a return (Rig.set_down). `ask`: whether a person may be asked to straighten
-        neighbours that leave it no room. False if it couldn't be."""
+        neighbours that leave it no room; `neighbours`: how what lies around is known to lie (Rig.set_down). False if it couldn't be."""
         def straighten(question):
             self.broke(step, f"no room at {spot['id']}: the tiles beside it have drifted", by_hand=True)
             drain_stdin()
@@ -309,7 +311,7 @@ class Run(Aims):
             self.reached_in()
             return answer
         self.moved.add(spot["id"])
-        placed, asked, where = self.rig.set_down(pick, picked_from, spot, layer, ask=straighten if ask else None)
+        placed, asked, where = self.rig.set_down(pick, picked_from, spot, layer, ask=straighten if ask else None, neighbours=neighbours)
         self.rig.session.event("crude_set_down", turn=self.turn_no, step=step, asked_xy=list(asked), reachable=placed is not None, **where)
         if placed is None:
             self.broke(step, f"couldn't reach {spot['id']} to set it down")
