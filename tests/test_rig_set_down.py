@@ -179,7 +179,7 @@ def test_a_miss_says_the_tile_was_left_beside_its_spot(monkeypatch):
     run, asked = crude_run.Run.__new__(crude_run.Run), []
     run.turn_no, run.broke, run.args = 1, lambda *a, **k: None, types.SimpleNamespace(layout="x")
     run.ask = lambda q: asked.append(q) or "h"
-    missed = {"holding": False, "picked_xy": [0, 0], "gripper_command": 0.0, "gripper_measured": 0.5, "attempt": types.SimpleNamespace(name="a"),
+    missed = {"policy": "p", "holding": False, "picked_xy": [0, 0], "gripper_command": 0.0, "gripper_measured": 0.5, "attempt": types.SimpleNamespace(name="a"),
               "run": {"stop_reason": "done"}, "hover": {"hover_xy": [0, 0], "clearance_m": 0.03}, "offset_m": 0.05}
     run.rig = types.SimpleNamespace(scripted=False, pick=lambda *a, **k: missed, beside={"S9": [SPOT["S9"]["xy"][0], SPOT["S9"]["xy"][1] + 0.012]},
                                     session=types.SimpleNamespace(event=lambda *a, **k: None),

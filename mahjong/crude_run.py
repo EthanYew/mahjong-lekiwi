@@ -259,7 +259,7 @@ class Run(Aims):
                                    **({"arm_lost": True} if arm_lost else {}), **({"refused": refused} if refused else {}), **noted)
             if not refused:
                 self.rig.session.event("attempt", **play_log.pickup_fields(
-                    policy=self.rig.policy.id, attempt_dir=pick["attempt"].name, tile=tile, hover=pick["hover"], offset_m=pick["offset_m"],
+                    policy=pick["policy"], attempt_dir=pick["attempt"].name, tile=tile, hover=pick["hover"], offset_m=pick["offset_m"],
                     holding=pick["holding"], command=pick["gripper_command"], measured=pick["gripper_measured"], success=bool(pick["holding"] or shallow),
                     correction=self.rig.correction.name, layout=self.args.layout, spot=spot, squeezed_from=pick.get("squeezed_from")),
                     face_down=True, step=step, turn=self.turn_no, **({"picked_xy": pick["picked_xy"]} if pick["picked_xy"] != list(spot["xy"]) else {}), hover_raise_m=raise_m, hover_back_m=back_m, **noted, **takeover.policy_view(pick["run"]))
