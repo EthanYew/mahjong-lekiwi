@@ -2000,6 +2000,7 @@ python scripts/play_match.py --sim --misread 0.05   # the robot reads 1 tile in 
   names it, and asks if it isn't sure. Keep your melds and your wall out of the area. A discard it named wrong: "Name my discard myself", or "My discard isn't 5C" once the robot takes it.
 - **The robot takes your discard.** The page marks which of its tiles to turn up, on a map drawn from where you sit: you or the operator turn them face up
   and check them (they stay there). Then lay your tile on the drop zone, either side up. The arm throws a tile and puts yours in its place, as with a drawn one. A kong's fourth tile you put aside.
+- **The robot doesn't take your discard.** The page asks you to move it to the discard area, with the earlier ones (they needn't stay in the camera's view), and the arm waits until you press Done. In a container there's no such question.
 - **When the arm needs a hand** (a miss, the next stack on the wall) the page says what to do, over the live picture from above with the outlines.
 - **Stop** (or Esc) stops the arm where it is, sets a held tile down (a drawn one on the drop zone, any other where it was), and folds it. `--resume` says how the table should be first.
 - **Which tiles.** Leave out characters, dots, bamboo or honours for a shorter game; at least two of the four stay. With two suits' tiles out each wall is much

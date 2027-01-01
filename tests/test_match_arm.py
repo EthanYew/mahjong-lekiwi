@@ -133,6 +133,9 @@ def test_a_hand_on_the_arm(monkeypatch, tmp_path, capsys):
     assert titles[1] == "Lay the tiles" and person.pictures > -100
     assert sum("onto L2" in q["text"] or "next stack" in q["text"].lower() for q in person.asked if q["title"] == "The robot needs a hand") == 1
     assert titles[-1] == "Turn up the robot's tiles" and events(folder, "match_end_check")[0]["wrong"] == {}
+    put_away = [q for q in person.asked if q["title"].startswith("Move your ")]
+    assert [q["title"] for q in put_away] == ["Move your RD to the discard area", "Move your GD to the discard area"]
+    assert all(q["buttons"] == ["Done"] for q in put_away)
     out = capsys.readouterr().out
     before_the_end = out.split("Nobody won")[0]
     said = {t for line in before_the_end.splitlines() if not re.match(r"(The robot|You) discarded", line) for t in TILE.findall(line)}
@@ -149,7 +152,8 @@ def test_the_robot_takes_a_discard_through_the_drop_zone(monkeypatch, tmp_path):
     folder, person, table = hand(monkeypatch, tmp_path, reads, throws=["WD"], menu={"first": 1})
     (said,) = events(folder, "match_robot_declared")
     assert said["public"]["what"] == "pong"
-    assert "Put your WD on the drop zone" in [q["title"] for q in person.asked]
+    titles = [q["title"] for q in person.asked]
+    assert "Put your WD on the drop zone" in titles and "Move your WD to the discard area" not in titles
     picks = [e for e in events(folder, "crude_pick") if e["turn"] == 0 and e["step"].startswith("pick_from")]
     assert [p["spot"] for p in picks] == [picks[0]["spot"], table.zone["id"]] and picks[0]["spot"] != table.zone["id"]
     (down,) = [e for e in events(folder, "crude_set_down") if e["step"] == "place_in_hand"]
@@ -172,6 +176,17 @@ def test_discards_in_a_container(monkeypatch, tmp_path):
     folder, person, _ = hand(monkeypatch, tmp_path, [*HAND, "NW", "4D"], throws=["RD"], menu={"on_table": 1})
     assert not events(folder, "match_discard_read") and "discard" not in [e["step"] for e in events(folder, "crude_set_down")]
     assert events(folder, "match_human_discarded")[0]["public"]["tile"] == "RD"
+    assert not any(q["title"].startswith("Move your ") for q in person.asked)
+
+
+def test_the_arm_waits_until_an_unclaimed_discard_is_put_away(monkeypatch, tmp_path):
+    """A stop at the question: the robot hasn't drawn, and carrying on asks it again."""
+    folder, _, _ = hand(monkeypatch, tmp_path, HAND, throws=["RD"], menu={"first": 1}, stop_at="Move your RD to the discard area")
+    assert events(folder, "match_robot_passed") and not events(folder, "match_robot_drew")
+    assert [e["step"] for e in events(folder, "crude_pick") if e["step"] == "draw"] == []
+    folder.rename(folder.with_name("20200101_000000_match"))
+    again, person, _ = hand(monkeypatch, tmp_path, ["NW"], "--resume")
+    assert "Move your RD to the discard area" in [q["title"] for q in person.asked] and events(again, "match_robot_drew")
 
 
 def test_a_discard_the_camera_cant_be_sure_of_is_asked_about(monkeypatch, tmp_path):
@@ -399,6 +414,7 @@ def test_a_wrong_claim_is_turned_back_over(monkeypatch, tmp_path):
     titles = [q["title"] for q in person.asked]
     at = titles.index("Turn its tiles back over")
     assert "S1 and S2" in person.asked[at]["text"] and "Put your WD on the drop zone" not in titles
+    assert titles[at + 1] == "Move your WD to the discard area"
     assert events(folder, "match_robot_drew")
 
 
