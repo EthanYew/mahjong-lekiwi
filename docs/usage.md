@@ -2000,7 +2000,7 @@ python scripts/play_match.py --sim --misread 0.05   # the robot reads 1 tile in 
   discard area (the page's live picture outlines both). Turn it face up and move it off the spot, wherever you like out of the arm's way: it needn't stay in the area.
 - **Your turn.** Draw from your own wall, lay your discard face up in that area, off the robot's spot, take your hands away and press "I've discarded": the overhead camera
   names it, and asks if it isn't sure. Only the newest has to be there: older ones can go anywhere out of the arm's way, and the new one can lie where your last one was.
-  The same kind twice in a row is always asked about. Keep your melds and your wall out of the area. A discard it named wrong: "Name my discard myself", or "My discard isn't 5C" once the robot takes it.
+  It asks about a kind already thrown when the earlier one is out of view or lay in the same place. Keep your melds and your wall out of the area. A discard it named wrong: "Name my discard myself", or "My discard isn't 5C" once the robot takes it.
 - **The robot takes your discard.** The page marks which of its tiles to turn up, on a map drawn from where you sit: you or the operator turn them face up
   and check them (they stay there). Then lay your tile on the drop zone, either side up. The arm throws a tile and puts yours in its place, as with a drawn one. A kong's fourth tile you put aside.
 - **When the arm needs a hand** (a miss, the next stack on the wall) the page says what to do, over the live picture from above with the outlines.

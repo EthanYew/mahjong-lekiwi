@@ -111,11 +111,12 @@ class MatchPlayer(play_face_down.Player):
         return done
 
     def to_container(self, *args):
-        """The held tile let go over the discards: the container, or PILE (`pose`)."""
-        super().to_container(*args)
+        """The held tile let go over the discards: the container, or PILE (`pose`). Whether it was still held on getting there."""
+        held = super().to_container(*args)
         self.carried = None
         if self.rig.direct:         # still over them
-            self.rig.session.event("match_let_go", tip_above_m=self.rig.arm.tip_clearance()[0])
+            self.rig.session.event("match_let_go", tip_above_m=self.rig.arm.tip_clearance()[0], held=held)
+        return held
 
     def put_down_held(self, onto=None):
         if self.carried and self.jaws_have_tile():      # back where it was: the drop zone may have a tile waiting. A wall's can't: that goes on the zone
@@ -314,10 +315,14 @@ class ArmTable:
         """(the person's new discard as the camera names it, whether that's sure), or (None, False). `robots`, `yours`: the names each has thrown so far.
         Only the newest has to be in view: the area holds few tiles, so an older one may be gone, or the new one lie where it was. The robot's
         last they may only now have turned up and put there."""
-        thrown, last = robots[-1] if robots else None, yours[-1] if yours else None
+        thrown = robots[-1] if robots else None
         with self.arm_moves():
             self.rig.arm.rest()
-            seen = self.in_area(self.scan())
+            tiles = self.scan()
+        if layout.nearest_tile(tiles, PILE["xy"], PILE_CLEAR_M) is not None:    # the next drop would land on it
+            self.screen.ask("Move the tile off the robot's spot", "Anywhere else in the discard area: the robot's next discard is dropped there.",
+                            buttons=[("Done", True)], picture=self.picture, mark=["pile"])
+        seen = self.in_area(tiles)
         before = [t["tile_name"] for t in self.before]
         why, gone, now, swapped = [], [], list(seen), []
         for was in self.before:             # by place first
@@ -359,8 +364,8 @@ class ArmTable:
             if any(name in identity.scan_votes(was) or name in identity.misread_from(was["tile_name"]) for was in gone) or \
                     any(tile is found[0] and self.doubts(was) for was, tile in swapped):
                 why.append("one there before may be this one")
-            if name in (thrown, last) and [*robots, *yours].count(name) > before.count(name):
-                why.append("the last one thrown wasn't seen, and may be this one")
+            if [*robots, *yours].count(name) > before.count(name):      # out of view, or missed: an old GD was, and then read as the new tile (20270101_114413_match)
+                why.append("one thrown before wasn't seen, and may be this one")
         self.session.event("match_discard_read", before=before, new=names, thrown=thrown, name=name, unsure=why)
         return name, bool(name) and not why
 
@@ -502,11 +507,9 @@ class ArmTable:
     def let_go(self):
         """The held tile, dropped among the discards."""
         p = self.player
-        if not p.jaws_have_tile():
+        if not p.jaws_have_tile() or not p.to_container("discard", "the tile"):
             p.carried = None
             self.must(p.by_hand("discard", "the discard came out of the jaws", f"The robot dropped its discard on the way: find it and put it {self.pile_text()}"))
-        else:
-            p.to_container("discard", "the tile")
 
     def fill(self, slot):
         """The tile on the drop zone into the empty `slot`."""

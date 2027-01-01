@@ -199,8 +199,8 @@ def test_a_discard_the_camera_cant_be_sure_of_is_asked_about(monkeypatch, tmp_pa
     assert read(tile("6D"), tile("5D", 0.35)) == ("5D", False)                      # the one that stayed put reads as another, or they moved two
     assert read(tile("1C"), tile("5D", 0.35, votes={"5D": 1.0, "6D": 0.9})) == ("5D", False)
     assert read(tile("1C"), tile("7C", 0.35)) == ("7C", False)                      # identity.ALWAYS_ASK_READS
-    assert read(tile("1C"), tile("8D", 0.35), yours=("1C", "8D")) == ("8D", False)  # their last, which the first scan may have missed
-    assert read(tile("1C"), tile("8D", 0.35), yours=("8D", "1C")) == ("8D", True)   # an older one, long out of view
+    assert read(tile("1C"), tile("8D", 0.35), yours=("1C", "8D")) == ("8D", False)  # an 8D from before the first scan missed
+    assert read(tile("1C"), tile("8D", 0.35), yours=("8D", "1C")) == read(tile("1C"), tile("8D", 0.35), robots=("8D", "NW")) == ("8D", False)     # an older one too, whoever's
     assert read() == (None, False)
     # the new one replaces the last, which may be out of view
     assert read(tile("5D", 0.35)) == ("5D", True)
@@ -217,6 +217,11 @@ def test_a_discard_the_camera_cant_be_sure_of_is_asked_about(monkeypatch, tmp_pa
     table.before = [tile("1C", votes={"1C": 1.0, "5D": 0.9})]
     assert read(tile("5D")) == read(tile("5D", 0.35)) == ("5D", False)              # the same tile, maybe, read two ways
     assert read(tile("6D", 0.35)) == ("6D", True)
+    # two turns of 20270101_114413_match, asked about with the old tile's name suggested: theirs lay where a WW had been, then where a 5D had
+    table.before = [tile("WW"), tile("9C", 0.4)]
+    assert read(tile("5D"), tile("9C", 0.4), tile("WW", 0.35), yours=("WW",)) == ("5D", False)
+    table.before = [tile("5D"), tile("9C", 0.4)]
+    assert read(tile("8B"), tile("9C", 0.4), tile("5D", 0.35), yours=("5D",)) == ("8B", False)
     table.before = [tile("7C")]
     assert read(tile("8C", 0.35)) == ("8C", False)                                  # identity.ALWAYS_ASK_READS: that 7C may have been an 8C
 
@@ -287,6 +292,29 @@ def test_a_discard_that_slips_on_the_way_is_asked_about(monkeypatch, tmp_path):
     monkeypatch.setattr(match_arm.ArmTable, "let_go", slips)
     folder, person, _ = hand(monkeypatch, tmp_path, CLAIM, throws=["WD"], menu={"first": 1})
     assert any("dropped its discard" in q["text"] for q in person.asked) and events(folder, "crude_break")
+
+
+def test_a_discard_lost_on_the_swing_to_its_spot_is_asked_about(monkeypatch, tmp_path):
+    from mahjong.arm import Arm
+    go, lost = Arm.go_to_pose, []
+
+    def slips(self, pose, *args, **kwargs):
+        go(self, pose, *args, **kwargs)
+        if pose == match_arm.drop_pose() and not lost:
+            lost.append(1)
+            self.robot.holding = False
+    monkeypatch.setattr(Arm, "go_to_pose", slips)
+    folder, person, _ = hand(monkeypatch, tmp_path, CLAIM, throws=["WD"], menu={"first": 1})
+    assert lost and any("dropped its discard" in q["text"] for q in person.asked)
+    assert events(folder, "match_let_go")[0]["held"] is False
+
+
+def test_a_persons_discard_on_the_robots_spot_is_moved_before_the_next_drop(monkeypatch, tmp_path):
+    lay = Person.lay
+    monkeypatch.setattr(Person, "lay", lambda self, name: self.tables[0].rig.mat.tiles.append({"tile_name": name, "xy": list(match_arm.PILE["xy"]), "yaw_deg": 0.0})
+                        if self.asked[-1]["title"] == "Your discard" else lay(self, name))
+    folder, person, _ = hand(monkeypatch, tmp_path, [*HAND, "NW"], throws=["RD"], stop_at="Move the tile off the robot's spot")
+    assert person.asked[-1]["mark"] == ["pile"] and events(folder, "match_human_discarded") == []
 
 
 def test_a_robots_discard_left_on_its_place_is_asked_about(monkeypatch, tmp_path):
